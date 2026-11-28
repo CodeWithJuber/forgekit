@@ -277,12 +277,20 @@ const RUNNER =
 
 /**
  * Run one skill call in a confined child process. Resolves with the skill's JSON result.
- * @param {string} dir the approved skill's folder
+ * @param {string} given the approved skill's folder (a symlink is resolved)
  * @param {any} args
  * @param {{timeoutMs?: number, memoryMb?: number, outputBytes?: number, signal?: AbortSignal}} [limits]
  */
-export function runSkillSandbox(dir, args, limits = {}) {
+export function runSkillSandbox(given, args, limits = {}) {
   const { timeoutMs, memoryMb, outputBytes } = { ...SKILL_LIMITS, ...limits };
+  // The permission model checks resolved paths: grant the real folder, or a symlinked one
+  // (macOS /var → /private/var) would deny the skill its own module.
+  let dir;
+  try {
+    dir = realpathSync.native(given);
+  } catch (e) {
+    return Promise.reject(e);
+  }
   const flag = permissionFlag();
   if (!flag)
     return Promise.reject(

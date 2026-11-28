@@ -8,6 +8,7 @@ import {
   readdirSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -127,6 +128,12 @@ function findSkillFile(base, name) {
 test("the sandbox runs a skill with its arguments and returns JSON", async (t) => {
   const dir = sandboxDir(t, ADD.code);
   assert.deepEqual(await runSkillSandbox(dir, { a: 2, b: 3 }), { sum: 5 });
+  // Through a symlinked folder too (macOS tmp is /var → /private/var): the permission model
+  // checks real paths, so the sandbox must grant the resolved folder.
+  const link = `${dir}-link`;
+  symlinkSync(dir, link, "junction");
+  t.after(() => rmSync(link, { force: true }));
+  assert.deepEqual(await runSkillSandbox(link, { a: 4, b: 5 }), { sum: 9 });
 });
 
 test("the sandbox denies reads outside its folder, writes, processes and the environment", async (t) => {
