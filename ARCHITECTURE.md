@@ -45,7 +45,7 @@ The four layers, brand-named and emitted cross-tool:
   (scout / verifier / frontend-verifier / independent-reviewer / doc-sync).
 - **guards** (`~/.forge/guards/` → `settings.json` hooks) — deterministic checks at lifecycle events supported by a trusted host. The supervised executor also checks its own tool calls.
 - **mcp** — the protocol layer. Forge ships one stdio server (`src/cortex_mcp.js`)
-  exposing 37 MCP tools in ordinary mode and two entry points in supervised mode. The ordinary registry includes substrate checks (`substrate_check` / `predict_impact` /
+  exposing 38 MCP tools in ordinary mode and two entry points in supervised mode. The ordinary registry includes substrate checks (`substrate_check` / `predict_impact` /
   `assumption_gate` / `rank_code` / …), memory reads AND writes (`forge_remember`,
   ledger ratify/retract), and operations and health checks. [Tool reference](docs/GUIDE.md#mcp-tools)
 
@@ -733,7 +733,7 @@ from the tree it describes.
 %%{init: {'theme':'base','themeVariables':{'primaryColor':'#201a15','primaryTextColor':'#f2ede7','primaryBorderColor':'#372c22','lineColor':'#f26430','secondaryColor':'#272019','tertiaryColor':'#171310','edgeLabelBackground':'#201a15','clusterBkg':'#171310','clusterBorder':'#4a3b2e','fontFamily':'ui-sans-serif, system-ui, sans-serif','fontSize':'14px'},'flowchart':{'curve':'basis','padding':10,'nodeSpacing':36,'rankSpacing':44}}}%%
 flowchart LR
   src["src<br/>260+ files"]
-  test["test<br/>230+ files"]
+  test["test<br/>240+ files"]
   landing["landing<br/>60+ files"]
   research["research<br/>30+ files"]
   scripts["scripts<br/>18 files"]

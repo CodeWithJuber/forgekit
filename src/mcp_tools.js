@@ -287,4 +287,91 @@ export const TOOLS = [
       required: ["id", "reason"],
     },
   },
+  {
+    name: "forge_batch",
+    description:
+      "Run up to 10 read-only forge-cortex tools in one call, in parallel, and get every result back together. Write tools are refused. Use it instead of several separate read-only calls.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        calls: {
+          type: "array",
+          minItems: 1,
+          maxItems: 10,
+          description: "the tool calls to run",
+          items: {
+            type: "object",
+            properties: {
+              name: { type: "string", description: "a read-only forge-cortex tool" },
+              arguments: { type: "object", description: "that tool's arguments" },
+            },
+            required: ["name"],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ["calls"],
+      additionalProperties: false,
+    },
+  },
 ];
+
+// What each tool does to the world, as MCP tool annotations. Hosts act on these: Claude Code
+// runs read-only calls in parallel and repeats a pending read-only or idempotent call on a new
+// connection. "Read-only" means the tool changes nothing the user owns; forge's own caches and
+// usage journals under .forge/ do not count. openWorld marks tools that may reach the network.
+// Columns: title, readOnly, destructive, idempotent, openWorld. Every tool must have a row.
+/** @type {Record<string, [string, boolean, boolean, boolean, boolean]>} */
+const ANNOTATIONS = {
+  forge_harness_run: ["Run a supervised harness task", false, true, false, false],
+  forge_harness_status: ["Supervised run status", true, false, true, false],
+  forge_hikmah_recall: ["Recall Hikmah lessons", true, false, true, false],
+  forge_mirror_get: ["Read a source mirror", true, false, true, false],
+  forge_mirror_sql: ["Query a source mirror", true, false, true, false],
+  forge_develop: ["Plan a change from evidence", true, false, true, true],
+  forge_tool_install: ["Install a reviewed tool", false, false, false, true],
+  forge_team_plan: ["Plan specialist assignments", true, false, true, false],
+  forge_tool_find: ["Find a reviewed tool", true, false, true, true],
+  forge_evidence: ["Gather task evidence", true, false, true, true],
+  forge_source_search: ["Search source snapshots", true, false, true, false],
+  forge_source_read: ["Read a live source record", true, false, true, true],
+  forge_source_route: ["Choose a source route", true, false, true, false],
+  forge_table_aggregate: ["Aggregate a local table", true, false, true, false],
+  forge_memory_decide: ["Dry-run a memory decision", true, false, true, false],
+  cortex_lessons: ["Lessons for files", true, false, true, false],
+  cortex_status: ["Lesson summary", true, false, true, false],
+  preflight_check: ["Preflight a task", true, false, true, false],
+  route_task: ["Recommend a model", true, false, true, true],
+  assumption_gate: ["Score a task spec", true, false, true, false],
+  predict_impact: ["Predict blast radius", true, false, true, false],
+  substrate_check: ["Pre-action substrate check", true, false, true, false],
+  scope_files: ["Cluster files by coupling", true, false, true, false],
+  forge_cost: ["Cost report", true, false, true, false],
+  forge_dash_data: ["Dashboard data", true, false, true, false],
+  forge_dash_summary: ["Dashboard summary", true, false, true, false],
+  forge_brain: ["Project memory index", true, false, true, false],
+  forge_ledger_query: ["Query the ledger", true, false, true, false],
+  forge_diagnose: ["Record a failure", false, false, false, false],
+  forge_doctor: ["Health check", true, false, true, false],
+  forge_provider_status: ["Provider status", true, false, true, false],
+  forge_remember: ["Remember a fact", false, false, true, false],
+  forge_ledger_ratify: ["Propose a ratification", false, false, false, false],
+  collide_check: ["Parallel-session conflicts", true, false, true, false],
+  rank_code: ["Rank load-bearing code", true, false, true, false],
+  dep_check: ["Vet a package", true, false, true, true],
+  forge_ledger_retract: ["Propose a retraction", false, false, false, false],
+  forge_batch: ["Run read-only tools together", true, false, true, true],
+};
+
+for (const tool of TOOLS) {
+  const row = ANNOTATIONS[tool.name];
+  if (!row) throw new Error(`mcp_tools: no annotations for ${tool.name}`);
+  const [title, readOnlyHint, destructiveHint, idempotentHint, openWorldHint] = row;
+  tool.title = title;
+  tool.annotations = { title, readOnlyHint, destructiveHint, idempotentHint, openWorldHint };
+}
+
+/** True when a registered tool changes nothing the user owns (safe to batch). */
+export function isReadOnlyTool(name) {
+  return ANNOTATIONS[name]?.[1] === true && name !== "forge_batch";
+}

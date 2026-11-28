@@ -30,9 +30,25 @@ const PKG_VERSION = (() => {
 const root = process.env.FORGE_ROOT || process.cwd();
 const today = epochDay;
 
+import {
+  CONFIRM_TOOLS,
+  checkState,
+  clientDeclares,
+  confirmed,
+  confirmRequest,
+  getSkill,
+  getSkillPrompt,
+  listSkillPrompts,
+  listSkills,
+  readSkillResource,
+  SKILLS_EXT,
+  startTask,
+  TASKS_EXT,
+  taskMethod,
+} from "./mcp_modern.js";
 // The tool registry lives in mcp_tools.js as pure data — docs_check.js reconciles
 // docs against it without importing this server. Re-exported for compatibility.
-import { TOOLS } from "./mcp_tools.js";
+import { isReadOnlyTool, TOOLS } from "./mcp_tools.js";
 
 export { TOOLS };
 
@@ -44,14 +60,46 @@ async function listedTools() {
     : TOOLS;
 }
 
-async function callTool(name, args = {}, host = undefined) {
+/** Cap on one result inside a forge_batch reply, so ten big answers can't flood the host. */
+const BATCH_RESULT_CAP = 20_000;
+
+async function callTool(name, args = {}, host = undefined, options = {}) {
   if (name === "forge_harness_run" || name === "forge_harness_status") {
     const { harnessMcp } = await import("./harness_mcp.js");
-    return harnessMcp(root, name, args, host);
+    return harnessMcp(root, name, args, host, options);
   }
   const { nativeHarnessPolicy } = await import("./harness_config.js");
   if (nativeHarnessPolicy(root))
     throw new Error("Supervised project: use forge_harness_run or forge_harness_status");
+  if (name === "forge_batch") {
+    // Code Mode's "one step, many tool calls" for hosts that lack it — limited to tools
+    // that change nothing, so a batch can never hide a write from the host's prompt.
+    const calls = Array.isArray(args.calls) ? args.calls : [];
+    if (calls.length === 0 || calls.length > 10) throw new Error("forge_batch takes 1 to 10 calls");
+    const results = await Promise.all(
+      calls.map(async (call) => {
+        const tool = String(call?.name ?? "");
+        if (!isReadOnlyTool(tool))
+          return { name: tool, ok: false, error: "refused: not a read-only forge-cortex tool" };
+        try {
+          const out = await callTool(tool, call.arguments ?? {}, host);
+          if (out === null) return { name: tool, ok: false, error: "unknown tool" };
+          const text = String(out);
+          return {
+            name: tool,
+            ok: true,
+            output:
+              text.length > BATCH_RESULT_CAP
+                ? `${text.slice(0, BATCH_RESULT_CAP)}\n… [truncated ${text.length - BATCH_RESULT_CAP} chars — call ${tool} alone for all of it]`
+                : text,
+          };
+        } catch (err) {
+          return { name: tool, ok: false, error: String(err?.message ?? err).slice(0, 300) };
+        }
+      }),
+    );
+    return JSON.stringify({ results }, null, 2);
+  }
   if (EVIDENCE_TOOLS.some((tool) => tool.name === name)) return evidenceTool(root, name, args);
   if (name === "forge_memory_decide") {
     const { jevMemoryTool } = await import("./jev_memory_tools.js");
@@ -349,7 +397,12 @@ export async function handle(msg, session = { host: undefined }) {
       result: {
         ...done,
         supportedVersions: SUPPORTED_VERSIONS,
-        capabilities: { tools: {} },
+        capabilities: {
+          tools: {},
+          prompts: {},
+          resources: {},
+          extensions: { [TASKS_EXT]: {}, [SKILLS_EXT]: { directoryRead: false } },
+        },
         _meta: { [META_SERVER]: { name: "forge-cortex", version: PKG_VERSION } },
         ...(instructions ? { instructions } : {}),
         ...NO_CACHE,
@@ -368,7 +421,9 @@ export async function handle(msg, session = { host: undefined }) {
       id,
       result: {
         protocolVersion: LEGACY_VERSIONS.includes(asked) ? asked : LEGACY_FALLBACK,
-        capabilities: { tools: {} },
+        // Claude Code already loads these skills from the plugin, so offering them again
+        // as prompts would list every skill twice there. Other hosts get them as prompts.
+        capabilities: session.host === "claude" ? { tools: {} } : { tools: {}, prompts: {} },
         serverInfo: { name: "forge-cortex", version: PKG_VERSION },
         ...(instructions ? { instructions } : {}),
       },
@@ -387,10 +442,103 @@ export async function handle(msg, session = { host: undefined }) {
       result: modern ? { ...done, tools, ...NO_CACHE } : { tools },
     };
   }
+  if (method === "prompts/list")
+    return {
+      jsonrpc: "2.0",
+      id,
+      result: modern
+        ? { ...done, prompts: listSkillPrompts(), ...NO_CACHE }
+        : { prompts: listSkillPrompts() },
+    };
+  if (method === "prompts/get") {
+    const prompt = getSkillPrompt(params?.name);
+    if (!prompt)
+      return {
+        jsonrpc: "2.0",
+        id,
+        error: { code: -32602, message: `unknown prompt: ${String(params?.name).slice(0, 64)}` },
+      };
+    return { jsonrpc: "2.0", id, result: { ...done, ...prompt } };
+  }
+  // The Skills extension and the resources it reads through exist only for modern clients.
+  if (modern && method === "skills/list")
+    return { jsonrpc: "2.0", id, result: { ...done, skills: listSkills(), ...NO_CACHE } };
+  if (modern && method === "skills/get") {
+    const skill = getSkill(params?.uri);
+    if (!skill)
+      return {
+        jsonrpc: "2.0",
+        id,
+        error: { code: -32602, message: `unknown skill: ${String(params?.uri).slice(0, 128)}` },
+      };
+    return { jsonrpc: "2.0", id, result: { ...done, skill, ...NO_CACHE } };
+  }
+  if (modern && method === "resources/list") {
+    const resources = listSkills().flatMap((s) =>
+      s.resources.map((r) => ({ uri: r.uri, name: r.uri.slice("skill://".length), size: r.size })),
+    );
+    return { jsonrpc: "2.0", id, result: { ...done, resources, ...NO_CACHE } };
+  }
+  if (modern && method === "resources/read") {
+    const contents = readSkillResource(params?.uri);
+    if (!contents)
+      return {
+        jsonrpc: "2.0",
+        id,
+        // -32002: the specification's "resource not found".
+        error: {
+          code: -32002,
+          message: `resource not found: ${String(params?.uri).slice(0, 128)}`,
+        },
+      };
+    return { jsonrpc: "2.0", id, result: { ...done, contents, ...NO_CACHE } };
+  }
+  if (
+    modern &&
+    (method === "tasks/get" || method === "tasks/update" || method === "tasks/cancel")
+  ) {
+    const r = taskMethod(method, params);
+    return r.error
+      ? { jsonrpc: "2.0", id, error: r.error }
+      : { jsonrpc: "2.0", id, result: r.result };
+  }
   if (method === "tools/call") {
+    const name = params?.name;
+    const args = params?.arguments ?? {};
+    // Check in with the person before a tool that changes something, when the client can
+    // show a form. The approval comes back on a retry of this same call.
+    if (modern && CONFIRM_TOOLS.includes(name) && clientDeclares(meta, "elicitation")) {
+      const state =
+        params?.requestState === undefined ? "absent" : checkState(params.requestState, name, args);
+      if (state === "invalid")
+        return {
+          jsonrpc: "2.0",
+          id,
+          error: { code: -32602, message: "requestState is not valid for this call" },
+        };
+      if (state === "absent" || state === "expired")
+        return { jsonrpc: "2.0", id, result: confirmRequest(name, args) };
+      if (!confirmed(params?.inputResponses))
+        return {
+          jsonrpc: "2.0",
+          id,
+          result: {
+            ...done,
+            content: [{ type: "text", text: `Not run: the person did not approve ${name}.` }],
+            isError: true,
+          },
+        };
+    }
+    // A supervised run outlives one call: a client that takes tasks gets one at once.
+    if (modern && name === "forge_harness_run" && clientDeclares(meta, TASKS_EXT))
+      return {
+        jsonrpc: "2.0",
+        id,
+        result: startTask((signal) => callTool(name, args, host, { signal })),
+      };
     let text;
     try {
-      text = await callTool(params?.name, params?.arguments, host);
+      text = await callTool(name, args, host);
     } catch (err) {
       // A throwing handler (unwritable .forge, corrupt store, …) must still ANSWER — a
       // request with no reply leaves the MCP client waiting until its own timeout.

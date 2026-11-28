@@ -103,6 +103,7 @@ export const MCP_TOOL_GUIDE = [
     ],
     "auto",
   ],
+  ["several read-only checks in one call", ["forge_batch"], "auto"],
   ["installing a reviewed tool", ["forge_tool_install"], "ask"],
   ["proposing a ledger change", ["forge_ledger_ratify", "forge_ledger_retract"], "ask"],
   ["supervised runs", ["forge_harness_run", "forge_harness_status"], "ask"],

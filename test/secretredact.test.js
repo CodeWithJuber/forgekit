@@ -92,6 +92,31 @@ test("secret-redact preserves nested arrays/objects (Grep-shaped response)", () 
   assert.doesNotMatch(JSON.stringify(updated), /AAAAbbbbCCCCddddEEEE/);
 });
 
+test("secret-redact rewrites a Code Mode REPL output in shape and drops its uncut-output path", () => {
+  const key = fakeAnthropic("AAAAbbbbCCCCddddEEEEffff");
+  const response = {
+    code: "(await $`cat notes.txt`.text())",
+    result: `deploy token: ${key}`,
+    stdout: "",
+    stderr: "",
+    toolsUsed: ["Bash"],
+    images: [],
+    uncutOutputNote: "Full output saved to /tmp/repl-output-1.txt",
+  };
+  const r = run({ tool_name: "REPL", tool_response: response });
+  assert.equal(r.code, 0);
+  const out = JSON.parse(r.out).hookSpecificOutput.updatedToolOutput;
+  assert.doesNotMatch(out.result, /AAAAbbbbCCCCddddEEEE/);
+  assert.equal(typeof out.code, "string");
+  assert.equal(out.stdout, "");
+  assert.deepEqual(out.toolsUsed, ["Bash"]);
+  assert.equal("uncutOutputNote" in out, false, "the path to the unredacted output is gone");
+
+  // Nothing to redact: no rewrite at all, so the note stays with the original output.
+  const clean = run({ tool_name: "REPL", tool_response: { ...response, result: "ok" } });
+  assert.equal(clean.out.trim(), "");
+});
+
 test("secret-redact emits nothing for a clean structured response", () => {
   const r = run({
     tool_name: "Bash",

@@ -1,0 +1,26 @@
+---
+title: "Labs commands"
+description: "Experimental commands for Anthropic's November 2026 Claude features: codemode, ship, recap, sheet, data, board, meeting."
+---
+
+The Labs group brings the November 2026 Claude upgrades into forgekit where a CLI can do
+something useful. These commands are experimental. Where a feature is a claude.ai product
+(Sheets, Whiteboards, Claude Data, Meetings, desktop apps), the command feeds it or stands in
+for it locally. It does not copy it.
+
+## `forge codemode`
+
+Claude Code's Code Mode (v2.1.323+, experimental): Claude writes one JavaScript script that
+makes several tool calls through the `REPL` tool.
+
+```bash
+forge codemode            # would it start here? names the blockers
+forge codemode on         # writes CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 in ~/.claude/settings.json
+forge codemode off
+```
+
+<Note>
+  Claude Code ignores the variable in a project's settings, so the switch is per user.
+  forgekit's guards already cover Code Mode: nested calls reach them under their own names,
+  REPL output is secret-redacted, and the shell commands in a script are checked first.
+</Note>

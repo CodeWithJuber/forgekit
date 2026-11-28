@@ -83,6 +83,10 @@ async function main() {
   const root = hook.cwd || process.cwd();
   const sid = hook.session_id || "default";
   const today = epochDay();
+  // Claude Code's Code Mode (before v2.1.328) hands background code output to
+  // UserPromptSubmit with source "poll_event". That is tool output, not something the user
+  // typed: log no utterance and inject no advisory for it.
+  if ((mode === "prompt" || mode === "preflight") && hook.source === "poll_event") return;
 
   if (mode === "capture" || mode === "prompt") {
     const edit = mode === "capture" && ["Edit", "Write", "MultiEdit"].includes(hook.tool_name);

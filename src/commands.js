@@ -704,9 +704,9 @@ export const COMMANDS = {
   },
   advisor: {
     summary:
-      "Claude Code's advisor tool — a stronger second model consulted at decision points: set the advisor per repo (emitted into .claude/settings.json by sync, with an Advisor rule section in AGENTS.md) or --global, check a main/advisor pairing before Claude Code refuses it, list accepted pairings",
+      "Claude Code's advisor tool — a stronger second model consulted at decision points: set the advisor per repo (emitted into .claude/settings.json by sync, with an Advisor rule section in AGENTS.md) or --global, check a main/advisor pairing before Claude Code refuses it, list accepted pairings, or make one live API call with the pair (test)",
     usage:
-      "forge advisor [status] [--json]   |   forge advisor set <model|off> [--global]   |   forge advisor off | reset [--global]   |   forge advisor rule on|off <rule-id|all> [--global]   |   forge advisor pairings [<main-model>]   |   forge advisor check <main-model> <advisor-model>",
+      "forge advisor [status] [--json]   |   forge advisor set <model|off> [--global]   |   forge advisor off | reset [--global]   |   forge advisor rule on|off <rule-id|all> [--global]   |   forge advisor pairings [<main-model>]   |   forge advisor check <main-model> <advisor-model>   |   forge advisor test",
     flags: [
       {
         flag: "--global",
@@ -724,10 +724,23 @@ export const COMMANDS = {
       "forge advisor set opus",
       "forge advisor set fable --global",
       "forge advisor check sonnet opus",
+      "forge advisor test",
       "forge advisor pairings claude-opus-5-5",
       "forge advisor rule off advisor.before-done",
       "forge advisor off",
     ],
+  },
+  codemode: {
+    summary:
+      "Claude Code's experimental Code Mode (one script, many tool calls): check whether it would start here and switch it on or off in ~/.claude/settings.json",
+    usage: "forge codemode [status] [--json]   |   forge codemode on|off",
+    strict: false,
+    flags: [{ flag: "--json", desc: "machine-readable status or write result" }],
+    env: [
+      "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE  1 turns Code Mode on in Claude Code v2.1.323+; a 0 anywhere keeps it off; Claude Code ignores it in a project's settings",
+      "FORGE_SETTINGS_PATH  use this settings file instead of ~/.claude/settings.json",
+    ],
+    examples: ["forge codemode", "forge codemode on", "forge codemode off"],
   },
   impact: {
     summary:
@@ -1214,6 +1227,8 @@ export const GROUPS = {
   Sync: ["cloud", "relay"],
   // Every Labs command met the production bar on 2026-11-27. A new experimental command
   // goes back into a "Labs (experimental)" group here until it meets the bar too.
+  // These bring Anthropic's November 2026 Claude features into forgekit.
+  "Labs (experimental)": ["codemode"],
 };
 
 /**

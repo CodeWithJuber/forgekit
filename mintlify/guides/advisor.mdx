@@ -68,24 +68,26 @@ forge advisor check sonnet opus              # ok
 forge advisor check claude-opus-5-5 sonnet   # refused, exit 1
 forge advisor pairings                       # the whole table
 forge advisor pairings claude-opus-4-8       # one main model: accepted advisors and the suggested one
+forge advisor test                           # one live API call with the configured pair
 ```
 
 | Main model | Accepted advisors |
 | --- | --- |
-| Haiku 4.5 | Fable, Opus, Sonnet |
-| Sonnet 4.6 | Fable, Opus, Sonnet |
-| Opus 4.6 | Fable, Opus, Sonnet 5 or later |
-| Sonnet 5 | Fable, Opus 4.7 or later, Sonnet 5 or later |
+| Haiku 4.5 | Fable, Opus, Sonnet, Haiku 5.5 |
+| Sonnet 4.6 | Fable, Opus, Sonnet, Haiku 5.5 |
+| Opus 4.6 | Fable, Opus, Sonnet 5 or later, Haiku 5.5 |
+| Sonnet 5 or Haiku 5.5 | Fable, Opus 4.7 or later, Sonnet 5 or later, Haiku 5.5 |
 | Opus 4.7 or 4.8 | Fable, Opus 4.7 or later, Sonnet 5.5 |
 | Sonnet 5.5 | Fable, Opus 5 or later, Sonnet 5.5 |
 | Opus 5 or 5.5 | Fable, Opus 5 or later |
-| Fable 5 | Fable 5.1 or Fable 5 |
-| Fable 5.1 | Fable 5.1 |
+| Fable 5 | Fable 5.2, Fable 5.1 or Fable 5 |
+| Fable 5.1 | Fable 5.2 or Fable 5.1 |
+| Fable 5.2 | Fable 5.2 |
 
 The table ships as data in `source/advisor.json` with the date it was verified against the Claude
 Code docs. An alias (`sonnet`, `opus`, `fable`) stands for the family's newest row. A model newer
 than the table is accepted with a note and reported as **unverified**, since Claude Code validates
-the pairing at launch. `set` refuses Haiku and pre-advisor models outright; a pairing the current
+the pairing at launch. `set` refuses Haiku 4.5 and pre-advisor models outright (Haiku 5.5 can advise, by its full id); a pairing the current
 main model would refuse is saved with a warning, as Claude Code itself does, and activates once
 the main model allows it.
 

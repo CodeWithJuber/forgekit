@@ -1,0 +1,22 @@
+### Added
+
+- **The MCP server speaks more of revision 2026-07-28.**
+  - **Tool annotations.** Every tool now has a `title` and `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint`, so hosts can run read-only calls in parallel.
+  - **A check-in before a changing tool.** `forge_tool_install`, `forge_ledger_ratify`, `forge_ledger_retract` and `forge_harness_run` ask a client that can show forms for a yes/no answer first (`resultType: "input_required"`). The signed `requestState` is bound to the same arguments and expires after five minutes.
+  - **Tasks extension.** `forge_harness_run` comes back as a task for clients that opt in, with `tasks/get`, `tasks/update` and `tasks/cancel`.
+  - **Skills extension (SEP-2640).** The plugin's skills are served through `skills/list`, `skills/get` and `resources/read` as `skill://<name>/<file>`. Handshake-era hosts other than Claude Code get them as `prompts/list` and `prompts/get`.
+- **`forge_batch` MCP tool** runs up to ten read-only forge-cortex tools in one call and refuses write tools.
+- **Claude Code Code Mode support.**
+  - **`forge codemode [status|on|off]`** (Labs) reports whether Code Mode would start here, naming the documented blockers, and writes `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE` in `~/.claude/settings.json` with a backup.
+  - **`secret-redact` now matches `REPL`**, Code Mode's tool. When it redacts a script's output it also drops `uncutOutputNote`, the path to the untruncated output.
+  - **`protect-paths` checks a Code Mode script's shell commands** (`` $`…` `` templates) before the script runs.
+  - **The prompt hooks ignore `poll_event` deliveries**, which is how Claude Code before v2.1.328 passed background code output to `UserPromptSubmit`.
+  - **The crew agents list `REPL`** in their tools, so they use Code Mode when it is on.
+- **`forge advisor test`** makes one live Messages API call with the configured main/advisor pair and the advisor tool (beta `advisor-tool-2026-03-01`). It reports `ok`, `refused` (exit 1) or `unverified`.
+- **Direct LLM calls can carry the advisor tool.** `buildHttpRunner({ advisor })` and `callWithAdvisor()` in `src/llm.js` resume a `pause_turn`, and fall back to a plain call when the API refuses the pair.
+
+### Changed
+
+- **The fable tier is now Claude Fable 5.2** (`claude-fable-5-2`, $8/$40 per million tokens, from Anthropic's pricing page on 2026-11-28).
+- **The advisor pairing table matches Claude Code's of 2026-11-28.** It adds Fable 5.2 and Mythos 5.2, and Haiku 5.5, which ranks with Sonnet 5 and can advise by its full id. The `haiku` and `mythos` aliases are refused as an advisor, since Claude Code accepts only `sonnet`, `opus` and `fable`.
+- **`forge advisor set fable`** now prints the usage-credits note: on some plans Claude Code runs without a Fable advisor until `/model fable` is accepted once.
