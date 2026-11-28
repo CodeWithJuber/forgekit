@@ -155,6 +155,7 @@ function gitDiff(root, base, files) {
 // remove it. One already unused before the change is pre-existing — mention it, don't delete it.
 const JS_FILE = /\.(?:m?[jt]sx?|cjs)$/;
 const IMPORT_RE = /^\s*import\s+(?:type\s+)?([^'";]+?)\s+from\s+["'][^"']+["'];?/gm;
+const escapeRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 function stripNoise(src) {
   return String(src)
@@ -196,12 +197,11 @@ export function fileBindings(src) {
 /** Pure: does `name` appear in `src` anywhere but its own import or definition? */
 export function isUsed(src, name) {
   const body = stripNoise(String(src).replace(IMPORT_RE, " "));
-  const hits =
-    body.match(new RegExp(`(?<![\\w$.])${name.replace(/\$/g, "\\$")}(?![\\w$])`, "g"))?.length ?? 0;
+  // Every regex metacharacter, backslash included, so `name` is matched literally.
+  const word = escapeRe(name);
+  const hits = body.match(new RegExp(`(?<![\\w$.])${word}(?![\\w$])`, "g"))?.length ?? 0;
   const defs =
-    body.match(
-      new RegExp(`(?:function\\s+|(?:const|let)\\s+)${name.replace(/\$/g, "\\$")}(?![\\w$])`, "g"),
-    )?.length ?? 0;
+    body.match(new RegExp(`(?:function\\s+|(?:const|let)\\s+)${word}(?![\\w$])`, "g"))?.length ?? 0;
   return hits - defs > 0;
 }
 

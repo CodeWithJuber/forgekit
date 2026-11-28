@@ -20,7 +20,7 @@ import {
   proposeGuide,
   readPlaybook,
 } from "../src/guides.js";
-import { leanRepo, orphansIn } from "../src/lean.js";
+import { isUsed, leanRepo, orphansIn } from "../src/lean.js";
 import { tripWires } from "../src/tripwires.js";
 import { rng } from "./_prng.js";
 
@@ -317,4 +317,12 @@ test("the working-method pack carries the Karpathy-derived rules, attributed", (
     ["method.minimum-code", "method.own-orphans", "method.proof-of-done"].includes(x.id),
   ))
     assert.match(r.rationale, /andrej-karpathy-skills, MIT/);
+});
+
+test("isUsed matches the name literally: regex metacharacters and backslashes are escaped", () => {
+  assert.equal(isUsed("const x = axb;", "a.b"), false, "a dot is not a wildcard");
+  assert.equal(isUsed("foo()", "("), false, "an unbalanced bracket does not throw");
+  assert.equal(isUsed("const q = 1;", "\\d"), false, "a backslash escape is not a class");
+  assert.equal(isUsed('import { $x } from "y";\n$x();', "$x"), true, "$ names still match");
+  assert.equal(isUsed('import { a } from "y";\nconst b = 1;', "a"), false);
 });
