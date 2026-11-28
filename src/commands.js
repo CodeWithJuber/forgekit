@@ -509,6 +509,44 @@ export const COMMANDS = {
       "forge sprint grade 3 qa.json",
     ],
   },
+  guides: {
+    summary:
+      "earned guides — a failure proposes a scoped rule; a GUARD round admits the best candidate only when its gain on the gated buffer outweighs its regressions; mastered rules are pinned and only ratchet forward; admitted rules reach AGENTS.md on `forge sync`",
+    usage:
+      'forge guides [status] | propose (--add "<rule>" [--trigger "<when>"] [--checks a,b] | --scope <id> --trigger "<when>" | --retire <id>) --origin "<the failure>" | judge <measurements.json>   (every form: [--json])',
+    strict: true,
+    subcommands: ["status", "propose", "judge"],
+    defaultSub: "status",
+    flags: [
+      { flag: "--add <rule>", for: ["propose"], desc: "add a rule the failure taught" },
+      {
+        flag: "--trigger <when>",
+        for: ["propose"],
+        desc: "scope the rule to the tasks where it applies, so a specialised fix does not over-trigger",
+      },
+      {
+        flag: "--checks <ids>",
+        for: ["propose"],
+        desc: "the pre-execution self-checks the rule answers (comma-separated); a rule whose checks are mastered is pinned",
+      },
+      { flag: "--scope <id>", for: ["propose"], desc: "narrow an existing rule's trigger" },
+      {
+        flag: "--retire <id>",
+        for: ["propose"],
+        desc: "propose removing a rule (never a pinned one)",
+      },
+      {
+        flag: "--origin <failure>",
+        for: ["propose"],
+        desc: "the failure this edit answers (a run id, a sprint, a bug)",
+      },
+      { flag: "--json", desc: "machine-readable result" },
+    ],
+    examples: [
+      'forge guides propose --add "Re-read the schema before writing a migration" --trigger "the task touches migrations" --checks schema-read --origin "run 7f3a: migration dropped a column"',
+      "forge guides judge round.json",
+    ],
+  },
   memory: {
     summary:
       "Jev agent memory — the decision in each memory layer (working, episodic, semantic, procedural, forgetting) asked of Jev with a probability and reconciled with the rubric: status, measured token savings, dry runs",
@@ -1217,6 +1255,7 @@ export const GROUPS = {
     "orchestration",
     "harness",
     "sprint",
+    "guides",
     "advisor",
     "verify",
     "demo",

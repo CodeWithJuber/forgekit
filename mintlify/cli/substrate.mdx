@@ -94,6 +94,20 @@ forge sprint init "<app in 1-4 sentences>" --stack "<stack>" --bar 7 [--budget-u
 forge sprint next | spec | contract <n> | built <n> | grade <n> <report.json> | status [--json]
 ```
 
+## `forge guides`
+
+Earned guides. A failure proposes a scoped rule as a candidate playbook. A round admits the best
+candidate only when GUARD's Soft-HURT gate (Google Cloud, arXiv 2611.23476) shows that its gain
+on a buffer of tasks outweighs its regressions. Rules the buffer shows mastered are pinned, so
+they only ratchet forward. Rejected candidates are ledgered and never judged again. Admitted
+rules reach `AGENTS.md` on `forge sync`.
+
+```bash
+forge guides propose --add "<rule>" [--trigger "<when>"] [--checks a,b] --origin "<the failure>"
+forge guides judge <measurements.json>
+forge guides [status] [--json]
+```
+
 ## `forge orchestration`
 
 View and switch the agent-orchestration rule pack and the routing policy, per repo or

@@ -42,8 +42,8 @@
     {
       "id": "method.proof-of-done",
       "default": true,
-      "text": "Done needs reproducible proof: a check that failed before and passes now. \"It should work\" is not done.",
-      "rationale": "A claim without a reproducible check is an assumption. A failing test that turns green, rerun by someone else, is evidence."
+      "text": "Done needs proof: a check that failed first (for a bug, a test that reproduces it) and passes now.",
+      "rationale": "A claim without a reproducible check is an assumption. A failing test that turns green, rerun by someone else, is evidence. Turning the task into a failing check first follows the Karpathy-derived coding guidelines (github.com/multica-ai/andrej-karpathy-skills, MIT)."
     },
     {
       "id": "method.smallest-cases",
@@ -104,6 +104,30 @@
       "default": true,
       "text": "Once a plan is tested, carry it out without endless polishing, then record the result and the lesson.",
       "rationale": "Perfectionism stalls delivery as surely as haste breaks it. A recorded result lets the next session start from evidence."
+    },
+    {
+      "id": "method.state-assumptions",
+      "default": true,
+      "text": "State assumptions first; if a task reads two ways, list both and ask instead of picking silently.",
+      "rationale": "A wrong guess built on silently costs a rewrite; a question asked first costs a minute. From Karpathy-derived coding guidelines (github.com/multica-ai/andrej-karpathy-skills, MIT)."
+    },
+    {
+      "id": "method.minimum-code",
+      "default": true,
+      "text": "Write the minimum code asked for: no extra features, no single-use abstractions, no unasked options.",
+      "rationale": "Speculative structure is code someone must read, test and maintain without a reason to exist. From Karpathy-derived coding guidelines (github.com/multica-ai/andrej-karpathy-skills, MIT)."
+    },
+    {
+      "id": "method.surgical-diff",
+      "default": true,
+      "text": "Keep diffs surgical: every changed line traces to the request; match the style; leave unbroken code alone.",
+      "rationale": "Unrelated edits hide the real change from the reviewer and break things nobody asked to touch. From Karpathy-derived coding guidelines (github.com/multica-ai/andrej-karpathy-skills, MIT)."
+    },
+    {
+      "id": "method.own-orphans",
+      "default": true,
+      "text": "Remove only what your change left unused; mention older dead code, do not delete it (`forge lean`).",
+      "rationale": "Cleaning your own mess keeps the tree honest; deleting what predates you is an unrequested change with unknown callers. From Karpathy-derived coding guidelines (github.com/multica-ai/andrej-karpathy-skills, MIT)."
     }
   ]
 }

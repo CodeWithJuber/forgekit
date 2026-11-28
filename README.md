@@ -63,6 +63,12 @@ On Claude Code you can install the plugin instead:
   against independent agents spending the same tokens. It has to beat one agent, then a
   majority vote, then best-of-n. Team plans give each agent different facts to forward to the
   lead, because a team of agents that know the same things is not smarter.
+- **The same failure, again, next week.** `forge guides` turns a failure into a scoped rule.
+  A round admits a candidate playbook only when GUARD's gate (Google Cloud, arXiv 2611.23476)
+  shows its gain on a buffer of tasks outweighs its regressions. Mastered rules are pinned so
+  automation cannot rewrite them, and admitted rules reach `AGENTS.md` on `forge sync`.
+  `forge harness stats` adds trip wires that fire when cost, tokens, tool calls, repairs,
+  denials or failures drift from their baseline.
 - **An agent that grades its own app and always passes.** `forge sprint` runs a three-agent
   harness. A planner writes the spec, a generator builds one sprint against a contract the
   evaluator agreed, and the evaluator tests the running app. The gate refuses a grade from
@@ -226,6 +232,7 @@ workspace evidence through a receiver you run, which stores only ciphertext.
 |               | `forge orchestration` | agent-orchestration rule pack (no polling, parallel cap, CI for heavy checks, fresh sub-agents, model routing, risk review, isolated envs, lean lead), the working-method pack (goal and means, evidence first, isolate, proof of done, fix without breaking) and the unattended routing policy — list, switch rules on/off, set routing mode/gates, per repo or --global |
 |               | `forge harness`       | run host-neutral supervised tasks with policy, budgets, verification and replayable evidence                                                                                                                                                                                                                                                                              |
 |               | `forge sprint`        | three-agent app harness — a planner writes the spec, a generator builds one sprint against a contract the evaluator agreed, the evaluator grades the running app against hard thresholds; the gate refuses self-grading and tracks time and spend against a budget                                                                                                        |
+|               | `forge guides`        | earned guides — a failure proposes a scoped rule; a GUARD round admits the best candidate only when its gain on the gated buffer outweighs its regressions; mastered rules are pinned and only ratchet forward; admitted rules reach AGENTS.md on `forge sync`                                                                                                            |
 |               | `forge advisor`       | Claude Code's advisor tool — a stronger second model consulted at decision points: set the advisor per repo (emitted into .claude/settings.json by sync, with an Advisor rule section in AGENTS.md) or --global, check a main/advisor pairing before Claude Code refuses it, list accepted pairings                                                                       |
 |               | `forge verify`        | independent verification gate — tests + hallucinated-symbol + provenance (--deep: multi-lens consensus)                                                                                                                                                                                                                                                                   |
 |               | `forge demo`          | scripted scenario — a throwaway repo goes green → broken → green while forge verify watches (the README hero, runnable)                                                                                                                                                                                                                                                   |

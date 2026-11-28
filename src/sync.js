@@ -24,6 +24,7 @@ import opencode from "./emit/opencode.js";
 import pi from "./emit/pi.js";
 import windsurf from "./emit/windsurf.js";
 import zed from "./emit/zed.js";
+import { guidesSection } from "./guides.js";
 import { managedMcpState } from "./integrations.js";
 import { methodSection, orchestrationSection } from "./orchestration.js";
 import {
@@ -145,7 +146,8 @@ function readLegacyRules(targetRoot) {
  *   2. disableSections — drop sections by id or title.
  *   3. orchestration — the agent-orchestration pack, rule by rule as configured (orchestration.js),
  *      then the working-method pack (source/method.json) the same way.
- *   4. advisor — the "Advisor" section, only when Forge's config names an advisor (advisor.js).
+ *   4. advisor — the "Advisor" section, only when Forge's config names an advisor (advisor.js),
+ *      then "Earned guides", only when a GUARD round admitted rules (guides.js).
  *   5. appends — legacy `.forge/rules.json` sections, then `config.rules` sections.
  */
 function loadRules(targetRoot) {
@@ -190,6 +192,12 @@ function loadRules(targetRoot) {
     Array.isArray(cfg.disableSections) &&
     (cfg.disableSections.includes(adv?.id) || cfg.disableSections.includes(adv?.title));
   if (adv && !advDropped) base.sections = [...(base.sections || []), adv];
+  // Earned guides (.forge/guides/playbook.json): the rules a GUARD round admitted from failures.
+  const earned = guidesSection(targetRoot);
+  const earnedDropped =
+    Array.isArray(cfg.disableSections) &&
+    (cfg.disableSections.includes(earned?.id) || cfg.disableSections.includes(earned?.title));
+  if (earned && !earnedDropped) base.sections = [...(base.sections || []), earned];
   const legacy = readLegacyRules(targetRoot);
   if (legacy.sections.length) base.sections = [...(base.sections || []), ...legacy.sections];
   if (Array.isArray(cfg.rules) && cfg.rules.length) {

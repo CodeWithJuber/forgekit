@@ -111,6 +111,7 @@ const HANDLERS = {
   harness: async (argv) => (await import("./cli/harness.js")).handleHarness(argv),
   memory: async (argv) => (await import("./cli/jev_memory.js")).handleMemory(argv),
   sprint: async (argv) => (await import("./cli/sprint.js")).handleSprint(argv),
+  guides: async (argv) => (await import("./cli/guides.js")).handleGuides(argv),
   ...evidenceHandlers,
   ...memoryHandlers,
   ...claimHandlers,
