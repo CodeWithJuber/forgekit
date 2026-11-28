@@ -78,6 +78,22 @@ forge harness council generation status|propose <class>
 forge harness council generation release <class> <frozen.json> <observations.json>
 ```
 
+## `forge sprint`
+
+A three-agent app harness. The app-planner writes a product spec in sprints. The app-generator
+builds one sprint against a contract that the app-evaluator agreed. The evaluator tests the
+running app and grades it on depth, functionality, design and code. A sprint fails if any score
+is under the bar.
+
+The gate refuses three kinds of grade: one that is not the evaluator's, one for code that
+changed since the hand-off, and one that skips a criterion or cites a bug at a `file:line` that
+does not exist. It tracks hours and estimated spend against a budget.
+
+```bash
+forge sprint init "<app in 1-4 sentences>" --stack "<stack>" --bar 7 [--budget-usd 200] [--budget-hours 6]
+forge sprint next | spec | contract <n> | built <n> | grade <n> <report.json> | status [--json]
+```
+
 ## `forge orchestration`
 
 View and switch the agent-orchestration rule pack and the routing policy, per repo or

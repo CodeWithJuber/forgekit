@@ -11,6 +11,9 @@
   "keywords": ["config", "cross-tool", "agents-md", "ai-coding", "claude-code", "cognitive-substrate"],
   "skills": "./global/tools",
   "agents": [
+    "./global/crew/app-evaluator.md",
+    "./global/crew/app-generator.md",
+    "./global/crew/app-planner.md",
     "./global/crew/doc-sync.md",
     "./global/crew/frontend-verifier.md",
     "./global/crew/independent-reviewer.md",

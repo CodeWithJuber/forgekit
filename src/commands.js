@@ -465,6 +465,50 @@ export const COMMANDS = {
       'forge remember "deploy-day" "we deploy on Tuesdays" --force',
     ],
   },
+  sprint: {
+    summary:
+      "three-agent app harness — a planner writes the spec, a generator builds one sprint against a contract the evaluator agreed, the evaluator grades the running app against hard thresholds; the gate refuses self-grading and tracks time and spend against a budget",
+    usage:
+      'forge sprint init "<app in 1-4 sentences>" --stack "<stack>" [--bar <1-10>] [--budget-usd <n>] [--budget-hours <n>] [--max-attempts <n>] | next | spec | contract <n> | built <n> | grade <n> <report.json> | status   (every form: [--json])',
+    strict: true,
+    subcommands: ["init", "next", "spec", "contract", "built", "grade", "status"],
+    defaultSub: "next",
+    flags: [
+      {
+        flag: "--stack <stack>",
+        for: ["init"],
+        desc: 'the stack the generator builds on, e.g. "React · Vite · FastAPI · SQLite"',
+      },
+      {
+        flag: "--bar <score>",
+        for: ["init"],
+        int: { min: 1, max: 10 },
+        desc: "the quality bar: a sprint fails when depth, functionality, design or code scores under it (default 7)",
+      },
+      {
+        flag: "--budget-usd <n>",
+        for: ["init"],
+        desc: "stop once the estimated spend since init (this project's Claude Code logs) reaches this",
+      },
+      {
+        flag: "--budget-hours <n>",
+        for: ["init"],
+        desc: "stop once this much wall-clock time has passed since init",
+      },
+      {
+        flag: "--max-attempts <n>",
+        for: ["init"],
+        int: { min: 1, max: 20 },
+        desc: "hand a sprint to a person after this many failed grades (default 5)",
+      },
+      { flag: "--json", desc: "machine-readable result" },
+    ],
+    examples: [
+      'forge sprint init "A retro game maker. Users draw sprites, build levels and play them." --stack "React · Vite · FastAPI · SQLite" --bar 7 --budget-usd 200',
+      "forge sprint next",
+      "forge sprint grade 3 qa.json",
+    ],
+  },
   memory: {
     summary:
       "Jev agent memory — the decision in each memory layer (working, episodic, semantic, procedural, forgetting) asked of Jev with a probability and reconciled with the rubric: status, measured token savings, dry runs",
@@ -1172,6 +1216,7 @@ export const GROUPS = {
     "route",
     "orchestration",
     "harness",
+    "sprint",
     "advisor",
     "verify",
     "demo",

@@ -286,18 +286,30 @@ function usageTokens(usage) {
  * Claude Code writes one API response on several lines (one per content block), each repeating
  * the same message id and usage, and a resumed session re-logs its history into a new file,
  * so each message id is counted once across every file. Best-effort, never throws.
- * @param {{root?: string|null, fetchImpl?: Function, date?: string}} [opts] catalog cache root
- *   (default cwd) and test seams, passed to resolveModelPrice
+ * @param {{root?: string|null, fetchImpl?: Function, date?: string, since?: number,
+ *   project?: string, home?: string}} [opts] catalog cache root (default cwd) and test seams,
+ *   passed to resolveModelPrice; `since` (epoch ms) counts only responses logged at or after it;
+ *   `project` (a working directory) counts only that project's sessions.
  */
-export function estimateSpendFromLogs({ root = process.cwd(), fetchImpl, date } = {}) {
+export function estimateSpendFromLogs({
+  root = process.cwd(),
+  fetchImpl,
+  date,
+  since,
+  project,
+  home,
+} = {}) {
   try {
-    const projectsDir = join(homedir(), ".claude", "projects");
+    const projectsDir = join(home ?? homedir(), ".claude", "projects");
     if (!existsSync(projectsDir)) return null;
+    // Claude Code names a project's log folder after its path, every other character a dash.
+    const only = project ? String(project).replace(/[^a-zA-Z0-9]/g, "-") : null;
     const byModel = {};
     const seen = new Set();
     let sessions = 0;
-    for (const project of readdirSync(projectsDir)) {
-      const pDir = join(projectsDir, project);
+    for (const name of readdirSync(projectsDir)) {
+      if (only && name !== only) continue;
+      const pDir = join(projectsDir, name);
       let files;
       try {
         files = readdirSync(pDir);
@@ -316,6 +328,10 @@ export function estimateSpendFromLogs({ root = process.cwd(), fetchImpl, date } 
               const usage = entry.usage || entry.message?.usage;
               const model = entry.model || entry.message?.model || "";
               if (!usage) continue;
+              if (since !== undefined) {
+                const at = Date.parse(entry.timestamp ?? "");
+                if (!(at >= since)) continue; // undated or earlier: not this run's
+              }
               const id = entry.message?.id ?? entry.requestId ?? null;
               if (id) {
                 if (seen.has(id)) continue; // the same response, logged again
