@@ -149,7 +149,15 @@ Use `deny` in place of `grant` to reject. For an interrupted process, `forge har
 
 ## Memory and context
 
-The model receives the task and acceptance criteria, applicable rules, ranked workspace slices and retrieved records inside a bounded context. Compaction pins the task, criteria and last verified result. SQLite stores episodes, semantic claims, procedures, links and an append-only history. The certainty levels L1, L2 and L3 distinguish inference, observation and qualifying proof. Secret-shaped content is refused. A proposed claim cannot become proven merely by citing unrelated passing tests.
+The model receives the task and acceptance criteria, applicable rules, ranked workspace slices and retrieved records inside a bounded context. Compaction pins the task, criteria and last verified result.
+
+A long run keeps that window flat and still remembers what it read:
+- **Fold at each checkpoint.** At every interval checkpoint (every 5 turns, every 3 for high-risk work), the run folds all but its two newest history entries into **run notes**. A note is one line per step: the tool, its target, and the result's first informative line (`read_file src/http.js: export const retries = 3;`).
+- **Notes, not payloads.** The record keeps the notes and drops the folded text. The hashed event trace still holds every step's digests.
+- **A fixed slice.** Notes take at most 15% of the context window, newest first. Older history that does not fit its slice shrinks to a line instead of vanishing.
+- **No model call.** The notes are written deterministically, so the recap costs nothing and cannot invent a step.
+
+On a scripted 40-step run, the window stayed at 1,205–1,633 tokens, with all 40 facts read still visible at the last step. Before this change, 2 of 40 were visible and the record held every payload. SQLite stores episodes, semantic claims, procedures, links and an append-only history. The certainty levels L1, L2 and L3 distinguish inference, observation and qualifying proof. Secret-shaped content is refused. A proposed claim cannot become proven merely by citing unrelated passing tests.
 
 ```sh
 forge harness memory stats

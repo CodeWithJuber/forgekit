@@ -63,6 +63,59 @@ test("stage two denials are traced and unexecuted, independent verification clos
   assert.equal(readHarnessRun(o.root, r.id).events.at(-1).type, "run.completed");
   assert.deepEqual(r.certainty, { verification: "L3", answer: "L1" });
 });
+test("a long run keeps a flat window and remembers every step it read (checkpoint, fold, notes)", async (t) => {
+  const o = fixture(t);
+  const STEPS = 40;
+  for (let k = 1; k <= STEPS; k++)
+    writeFileSync(
+      join(o.root, `f${k}.txt`),
+      `FACT-${k} = value-${k * 7919}\n${"filler line\n".repeat(80)}`,
+    );
+  o.request.profile = "reviewer";
+  o.policy.profiles.reviewer.stage = 7; // 25 turns
+  const seen = [];
+  let turn = 0;
+  const r = await runHarness({
+    ...o,
+    budget: { turns: 25, toolCalls: STEPS, tokens: 1_000_000, milliseconds: 600000, repairs: 0 },
+    model: async (x) => {
+      if (x.step === "checkpoint" || x.step === "review")
+        return final('{"verdict":"continue","next":"keep reading"}');
+      const text = x.messages.map((m) => m.content).join("\n");
+      const read = Math.min(STEPS, 2 * turn);
+      const visible = Array.from({ length: read }, (_, k) => k + 1).filter((k) =>
+        text.includes(`FACT-${k} = value-${k * 7919}`),
+      );
+      seen.push({ read, visible: visible.length, tokens: Math.ceil(text.length / 4) });
+      turn++;
+      const next = [2 * turn - 1, 2 * turn].filter((k) => k <= STEPS);
+      return next.length
+        ? batch(...next.map((k) => call("read_file", { path: `f${k}.txt` })))
+        : final();
+    },
+  });
+  const last = seen.at(-1);
+  assert.ok(last.read >= 36, `only ${last.read} files read before ${r.status}: ${r.reason}`);
+  assert.equal(last.visible, last.read, "every fact read is still in the window");
+  const early = seen.find((x) => x.read >= 6);
+  assert.ok(last.tokens < early.tokens * 2, `window grew from ${early.tokens} to ${last.tokens}`);
+  const folded = r.events.filter((e) => e.type === "run.folded");
+  assert.ok(folded.length >= 2, "checkpoints folded the history");
+  const record = openHarnessRun(o.root, r.id);
+  const state = record.state;
+  record.release();
+  // Bounded by the checkpoint interval, not by the run's length.
+  assert.ok(
+    state.history.length <= 16,
+    `history keeps only the unfolded tail (${state.history.length})`,
+  );
+  assert.ok(state.notes.length >= 20 && state.notes.every((n) => n.line.length <= 240));
+  assert.ok(
+    !JSON.stringify(state.notes).includes("filler line"),
+    "notes hold the news, not the payload",
+  );
+});
+
 test("bounded loop hard stops repeating calls and stops a paid or token-exhausted reply before tool execution", async (t) => {
   const o = fixture(t);
   let calls = 0;

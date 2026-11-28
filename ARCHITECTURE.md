@@ -57,7 +57,7 @@ the model invokes it), and **recall** (memory).
 
 [![A coding host or queued job enters the same supervised run. Policy and budgets gate tool calls. A verifier can accept the result, request a repair or close the run with evidence.](docs/diagrams/supervised-run.svg)](https://jubershaikh.com/forgekit/diagrams/supervised-run.html)
 
-1. The local dashboard, CLI, MCP server and job worker each pass a task and its acceptance criteria to the project executor. The executor combines these with scoped memory and cited workspace evidence within the context budget.
+1. The local dashboard, CLI, MCP server and job worker each pass a task and its acceptance criteria to the project executor. The executor combines these with scoped memory and cited workspace evidence within the context budget. Each interval checkpoint folds older history into one-line run notes (`fold` in `src/harness_loop.js`, `noteLine` in `src/harness_memory.js`). The notes fill a fixed 15% slice, and the record drops the folded payloads, so the window and the record stay flat on a long run.
 2. The router selects an eligible Chat Completions endpoint. The policy checks each proposed tool's arguments, stage and approval requirements. The built-in tools list, read and write eligible workspace files.
 3. When the model reports completion, the verifier evaluates the current tree. A failed check can trigger a bounded repair. The trace records the final status, evidence and usage.
 4. A later session can inspect the run by ID. Trust, permission grants and memory sharing are operator actions. Native hooks cover calls the client forwards to them.
