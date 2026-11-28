@@ -509,6 +509,34 @@ export const COMMANDS = {
       "forge sprint grade 3 qa.json",
     ],
   },
+  research: {
+    summary:
+      "what happened on a topic recently, weighed by evidence: dated reports only, copies collapsed into independent provenance chains, support by noisy-OR corroboration, reliability earned from recorded outcomes, popularity never counted as evidence, contested and superseded stories shown as such",
+    usage:
+      'forge research recent "<topic>" [--days <n>] [--items <file.json>] [--no-hn] [--json] | outcome <domain> confirmed|contradicted',
+    strict: true,
+    subcommands: ["recent", "outcome"],
+    defaultSub: "recent",
+    flags: [
+      {
+        flag: "--days <n>",
+        for: ["recent"],
+        int: { min: 1, max: 365 },
+        desc: "the window in days (default 30)",
+      },
+      {
+        flag: "--items <file.json>",
+        for: ["recent"],
+        desc: "reports the host gathered: a JSON array of {url, title, text, publishedAt, kind, author, engagement}",
+      },
+      { flag: "--no-hn", for: ["recent"], desc: "skip the keyless Hacker News source" },
+      { flag: "--json", desc: "machine-readable brief" },
+    ],
+    examples: [
+      'forge research recent "local-first sync engines" --days 30',
+      "forge research outcome example.com confirmed",
+    ],
+  },
   guides: {
     summary:
       "earned guides — a failure proposes a scoped rule; a GUARD round admits the best candidate only when its gain on the gated buffer outweighs its regressions; mastered rules are pinned and only ratchet forward; admitted rules reach AGENTS.md on `forge sync`",
@@ -1256,6 +1284,7 @@ export const GROUPS = {
     "harness",
     "sprint",
     "guides",
+    "research",
     "advisor",
     "verify",
     "demo",

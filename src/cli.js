@@ -112,6 +112,7 @@ const HANDLERS = {
   memory: async (argv) => (await import("./cli/jev_memory.js")).handleMemory(argv),
   sprint: async (argv) => (await import("./cli/sprint.js")).handleSprint(argv),
   guides: async (argv) => (await import("./cli/guides.js")).handleGuides(argv),
+  research: async (argv) => (await import("./cli/research.js")).handleResearch(argv),
   ...evidenceHandlers,
   ...memoryHandlers,
   ...claimHandlers,

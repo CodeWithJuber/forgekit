@@ -108,6 +108,21 @@ forge guides judge <measurements.json>
 forge guides [status] [--json]
 ```
 
+## `forge research`
+
+What happened on a topic recently, weighed by evidence:
+- Only dated reports count.
+- Copies of one origin collapse into a single provenance chain.
+- Support is noisy-OR corroboration over independent chains, with reliability earned from
+  recorded outcomes.
+- Popularity never counts as evidence.
+- Contested, superseded and unverified stories are labelled as such.
+
+```bash
+forge research recent "<topic>" [--days 30] [--items items.json] [--no-hn] [--json]
+forge research outcome <domain> confirmed|contradicted
+```
+
 ## `forge orchestration`
 
 View and switch the agent-orchestration rule pack and the routing policy, per repo or

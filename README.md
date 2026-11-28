@@ -69,6 +69,11 @@ On Claude Code you can install the plugin instead:
   automation cannot rewrite them, and admitted rules reach `AGENTS.md` on `forge sync`.
   `forge harness stats` adds trip wires that fire when cost, tokens, tool calls, repairs,
   denials or failures drift from their baseline.
+- **A trend brief built on a viral rumor.** `forge research recent "<topic>"` counts only dated
+  reports and collapses copies of one origin into a single provenance chain. Support is
+  noisy-OR corroboration over independent chains, with reliability earned from recorded
+  outcomes, and popularity is never counted as evidence. Contested, superseded and unverified
+  stories are labelled as such.
 - **An agent that grades its own app and always passes.** `forge sprint` runs a three-agent
   harness. A planner writes the spec, a generator builds one sprint against a contract the
   evaluator agreed, and the evaluator tests the running app. The gate refuses a grade from
@@ -233,6 +238,7 @@ workspace evidence through a receiver you run, which stores only ciphertext.
 |               | `forge harness`       | run host-neutral supervised tasks with policy, budgets, verification and replayable evidence                                                                                                                                                                                                                                                                              |
 |               | `forge sprint`        | three-agent app harness — a planner writes the spec, a generator builds one sprint against a contract the evaluator agreed, the evaluator grades the running app against hard thresholds; the gate refuses self-grading and tracks time and spend against a budget                                                                                                        |
 |               | `forge guides`        | earned guides — a failure proposes a scoped rule; a GUARD round admits the best candidate only when its gain on the gated buffer outweighs its regressions; mastered rules are pinned and only ratchet forward; admitted rules reach AGENTS.md on `forge sync`                                                                                                            |
+|               | `forge research`      | what happened on a topic recently, weighed by evidence: dated reports only, copies collapsed into independent provenance chains, support by noisy-OR corroboration, reliability earned from recorded outcomes, popularity never counted as evidence, contested and superseded stories shown as such                                                                       |
 |               | `forge advisor`       | Claude Code's advisor tool — a stronger second model consulted at decision points: set the advisor per repo (emitted into .claude/settings.json by sync, with an Advisor rule section in AGENTS.md) or --global, check a main/advisor pairing before Claude Code refuses it, list accepted pairings                                                                       |
 |               | `forge verify`        | independent verification gate — tests + hallucinated-symbol + provenance (--deep: multi-lens consensus)                                                                                                                                                                                                                                                                   |
 |               | `forge demo`          | scripted scenario — a throwaway repo goes green → broken → green while forge verify watches (the README hero, runnable)                                                                                                                                                                                                                                                   |
