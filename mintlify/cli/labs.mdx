@@ -24,3 +24,38 @@ forge codemode off
   forgekit's guards already cover Code Mode: nested calls reach them under their own names,
   REPL output is secret-redacted, and the shell commands in a script are checked first.
 </Note>
+
+## `forge ship`
+
+A committed branch to a pull request with green checks, for any coding host. It never commits
+and never merges.
+
+```bash
+forge ship --dry-run      # every check, nothing pushed
+forge ship --watch        # push without force, open or reuse the PR, wait for the checks
+```
+
+It refuses the base branch, uncommitted changes, a possible secret in the commits and a
+`forge verify` that is not PASS. A failing check's log tail, secrets redacted, lands in
+`.forge/ship/pr-<n>.md`. Exit codes: 0 green, 1 failing or refused, 2 timeout.
+
+<Note>
+  On Claude Code v2.1.330+, use the built-in `/ship`. Its watch pushes with git hooks off, so
+  `forge sync` writes `.claude/skills/steward/SKILL.md` asking it to run `forge verify` and
+  `forge precommit` before each push.
+</Note>
+
+## `forge recap`
+
+A month of Claude Code work on this repo, from local files only.
+
+```bash
+forge recap                          # this month, this repo
+forge recap --month 2026-10 --html   # also .forge/recap-2026-10.html
+forge recap --all-projects --json
+```
+
+Sessions, active days and hours, prompts, tool calls by tool, and tokens and estimated cost by
+model come from Claude Code's transcripts (`$CLAUDE_CONFIG_DIR/projects`, else
+`~/.claude/projects`). Commits, verify verdicts, ledger claims and decisions come from the repo.
+Months are UTC; the cost is an estimate, not an invoice.

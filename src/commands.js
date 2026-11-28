@@ -742,6 +742,46 @@ export const COMMANDS = {
     ],
     examples: ["forge codemode", "forge codemode on", "forge codemode off"],
   },
+  ship: {
+    summary:
+      "get a committed branch to a pull request with green checks: refuse the base branch, a dirty tree, a secret in the diff or a verify that is not PASS; push without force, open or reuse the PR, and with --watch save failing check logs to .forge/ship/pr-<n>.md (never commits, never merges)",
+    usage: "forge ship [--base <branch>] [--draft] [--dry-run] [--watch] [--timeout 30m] [--json]",
+    strict: false,
+    flags: [
+      { flag: "--base <branch>", desc: "the branch the PR merges into (default: origin's HEAD)" },
+      { flag: "--draft", desc: "open the pull request as a draft" },
+      { flag: "--dry-run", desc: "run every check and show what would happen; push nothing" },
+      { flag: "--watch", desc: "wait for the PR's checks; exit 0 green, 1 failing, 2 timeout" },
+      { flag: "--timeout <time>", desc: "how long --watch waits, e.g. 90s, 30m, 2h (default 30m)" },
+      { flag: "--json", desc: "machine-readable result" },
+    ],
+    exit: [
+      "0  pushed and opened (or reused) the PR; with --watch, every check passed",
+      "1  refused, a push or gh call failed, or a check failed",
+      "2  --watch timed out with checks still running",
+    ],
+    examples: ["forge ship --dry-run", "forge ship --watch", "forge ship --base develop --draft"],
+  },
+  recap: {
+    summary:
+      "a month of Claude Code work on this repo from local files: sessions, active days and hours, prompts, tool calls, model mix and estimated cost from the session transcripts, beside commits, verify verdicts, ledger claims and decisions",
+    usage: "forge recap [--month YYYY-MM] [--all-projects] [--html] [--json]",
+    strict: false,
+    flags: [
+      { flag: "--month YYYY-MM", desc: "the month to recap, UTC (default: this month)" },
+      { flag: "--all-projects", desc: "every project's transcripts, not only this repo's" },
+      { flag: "--html", desc: "also write a static page to .forge/recap-YYYY-MM.html" },
+      { flag: "--json", desc: "machine-readable recap" },
+    ],
+    env: [
+      "CLAUDE_CONFIG_DIR  Claude Code's config folder; transcripts are read from its projects/ (default ~/.claude)",
+    ],
+    examples: [
+      "forge recap",
+      "forge recap --month 2026-10 --html",
+      "forge recap --all-projects --json",
+    ],
+  },
   impact: {
     summary:
       "hazard-aware blast radius — SCC-aware propagation + data-driven threshold from PageRank centrality and ledger incident history",
@@ -1228,7 +1268,7 @@ export const GROUPS = {
   // Every Labs command met the production bar on 2026-11-27. A new experimental command
   // goes back into a "Labs (experimental)" group here until it meets the bar too.
   // These bring Anthropic's November 2026 Claude features into forgekit.
-  "Labs (experimental)": ["codemode"],
+  "Labs (experimental)": ["codemode", "ship", "recap"],
 };
 
 /**

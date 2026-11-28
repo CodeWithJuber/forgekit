@@ -39,7 +39,7 @@ Every command is real and wired. Grouped by what it does:
 | **Quality**             | `forge scan` · `forge vet` · `forge spec` · `forge harden` · `forge radar` · `forge hooks` · `forge uicheck` · `forge rank`                                                                                                                                                                                                                                                                                 |
 | **Config**              | `forge prompts` · `forge discover` · `forge brand` · `forge atlas` · `forge stack` · `forge integrations` · `forge cost` · `forge budget` · `forge models` · `forge taste`                                                                                                                                                                                                                                  |
 | **Sync**                | `forge cloud` · `forge relay`                                                                                                                                                                                                                                                                                                                                                                               |
-| **Labs (experimental)** | `forge codemode`                                                                                                                                                                                                                                                                                                                                                                                            |
+| **Labs (experimental)** | `forge codemode` · `forge ship` · `forge recap`                                                                                                                                                                                                                                                                                                                                                             |
 <!-- forge:render:command-groups:end -->
 
 The fourteen commands that were once in **Labs** (`taste`, `uicheck`, `imagine`, `lean`,
@@ -2317,6 +2317,54 @@ forgekit's hooks already cover Code Mode:
 - the prompt hooks ignore code output that older versions delivered as a `poll_event` prompt;
 - the crew agents list `REPL`, so they use Code Mode when it is on.
 
+#### `forge ship` — a committed branch to a green pull request
+
+Claude Code v2.1.330+ has a built-in `/ship`: it commits, pushes, opens the PR, reviews it, then
+watches it and pushes fixes. That watch pushes with git hooks turned off
+(`git -c core.hooksPath=/dev/null push`), so a repository's commit gates do not run on their own.
+For Claude Code, `forge sync` therefore writes `.claude/skills/steward/SKILL.md`, the file `/ship`,
+`/steward` and PR Steward read as the repository's instructions. It asks the watch to run
+`forge verify` and `forge precommit` before each push. Forge owns only the block between its
+markers; a steward file without them is the team's own and is left alone. The built-in `/ship`
+overrides any custom `/ship` skill, so forgekit's own skill is named `forge-ship`.
+
+`forge ship` gives every other host the same path, with stricter rules:
+
+```console
+$ forge ship --dry-run          # every check, nothing pushed
+$ forge ship                    # push without force, open or reuse the PR
+$ forge ship --watch            # …then wait for the checks: exit 0 green, 1 failing, 2 timeout
+$ forge ship --base develop --draft --timeout 45m
+```
+
+It refuses the base branch, a detached HEAD, uncommitted changes to tracked files (it never
+commits), a branch with no new commits, a possible secret in the commits (by file and line,
+never the value, using the commit gate's own rule) and a `forge verify` that is not PASS.
+`--watch` reads the checks through `gh pr view --json statusCheckRollup`, which every gh 2.x
+supports. When one fails, it saves the tail of each failed Actions log, secrets redacted, to
+`.forge/ship/pr-<n>.md`. The `forge-ship` skill tells the agent to fix, verify, push and watch
+again, and to stop after two failed rounds. `forge ship` never merges.
+
+#### `forge recap` — a month of Claude Code work
+
+Anthropic's monthly recap is built from claude.ai chats. `forge recap` covers the coding
+sessions, from local files only:
+
+```console
+$ forge recap                             # this month, this repo
+$ forge recap --month 2026-10 --html      # also .forge/recap-2026-10.html, a static page
+$ forge recap --all-projects --json
+```
+
+From Claude Code's session transcripts (`$CLAUDE_CONFIG_DIR/projects`, else
+`~/.claude/projects`) it counts sessions, active days and hours (a gap over 30 minutes is idle),
+typed prompts, tool calls by tool, and tokens and estimated cost by model. An advisor's own
+calls are priced at the advisor's rate. Beside them it puts what forgekit recorded for the
+month: commits, `forge verify` verdicts, ledger claims and decisions. Months are UTC. The cost
+is an estimate from published prices, not an invoice, and a model with no known price is listed
+as unpriced, never guessed. The `--html` page has no scripts and makes no requests, so it can be
+published as a Claude artifact, which Claude Desktop can install as an app.
+
 ### The rest
 
 | Command                          | Answers                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
@@ -2919,6 +2967,7 @@ code reads but this table misses fails CI on the forge repo):
 | `FORGE_SESSION_ID`                                             | the agent session a CLI/MCP call belongs to; `forge anchor`/`forge lean`/`forge substrate` then measure only that session's changes (see `CLAUDE_CODE_SESSION_ID`)                                                                       |
 | `CLAUDE_CODE_SESSION_ID`                                       | Claude Code's session id, exported to its tools — the fallback when `FORGE_SESSION_ID` is unset                                                                                                                                          |
 | `CLAUDE_CODE_DISABLE_ADVISOR_TOOL`                             | Claude Code's kill switch for the advisor tool: `1` makes it ignore any `advisorModel`; `forge advisor` and `forge doctor` report it                                                                                                     |
+| `CLAUDE_CONFIG_DIR`                                            | Claude Code's config folder; `forge recap` and the spend estimate read session transcripts from its `projects/` (default `~/.claude`) |
 | `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE`                           | Claude Code's Code Mode switch: `1` turns it on (user settings or shell only), a `0` anywhere keeps it off; `forge codemode on\|off` writes it in `~/.claude/settings.json` |
 | `CLAUDE_CODE_ENABLE_TELEMETRY` / `CLAUDE_CODE_ENHANCED_TELEMETRY_BETA` | Claude Code's OpenTelemetry switches; `forge codemode` names them as a Code Mode blocker on versions before v2.1.329 |
 | `DISABLE_TELEMETRY` / `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` | Claude Code variables that turn its feature-flag fetching off; the advisor needs it, so `forge advisor`/`forge doctor` report the advisor as off while either is set                                                                   |

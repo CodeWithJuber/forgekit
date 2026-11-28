@@ -13,9 +13,14 @@
   - **The prompt hooks ignore `poll_event` deliveries**, which is how Claude Code before v2.1.328 passed background code output to `UserPromptSubmit`.
   - **The crew agents list `REPL`** in their tools, so they use Code Mode when it is on.
 - **`forge advisor test`** makes one live Messages API call with the configured main/advisor pair and the advisor tool (beta `advisor-tool-2026-03-01`). It reports `ok`, `refused` (exit 1) or `unverified`.
+- **`forge ship`** (Labs) gets a committed branch to a pull request with green checks on any host. It refuses the base branch, uncommitted changes, a secret in the commits (by the commit gate's own rule) and a verify that is not PASS. It pushes without force and opens or reuses the PR. `--watch` waits for the checks through `gh pr view --json statusCheckRollup` and saves each failing check's redacted log tail to `.forge/ship/pr-<n>.md`. It never commits and never merges.
+- **A steward skill for Claude Code's `/ship`.** `forge sync` writes `.claude/skills/steward/SKILL.md` (forge-owned between markers) asking `/ship`, `/steward` and PR Steward watches to run `forge verify` and `forge precommit` before each push, since watch pushes skip git hooks. A new `forge-ship` skill drives the same loop on other hosts.
+- **`forge recap`** (Labs) summarizes a month of Claude Code sessions on this repo from the local transcripts: sessions, active days and hours, prompts, tool calls, and model mix with an estimated cost, beside commits, verify verdicts, ledger claims and decisions. `--html` writes a static page.
 - **Direct LLM calls can carry the advisor tool.** `buildHttpRunner({ advisor })` and `callWithAdvisor()` in `src/llm.js` resume a `pause_turn`, and fall back to a plain call when the API refuses the pair.
 
 ### Changed
+
+- **The spend estimate reads Claude Code's transcripts from `CLAUDE_CONFIG_DIR`** when it is set, as Claude Code does, instead of always `~/.claude`.
 
 - **The fable tier is now Claude Fable 5.2** (`claude-fable-5-2`, $8/$40 per million tokens, from Anthropic's pricing page on 2026-11-28).
 - **The advisor pairing table matches Claude Code's of 2026-11-28.** It adds Fable 5.2 and Mythos 5.2, and Haiku 5.5, which ranks with Sonnet 5 and can advise by its full id. The `haiku` and `mythos` aliases are refused as an advisor, since Claude Code accepts only `sonnet`, `opus` and `fable`.
