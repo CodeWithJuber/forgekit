@@ -161,6 +161,17 @@ forge harness memory graph CLAIM_ID 2
 
 An operator can correct or contradict an item and inspect its history. For explicit sharing use `forge harness memory share CLAIM_ID team --team platform` or `forge harness memory share CLAIM_ID personal --personal`. These are scopes of the local memory database. Team replication, corporate identities and multi-user ACLs need a separate deployment. Existing Jira, Confluence, GitLab and document mirrors have their own identity scopes and refresh behavior. [Source configuration](AGENT-EVIDENCE.md)
 
+### Long runs: a flat window that still remembers
+
+A long run does not carry its transcript. It writes each step down and carries a short record:
+1. **State to disk.** Every tool result is written once to the run's `steps/<n>.json`, with its inputs, output and digests. The window keeps it verbatim only until the next fold. The model can page any step back with the built-in `read_step` tool. An audit does not require that tool to have run.
+2. **A flat window.** Each fold leaves **run notes**, one line per step: the tool, its target, and the result's first informative line (`step 12: read_file src/http.js: export const retries = 3;`). The notes take at most 15% of `contextTokens`, newest first. Older history that does not fit its slice shrinks to a line instead of vanishing. Every model turn logs a `context.window` event with the tokens it sent, so a flat window is checkable per run.
+3. **Checkpoint and reset.** Every `compactEvery` turns (default 5, and at most 3 for high-risk work), the checkpoint folds all but the two newest history entries into notes and drops their full text from the record.
+4. **Cheap recap.** The same checkpoint call returns a `summary` of what the run has established so far, citing step numbers. The coding model only reads that summary, which leads the notes slice; it never reads the transcript. To have a small model write it, give the checkpoint step its own route in `harness/routing.yaml` with `"steps": ["checkpoint"]`. A checkpoint that omits the summary keeps the previous one.
+5. **Step log and resume.** `forge harness steps RUN_ID` lists the step log, and `forge harness steps RUN_ID 12` shows one step in full. A resumed run continues from its last durable checkpoint and never repeats a completed effect. A crash with an effect in flight is reported for reconciliation rather than replayed. `forge harness prune` removes step payloads together with the record's.
+
+On a scripted 40-step run, the window stayed at 1,278–1,748 tokens, and all 40 facts read were still visible at the last step. Before these changes, 2 of 40 were visible, and the record held every payload.
+
 ## Skills and extensions
 
 For an extension under `extensions/retry/`, place this `plugin.json` beside `references/guide.md`. Its tool reads only the reviewed bytes of that reference.
@@ -184,6 +195,23 @@ forge harness extensions remove retry
 ```
 
 Review the digest and inspection report before pinning. Changing any included file changes the digest. A skill uses `skill.json`, `SKILL.md` and a `triggers` list such as `["retry","backoff"]`. Instructions enter context when the task matches. Omit `hosts` for a portable skill, or select a host-specific skill on the CLI with `forge harness run "<task>" --host kimi`. Bundles can declare event subscriptions and bounded hooks such as `{"point":"agent.tool.before","action":"veto_contains","value":"restricted-staging"}`. A critical hook requires `policy.trustedHooks` to list that point under the extension name. The bus times handlers, records errors, removes registrations and quarantines a release on its third handler failure. The inventory reports review and inactivity dates. Human review, a private approval and a project lock pin authorize this release. Existing [integration selection](V2-IMPLEMENTATION.md) handles separate npm, MCP and local-executable integrations. Executable plugin lifecycle code and remote reputation feeds are outside this declarative loader.
+
+### Skills a run proposes
+
+A recurring sub-task can become callable code, so the next run starts with a toolbox. Every step of that path needs a person:
+- **Propose.** Only a **verified** run may propose. Its final JSON answer adds `skillProposals: [{name, description, triggers, inputSchema, code}]`. `code` is an ES module whose default export takes the arguments and returns JSON. The parameters are a closed set of up to 8 strings, integers, numbers or booleans. A proposal lands as a candidate (`skill.json`, `SKILL.md`, `skill.mjs`) in private state, never as a tool.
+- **Review and approve.** `forge harness skills show <name>` prints the manifest, the exact code and its SHA-256. Approve only those bytes with `forge harness skills approve <name> --digest <sha256>`. An approved skill whose files change later is withdrawn until it is reviewed again.
+- **Allow.** An approved skill is offered as `skill_<name>` with risk `execute`, so the profile tool table still decides. Leave it out and the policy hides it. Name it `"sandbox"` to run calls without a per-call approval, or `"approval"` to require one.
+- **Run confined.** Each call runs in a separate Node.js process under the permission model. The process can read only its own folder; it cannot write, start processes or workers, or read the environment, which is empty. It gets 5 s, 128 MB of heap and 64 KB of output. Without a permission model, the call is refused.
+- **What is not confined:** Node 20 and 22 do not confine network access, so the code review is the control for that.
+
+```sh
+forge harness skills list
+forge harness skills show add-numbers
+forge harness skills approve add-numbers --digest REVIEWED_SHA256
+forge harness skills reject add-numbers      # drop a candidate
+forge harness skills remove add-numbers      # drop an approved skill
+```
 
 ## Jobs and multi-agent decisions
 

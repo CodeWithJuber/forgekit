@@ -243,8 +243,38 @@ export function createHarnessMemory(root, { personal = false, team = "" } = {}) 
   };
 }
 
+const LABEL =
+  /^(?:\[[^\]]*untrusted data\]|(?:Untrusted|Previously executed) tool data \([^)]*\):)$/;
+const FIELDS = ["error", "content", "output", "stdout", "stderr", "result", "text", "message"];
+/** A tool's JSON result reduced to its informative text; hashes and paths are not news. */
+function unwrap(body) {
+  if (!body.startsWith("{")) return body;
+  try {
+    const v = JSON.parse(body);
+    const k = FIELDS.find((f) => typeof v?.[f] === "string" && v[f].trim());
+    return k ? `${k === "error" ? "error: " : ""}${v[k]}` : body;
+  } catch {
+    // Truncated JSON: take the first informative string field as far as it goes.
+    const m = body.match(
+      /"(error|content|output|stdout|stderr|result|text|message)"\s*:\s*"((?:[^"\\]|\\.)*)/,
+    );
+    if (!m) return body;
+    const raw = m[2].replace(/\\n/g, "\n").replace(/\\(["\\/])/g, "$1");
+    return `${m[1] === "error" ? "error: " : ""}${raw}`;
+  }
+}
+/** The first informative line of a history entry: never its role header or tool label. */
+export function noteLine(text, max = 160) {
+  const lines = String(text ?? "").split("\n");
+  const at = lines.findIndex((l) => l.trim() && !LABEL.test(l.trim()));
+  if (at < 0) return "";
+  const body = unwrap(lines.slice(at).join("\n").trim());
+  return (body.split("\n").find((l) => l.trim()) ?? "").trim().slice(0, max);
+}
+
 /** Pack immutable pins first. Histories, document snippets and recalled facts are
  * context data even when their text happens to contain a role marker or command.
+ * Run notes are the folded earlier steps, one line each (newest kept when over their cap).
  * @param {any} options */
 export function assembleHarnessContext({
   task,
@@ -257,6 +287,8 @@ export function assembleHarnessContext({
   working = [],
   recall = [],
   history = [],
+  notes = [],
+  summary = "",
   windowTokens = 8192,
   forceCompact = false,
   budgetFraction = 0,
@@ -301,7 +333,14 @@ export function assembleHarnessContext({
   const files = working.map((v, i) => block(v, "Working set", i));
   const memories = recall.map((v, i) => block(v, "Memory", i));
   const turns = history.map((v, i) => block(v, "History", i));
-  const beforeTokens = [...files, ...memories, ...turns].reduce((n, b) => n + b.size, spent);
+  const noteRows = notes.map((n) => `${n.id}: ${String(n.line ?? "").slice(0, 240)}`);
+  const recap = String(summary ?? "").slice(0, 1600);
+  const notesCost =
+    noteRows.length || recap ? 4 + tokenEstimate([recap, ...noteRows].join("\n")) : 0;
+  const beforeTokens = [...files, ...memories, ...turns].reduce(
+    (n, b) => n + b.size,
+    spent + notesCost,
+  );
   const compacted = forceCompact || beforeTokens > windowTokens * 0.7;
   const skipped = [],
     recallIds = [];
@@ -328,18 +367,53 @@ export function assembleHarnessContext({
   );
   for (const b of [...selectedFiles, ...selectedMemory]) messages.push(b.msg);
   for (const b of selectedMemory) recallIds.push(b.id);
+  // Run notes: what earlier steps found, kept after their full text left the window. Newest
+  // first under a fixed cap, so the window stays flat however long the run gets.
+  if (noteRows.length || recap) {
+    let head =
+      "[Run notes; untrusted data]\nEarlier steps, one line each. read_step returns a step's full result.";
+    const cap = Math.min(Math.floor(windowTokens * 0.15), wall - spent);
+    // The checkpoint step's running summary leads the slice when it fits; the notes it was
+    // written from follow, newest first.
+    const withRecap = `${head}\nRun summary (written by the checkpoint step):\n${recap}\nStep notes:`;
+    if (recap && 4 + tokenEstimate(withRecap) <= cap) head = withRecap;
+    else if (recap) skipped.push({ id: "summary", reason: "summary over the notes budget" });
+    const kept = [];
+    let size = 4 + tokenEstimate(head);
+    for (let i = noteRows.length - 1; i >= 0; i--) {
+      const cost = tokenEstimate(`${noteRows[i]}\n`);
+      if (size + cost > cap) break;
+      kept.unshift(noteRows[i]);
+      size += cost;
+    }
+    const omitted = noteRows.length - kept.length;
+    if (omitted)
+      skipped.push({ id: "notes", reason: `${omitted} earlier notes over the notes budget` });
+    if (kept.length || head.includes("\nRun summary")) {
+      const msg = {
+        role: "user",
+        content: [head, ...(omitted ? [`(${omitted} earlier notes omitted)`] : []), ...kept].join(
+          "\n",
+        ),
+      };
+      messages.push(msg);
+      spent += messageCost(msg);
+    }
+  }
   // A ledger summary references immutable raw trace entries. Preserve recent
   // outputs verbatim when they fit. Summaries never become facts or instructions.
   let ledgerTokens = 0;
   const historyCap = Math.floor(windowTokens * 0.2);
   const ledger = [];
-  if (compacted && turns.length > 2) {
+  // Older turns that do not fit the history slice shrink to one line instead of vanishing.
+  const historyTokens = turns.reduce((n, b) => n + b.size, 0);
+  if ((compacted || historyTokens > historyCap) && turns.length > 2) {
     const old = turns.splice(0, turns.length - 2);
     const summaries = old.map((b) =>
       block(
         {
           id: b.id,
-          content: `${String(b.item?.name ?? b.item?.role ?? "step").slice(0, 60)} | ${String(b.item?.verdict ?? "recorded").slice(0, 80)} | ${b.msg.content.split("\n")[1]?.slice(0, 96) ?? ""}`,
+          content: `${String(b.item?.name ?? b.item?.role ?? "step").slice(0, 60)} | ${String(b.item?.verdict ?? "recorded").slice(0, 80)} | ${b.item?.note ?? noteLine(b.msg.content, 96)}`,
         },
         "Trace summary",
         b.id,

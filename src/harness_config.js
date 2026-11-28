@@ -331,5 +331,14 @@ export function harnessBudget(config, priority, override = {}) {
       throw new Error(`Invalid budget cap ${key}`);
     result[key] = Math.min(n, cap);
   }
+  // Optional: how many turns between checkpoint-and-reset folds (the loop defaults to 5).
+  /** @type {any} */
+  const given = override;
+  const every = Object.hasOwn(given, "compactEvery") ? given.compactEvery : limits.compactEvery;
+  if (every !== undefined) {
+    if (!Number.isSafeInteger(every) || every < 1 || every > 50)
+      throw new Error("Invalid budget cap compactEvery");
+    result.compactEvery = every;
+  }
   return result;
 }

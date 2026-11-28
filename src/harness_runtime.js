@@ -7,6 +7,7 @@ import { createHarnessHooks } from "./harness_hooks.js";
 import { runHarness } from "./harness_loop.js";
 import { createHarnessMemory } from "./harness_memory.js";
 import { createHarnessModel } from "./harness_router.js";
+import { approvedSkillTools, proposeHarnessSkills } from "./harness_skills.js";
 import { createHarnessTools } from "./harness_tools.js";
 import { readHarnessRun } from "./harness_trace.js";
 import { createHarnessVerifier } from "./harness_verify.js";
@@ -40,6 +41,8 @@ export async function runProjectHarness(root, raw, options = {}) {
     policy: config.policy,
   });
   const builtin = createHarnessTools();
+  // Approved, digest-matching skills join the toolbox; the profile tool table still decides.
+  const skillTools = approvedSkillTools(root);
   const budget = harnessBudget(
     config,
     request.priority,
@@ -73,7 +76,8 @@ export async function runProjectHarness(root, raw, options = {}) {
       hooks,
       policyDigest: config.digest,
       releaseExtensions,
-      tools: () => (worker ? [] : [...builtin, ...extensions.tools]),
+      tools: () => (worker ? [] : [...builtin, ...extensions.tools, ...skillTools]),
+      skills: { propose: (input) => proposeHarnessSkills(root, input) },
       working: () => [
         ...extensions.skills.map((s) => ({ id: s.name, text: s.instructions, score: 1 })),
         ...(input.triggerEvidence

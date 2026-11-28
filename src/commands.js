@@ -304,13 +304,15 @@ export const COMMANDS = {
     summary:
       "run host-neutral supervised tasks with policy, budgets, verification and replayable evidence",
     usage:
-      "forge harness init|connect|trust|supervise on|off|routes|run|resume|show|replay|stats|audit|drift|approvals|memory|extensions|jobs|council",
+      "forge harness init|connect|trust|supervise on|off|routes|run|resume|show|steps|replay|stats|audit|drift|approvals|memory|extensions|skills|jobs|council",
     examples: [
       "forge harness init --hosts claude,codex,kimi,generic --supervised",
       "forge harness supervise off",
       'forge harness run "Fix the retry bug" --accept "Retry tests pass"',
       "forge harness jobs tick",
       "forge harness council generation status default",
+      "forge harness steps RUN_ID 12",
+      "forge harness skills list",
     ],
   },
   develop: {

@@ -16,6 +16,7 @@ import {
   readFileSync,
   realpathSync,
   renameSync,
+  rmSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -26,6 +27,9 @@ import { installedHarnessPython } from "./harness_python.js";
 import { canonicalize } from "./ledger.js";
 import { redactSecrets } from "./secrets.js";
 import { privateWorkspaceFile } from "./workspace_preference.js";
+
+/** Tools the loop adds itself; an audit does not require them to have run. */
+export const HARNESS_INTERNAL_TOOLS = new Set(["read_step"]);
 
 export function harnessDigest(value) {
   return createHash("sha256")
@@ -51,6 +55,76 @@ function readState(dir, maxBytes = 64 * 1024 * 1024) {
     throw new Error("Mismatched harness run ID");
   replay(record);
   return record;
+}
+
+// State to disk: each tool result is written once to steps/<n>.json beside the record, with
+// its inputs, so the window can carry a short id and one line. The files are the run's step
+// log: a resumed run reads, never rewrites, them.
+const STEP_BYTES = 256 * 1024;
+const stepNumber = (n) => {
+  if (!Number.isSafeInteger(n) || n < 1 || n > 100000) throw new Error("Invalid step number");
+  return n;
+};
+const stepFile = (dir, n) => join(dir, "steps", `${String(stepNumber(n)).padStart(5, "0")}.json`);
+
+function writeStep(dir, n, payload) {
+  const file = stepFile(dir, n);
+  if (existsSync(file)) return false;
+  const body = JSON.stringify({ ...payload, n });
+  if (Buffer.byteLength(body) > STEP_BYTES) throw new Error("Step record is too large");
+  mkdirSync(join(dir, "steps"), { recursive: true, mode: 0o700 });
+  const temp = join(dir, "steps", `${randomUUID()}.tmp`);
+  const fd = openSync(temp, "wx", 0o600);
+  try {
+    writeFileSync(fd, body);
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+  try {
+    linkSync(temp, file); // fails if another writer got there first: write-once
+  } catch (e) {
+    if (e.code !== "EEXIST") throw e;
+    return false;
+  } finally {
+    unlinkSync(temp);
+  }
+  return true;
+}
+
+function readStep(dir, n) {
+  const file = stepFile(dir, n);
+  if (!existsSync(file)) return null;
+  const st = lstatSync(file);
+  if (!st.isFile() || st.nlink !== 1 || st.size > STEP_BYTES) throw new Error("Unsafe step record");
+  const step = JSON.parse(readFileSync(file, "utf8"));
+  if (step?.n !== n) throw new Error("Mismatched step record");
+  return step;
+}
+
+/** One stored step of a run (its inputs, output and digests), or null. */
+export function readHarnessStep(root, id, n) {
+  return readStep(runDir(root, id), stepNumber(n));
+}
+
+/** The run's step log: one line per stored step, in order. */
+export function listHarnessSteps(root, id) {
+  const dir = join(runDir(root, id), "steps");
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir)
+    .filter((f) => /^\d{5}\.json$/.test(f))
+    .sort()
+    .map((f) => readStep(join(dir, ".."), Number(f.slice(0, 5))))
+    .filter(Boolean)
+    .map(({ n, tool, failed, argsDigest, resultDigest, at, note }) => ({
+      n,
+      tool,
+      failed,
+      argsDigest,
+      resultDigest,
+      at,
+      note,
+    }));
 }
 
 function publicRecord(record, dir) {
@@ -108,7 +182,8 @@ export function auditHarnessRun(root, id, tools = undefined) {
       missing: [],
       reason: "No tool registry snapshot",
     };
-  const audited = tools ?? [...new Set(registry)];
+  // Harness-internal tools (read_step reads the run's own step files) are offered, not owed.
+  const audited = tools ?? [...new Set(registry)].filter((n) => !HARNESS_INTERNAL_TOOLS.has(n));
   const gaps = audited
     .map((t) => (typeof t === "string" ? t : t.name))
     .filter((name) => !executed.has(name));
@@ -238,6 +313,8 @@ export function openHarnessRun(root, id = randomUUID()) {
       state,
       save,
       view: (s) => publicRecord(s, dir),
+      writeStep: (n, payload) => writeStep(dir, stepNumber(n), payload),
+      readStep: (n) => readStep(dir, stepNumber(n)),
       release: lease.release,
       recovered: lease.recovered,
     };
@@ -487,7 +564,11 @@ export function pruneHarnessRuns(root, { now = Date.now() } = {}) {
       s.lastReceipt = null;
       s.inFlight = null;
       s.changes = {};
+      s.notes = [];
+      s.summary = "";
       record.save(s);
+      // Step payloads age out with the record's; the event trace keeps their digests.
+      rmSync(join(runDir(root, row.id), "steps"), { recursive: true, force: true });
       pruned++;
     } finally {
       record.release();
