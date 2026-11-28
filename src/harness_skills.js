@@ -342,11 +342,16 @@ export function runSkillSandbox(given, args, limits = {}) {
     });
     child.on("error", (e) => finish(reject, e));
     child.on("close", (code) => {
-      if (code !== 0)
-        return finish(
-          reject,
-          new Error(`Skill failed (exit ${code}): ${err.trim().split("\n").at(-1) ?? ""}`),
-        );
+      if (code !== 0) {
+        // Name the cause, not Node's trailing version banner (e.g. ERR_ACCESS_DENIED).
+        const lines = err
+          .trim()
+          .split("\n")
+          .map((l) => l.trim());
+        const cause =
+          lines.find((l) => /\b(?:ERR_[A-Z_]+|[A-Za-z]*Error)\b/.test(l)) ?? lines.at(-1) ?? "";
+        return finish(reject, new Error(`Skill failed (exit ${code}): ${cause.slice(0, 300)}`));
+      }
       try {
         finish(resolve, JSON.parse(out.toString() || "null"));
       } catch {

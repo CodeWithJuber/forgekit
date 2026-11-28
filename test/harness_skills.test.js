@@ -159,6 +159,17 @@ export default async function () {
   });
 });
 
+test("a refused API names its cause, not Node's version banner", async (t) => {
+  const dir = sandboxDir(
+    t,
+    `import { readFileSync } from "node:fs";\nreadFileSync(${JSON.stringify(import.meta.filename)});\nexport default async () => 1;\n`,
+  );
+  await assert.rejects(
+    runSkillSandbox(dir, {}),
+    /Skill failed \(exit \d+\): .*(restricted|ERR_ACCESS_DENIED)/,
+  );
+});
+
 test("the sandbox enforces its time, output and memory limits", async (t) => {
   const spin = sandboxDir(t, "export default async function () { for (;;) {} }\n");
   await assert.rejects(runSkillSandbox(spin, {}, { timeoutMs: 800 }), /time limit/);
