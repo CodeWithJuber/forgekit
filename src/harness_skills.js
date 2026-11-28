@@ -9,7 +9,8 @@
 //                 whether it needs approval per call or runs as "sandbox" (harness_policy.js).
 //   4. run      — always in a separate Node.js process under the permission model: reads only
 //                 its own folder, no writes, no child processes or workers, an empty
-//                 environment, a heap cap, a wall-clock limit and an output cap. Without a
+//                 environment (cleared before the skill loads, since Windows always injects
+//                 system variables), a heap cap, a wall-clock limit and an output cap. Without a
 //                 permission model the skill refuses to run (fail closed).
 // Network is NOT confined by Node's permission model on Node 20/22; the human review of the
 // code is the control for that, and docs/HARNESS.md says so.
@@ -268,7 +269,11 @@ function permissionFlag() {
   return null;
 }
 
+// The runner clears the environment before the skill's module loads: on Windows, libuv injects
+// required system variables (PATH, TEMP, USERNAME, USERPROFILE, …) into every child even when it
+// is given an empty env. SystemRoot stays, since Windows system calls rely on it.
 const RUNNER =
+  "for(const k of Object.keys(process.env))if(k.toLowerCase()!=='systemroot')delete process.env[k];" +
   "const c=[];for await(const b of process.stdin)c.push(b);" +
   "const a=JSON.parse(Buffer.concat(c).toString()||'{}');" +
   "const m=await import(process.argv[1]);" +
