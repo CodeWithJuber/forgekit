@@ -232,3 +232,25 @@ test("defaultBranch asks the remote when origin/HEAD is not a symbolic ref", asy
   ]);
   assert.equal(defaultBranch("/r", offline.run), "main");
 });
+
+test("an added line starting with '++ ' is scanned, not taken for a file header", () => {
+  const key = fakeAnthropic("AAAAbbbbCCCCddddEEEEffff");
+  const diff = [
+    "diff --git a/notes.txt b/notes.txt",
+    "--- a/notes.txt",
+    "+++ b/notes.txt",
+    "@@ -1,2 +1,3 @@",
+    " keep",
+    "--- removed line that starts with two dashes",
+    `+++ ${key}`,
+    "diff --git a/b.js b/b.js",
+    "--- a/b.js",
+    "+++ b/b.js",
+    "@@ -0,0 +7 @@",
+    `+const k = "${key}";`,
+  ].join("\n");
+  assert.deepEqual(secretsInDiff(diff), [
+    { file: "notes.txt", line: 2 },
+    { file: "b.js", line: 7 },
+  ]);
+});

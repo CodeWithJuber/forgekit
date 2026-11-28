@@ -4,7 +4,7 @@
 // serves the plugin's SKILL.md files. Kept apart from cortex_mcp.js so the server stays a
 // dispatcher. Everything here is in-memory: one stdio process serves exactly one client.
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { extname, join, relative, sep } from "node:path";
 import { BRAND } from "./brand.js";
 
@@ -266,8 +266,17 @@ export function frontmatter(text) {
 
 function skillNames(dir = SKILLS_DIR) {
   if (!existsSync(dir)) return [];
+  // A skill is a real folder holding a regular SKILL.md: a symlinked SKILL.md could point
+  // anywhere, so it is not served (lstat does not follow it).
+  const isSkillFile = (p) => {
+    try {
+      return lstatSync(p).isFile();
+    } catch {
+      return false;
+    }
+  };
   return readdirSync(dir, { withFileTypes: true })
-    .filter((d) => d.isDirectory() && existsSync(join(dir, d.name, "SKILL.md")))
+    .filter((d) => d.isDirectory() && isSkillFile(join(dir, d.name, "SKILL.md")))
     .map((d) => d.name)
     .sort();
 }

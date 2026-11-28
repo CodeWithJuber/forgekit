@@ -68,7 +68,10 @@ export default {
     const path = join(ctx.targetRoot, STEWARD_TARGET);
     const existing = ctx.shared.readIfExists(path);
     const block = stewardBlock(ctx.targetRoot);
-    if (existing !== null && !(existing.includes(BEGIN) && existing.includes(END)))
+    // Ours only with one begin marker followed by an end marker; anything else is the team's.
+    const begin = existing === null ? -1 : existing.indexOf(BEGIN);
+    const end = existing === null ? -1 : existing.indexOf(END, begin + BEGIN.length);
+    if (existing !== null && (begin < 0 || end < 0))
       return {
         tool: this.tool,
         target: STEWARD_TARGET,
@@ -78,9 +81,7 @@ export default {
     const next =
       existing === null
         ? fresh(block)
-        : existing.slice(0, existing.indexOf(BEGIN)) +
-          block +
-          existing.slice(existing.indexOf(END) + END.length);
+        : existing.slice(0, begin) + block + existing.slice(end + END.length);
     const action = ctx.shared.writeIfChanged(path, next);
     return {
       tool: this.tool,

@@ -213,3 +213,12 @@ test("forge dash serves the manifest, icons and live data views; its CSP allows 
     server.close();
   }
 });
+
+test("a view name that is an inherited object property is not a view", () => {
+  const root = tmp();
+  assert.throws(() => certifyView(root, "constructor", { by: "x" }), /no view named/);
+  assert.equal(removeView(root, "constructor"), false);
+  assert.equal(Object.hasOwn(Object, "certified"), false, "the global Object is untouched");
+  addView(root, "constructor", { dataset: "ledger", group: "kind" });
+  assert.equal(certifyView(root, "constructor", { by: "x" }).certified.by, "x");
+});

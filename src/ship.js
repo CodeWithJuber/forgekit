@@ -52,14 +52,23 @@ export function secretsInDiff(diffText) {
   const hits = [];
   let file = "";
   let line = 0;
+  // File headers ("--- a/x", "+++ b/x") come only between a file's "diff --git" line and its
+  // first hunk. Inside a hunk an added line whose text starts with "++ " also reads "+++ …",
+  // and must still be scanned rather than taken for a header.
+  let inHeader = true;
   for (const raw of String(diffText).split("\n")) {
-    if (raw.startsWith("+++ ")) {
-      file = raw.replace(/^\+\+\+ (b\/)?/, "");
+    if (raw.startsWith("diff --git ")) {
+      inHeader = true;
       continue;
     }
     const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)/.exec(raw);
     if (hunk) {
+      inHeader = false;
       line = Number(hunk[1]);
+      continue;
+    }
+    if (inHeader) {
+      if (raw.startsWith("+++ ")) file = raw.replace(/^\+\+\+ (b\/)?/, "");
       continue;
     }
     if (raw.startsWith("+")) {

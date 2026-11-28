@@ -20,9 +20,12 @@
 - **`forge data`** (Labs) keeps named views over those datasets (count, sum or average per group over a recent window) in `.forge/data-views.json`. `certify` records who approved a view and a hash of its spec, and any change drops the badge. `forge dash` has a new **Data views** page that computes them live.
 - **`forge board`** (Labs) turns the impact graph of a symbol or file, or the decision log, into JSON Canvas 1.0 or a Mermaid flowchart.
 - **`forge dash` is installable as a desktop app.** It serves a web app manifest and 192/512 px icons drawn in code, its CSP allows `manifest-src 'self'`, and the page shows **Install app** when the browser can install it. No service worker caches the token-bearing page.
+- **`forge meeting import`** (Labs) reads a WebVTT, SRT, Markdown or text transcript (such as a Claude Meetings export), finds decisions and action items, and records each as an unratified ledger claim citing its file, line and speaker. A new `meeting-ledger` skill does the same through the Claude Meetings connector.
 - **Direct LLM calls can carry the advisor tool.** `buildHttpRunner({ advisor })` and `callWithAdvisor()` in `src/llm.js` resume a `pause_turn`, and fall back to a plain call when the API refuses the pair.
 
 ### Changed
+
+- **Handshake-era MCP clients also see the additions.** `tools/list` now includes `forge_batch` and annotations on every tool for every client, and hosts other than Claude Code get the `prompts` capability. Tool behaviour for those clients is otherwise unchanged.
 
 - **The spend estimate reads Claude Code's transcripts from `CLAUDE_CONFIG_DIR`** when it is set, as Claude Code does, instead of always `~/.claude`.
 

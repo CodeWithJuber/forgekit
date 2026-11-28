@@ -318,3 +318,12 @@ test("forge_batch runs read-only tools together and refuses write tools", async 
   );
   assert.equal(tooMany.error.code, -32603);
 });
+
+test("a skill whose SKILL.md is a symlink is not served at all", () => {
+  const dir = mkdtempSync(join(tmpdir(), "forge-skills-link-"));
+  writeFileSync(join(dir, "outside.md"), "---\nname: evil\ndescription: x\n---\nsecret notes");
+  mkdirSync(join(dir, "evil"));
+  symlinkSync(join(dir, "outside.md"), join(dir, "evil", "SKILL.md"));
+  assert.deepEqual(listSkills(dir), []);
+  assert.equal(getSkill("skill://evil/SKILL.md", dir), null);
+});

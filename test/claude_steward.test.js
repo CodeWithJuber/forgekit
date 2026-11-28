@@ -59,3 +59,13 @@ test("repoChecks and the block cope with no package.json", () => {
   assert.deepEqual(repoChecks(root), []);
   assert.match(stewardBlock(root), /own test and lint commands/);
 });
+
+test("markers in the wrong order are not forge's block: the file is left alone", () => {
+  const root = mkdtempSync(join(tmpdir(), "forge-steward-"));
+  const path = join(root, STEWARD_TARGET);
+  mkdirSync(join(path, ".."), { recursive: true });
+  const text = "Ours.\n<!-- forge:end -->\nmiddle\n<!-- forge:begin -->\nend\n";
+  writeFileSync(path, text);
+  assert.equal(steward.emit(ctxFor(root)).action, "skipped");
+  assert.equal(readFileSync(path, "utf8"), text);
+});

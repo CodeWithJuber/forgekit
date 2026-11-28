@@ -245,7 +245,7 @@ HANDLERS.data = async (argv) => {
     }
     if (sub === "run") {
       const all = views.loadViews(root);
-      if (!all.views[name]) return fail("data", `no view named "${name}"`);
+      if (!Object.hasOwn(all.views, name)) return fail("data", `no view named "${name}"`);
       return show(await views.runView(root, name, all.views[name]));
     }
     if (sub === "certify") {
@@ -301,6 +301,42 @@ HANDLERS.board = async (argv) => {
   if (!flagValue(argv, "--out")) mkdirSync(join(root, ".forge"), { recursive: true });
   writeFileSync(out, text);
   console.log(`  wrote ${graph.nodes.length} node(s), ${graph.edges.length} edge(s) to ${out}`);
+};
+
+const MEETING_USAGE = `usage: ${BRAND.cli} meeting import <file.vtt|.srt|.md|.txt> [--title <text>] [--date YYYY-MM-DD] [--dry-run] [--json]`;
+
+HANDLERS.meeting = async (argv) => {
+  const { existsSync } = await import("node:fs");
+  const { importMeeting } = await import("../meeting.js");
+  const [sub, file] = positionals(argv, ["--title", "--date"]);
+  if (sub !== "import" || !file) return fail("meeting", "import needs a file", MEETING_USAGE);
+  if (!existsSync(file)) return fail("meeting", `no such file: ${file}`);
+  const date = flagValue(argv, "--date");
+  if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) return fail("meeting", "--date is YYYY-MM-DD");
+  const r = importMeeting(process.cwd(), file, {
+    title: flagValue(argv, "--title"),
+    date,
+    dryRun: argv.includes("--dry-run"),
+  });
+  if (argv.includes("--json")) return console.log(JSON.stringify(r, null, 2));
+  console.log(
+    `  ${r.meeting} (${r.date}): ${r.found} item(s) found${r.dryRun ? " — dry run, nothing written" : ""}`,
+  );
+  for (const i of r.recorded)
+    console.log(
+      `  ${i.kind === "decision" ? "decision" : "action  "}  ${i.id ? `${i.id.slice(0, 8)}  ` : ""}${i.text} ${paint(`(line ${i.line}${i.speaker ? `, ${i.speaker}` : ""})`, "dim")}`,
+    );
+  if (r.refused)
+    console.log(
+      `  ${paint("!", "warn")} ${r.refused} item(s) looked like a secret and were left out`,
+    );
+  if (!r.dryRun && r.recorded.length)
+    console.log(
+      paint(
+        `  recorded as unratified ledger claims — ratify the ones you confirm with \`${BRAND.cli} ledger ratify <id>\``,
+        "dim",
+      ),
+    );
 };
 
 export default HANDLERS;

@@ -39,7 +39,7 @@ Every command is real and wired. Grouped by what it does:
 | **Quality**             | `forge scan` · `forge vet` · `forge spec` · `forge harden` · `forge radar` · `forge hooks` · `forge uicheck` · `forge rank`                                                                                                                                                                                                                                                                                 |
 | **Config**              | `forge prompts` · `forge discover` · `forge brand` · `forge atlas` · `forge stack` · `forge integrations` · `forge cost` · `forge budget` · `forge models` · `forge taste`                                                                                                                                                                                                                                  |
 | **Sync**                | `forge cloud` · `forge relay`                                                                                                                                                                                                                                                                                                                                                                               |
-| **Labs (experimental)** | `forge codemode` · `forge ship` · `forge recap` · `forge sheet` · `forge data` · `forge board`                                                                                                                                                                                                                                                                                                              |
+| **Labs (experimental)** | `forge codemode` · `forge ship` · `forge recap` · `forge sheet` · `forge data` · `forge board` · `forge meeting`                                                                                                                                                                                                                                                                                            |
 <!-- forge:render:command-groups:end -->
 
 The fourteen commands that were once in **Labs** (`taste`, `uicheck`, `imagine`, `lean`,
@@ -2380,7 +2380,8 @@ repo unless you pass `--all-projects`.
   window. `forge data certify <name>` records who approved it and a hash of its spec; any later
   change to the view drops the badge, as with Claude Data's certified queries. Views live in
   `.forge/data-views.json`. The dashboard's **Data views** page computes them live, at most once
-  a minute. There is no SQL engine.
+  a minute. There is no SQL engine. A certification records a name, not a signature: anyone
+  who can edit the views file can change it, so treat the badge as a team convention.
 - **`forge board --impact <symbol|file>`** or **`--decisions`** writes a board:
   JSON Canvas 1.0 in `.forge/board-<kind>.canvas` (Obsidian and other canvas tools open it) or,
   with `--format mermaid`, a flowchart to paste into Claude to start a whiteboard. The impact
@@ -2394,6 +2395,23 @@ is running.
 
 What these do not do: no live multi-user whiteboard, no spreadsheet editor or formula engine,
 no hosted live dashboard, and no desktop runtime of forgekit's own.
+
+#### `forge meeting import` — what a meeting decided, into the ledger
+
+```console
+$ forge meeting import standup.vtt --dry-run                     # what it would record
+$ forge meeting import notes.md --title "Release sync" --date 2026-11-28
+```
+
+It reads a WebVTT, SRT, Markdown or text transcript (a Claude Meetings export or any notes
+file) and finds decisions (`Decision:`, "we decided/agreed to …") and action items (`Action:`,
+`TODO:`, an unchecked `- [ ]` box, "<Name> will …"). Each becomes an **unratified** `fact` claim
+in the ledger whose body records the meeting, date, type and owner, and whose provenance cites
+the file, line and speaker. Identical items are stored once. A line that looks like a secret is
+left out. Ratifying stays a person's job, with `forge ledger ratify <id>`. Meeting text is
+untrusted input: it is stored as quoted claims and never followed as instructions. The
+`meeting-ledger` skill does the same through the Claude Meetings connector when a session has
+it. forgekit does not join meetings or record audio.
 
 ### The rest
 

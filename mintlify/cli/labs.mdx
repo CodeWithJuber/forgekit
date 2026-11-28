@@ -76,3 +76,17 @@ forge board --decisions --format mermaid          # paste into Claude to start a
 `forge dash` shows saved views on its **Data views** page and is installable as a desktop app
 (Chrome and Edge): it serves a web app manifest and icons, and the page offers **Install app**
 when the browser can install it. The installed app works while `forge dash` runs.
+
+## `forge meeting`
+
+A meeting's decisions and action items, into the ledger as unratified claims.
+
+```bash
+forge meeting import standup.vtt --dry-run
+forge meeting import notes.md --title "Release sync" --date 2026-11-28
+```
+
+It reads WebVTT, SRT, Markdown or text (for example a Claude Meetings export). Each item cites
+its file, line and speaker; ratify the ones you confirm with `forge ledger ratify <id>`. The
+`meeting-ledger` skill does the same through the Claude Meetings connector. Meeting text is
+stored as data, never followed as instructions.

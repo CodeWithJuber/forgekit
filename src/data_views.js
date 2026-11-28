@@ -59,7 +59,7 @@ export function addView(root, name, { dataset, group, metric = "count", since = 
   if (!METRIC.test(metric)) throw new Error('--metric is "count", "sum:<field>" or "avg:<field>"');
   if (since && !SINCE.test(since)) throw new Error('--since is like "30d", "12w" or "6m"');
   const data = loadViews(root);
-  const prior = data.views[name];
+  const prior = Object.hasOwn(data.views, name) ? data.views[name] : undefined;
   const view = { dataset, group, metric, since };
   if (prior?.certified && specHash(prior) === specHash(view)) view.certified = prior.certified;
   data.views[name] = view;
@@ -74,7 +74,7 @@ export function addView(root, name, { dataset, group, metric = "count", since = 
 
 export function certifyView(root, name, { by, now = new Date() }) {
   const data = loadViews(root);
-  const view = data.views[name];
+  const view = Object.hasOwn(data.views, name) ? data.views[name] : undefined;
   if (!view) throw new Error(`no view named "${name}"`);
   view.certified = { by: String(by || "unknown"), at: now.toISOString(), sha256: specHash(view) };
   saveViews(root, data);
@@ -83,7 +83,7 @@ export function certifyView(root, name, { by, now = new Date() }) {
 
 export function removeView(root, name) {
   const data = loadViews(root);
-  if (!data.views[name]) return false;
+  if (!Object.hasOwn(data.views, name)) return false;
   delete data.views[name];
   saveViews(root, data);
   return true;

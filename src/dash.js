@@ -701,7 +701,10 @@ export function serve(root, { port = 4242, host = "127.0.0.1" } = {}) {
         viewsCache = { at: Date.now(), body: runAllViews(root) };
       viewsCache.body
         .then((body) => sendJson(res, 200, body))
-        .catch((err) => sendJson(res, 500, { error: String(err?.message ?? err) }));
+        .catch((err) => {
+          viewsCache.at = 0; // a failure is not cached: the next request tries again
+          sendJson(res, 500, { error: String(err?.message ?? err) });
+        });
       return;
     }
     if (url.pathname === "/api/harness")

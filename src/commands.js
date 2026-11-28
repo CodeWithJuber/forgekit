@@ -840,6 +840,22 @@ export const COMMANDS = {
     ],
     examples: ["forge board --impact src/llm.js", "forge board --decisions --format mermaid"],
   },
+  meeting: {
+    summary:
+      "bring a meeting's decisions and action items into the ledger: read a .vtt, .srt, .md or .txt transcript or notes file (e.g. a Claude Meetings export) and record each item as an unratified claim citing its file, line and speaker",
+    usage: "forge meeting import <file> [--title <text>] [--date YYYY-MM-DD] [--dry-run] [--json]",
+    strict: false,
+    flags: [
+      { flag: "--title <text>", desc: "the meeting's name (default: the file name)" },
+      { flag: "--date YYYY-MM-DD", desc: "the meeting's date (default: today)" },
+      { flag: "--dry-run", desc: "list what would be recorded; write nothing" },
+      { flag: "--json", desc: "machine-readable result" },
+    ],
+    examples: [
+      "forge meeting import standup.vtt --dry-run",
+      'forge meeting import notes.md --title "Release sync" --date 2026-11-28',
+    ],
+  },
   impact: {
     summary:
       "hazard-aware blast radius — SCC-aware propagation + data-driven threshold from PageRank centrality and ledger incident history",
@@ -1326,7 +1342,7 @@ export const GROUPS = {
   // Every Labs command met the production bar on 2026-11-27. A new experimental command
   // goes back into a "Labs (experimental)" group here until it meets the bar too.
   // These bring Anthropic's November 2026 Claude features into forgekit.
-  "Labs (experimental)": ["codemode", "ship", "recap", "sheet", "data", "board"],
+  "Labs (experimental)": ["codemode", "ship", "recap", "sheet", "data", "board", "meeting"],
 };
 
 /**
