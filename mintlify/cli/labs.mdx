@@ -59,3 +59,20 @@ Sessions, active days and hours, prompts, tool calls by tool, and tokens and est
 model come from Claude Code's transcripts (`$CLAUDE_CONFIG_DIR/projects`, else
 `~/.claude/projects`). Commits, verify verdicts, ledger claims and decisions come from the repo.
 Months are UTC; the cost is an estimate, not an invoice.
+
+## `forge sheet`, `forge data`, `forge board`
+
+Feeds for Claude Sheets, Claude Data and Claude Whiteboards, built from forgekit's datasets:
+`recap`, `sessions`, `spend`, `verify`, `ledger` and `decisions`.
+
+```bash
+forge sheet export spend --out spend.csv          # CSV or TSV; formula-looking cells neutralized
+forge data add cost-by-model --dataset spend --group model --metric sum:costUsd --since 30d
+forge data certify cost-by-model                  # any later change drops the badge
+forge board --impact src/llm.js                   # JSON Canvas in .forge/board-impact.canvas
+forge board --decisions --format mermaid          # paste into Claude to start a whiteboard
+```
+
+`forge dash` shows saved views on its **Data views** page and is installable as a desktop app
+(Chrome and Edge): it serves a web app manifest and icons, and the page offers **Install app**
+when the browser can install it. The installed app works while `forge dash` runs.

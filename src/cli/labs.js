@@ -170,4 +170,137 @@ HANDLERS.recap = async (argv) => {
   console.log(renderRecap(r));
 };
 
+const SHEET_USAGE = `usage: ${BRAND.cli} sheet export <recap|sessions|spend|verify|ledger|decisions> [--format csv|tsv] [--out <file>] [--all-projects]`;
+
+HANDLERS.sheet = async (argv) => {
+  const { datasetRows, DATASETS } = await import("../datasets.js");
+  const { toDelimited } = await import("../sheet.js");
+  const [sub, dataset] = positionals(argv, ["--format", "--out"]);
+  if (sub !== "export" || !dataset) return fail("sheet", "export needs a dataset", SHEET_USAGE);
+  if (!DATASETS.includes(dataset))
+    return fail("sheet", `unknown dataset "${dataset}" — one of ${DATASETS.join(", ")}`);
+  const format = flagValue(argv, "--format") ?? "csv";
+  if (format !== "csv" && format !== "tsv") return fail("sheet", "--format is csv or tsv");
+  const rows = await datasetRows(process.cwd(), dataset, {
+    allProjects: argv.includes("--all-projects"),
+  });
+  const text = toDelimited(rows, { format: /** @type {"csv"|"tsv"} */ (format) });
+  const out = flagValue(argv, "--out");
+  if (!out) return process.stdout.write(text);
+  const { writeFileSync } = await import("node:fs");
+  writeFileSync(out, text);
+  console.error(`  wrote ${rows.length} row(s) to ${out}`);
+};
+
+const DATA_USAGE = [
+  `usage: ${BRAND.cli} data [list] [--json]`,
+  `       ${BRAND.cli} data add <name> --dataset <d> --group <field> [--metric count|sum:<f>|avg:<f>] [--since 30d]`,
+  `       ${BRAND.cli} data run <name> [--json]   |   ${BRAND.cli} data certify <name>   |   ${BRAND.cli} data remove <name>`,
+].join("\n");
+
+HANDLERS.data = async (argv) => {
+  const views = await import("../data_views.js");
+  const root = process.cwd();
+  const json = argv.includes("--json");
+  const valued = ["--dataset", "--group", "--metric", "--since"];
+  const [sub = "list", name] = positionals(argv, valued);
+  const show = (v) => {
+    if (json) return console.log(JSON.stringify(v, null, 2));
+    if (v.error) return console.log(`  ${v.name}: ${paint(v.error, "err")}`);
+    const badge = v.certified ? paint(`certified by ${v.certifiedBy}`, "ok") : "not certified";
+    console.log(
+      `  ${v.name} — ${v.metric} of ${v.dataset} by ${v.group}${v.since ? ` (last ${v.since})` : ""} · ${badge}`,
+    );
+    for (const r of v.result.slice(0, 20))
+      console.log(`    ${String(r.key).padEnd(28)} ${r.value ?? "—"}`);
+    if (!v.result.length) console.log(paint("    (no rows)", "dim"));
+  };
+  try {
+    if (sub === "list") {
+      const all = await views.runAllViews(root);
+      if (json) return console.log(JSON.stringify(all, null, 2));
+      if (all.error) return fail("data", all.error);
+      if (!all.views.length)
+        return console.log(
+          `  no views yet — \`${BRAND.cli} data add <name> --dataset spend --group model --metric sum:costUsd\``,
+        );
+      for (const v of all.views) show(v);
+      return;
+    }
+    if (!name) return fail("data", `${sub} needs a view name`, DATA_USAGE);
+    if (sub === "add") {
+      const r = views.addView(root, name, {
+        dataset: flagValue(argv, "--dataset"),
+        group: flagValue(argv, "--group"),
+        metric: flagValue(argv, "--metric") ?? "count",
+        since: flagValue(argv, "--since") ?? "",
+      });
+      if (json) return console.log(JSON.stringify(r, null, 2));
+      console.log(`  saved view ${name} in ${views.viewsPath(root)}`);
+      if (r.droppedCertification)
+        console.log(
+          `  ${paint("!", "warn")} the spec changed, so its certification was dropped — certify it again`,
+        );
+      return;
+    }
+    if (sub === "run") {
+      const all = views.loadViews(root);
+      if (!all.views[name]) return fail("data", `no view named "${name}"`);
+      return show(await views.runView(root, name, all.views[name]));
+    }
+    if (sub === "certify") {
+      const { gitAuthor } = await import("../util.js");
+      const r = views.certifyView(root, name, { by: gitAuthor() });
+      if (json) return console.log(JSON.stringify(r, null, 2));
+      return console.log(
+        `  certified ${name} as ${r.certified.by} — any change to its spec drops this`,
+      );
+    }
+    if (sub === "remove") {
+      if (!views.removeView(root, name)) return fail("data", `no view named "${name}"`);
+      return console.log(`  removed ${name}`);
+    }
+    return fail("data", `unknown subcommand: ${sub}`, DATA_USAGE);
+  } catch (err) {
+    return fail("data", String(err?.message ?? err));
+  }
+};
+
+HANDLERS.board = async (argv) => {
+  const board = await import("../board.js");
+  const root = process.cwd();
+  const format = flagValue(argv, "--format") ?? "canvas";
+  if (format !== "canvas" && format !== "mermaid")
+    return fail("board", "--format is canvas or mermaid");
+  const target = flagValue(argv, "--impact");
+  let graph;
+  let kind;
+  if (target) {
+    const { impact, load } = await import("../atlas.js");
+    const atlas = load(root);
+    if (!atlas) return fail("board", `no atlas — run \`${BRAND.cli} atlas build\` first`);
+    const r = impact(atlas, target);
+    if (!r.found) return fail("board", `"${target}" is not in the atlas`);
+    graph = board.impactGraph(r);
+    kind = "impact";
+  } else if (argv.includes("--decisions")) {
+    const { listDecisions } = await import("../decide.js");
+    graph = board.decisionsGraph(listDecisions(root, { limit: 40 }));
+    kind = "decisions";
+  } else return fail("board", "pick --impact <symbol|file> or --decisions");
+  const text =
+    format === "mermaid"
+      ? board.toMermaid(graph)
+      : `${JSON.stringify(board.toCanvas(graph), null, 2)}\n`;
+  const { writeFileSync, mkdirSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const out =
+    flagValue(argv, "--out") ??
+    (format === "canvas" ? join(root, ".forge", `board-${kind}.canvas`) : undefined);
+  if (!out) return process.stdout.write(text);
+  if (!flagValue(argv, "--out")) mkdirSync(join(root, ".forge"), { recursive: true });
+  writeFileSync(out, text);
+  console.log(`  wrote ${graph.nodes.length} node(s), ${graph.edges.length} edge(s) to ${out}`);
+};
+
 export default HANDLERS;

@@ -39,7 +39,7 @@ Every command is real and wired. Grouped by what it does:
 | **Quality**             | `forge scan` · `forge vet` · `forge spec` · `forge harden` · `forge radar` · `forge hooks` · `forge uicheck` · `forge rank`                                                                                                                                                                                                                                                                                 |
 | **Config**              | `forge prompts` · `forge discover` · `forge brand` · `forge atlas` · `forge stack` · `forge integrations` · `forge cost` · `forge budget` · `forge models` · `forge taste`                                                                                                                                                                                                                                  |
 | **Sync**                | `forge cloud` · `forge relay`                                                                                                                                                                                                                                                                                                                                                                               |
-| **Labs (experimental)** | `forge codemode` · `forge ship` · `forge recap`                                                                                                                                                                                                                                                                                                                                                             |
+| **Labs (experimental)** | `forge codemode` · `forge ship` · `forge recap` · `forge sheet` · `forge data` · `forge board`                                                                                                                                                                                                                                                                                                              |
 <!-- forge:render:command-groups:end -->
 
 The fourteen commands that were once in **Labs** (`taste`, `uicheck`, `imagine`, `lean`,
@@ -2364,6 +2364,36 @@ month: commits, `forge verify` verdicts, ledger claims and decisions. Months are
 is an estimate from published prices, not an invoice, and a model with no known price is listed
 as unpriced, never guessed. The `--html` page has no scripts and makes no requests, so it can be
 published as a Claude artifact, which Claude Desktop can install as an app.
+
+#### `forge sheet`, `forge data`, `forge board` — feeds for Sheets, Data and Whiteboards
+
+These three share forgekit's datasets: `recap` (one row per month), `sessions`, `spend` (one
+row per day and model), `verify`, `ledger` and `decisions`. The transcript datasets cover this
+repo unless you pass `--all-projects`.
+
+- **`forge sheet export <dataset> [--format csv|tsv] [--out <file>]`** writes CSV (RFC 4180,
+  CRLF line ends) or TSV that Claude Sheets, Google Sheets and Excel open. A text cell starting
+  with `=`, `+`, `-` or `@` gets a leading `'`, so a spreadsheet never runs it as a formula;
+  numbers stay numbers. Formulas in plain English stay a Claude Sheets feature.
+- **`forge data`** keeps named views: `forge data add cost-by-model --dataset spend --group model
+  --metric sum:costUsd --since 30d` counts, sums or averages one field per group over a recent
+  window. `forge data certify <name>` records who approved it and a hash of its spec; any later
+  change to the view drops the badge, as with Claude Data's certified queries. Views live in
+  `.forge/data-views.json`. The dashboard's **Data views** page computes them live, at most once
+  a minute. There is no SQL engine.
+- **`forge board --impact <symbol|file>`** or **`--decisions`** writes a board:
+  JSON Canvas 1.0 in `.forge/board-<kind>.canvas` (Obsidian and other canvas tools open it) or,
+  with `--format mermaid`, a flowchart to paste into Claude to start a whiteboard. The impact
+  board puts one column per hop and draws each dependency along its path.
+
+The dashboard is also installable as a desktop app. `forge dash` serves a web app manifest and
+192 and 512 px icons, and the page shows an **Install app** button when the browser can install
+it (Chrome and Edge on macOS and Windows). There is no service worker, so nothing caches the
+page, which carries the session's write token. The installed app works only while `forge dash`
+is running.
+
+What these do not do: no live multi-user whiteboard, no spreadsheet editor or formula engine,
+no hosted live dashboard, and no desktop runtime of forgekit's own.
 
 ### The rest
 

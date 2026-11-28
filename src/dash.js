@@ -11,9 +11,12 @@ import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { appIconPng, dashManifest } from "./app_icon.js";
 import { impact, load as loadAtlas } from "./atlas.js";
+import { BRAND } from "./brand.js";
 import { estimateSpendFromLogs } from "./cost_report.js";
 import { dashHarness } from "./dash_harness.js";
+import { runAllViews } from "./data_views.js";
 import { authorTrust, claimText, retrieve, val, validOutcome } from "./ledger.js";
 import {
   getClaimByPrefix,
@@ -430,6 +433,8 @@ export function timelineData(root, { cap = TIMELINE_CAP } = {}) {
 
 const HTML_PATH = join(dirname(fileURLToPath(import.meta.url)), "dash.html");
 
+const VIEWS_TTL_MS = 60_000;
+
 const sendJson = (res, code, body) => {
   res.writeHead(code, {
     "content-type": "application/json; charset=utf-8",
@@ -453,6 +458,8 @@ export function pagePolicy(nonce) {
     "style-src 'unsafe-inline'",
     "img-src 'self' data:",
     "connect-src 'self'",
+    // The web app manifest, so a browser can install the dashboard as a desktop app.
+    "manifest-src 'self'",
     "base-uri 'none'",
     "form-action 'none'",
     "frame-ancestors 'none'",
@@ -605,6 +612,8 @@ export function serve(root, { port = 4242, host = "127.0.0.1" } = {}) {
     .replace(/^\[|\]$/g, "")
     .toLowerCase();
   let launcher;
+  /** @type {{at: number, body: Promise<any>}} */
+  let viewsCache = { at: 0, body: Promise.resolve({ views: [] }) };
   const server = createServer((req, res) => {
     const addr = server.address();
     const bound = {
@@ -666,6 +675,34 @@ export function serve(root, { port = 4242, host = "127.0.0.1" } = {}) {
         "referrer-policy": "no-referrer",
       });
       return res.end(html);
+    }
+    // Installable as a desktop app (Chrome/Edge "Install app"): a manifest and its icons. No
+    // service worker — nothing caches the page, which carries the session's write token.
+    if (url.pathname === "/manifest.webmanifest") {
+      res.writeHead(200, {
+        "content-type": "application/manifest+json; charset=utf-8",
+        "cache-control": "no-cache",
+        "x-content-type-options": "nosniff",
+      });
+      return res.end(JSON.stringify(dashManifest(BRAND.brand)));
+    }
+    const icon = /^\/icon-(192|512)\.png$/.exec(url.pathname);
+    if (icon) {
+      res.writeHead(200, {
+        "content-type": "image/png",
+        "cache-control": "max-age=86400",
+        "x-content-type-options": "nosniff",
+      });
+      return res.end(appIconPng(Number(icon[1])));
+    }
+    if (url.pathname === "/api/data-views") {
+      // Views read whole transcript folders; recompute at most once a minute.
+      if (Date.now() - viewsCache.at > VIEWS_TTL_MS)
+        viewsCache = { at: Date.now(), body: runAllViews(root) };
+      viewsCache.body
+        .then((body) => sendJson(res, 200, body))
+        .catch((err) => sendJson(res, 500, { error: String(err?.message ?? err) }));
+      return;
     }
     if (url.pathname === "/api/harness")
       return sendJson(res, 200, dashHarness(root, LOOPBACK_HOSTS.has(boundHost)));

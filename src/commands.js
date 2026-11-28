@@ -782,6 +782,64 @@ export const COMMANDS = {
       "forge recap --all-projects --json",
     ],
   },
+  sheet: {
+    summary:
+      "export a forgekit dataset (recap, sessions, spend, verify, ledger, decisions) as CSV or TSV for Claude Sheets, Google Sheets or Excel, with formula-looking text cells neutralized",
+    usage:
+      "forge sheet export <recap|sessions|spend|verify|ledger|decisions> [--format csv|tsv] [--out <file>] [--all-projects]",
+    strict: false,
+    flags: [
+      { flag: "--format csv|tsv", desc: "CSV (RFC 4180, the default) or tab-separated" },
+      { flag: "--out <file>", desc: "write to a file instead of standard output" },
+      {
+        flag: "--all-projects",
+        desc: "transcript datasets cover every project, not only this repo",
+      },
+    ],
+    examples: [
+      "forge sheet export spend --out spend.csv",
+      "forge sheet export verify --format tsv",
+    ],
+  },
+  data: {
+    summary:
+      "saved, named views over forgekit's datasets (count, sum or average per group over a recent window), computed live in the CLI and in forge dash; certify a view to mark it approved, and any later change to it drops the badge",
+    usage:
+      "forge data [list] [--json]   |   forge data add <name> --dataset <d> --group <field> [--metric count|sum:<f>|avg:<f>] [--since 30d]   |   forge data run|certify|remove <name>",
+    strict: false,
+    flags: [
+      { flag: "--dataset <d>", desc: "recap, sessions, spend, verify, ledger or decisions" },
+      { flag: "--group <field>", desc: "the field to group rows by" },
+      { flag: "--metric <m>", desc: "count (default), sum:<field> or avg:<field>" },
+      { flag: "--since <n>d|w|m", desc: "keep only rows from the last n days, weeks or months" },
+      { flag: "--json", desc: "machine-readable views and results" },
+    ],
+    examples: [
+      "forge data add cost-by-model --dataset spend --group model --metric sum:costUsd --since 30d",
+      "forge data certify cost-by-model",
+      "forge data",
+    ],
+  },
+  board: {
+    summary:
+      "turn the impact graph of a symbol or file, or the decision log, into a board: JSON Canvas 1.0 (.forge/board-*.canvas, opens in Obsidian and other canvas tools) or a Mermaid flowchart to paste into Claude",
+    usage:
+      "forge board --impact <symbol|file> | --decisions [--format canvas|mermaid] [--out <file>]",
+    strict: false,
+    flags: [
+      {
+        flag: "--impact <symbol|file>",
+        desc: "the blast radius from the atlas (run forge atlas build first)",
+      },
+      { flag: "--decisions", desc: "the decision log, oldest first" },
+      {
+        flag: "--format canvas|mermaid",
+        desc: "JSON Canvas (default, written to .forge/) or Mermaid (printed)",
+      },
+      { flag: "--out <file>", desc: "write to this file instead" },
+    ],
+    examples: ["forge board --impact src/llm.js", "forge board --decisions --format mermaid"],
+  },
   impact: {
     summary:
       "hazard-aware blast radius — SCC-aware propagation + data-driven threshold from PageRank centrality and ledger incident history",
@@ -1268,7 +1326,7 @@ export const GROUPS = {
   // Every Labs command met the production bar on 2026-11-27. A new experimental command
   // goes back into a "Labs (experimental)" group here until it meets the bar too.
   // These bring Anthropic's November 2026 Claude features into forgekit.
-  "Labs (experimental)": ["codemode", "ship", "recap"],
+  "Labs (experimental)": ["codemode", "ship", "recap", "sheet", "data", "board"],
 };
 
 /**
