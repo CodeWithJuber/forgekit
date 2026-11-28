@@ -258,9 +258,18 @@ function message(reply, step) {
     if (
       envelope &&
       Object.hasOwn(envelope, "answer") &&
-      Object.hasOwn(envelope, "memoryProposals")
+      (Object.hasOwn(envelope, "memoryProposals") || Object.hasOwn(envelope, "skillProposals"))
     ) {
-      const proposals = envelope.memoryProposals;
+      const proposals = envelope.memoryProposals ?? [];
+      const skills = envelope.skillProposals ?? [];
+      // Skill proposals are checked in full when stored (harness_skills.js), and only after the
+      // run's verification passes; here only their envelope shape is bounded.
+      if (
+        !Array.isArray(skills) ||
+        skills.length > 4 ||
+        Buffer.byteLength(JSON.stringify(skills)) > 80000
+      )
+        throw new Error("invalid_skill_proposals");
       if (
         typeof envelope.answer !== "string" ||
         !envelope.answer.trim() ||
@@ -280,6 +289,7 @@ function message(reply, step) {
       return {
         finalText: envelope.answer,
         proposals: proposals.map(({ text, level, layer }) => ({ text, level, layer })),
+        ...(skills.length ? { skillProposals: skills } : {}),
       };
     }
   }

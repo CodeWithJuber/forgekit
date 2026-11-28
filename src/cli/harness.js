@@ -22,8 +22,10 @@ import { describeHarnessRoutes, harnessSpend } from "../harness_router.js";
 import {
   auditHarnessRun,
   harnessRunStats,
+  listHarnessSteps,
   pruneHarnessRuns,
   readHarnessRun,
+  readHarnessStep,
   replayHarnessRun,
 } from "../harness_trace.js";
 import { sourceWorkspaceRoot } from "../sources.js";
@@ -104,6 +106,21 @@ async function command(root, op, args) {
     if (action === "remove" && name && !rest.length) return ext.removeHarnessExtension(root, name);
     throw new Error(
       "Use extensions list, inspect <dir>, pin <dir> --digest <sha256>, or remove <name>",
+    );
+  }
+  if (op === "skills") {
+    const sk = await import("../harness_skills.js");
+    const [action = "list", name, ...rest] = args;
+    if (action === "list" && !name) return sk.listHarnessSkills(root);
+    if (action === "show" && name && !rest.length) return sk.showHarnessSkill(root, name);
+    if (action === "approve" && name && rest.length === 2 && rest[0] === "--digest")
+      return sk.approveHarnessSkill(root, name, rest[1]);
+    if (action === "reject" && name && !rest.length)
+      return sk.removeHarnessSkill(root, name, "candidate");
+    if (action === "remove" && name && !rest.length)
+      return sk.removeHarnessSkill(root, name, "active");
+    throw new Error(
+      "Use skills list, show <name>, approve <name> --digest <sha256>, reject <name>, or remove <name>",
     );
   }
   if (op === "approvals") {
@@ -220,12 +237,19 @@ async function command(root, op, args) {
     if (op === "recover")
       return (await import("../harness_trace.js")).recoverHarnessRun(root, p[0]);
     if (op === "show") return readHarnessRun(root, p[0]);
+    if (op === "steps") return listHarnessSteps(root, p[0]);
     if (op === "replay") return replayHarnessRun(root, p[0]);
     if (op === "audit") {
       const r = auditHarnessRun(root, p[0]);
       if (!r.ok) process.exitCode = 1;
       return r;
     }
+  }
+  if (p.length === 2 && op === "steps") {
+    const n = Number(p[1]);
+    const step = Number.isSafeInteger(n) ? readHarnessStep(root, p[0], n) : null;
+    if (!step) throw new Error(`No stored step ${p[1]} for run ${p[0]}`);
+    return step;
   }
   throw new Error("Run forge harness --help for supported commands");
 }

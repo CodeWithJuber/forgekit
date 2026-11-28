@@ -57,7 +57,11 @@ the model invokes it), and **recall** (memory).
 
 [![A coding host or queued job enters the same supervised run. Policy and budgets gate tool calls. A verifier can accept the result, request a repair or close the run with evidence.](docs/diagrams/supervised-run.svg)](https://jubershaikh.com/forgekit/diagrams/supervised-run.html)
 
-1. The local dashboard, CLI, MCP server and job worker each pass a task and its acceptance criteria to the project executor. The executor combines these with scoped memory and cited workspace evidence within the context budget. Each interval checkpoint folds older history into one-line run notes (`fold` in `src/harness_loop.js`, `noteLine` in `src/harness_memory.js`). The notes fill a fixed 15% slice, and the record drops the folded payloads, so the window and the record stay flat on a long run.
+1. The local dashboard, CLI, MCP server and job worker each pass a task and its acceptance criteria to the project executor. The executor combines these with scoped memory and cited workspace evidence within the context budget. Long runs keep a flat window:
+   - Every tool result is written once to `steps/<n>.json` (`writeStep` in `src/harness_trace.js`), and the `read_step` tool pages a step back.
+   - Each `compactEvery`-turn checkpoint folds older history into one-line run notes (`fold` in `src/harness_loop.js`, `noteLine` in `src/harness_memory.js`). The checkpoint step also rewrites a running `summary` that the coding step only reads.
+   - Notes and summary share a fixed 15% slice, and the record drops the folded payloads.
+   - Verified runs may propose skills (`src/harness_skills.js`). Skills become `skill_<name>` tools only after digest approval, and run in a `node --permission` child with time, memory and output caps.
 2. The router selects an eligible Chat Completions endpoint. The policy checks each proposed tool's arguments, stage and approval requirements. The built-in tools list, read and write eligible workspace files.
 3. When the model reports completion, the verifier evaluates the current tree. A failed check can trigger a bounded repair. The trace records the final status, evidence and usage.
 4. A later session can inspect the run by ID. Trust, permission grants and memory sharing are operator actions. Native hooks cover calls the client forwards to them.
@@ -737,7 +741,7 @@ flowchart LR
   global["global<br/>6 files"]
   docs["docs<br/>1 file"]
   examples["examples<br/>1 file"]
-  test -- 540+ --> src
+  test -- 550+ --> src
   scripts -- 17 --> src
   bench -- 14 --> src
   test -- 9 --> global

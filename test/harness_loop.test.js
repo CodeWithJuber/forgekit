@@ -11,9 +11,11 @@ import { createHarnessTools } from "../src/harness_tools.js";
 import {
   auditHarnessRun,
   harnessRunStats,
+  listHarnessSteps,
   openHarnessRun,
   pruneHarnessRuns,
   readHarnessRun,
+  readHarnessStep,
   recoverHarnessRun,
   replayHarnessRun,
 } from "../src/harness_trace.js";
@@ -114,6 +116,94 @@ test("a long run keeps a flat window and remembers every step it read (checkpoin
     !JSON.stringify(state.notes).includes("filler line"),
     "notes hold the news, not the payload",
   );
+});
+
+test("state to disk: every result is a write-once step file the model can page back with read_step", async (t) => {
+  const o = fixture(t);
+  for (let k = 1; k <= 4; k++)
+    writeFileSync(join(o.root, `s${k}.txt`), `FACT-S${k} = ${k * 11}\n${"pad\n".repeat(50)}`);
+  o.request.profile = "reviewer";
+  o.policy.profiles.reviewer.stage = 7; // 25 turns: a checkpoint follows every turn here
+  const r = await runHarness({
+    ...o,
+    budget: { turns: 20, toolCalls: 12, tokens: 1_000_000, compactEvery: 1 },
+    model: steps(
+      batch(call("read_file", { path: "s1.txt" })),
+      batch(call("read_file", { path: "s2.txt" })),
+      batch(call("read_file", { path: "s3.txt" })),
+      batch(call("read_file", { path: "s4.txt" })),
+      batch(call("read_step", { step: 1 })),
+      final(),
+    ),
+  });
+  assert.equal(r.status, "done", r.reason);
+  // The notes carry the step number; the full text is one read_step away.
+  const steps1 = listHarnessSteps(o.root, r.id);
+  assert.deepEqual(
+    steps1.map((x) => x.tool),
+    ["read_file", "read_file", "read_file", "read_file", "read_step"],
+  );
+  const first = readHarnessStep(o.root, r.id, 1);
+  assert.match(first.output, /FACT-S1 = 11/);
+  assert.match(first.args, /s1\.txt/);
+  assert.equal(first.note, "read_file s1.txt: FACT-S1 = 11");
+  const paged = readHarnessStep(o.root, r.id, 5);
+  assert.match(paged.output, /FACT-S1 = 11/, "read_step returned step 1's stored result");
+  const registry = r.events.filter((e) => e.type === "tools.registered").at(-1).data.names;
+  assert.ok(registry.includes("read_step"), "offered once there are steps");
+  assert.ok(!r.events.find((e) => e.type === "tools.registered").data.names.includes("read_step"));
+  // An audit does not owe the harness's own read_step; the others are judged as before.
+  const audit = auditHarnessRun(o.root, r.id, ["read_file"]);
+  assert.equal(audit.ok, true);
+  // compactEvery 1: a checkpoint after every turn, and every model turn logs its window.
+  assert.ok(r.events.filter((e) => e.type === "run.checkpoint").length >= 4);
+  const windows = r.events.filter((e) => e.type === "context.window");
+  assert.ok(windows.length >= 5 && windows.every((e) => e.data.tokens > 0));
+  // Retention removes the step payloads with the record's.
+  assert.equal(pruneHarnessRuns(o.root, { now: Date.now() + 40 * 86400000 }).pruned, 1);
+  assert.equal(readHarnessStep(o.root, r.id, 1), null);
+  assert.deepEqual(listHarnessSteps(o.root, r.id), []);
+});
+
+test("cheap recap: the checkpoint step writes the running summary; the coding step only reads it", async (t) => {
+  const o = fixture(t);
+  for (let k = 1; k <= 3; k++) writeFileSync(join(o.root, `c${k}.txt`), `value ${k}\n`);
+  o.request.profile = "reviewer";
+  const seen = { checkpoint: [], code: [] };
+  let checkpoints = 0;
+  const reads = ["c1.txt", "c2.txt", "c3.txt"];
+  const r = await runHarness({
+    ...o,
+    budget: { turns: 20, toolCalls: 12, tokens: 1_000_000, compactEvery: 1 },
+    model: async (x) => {
+      const text = x.messages.map((m) => m.content).join("\n");
+      if (x.step === "checkpoint") {
+        seen.checkpoint.push(text);
+        checkpoints++;
+        // The second checkpoint omits the summary: the first one must survive.
+        return final(
+          checkpoints === 1
+            ? '{"verdict":"continue","next":"keep reading","summary":"step 1 found value 1."}'
+            : '{"verdict":"continue","next":"keep reading"}',
+        );
+      }
+      seen.code.push(text);
+      const next = reads.shift();
+      return next ? batch(call("read_file", { path: next })) : final();
+    },
+  });
+  assert.equal(r.status, "done", r.reason);
+  assert.match(
+    seen.checkpoint[0],
+    /step 1: read_file c1\.txt: value 1/,
+    "the recap reads the step notes",
+  );
+  assert.ok(
+    seen.code
+      .at(-1)
+      .includes("Run summary (written by the checkpoint step):\nstep 1 found value 1."),
+  );
+  assert.equal(r.events.filter((e) => e.type === "run.summarized").length, 1);
 });
 
 test("bounded loop hard stops repeating calls and stops a paid or token-exhausted reply before tool execution", async (t) => {

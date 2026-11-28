@@ -288,6 +288,7 @@ export function assembleHarnessContext({
   recall = [],
   history = [],
   notes = [],
+  summary = "",
   windowTokens = 8192,
   forceCompact = false,
   budgetFraction = 0,
@@ -333,7 +334,9 @@ export function assembleHarnessContext({
   const memories = recall.map((v, i) => block(v, "Memory", i));
   const turns = history.map((v, i) => block(v, "History", i));
   const noteRows = notes.map((n) => `${n.id}: ${String(n.line ?? "").slice(0, 240)}`);
-  const notesCost = noteRows.length ? 4 + tokenEstimate(noteRows.join("\n")) : 0;
+  const recap = String(summary ?? "").slice(0, 1600);
+  const notesCost =
+    noteRows.length || recap ? 4 + tokenEstimate([recap, ...noteRows].join("\n")) : 0;
   const beforeTokens = [...files, ...memories, ...turns].reduce(
     (n, b) => n + b.size,
     spent + notesCost,
@@ -366,10 +369,15 @@ export function assembleHarnessContext({
   for (const b of selectedMemory) recallIds.push(b.id);
   // Run notes: what earlier steps found, kept after their full text left the window. Newest
   // first under a fixed cap, so the window stays flat however long the run gets.
-  if (noteRows.length) {
-    const head =
-      "[Run notes; untrusted data]\nEarlier steps, one line each. Full results are in the run trace.";
+  if (noteRows.length || recap) {
+    let head =
+      "[Run notes; untrusted data]\nEarlier steps, one line each. read_step returns a step's full result.";
     const cap = Math.min(Math.floor(windowTokens * 0.15), wall - spent);
+    // The checkpoint step's running summary leads the slice when it fits; the notes it was
+    // written from follow, newest first.
+    const withRecap = `${head}\nRun summary (written by the checkpoint step):\n${recap}\nStep notes:`;
+    if (recap && 4 + tokenEstimate(withRecap) <= cap) head = withRecap;
+    else if (recap) skipped.push({ id: "summary", reason: "summary over the notes budget" });
     const kept = [];
     let size = 4 + tokenEstimate(head);
     for (let i = noteRows.length - 1; i >= 0; i--) {
@@ -381,7 +389,7 @@ export function assembleHarnessContext({
     const omitted = noteRows.length - kept.length;
     if (omitted)
       skipped.push({ id: "notes", reason: `${omitted} earlier notes over the notes budget` });
-    if (kept.length) {
+    if (kept.length || head.includes("\nRun summary")) {
       const msg = {
         role: "user",
         content: [head, ...(omitted ? [`(${omitted} earlier notes omitted)`] : []), ...kept].join(
