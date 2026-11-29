@@ -39,13 +39,15 @@ D = \frac{1}{n} \sum_k w_k \, c_k(T)
 B = \frac{\big|\{\, c \in C(T) : \max_{f \in F} p(f \Rightarrow c) \ge \theta \,\}\big|}{|C(T)|}
 ```
 
-*In forgekit:* the default test is lexical. A number (digits or words: "forty" matches "40") or a name must appear in F; a promise needs a fact sharing at least half its content words; a feeling needs such a fact that also names the feeling. `--llm` asks a model a yes/no entailment question instead. The output says which test ran, and the lexical test misses paraphrases.
+*In forgekit:* the default test is lexical. A number (digits or words: "forty" matches "40") must appear in F with the same unit ("$5" is not backed by "5 March"), and a name must appear in F; a promise needs a fact sharing at least half its content words; a feeling needs such a fact that also names the feeling. `--llm` asks a model a yes/no entailment question instead. The output says which test ran, and the lexical test misses paraphrases.
 
 **4. Meaning kept and claims added,** between a draft T and a rewrite T'. M is the share of audited claims the rewrite still states. N is the number of claims in the rewrite that neither the draft nor the facts support. N must be zero.
 
 ```latex
 M = \frac{\big|\{\, c \in C^{*}(T) : T' \Rightarrow c \,\}\big|}{|C^{*}(T)|}, \qquad N = \big|\{\, c' \in C(T') : T \nRightarrow c' \ \text{and} \ F \nRightarrow c' \,\}\big|
 ```
+
+*In forgekit:* for N, a capitalised word that opens a sentence also counts as a name unless it is a common function word, so "Stripe handled it." cannot enter as a new claim. A plain statement with no number, name, promise or feeling ("the tool encrypts data") is not detected as a claim by the lexical test; read accepted edits for new wording.
 
 **5. Reader-fit gap.** The share of content words that are not in the reader's vocabulary, taken from the reader's own messages or a word-frequency band.
 

@@ -112,6 +112,12 @@ export function runSkillSpector(target) {
     return {
       skipped: `the installed skillspector matches the malicious PyPI package (OSV MAL-2026-6561) and was not run; see ${ioc.evidence}`,
     };
+  // Fail closed: an install whose files cannot be located cannot be cleared of that package.
+  if (!ioc.checked)
+    return {
+      skipped:
+        "skillspector was not run: forgekit could not locate its install to check it for the malicious PyPI repackage (OSV MAL-2026-6561)",
+    };
   const r = spawnSync(bin, ["scan", "--no-llm", "--format", "json", "--", target], {
     encoding: "utf8",
     timeout: 120000,
@@ -127,9 +133,17 @@ export function runSkillSpector(target) {
   }
 }
 
-/** Findings from a SkillSpector report; an incomplete or failed scan is never read as clean. */
+/** Findings from a SkillSpector report. An installed scanner that did not produce a complete
+ *  report (failed, timed out, refused as unsafe or unverifiable) is never read as clean. */
 export function skillspectorFindings(report) {
-  if (!report || report.skipped) return [];
+  if (!report) return [];
+  if (report.skipped)
+    return [
+      {
+        sev: "high",
+        msg: `${report.skipped} — no SkillSpector verdict, so this is not a clean result`,
+      },
+    ];
   if (report.execution_successful !== true)
     return [{ sev: "high", msg: "skillspector: the scan did not complete — not a clean result" }];
   const risk = report.risk_assessment ?? {};

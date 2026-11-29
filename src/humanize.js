@@ -34,6 +34,9 @@ export const DEFAULTS = {
 const WEIGHTS = { D: 1, U: 1, V: 1, R: 1 };
 const MAX_EDITS = 12;
 const MAX_EDIT_TEXT = 600;
+/** A draft, not a book: redundancy compares every pair of sentences. */
+export const MAX_SENTENCES = 2000;
+const EMBED_MAX_SENTENCES = 200;
 
 export const profilePath = (root) => join(root, ".forge", "voice-profile.json");
 
@@ -48,6 +51,8 @@ const clean = (s) => {
   for (const ch of String(s)) {
     const c = ch.codePointAt(0) ?? 0;
     if (c === 9) out += " ";
+    // Bidi overrides and isolates can make terminal text read differently from what it is.
+    else if ((c >= 0x202a && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069)) continue;
     else if (c === 10 || (c >= 32 && (c < 127 || c > 159))) out += ch;
   }
   return out;
@@ -87,7 +92,9 @@ export function sentenceUnits(text) {
   flush();
   const out = [];
   units.forEach((u, para) => {
-    const re = /[.!?]+["')\]]*(?=\s+["'([]?[\p{Lu}\p{N}]|\s*$)/gu;
+    // Bounded runs keep this linear: an unbounded `[.!?]+` backtracks over every length of a
+    // long run of dots not followed by a sentence start (quadratic on hostile input).
+    const re = /[.!?]{1,3}["')\]]{0,3}(?=\s+["'([]?[\p{Lu}\p{N}]|\s*$)/gu;
     let start = 0;
     let first = true;
     for (let m = re.exec(u.text); m; m = re.exec(u.text)) {
@@ -162,20 +169,31 @@ const SOFT_NUMBERS = new Set(["one", "half"]);
 /**
  * Numbers stated in a sentence, digits or words. "One" and "half" count only beside another
  * number ("from nine to one"), unless `all` (used for facts, where any mention may back).
- * @returns {{value: number, raw: string}[]}
+ * Each number carries its unit (money, percent or none) in `key`, so "$5" is not backed by
+ * "5 March" and "5%" is not backed by "$5".
+ * @returns {{value: number, raw: string, key: string}[]}
  */
 export function numbersIn(s, { all = false } = {}) {
   const hard = [];
   const soft = [];
-  for (const m of String(s).matchAll(/(?<![\p{L}\d])[$€£]?\d[\d,]*(?:\.\d+)?%?/gu)) {
+  const text = String(s);
+  for (const m of text.matchAll(/(?<![\p{L}\d])([$€£]?)\d[\d,]*(?:\.\d+)?(%?)/gu)) {
     const v = Number.parseFloat(m[0].replace(/[^\d.]/g, ""));
-    if (Number.isFinite(v)) hard.push({ value: v, raw: m[0] });
+    if (!Number.isFinite(v)) continue;
+    const end = (m.index ?? 0) + m[0].length;
+    const pct = m[2] || /^\s*per\s?cent\b/i.test(text.slice(end, end + 12));
+    const unit = m[1] ? "money" : pct ? "pct" : "";
+    hard.push({ value: v, raw: m[0], key: `${v}${unit}` });
   }
   for (const t of tokens(s)) {
     const parts = t.split("-");
     if (parts.every((p) => p in NUMBER_WORDS)) {
       const value = parts.reduce((a, p) => a + NUMBER_WORDS[p], 0);
-      (parts.length === 1 && SOFT_NUMBERS.has(t) ? soft : hard).push({ value, raw: t });
+      (parts.length === 1 && SOFT_NUMBERS.has(t) ? soft : hard).push({
+        value,
+        raw: t,
+        key: String(value),
+      });
     }
   }
   return all || hard.length ? [...hard, ...soft] : hard;
@@ -183,14 +201,17 @@ export function numbersIn(s, { all = false } = {}) {
 
 const NAME_RE = /(?<![\p{L}\p{N}'])\p{Lu}[\p{L}\p{N}'-]*(?:\s+\p{Lu}[\p{L}\p{N}'-]*)*/gu;
 
-/** Capitalised names. A lone capitalised first word is just how a sentence starts, so it is
- *  skipped; a run of two or more there ("Priya Shah approved…") is kept. */
-function namesIn(sentence) {
+/** Capitalised names. A lone capitalised first word is usually just how a sentence starts, so
+ *  the audit skips it; a run of two or more there ("Priya Shah approved…") is kept. `strict`
+ *  (used when checking a rewrite for invented claims) keeps the lone first word too unless it
+ *  is a stopword or a number word, so "Stripe handled it." cannot slip in as a new claim. */
+function namesIn(sentence, { strict = false } = {}) {
   const out = [];
   for (const m of sentence.matchAll(NAME_RE)) {
     let words = m[0].split(/\s+/);
     const atStart = m.index === 0 || /^["'([]$/.test(sentence.slice(0, m.index).trim());
-    if (atStart && words.length === 1) words = [];
+    if (atStart && words.length === 1 && !strict) words = [];
+    if (strict) words = words.filter((w) => !(w.toLowerCase() in NUMBER_WORDS));
     words = words.filter((w) => !STOPWORDS.has(w.toLowerCase()) && w !== "I");
     if (words.length) out.push(words.join(" ").replace(/'s$/, ""));
   }
@@ -200,13 +221,21 @@ function namesIn(sentence) {
 /**
  * The claims a text makes: numbers, names, promises and expressed feelings.
  * @param {string[]} sentences
+ * @param {{strictNames?: boolean}} [opts]
  */
-export function extractClaims(sentences) {
+export function extractClaims(sentences, { strictNames = false } = {}) {
   const claims = [];
   sentences.forEach((s, i) => {
     for (const n of numbersIn(s))
-      claims.push({ kind: "number", text: n.raw, value: n.value, sentence: i, source: s });
-    for (const name of namesIn(s))
+      claims.push({
+        kind: "number",
+        text: n.raw,
+        value: n.value,
+        key: n.key,
+        sentence: i,
+        source: s,
+      });
+    for (const name of namesIn(s, { strict: strictNames }))
       claims.push({ kind: "name", text: name, sentence: i, source: s });
     if (PROMISE_RE.test(s)) claims.push({ kind: "promise", text: s, sentence: i, source: s });
     const toks = new Set(tokens(s));
@@ -221,7 +250,7 @@ export function factIndex(text) {
   const lines = splitSentences(text ?? "");
   return {
     lower: String(text ?? "").toLowerCase(),
-    numbers: new Set(numbersIn(text ?? "", { all: true }).map((n) => n.value)),
+    numbers: new Set(numbersIn(text ?? "", { all: true }).map((n) => n.key)),
     lines: lines.map((l) => ({
       text: l,
       words: new Set(tokens(l)),
@@ -239,7 +268,7 @@ const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
  */
 export function backedBy(claim, idx, overlap = DEFAULTS.overlap) {
   if (claim.kind === "number")
-    return idx.numbers.has(claim.value)
+    return idx.numbers.has(claim.key ?? String(claim.value))
       ? { backed: true, reason: `the facts state ${claim.text}` }
       : { backed: false, reason: `no fact states ${claim.text}` };
   if (claim.kind === "name") {
@@ -368,16 +397,21 @@ export function loadWords(s) {
     );
 }
 
-function tfVectors(texts) {
-  const vocab = new Map();
-  const bags = texts.map(loadWords);
-  for (const b of bags) for (const w of b) if (!vocab.has(w)) vocab.set(w, vocab.size);
-  return bags.map((b) => {
-    const v = new Array(vocab.size).fill(0);
-    for (const w of b) v[vocab.get(w)] += 1;
-    return v;
-  });
+/** A sparse term-frequency vector. */
+function bagVector(words) {
+  const v = new Map();
+  for (const w of words) v.set(w, (v.get(w) ?? 0) + 1);
+  return v;
 }
+
+function dot(a, b) {
+  const [small, big] = a.size <= b.size ? [a, b] : [b, a];
+  let d = 0;
+  for (const [w, x] of small) d += x * (big.get(w) ?? 0);
+  return d;
+}
+
+const sparseCos = (a, b, na, nb) => (na && nb ? dot(a, b) / Math.sqrt(na * nb) : 0);
 
 /**
  * Per-sentence load L_i = 1 − cos(E(T), E(T∖s_i)) and redundancy ρ_i = max cos(E(s_i), E(s_j)).
@@ -394,34 +428,51 @@ export function loadScores(sentences, { root = process.cwd(), relLoadMax } = {})
       U: 0,
       per: sentences.map(() => ({ L: 1, relLoad: 1, rho: 0, novelty: 1, idle: false, near: null })),
     };
-  const whole = sentences.join(" ");
-  const rest = sentences.map((_, i) => sentences.filter((_, j) => j !== i).join(" "));
-  let backend = "term-frequency cosine";
-  let vecs = null;
-  if (getProvider()) {
-    const v = embed([whole, ...rest, ...sentences], { root });
-    if (v?.every(Boolean)) {
-      vecs = v;
-      backend = "embedding (FORGE_EMBED)";
-    } else backend = "term-frequency cosine (the embedding provider did not answer)";
-  }
-  if (!vecs) vecs = tfVectors([whole, ...rest, ...sentences]);
-  const T = vecs[0];
-  const S = vecs.slice(n + 1);
   const bags = sentences.map(loadWords);
-  const elsewhere = bags.map((_, i) => new Set(bags.flatMap((b, j) => (j === i ? [] : b))));
+  // load(i) and sim(i, j) come from embeddings when a provider answers for a short text (the
+  // embedding path sends n + 1 whole-text variants, so it stops at EMBED_MAX_SENTENCES), else
+  // from sparse term-frequency vectors, where T∖s_i is T − s_i without building any text.
+  let backend = "term-frequency cosine";
+  /** @type {(i: number) => number} */ let load;
+  /** @type {(i: number, j: number) => number} */ let sim;
+  if (getProvider() && n <= EMBED_MAX_SENTENCES) {
+    const rest = sentences.map((_, i) => sentences.filter((_, j) => j !== i).join(" "));
+    const v = embed([sentences.join(" "), ...rest, ...sentences], { root });
+    if (v?.every(Boolean)) {
+      backend = "embedding (FORGE_EMBED)";
+      load = (i) => 1 - cosine(v[0], v[1 + i]);
+      sim = (i, j) => cosine(v[n + 1 + i], v[n + 1 + j]);
+    } else backend = "term-frequency cosine (the embedding provider did not answer)";
+  } else if (getProvider())
+    backend = `term-frequency cosine (over ${EMBED_MAX_SENTENCES} sentences)`;
+  if (!load) {
+    const S = bags.map(bagVector);
+    const norms = S.map((s) => dot(s, s));
+    const T = bagVector(bags.flat());
+    const nT = dot(T, T);
+    load = (i) => {
+      const ts = dot(T, S[i]);
+      const nRest = nT - 2 * ts + norms[i];
+      // cos(T, T − s) = (T·T − T·s) / (|T| |T − s|)
+      return nRest > 0 ? 1 - Math.max(-1, Math.min(1, (nT - ts) / Math.sqrt(nT * nRest))) : 1;
+    };
+    sim = (i, j) => sparseCos(S[i], S[j], norms[i], norms[j]);
+  }
+  // How many sentences use each word, for novelty.
+  const df = new Map();
+  for (const b of bags) for (const w of new Set(b)) df.set(w, (df.get(w) ?? 0) + 1);
   const ref = 1 - Math.sqrt(1 - 1 / n);
   const redundancyMin = backend.startsWith("embedding")
     ? DEFAULTS.redundancyEmbed
     : DEFAULTS.redundancyTf;
   const loadMax = relLoadMax ?? DEFAULTS.relLoadMax;
   const per = sentences.map((_, i) => {
-    const L = 1 - cosine(T, vecs[1 + i]);
+    const L = load(i);
     let rho = 0;
     let near = null;
     for (let j = 0; j < n; j++) {
       if (j === i) continue;
-      const c = cosine(S[i], S[j]);
+      const c = sim(i, j);
       if (c > rho) {
         rho = c;
         near = j;
@@ -432,7 +483,7 @@ export function loadScores(sentences, { root = process.cwd(), relLoadMax } = {})
     // stand-in for "statements no other sentence already makes". A short sentence changes the
     // whole little even when it says something new, so low load alone does not make it idle.
     const own = bags[i];
-    const novelty = own.length ? own.filter((w) => !elsewhere[i].has(w)).length / own.length : 0;
+    const novelty = own.length ? own.filter((w) => df.get(w) === 1).length / own.length : 0;
     const idle = rho >= redundancyMin && (relLoad < loadMax || novelty < DEFAULTS.noveltyMin);
     return { L, relLoad, rho, near, novelty, idle };
   });
@@ -595,6 +646,10 @@ export function readerFit(sentences, readerText) {
 export function score(text, ctx = {}) {
   const { facts = null, profile = null, readerText = null, root = process.cwd(), entail } = ctx;
   const sentences = splitSentences(text);
+  if (sentences.length > MAX_SENTENCES)
+    throw new Error(
+      `the text has ${sentences.length} sentences; humanize measures drafts of up to ${MAX_SENTENCES}, so split it`,
+    );
   const deco = decorationScore(sentences);
   const load = loadScores(sentences, { root, relLoadMax: profile?.loadThreshold ?? undefined });
   const claims =
@@ -659,7 +714,7 @@ export function meaningKept(draft, rewritten, facts) {
   const rIdx = factIndex(rewritten);
   const lost = audited.filter((c) => !backedBy(c, rIdx).backed);
   const support = factIndex(`${draft}\n\n${facts ?? ""}`);
-  const added = extractClaims(splitSentences(rewritten)).filter(
+  const added = extractClaims(splitSentences(rewritten), { strictNames: true }).filter(
     (c) => !backedBy(c, support).backed,
   );
   return {
@@ -923,6 +978,9 @@ export function rewrite(draft, ctx) {
     passes,
     stopReason,
     restored,
+    // Restoring the main point comes after the length condition, so it can lengthen the text;
+    // the report says so rather than dropping the main point.
+    grewOnRestore: Boolean(restored) && after.words > before.words,
     removed,
     questions,
     backingComplete: after.B === 1,

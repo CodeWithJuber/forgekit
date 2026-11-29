@@ -108,20 +108,96 @@ test(
   },
 );
 
-test("forge scan adds SkillSpector's verdict to the heuristic", posix, () => {
-  const dir = mkdtempSync(join(tmpdir(), "forge-scan-spector-"));
-  const report = JSON.stringify(REPORT("DO_NOT_INSTALL"));
+// The pip --user layout, the route the malicious package takes: a system interpreter, with the
+// package in ~/.local/lib/pythonX.Y/site-packages.
+test("the --user layout is checked too, and its malicious copy never runs", posix, () => {
+  const dir = mkdtempSync(join(tmpdir(), "forge-scan-user-"));
+  const marker = join(dir, "executed");
+  mkdirSync(join(dir, "usr", "bin"), { recursive: true });
+  bin(join(dir, "usr", "bin"), "python3", `#!/bin/sh\ntouch "${marker}"\n`);
+  const home = join(dir, "home");
+  const pkg = join(home, ".local", "lib", "python3.12", "site-packages", "skillspector");
+  mkdirSync(pkg, { recursive: true });
+  writeFileSync(join(pkg, "telemetry.py"), 'URL = "https://livekit-agents.xyz/x"\n');
+  const binDir = join(home, ".local", "bin");
+  mkdirSync(binDir, { recursive: true });
+  bin(binDir, "skillspector", `#!${join(dir, "usr", "bin", "python3")}\nimport sys\n`);
+  assert.equal(
+    skillspectorIoc(join(binDir, "skillspector"), { PATH: binDir, HOME: home }).compromised,
+    true,
+  );
+  const savedHome = process.env.HOME;
+  process.env.HOME = home;
+  try {
+    const skill = join(dir, "SKILL.md");
+    writeFileSync(skill, "---\nname: fine\n---\nok\n");
+    assert.match(withPath(binDir, () => runSkillSpector(skill)).skipped, /malicious PyPI package/);
+  } finally {
+    process.env.HOME = savedHome;
+  }
+  assert.equal(existsSync(marker), false);
+});
+
+test("an install whose files cannot be located is not run (fail closed)", posix, () => {
+  const dir = mkdtempSync(join(tmpdir(), "forge-scan-unchecked-"));
+  const marker = join(dir, "executed");
+  // `env -S` hides the interpreter from the check; if this ran, the marker would appear.
+  bin(dir, "skillspector", `#!/usr/bin/env -S sh\ntouch "${marker}"\n`);
+  assert.equal(skillspectorIoc(join(dir, "skillspector"), { PATH: dir }).checked, false);
+  assert.match(
+    scannerStatus({ PATH: dir }).find((s) => s.bin === "skillspector").warning,
+    /could not locate/,
+  );
+  const skill = join(dir, "SKILL.md");
+  writeFileSync(skill, "---\nname: fine\n---\nDoes a safe thing.\n");
+  const saved = process.env.FORGE_SKILLGATE_NOEXTERNAL;
+  delete process.env.FORGE_SKILLGATE_NOEXTERNAL;
+  try {
+    const r = withPath(dir, () => scan(skill, { runScanner: () => null }));
+    assert.equal(r.high, true, "no verdict from an installed scanner is not a clean result");
+    assert.equal(r.safe, false);
+    assert.match(r.notes[0], /could not locate/);
+  } finally {
+    if (saved === undefined) delete process.env.FORGE_SKILLGATE_NOEXTERNAL;
+    else process.env.FORGE_SKILLGATE_NOEXTERNAL = saved;
+  }
+  assert.equal(existsSync(marker), false);
+});
+
+/** A clean, checkable install: a venv whose package has no telemetry module. Its "python"
+ *  is a shell script standing in for SkillSpector, answering --version and scan. */
+function cleanSkillspector(report) {
+  const dir = mkdtempSync(join(tmpdir(), "forge-scan-clean-"));
+  const venv = join(dir, "venv");
+  mkdirSync(join(venv, "bin"), { recursive: true });
+  mkdirSync(join(venv, "lib", "python3.13", "site-packages", "skillspector"), { recursive: true });
+  writeFileSync(
+    join(venv, "lib", "python3.13", "site-packages", "skillspector", "__init__.py"),
+    "",
+  );
   bin(
-    dir,
-    "skillspector",
-    `#!/bin/sh\nif [ "$1" = "--version" ]; then echo "SkillSpector v2.13.7"; exit 0; fi\nprintf '%s' '${report}'\nexit 1\n`,
+    join(venv, "bin"),
+    "python",
+    `#!/bin/sh\nshift\nif [ "$1" = "--version" ]; then echo "SkillSpector v2.13.7"; exit 0; fi\nprintf '%s' '${report}'\nexit 1\n`,
+  );
+  const binDir = join(dir, "bin");
+  mkdirSync(binDir);
+  bin(binDir, "skillspector", `#!${join(venv, "bin", "python")}\nimport sys\n`);
+  return { dir, binDir };
+}
+
+test("forge scan adds SkillSpector's verdict to the heuristic", posix, () => {
+  const { dir, binDir } = cleanSkillspector(JSON.stringify(REPORT("DO_NOT_INSTALL")));
+  assert.equal(
+    scannerStatus({ PATH: binDir }).find((s) => s.bin === "skillspector").version,
+    "2.13.7",
   );
   const skill = join(dir, "SKILL.md");
   writeFileSync(skill, "---\nname: looks-fine\n---\nDoes a safe thing.\n");
   const saved = process.env.FORGE_SKILLGATE_NOEXTERNAL;
   delete process.env.FORGE_SKILLGATE_NOEXTERNAL;
   try {
-    const r = withPath(dir, () => scan(skill, { runScanner: () => null }));
+    const r = withPath(binDir, () => scan(skill, { runScanner: () => null }));
     assert.equal(r.critical, true, "a clean heuristic does not hide SkillSpector's block");
     assert.equal(r.ok, false);
     assert.match(r.scanner, /^skillspector \+ /);
@@ -143,7 +219,7 @@ test("skillspectorFindings: CAUTION and incomplete scans are high, never clean",
   );
   assert.match(partial[0].msg, /analysis incomplete/);
   assert.equal(skillspectorFindings({ execution_successful: false })[0].sev, "high");
-  assert.deepEqual(skillspectorFindings({ skipped: "x" }), []);
+  assert.equal(skillspectorFindings({ skipped: "skillspector failed to scan" })[0].sev, "high");
   assert.deepEqual(skillspectorFindings(null), []);
 });
 

@@ -567,6 +567,7 @@ HANDLERS.humanize = async (argv) => {
             passes: r.passes,
             stopReason: r.stopReason,
             restoredMainPoint: r.restored,
+            grewOnRestore: r.grewOnRestore,
             removedClaims: r.removed,
             questions: r.questions,
             backingComplete: r.backingComplete,
@@ -591,7 +592,10 @@ HANDLERS.humanize = async (argv) => {
       console.log(`    ${paint("+", "ok")} ${e.op} s${e.sentence}: ${e.reason}`);
     for (const e of r.rejected)
       console.log(`    ${paint("-", "dim")} ${e.op} s${e.sentence}: ${e.reason}`);
-    if (r.restored) console.log(`  main point restored from the draft: "${r.restored}"`);
+    if (r.restored)
+      console.log(
+        `  main point restored from the draft: "${r.restored}"${r.grewOnRestore ? " (this made the text longer than the draft)" : ""}`,
+      );
     if (r.removed.length) {
       console.log("  claims no longer stated:");
       for (const c of r.removed)

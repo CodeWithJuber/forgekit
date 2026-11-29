@@ -40,10 +40,16 @@ const BANNED_WORDS = [
   "tafhim",
   "islahi",
   "maghz",
+  "scholar",
 ];
-const bannedWord = new RegExp(`(^|[^a-z'])(${BANNED_WORDS.join("|")})(?![a-z])`, "i");
-// A chapter:verse reference such as "(2:247)" or "in 2:247". Clock times ("10:30 am") pass.
-const verseRef = /\b\d{1,3}:\d{1,3}\b(?!\s?(am|pm)\b)/i;
+// Plurals and derived forms count too ("surahs", "prophetic", "scholarly").
+const bannedWord = new RegExp(
+  `(^|[^a-z'])(${BANNED_WORDS.join("|")})(?:s|es|ic|ical|ically|ly|ship)?(?![a-z])`,
+  "i",
+);
+// A chapter:verse reference such as "(2:247)", "in 2:247" or "Q2:247". Clock times
+// ("10:30 am") pass.
+const verseRef = /(?<!\d)\d{1,3}:\d{1,3}(?!\d)(?!\s?(?:am|pm)\b)/i;
 
 test("each pack has a SKILL.md whose name matches its folder and a short description", () => {
   for (const pack of PACKS) {
@@ -101,6 +107,10 @@ test("the banned-word and verse checks catch what they are meant to", () => {
   assert.match("Tafsir notes", bannedWord);
   assert.match("wealth is rejected in 2:247.", verseRef);
   assert.match("(12:55)", verseRef);
+  assert.match("see Q2:247", verseRef);
+  assert.match("two surahs later", bannedWord);
+  assert.match("a prophetic warning", bannedWord);
+  assert.match("as scholars note", bannedWord);
   assert.doesNotMatch("keep 8 to 10:30 am for one feature", verseRef);
   assert.doesNotMatch("a razor-thin margin", bannedWord);
   assert.doesNotMatch("a quarterly review", bannedWord);

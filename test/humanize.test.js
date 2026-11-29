@@ -134,6 +134,32 @@ test("meaning kept: dropping a backed number lowers M; adding one raises N", () 
   assert.equal(added.added[0].text, "12");
 });
 
+test("meaning kept: a new name at the start of a sentence is an added claim", () => {
+  for (const extra of ["Stripe handled it.", "Google signed."]) {
+    const r = meaningKept(DRAFT, `${DRAFT} ${extra}`, FACTS);
+    assert.equal(r.N, 1, extra);
+    assert.equal(r.added[0].kind, "name");
+  }
+  // A first word the draft or the facts already use is not new.
+  assert.equal(meaningKept(DRAFT, DRAFT, FACTS).N, 0);
+});
+
+test("backing: a number must match its unit", () => {
+  const money = auditClaims("It costs $5.", "Launch is on 5 March.");
+  assert.equal(money.find((c) => c.kind === "number").backed, false);
+  const pct = auditClaims("Errors fell 5%.", "It costs $5.");
+  assert.equal(pct.find((c) => c.kind === "number").backed, false);
+  const ok = auditClaims("Errors fell 5%.", "Errors dropped 5 percent last month.");
+  assert.equal(ok.find((c) => c.kind === "number").backed, true);
+});
+
+test("sentence splitting stays fast on a long run of punctuation", () => {
+  const start = performance.now();
+  const units = sentenceUnits(`a${".".repeat(40000)}x and then. More text here.`);
+  assert.ok(performance.now() - start < 1000, "linear, not quadratic");
+  assert.ok(units.length >= 1);
+});
+
 test("sentence units keep paragraphs, list markers and abbreviations; code blocks are skipped", () => {
   const units = sentenceUnits(
     "See e.g. the docs. Dr. Smith agreed!\n\n- First item. Second.\n\n```\nnot. prose.\n```\nLast one?",

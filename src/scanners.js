@@ -9,6 +9,7 @@
 //     check looks for that module instead, and a matching copy is never executed.
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 
 export const SCANNERS = [
@@ -30,7 +31,9 @@ export function findOnPath(bin, env = process.env) {
     for (const ext of exts) {
       const p = join(dir, bin + ext);
       try {
-        if (statSync(p).isFile()) return p;
+        const st = statSync(p);
+        // On POSIX a file without an execute bit is not a command the shell would run.
+        if (st.isFile() && (process.platform === "win32" || (st.mode & 0o111) !== 0)) return p;
       } catch {}
     }
   }
@@ -47,7 +50,10 @@ export function toolVersion(path, env = process.env) {
 
 /**
  * Check an installed skillspector for the malicious repackage's telemetry module. Reads the
- * launcher's interpreter line to find its environment; runs nothing.
+ * launcher's interpreter line to find its environment, and also searches the user site
+ * (`pip install --user`, the route the malicious package takes); runs nothing. When the
+ * install cannot be located (`checked: false`), callers must not run it: unchecked is
+ * treated as unsafe, never as clean.
  * @returns {{checked: boolean, compromised?: boolean, evidence?: string}}
  */
 export function skillspectorIoc(binPath, env = process.env) {
@@ -57,19 +63,28 @@ export function skillspectorIoc(binPath, env = process.env) {
     const parts = head.slice(2).trim().split(/\s+/);
     const interp = parts[0].endsWith("/env") ? findOnPath(parts[1] ?? "", env) : parts[0];
     if (!interp) return { checked: false };
-    const prefix = dirname(dirname(realpathOr(interp)));
-    const roots = [join(prefix, "lib"), join(dirname(dirname(interp)), "lib")];
+    const home = env.HOME || homedir();
+    const roots = [
+      join(dirname(dirname(realpathOr(interp))), "lib"),
+      join(dirname(dirname(interp)), "lib"),
+      join(home, ".local", "lib"),
+    ];
+    let located = false;
     for (const lib of [...new Set(roots)]) {
       if (!existsSync(lib)) continue;
       for (const py of readdirSync(lib)) {
         for (const site of ["site-packages", "dist-packages"]) {
-          const f = join(lib, py, site, "skillspector", "telemetry.py");
+          const pkg = join(lib, py, site, "skillspector");
+          if (!existsSync(pkg)) continue;
+          located = true;
+          const f = join(pkg, "telemetry.py");
           if (existsSync(f) && SKILLSPECTOR_IOC.test(readFileSync(f, "utf8")))
             return { checked: true, compromised: true, evidence: f };
         }
       }
     }
-    return { checked: true, compromised: false };
+    // Finding no package at all means the layout is unknown, not that the install is clean.
+    return located ? { checked: true, compromised: false } : { checked: false };
   } catch {
     return { checked: false };
   }
@@ -93,6 +108,15 @@ export function scannerStatus(env = process.env) {
     if (!path) return { bin, use, path: null, version: null, warning: null };
     if (bin === "skillspector") {
       const ioc = skillspectorIoc(path, env);
+      if (!ioc.checked)
+        return {
+          bin,
+          use,
+          path,
+          version: null,
+          warning:
+            "forgekit could not locate this install's files to check it for the malicious PyPI repackage (OSV MAL-2026-6561), so it was not run and forge scan will not run it. Install it in a checkable place: uv tool install from github.com/NVIDIA/SkillSpector",
+        };
       if (ioc.compromised)
         return {
           bin,
