@@ -19,6 +19,7 @@ import {
   FILTER_RULES,
   hasFilter,
   squeezeCommand,
+  stripHtmlComments,
 } from "../src/squeeze_filters.js";
 import { COMPACT, FIXTURES } from "./_squeeze_fixtures.js";
 
@@ -310,3 +311,16 @@ function gitStatusLike(n) {
     ...Array.from({ length: n }, (_, i) => `\tmodified:   src/file${i}.js`),
   ].join("\n");
 }
+
+test("stripHtmlComments leaves no comment opener, even one a single pass would splice together", () => {
+  assert.equal(stripHtmlComments("a<!-- x -->b"), "ab");
+  // One pass removes the inner comment and leaves `<!--` behind: the loop removes it too.
+  for (const tricky of [
+    "<!<!-- x -->-- y -->",
+    "<!-<!-- -->- z",
+    "<<!-- -->!-- w -->",
+    "tail <!-- open",
+  ])
+    assert.ok(!stripHtmlComments(tricky).includes("<!--"), tricky);
+  assert.equal(stripHtmlComments("no comments <b>here</b>"), "no comments <b>here</b>");
+});

@@ -735,11 +735,24 @@ export function gitLsTree(lines) {
 
 // ── GitHub CLI ──────────────────────────────────────────────────────────────────────────
 
+/** HTML comments removed until none is left: one pass can splice a new `<!--` together
+ *  (`<!<!-- x -->--`), so it repeats to a fixed point, then drops any unclosed opener. */
+export function stripHtmlComments(text) {
+  let out = text;
+  for (let prev = ""; prev !== out; ) {
+    prev = out;
+    out = out.replace(/<!--[\s\S]*?-->/g, "");
+  }
+  for (let prev = ""; prev !== out; ) {
+    prev = out;
+    out = out.replace(/<!--/g, "");
+  }
+  return out;
+}
+
 /** Markdown body pruned: HTML comments, images and badges, runs of blank lines. */
 function pruneBody(lines) {
-  const text = lines
-    .join("\n")
-    .replace(/<!--[\s\S]*?-->/g, "")
+  const text = stripHtmlComments(lines.join("\n"))
     .replace(/\[!\[[^\]]*\]\([^)]*\)\]\([^)]*\)/g, "")
     .replace(/!\[[^\]]*\]\([^)]*\)/g, "[image]")
     .replace(/<img\b[^>]*>/gi, "[image]")
