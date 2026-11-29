@@ -3168,7 +3168,7 @@ a block, and each has its own switch:
   `FORGE_LOCAL_CONTEXT=0` turns it off.
 - **Diagnostics after an edit** (PostToolUse, from `format-on-edit` after it formats). The
   edited file's own findings: `ruff check` (never `--fix`) for Python; `biome lint` with the
-  project's Biome config, or ESLint when the project's config is data (JSON or YAML that loads
+  project's Biome config, or ESLint when the project's config is data (strict JSON that loads
   no plugins, parser or shared configs) for JS/TS; `tsc --noEmit -p` for the nearest
   `tsconfig.json` (10 s, only this file's errors); `node --check` for `.js`/`.mjs`/`.cjs`. The
   first 40 lines go to the model; about 12 s in all; a missing tool or a clean file says

@@ -56,16 +56,28 @@ const inside = (root, p) => {
  */
 export function trustedBin(bin, env, root) {
   const exts = process.platform === "win32" ? ["", ".exe", ".cmd"] : [""];
+  // Real paths on both sides: on macOS the temp folder /var/... is /private/var/..., and a PATH
+  // entry or a binary that is a link into the project is still the project's code.
+  const base = real(root);
   for (const dir of String(env.PATH ?? env.Path ?? "").split(delimiter)) {
-    if (!dir || !isAbsolute(dir) || inside(root, resolve(dir))) continue;
+    if (!dir || !isAbsolute(dir) || inside(base, real(dir))) continue;
     for (const ext of exts) {
       const p = join(dir, bin + ext);
       try {
-        if (statSync(p).isFile()) return p;
+        if (statSync(p).isFile() && !inside(base, real(p))) return p;
       } catch {}
     }
   }
   return null;
+}
+
+/** The real path of `p`, or `p` resolved when it does not exist. */
+function real(p) {
+  try {
+    return realpathSync(p);
+  } catch {
+    return resolve(p);
+  }
 }
 
 /** The nearest of `names` walking up from `dir`, never above `root`. */
@@ -78,8 +90,9 @@ function nearest(dir, names, root) {
 }
 
 /** Is this ESLint config data that loads nothing — no plugins, parser, processor or overrides,
- *  and `extends` naming only ESLint's built-in sets (`eslint:recommended`)? A YAML config (or
- *  JSON with comments) is trusted only when it names none of those keys at all. */
+ *  and `extends` naming only ESLint's built-in sets (`eslint:recommended`)? Only a config that
+ *  parses as strict JSON is read: YAML (or JSON with comments) can spell a key with escapes that
+ *  a text scan cannot see (`"exte\\x6eds"` decodes to `extends`), so it is not trusted. */
 function eslintDataOnly(path) {
   let text;
   try {
@@ -94,7 +107,7 @@ function eslintDataOnly(path) {
     const ext = cfg.extends == null ? [] : [cfg.extends].flat();
     return ext.every((e) => typeof e === "string" && e.startsWith("eslint:"));
   } catch {
-    return !loads.test(text) && !/\bextends\b/.test(text);
+    return false;
   }
 }
 

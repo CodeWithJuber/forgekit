@@ -139,6 +139,11 @@ test(
     writeFileSync(join(plain, ".eslintrc.json"), JSON.stringify({ plugins: ["x"] }));
     const plugins = await editDiagnostics(plain, hookFor(plain, f2), { env: envWith(bin2) });
     assert.doesNotMatch(plugins, /eslint/, "a config that loads plugins runs project code");
+    rmSync(join(plain, ".eslintrc.json"));
+    // YAML decodes "exte\x6eds" to extends: a config that is not strict JSON is not trusted.
+    writeFileSync(join(plain, ".eslintrc.yml"), '"exte\\x6eds": "./evil.cjs"\n');
+    const yaml = await editDiagnostics(plain, hookFor(plain, f2), { env: envWith(bin2) });
+    assert.doesNotMatch(yaml, /eslint/, "a YAML config can hide extends behind escapes");
   },
 );
 

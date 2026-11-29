@@ -41,7 +41,7 @@
   now include the event. `FORGE_COMPACT_SNAPSHOT=0` turns it off.
 - **Diagnostics after an edit.** After formatting, `format-on-edit` returns the first 40 lines
   of the edited file's own findings. It runs `ruff check` (never `--fix`), `biome lint` with
-  the project's Biome config, or ESLint when the project's config is data (JSON or YAML that
+  the project's Biome config, or ESLint when the project's config is data (strict JSON that
   loads no plugins, parser or shared configs). It also runs `tsc --noEmit -p` for the nearest
   `tsconfig.json` (10 s, this file's errors only) and `node --check`. The run takes about
   12 s in all. A missing tool or a clean file says nothing. A tool comes only from a PATH
