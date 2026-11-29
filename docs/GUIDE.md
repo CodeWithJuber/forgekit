@@ -291,6 +291,7 @@ budgets, jobs and an extension lockfile. Select only the hosts you use. The `gen
 | `forge harness run "<task>" --accept "<criterion>"` | Execute through the project policy. Supply a verifier appropriate for the task. |
 | `forge harness show RUN_ID` | Inspect status, reason, evidence and billed or estimated usage. |
 | `forge harness replay RUN_ID` | Reconstruct the recorded trace without executing tools. |
+| `forge harness map` | The coding-agent harness diagram as a coverage report: interactive (steering queue, priority gate, streamed events), headless core (compaction, agent loop, providers, memory, skills, sandbox, permissions, MCP and LSP), remote (runtime and CLI, cron and webhook triggers, parallel runs) and evals (benchmarks, regressions, replays, telemetry), each set, host-provided or missing with evidence and what to add first. Read-only. The `agent-harness` skill explains the parts and the order to fill them. |
 | `forge harness approvals list` | Inspect actions awaiting an operator decision. |
 
 On an MCP host use `forge_harness_run` and `forge_harness_status`. Worker jobs also enter the same

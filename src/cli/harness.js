@@ -60,6 +60,10 @@ async function setupHosts(root, chosen, additive = false) {
 }
 
 async function command(root, op, args) {
+  if (op === "map") {
+    if (args.length) throw new Error("Use forge harness map");
+    return (await import("../harness_map.js")).harnessMap(root);
+  }
   if (op === "verifier") {
     const [action = "show", file, ...rest] = args;
     if (action === "show" && !file) return localVerifier(root);
