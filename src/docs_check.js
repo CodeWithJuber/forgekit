@@ -38,6 +38,9 @@ const INTERNAL_ENV = new Set([
   // Test-only override of the settings.json path `forge init` targets — plumbing for
   // exercising merge/remove/exit-code behavior without touching the real ~/.claude.
   "FORGE_SETTINGS_PATH",
+  // Read by the test harness (test/_setup.js), not src: FORGE_NET_TESTS=1 opts the suite into
+  // the few tests that reach a real network host. Contributors set it; CONTRIBUTING.md says how.
+  "FORGE_NET_TESTS",
   "CLAUDE_PLUGIN_ROOT",
   // Standard XDG base-dir var forge honors for its state home — not forge's own surface.
   "XDG_STATE_HOME",

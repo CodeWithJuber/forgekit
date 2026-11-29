@@ -6,6 +6,263 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.31.0] - 2026-11-29
+
+### Added
+
+- **`forge skills`: skill packs, pinned to one commit, scanned, installed for every agent.**
+  `forge skills add <owner/repo>@<commit>` fetches exactly that commit with `git` (shallow,
+  blobless, a timeout, no prompts, hooks or submodules, only the source's https transport). It
+  checks out only the skill folders, requires `HEAD` to equal the pin and every checked-out
+  file to hash to the commit's own blob, and reads each `skills/<name>/SKILL.md` (or
+  `<name>/SKILL.md` at the root). `@<branch>` is resolved to the commit it names, and that
+  commit is what gets recorded; an abbreviated or upper-case commit is refused rather than
+  read as a branch. Only github.com is fetched unless `--allow-host <host>` names another.
+  Git runs apart from the caller's own git setup: it inherits only `PATH`, `HOME`, the temp
+  dir, the locale, the Windows basics and the proxy and CA-bundle variables, never `GIT_DIR` or
+  any other `GIT_*` variable, and reads no system or global gitconfig (so no `url.*.insteadOf`,
+  credential helper or filter of the caller's applies).
+- **`forge skills add gemini`: Google's gemini-skills as the first curated pack**
+  (`google-gemini/gemini-skills@c4d0c62c1240e08a90546186bf320600ab6a039a`, Apache-2.0, the
+  default-branch head on 2026-11-18, since the repository publishes no tags):
+  `gemini-api-dev`, `gemini-api-cli`, `gemini-live-api-dev` and `gemini-omni-flash-api`.
+- **Every file is scanned by the skill-gate before it is installed.** `SKILL.md` goes through
+  the full gate (`forge scan`), every other text file through its heuristic, one finding per
+  matching line. A critical finding blocks the skill and is printed with its file and line. An
+  install line that pipes a remote script into a shell (`curl … | bash`, `wget … | sh`) blocks
+  too, until `--accept-risk <skill>`; a binary file, which the scan cannot read, until
+  `--accept-risk <skill>:binary`, and it is never installed executable. Each acceptance is
+  recorded in the lock with the SHA-256 of the exact line or file, so a new or changed one
+  asks again. `gemini-api-cli`'s own install line is the first case.
+- **Refused before anything is written:** frontmatter that breaks the Agent Skills rules
+  (`name` lowercase, digits and single hyphens, at most 64 characters, matching its folder;
+  `description` required, at most 1,024); a symbolic link or submodule inside a skill; a path
+  that could leave its skill folder (the whole pack); two paths that differ only in case; a
+  pack over 10 MB or 2,000 files; a folder that exists but was not installed by
+  `forge skills`.
+- **One copy per skills folder, for every wired agent.** `.claude/skills/<name>/` for Claude
+  Code; `.agents/skills/<name>/` for Codex, Gemini CLI, Cursor, GitHub Copilot, OpenCode, Pi,
+  Kimi Code and Hermes Agent. The agents are the tools `forge init` recorded (else the hook
+  hosts, else the agents detected), narrowed by `--host`. Files are copied, never linked, with
+  the upstream `LICENSE` and a `SOURCE.md` naming the repository, commit, path and licence.
+- **`.forge/skills.lock.json`, meant to be committed:** per skill, the source repository, ref,
+  commit and path, the licence (the skill's `license`, `plugin.json`/`package.json`, or the
+  `LICENSE` text), the hosts and folders, the SHA-256 of every installed file, accepted risks,
+  high findings and the install time. It is checked on every read: an entry whose folder is
+  not `<a skills folder>/<name>`, or whose host, repository, commit, paths or digests break
+  the same rules, is refused, so an edit to the committed lock cannot point `remove` or
+  `update` at another folder or host.
+- **`forge skills list`** re-hashes every installed copy and reports changed, added and deleted
+  files as drift (exit 1). **`forge skills update [<skill>|gemini] [--to <commit|branch>]
+  [--yes | --dry-run]`** re-fetches at the new pin and prints the files that would change and
+  the new scan findings; it applies them only with `--yes` or a yes at an interactive
+  terminal, and otherwise writes nothing and exits 1. It never overwrites local changes and
+  names, without installing, a skill new upstream. **`forge skills remove <skill>`** deletes only the folders the lock says it
+  installed (`--force` when their files changed); a skill a person wrote is never touched.
+- **The hooks carry LangChain's harness changes to every host.** LangChain moved its agent from
+  52.8% to 66.5% on Terminal Bench 2.0 with the model held fixed by changing only the harness:
+  loop detection, a pre-completion check, local context, budget warnings and build/verify
+  guidance. Each now reaches the model as context from ForgeKit's hooks, never as a new block,
+  and each has its own switch.
+- **Edit-loop nudge.** The capture hook counts edits per file from the session's events (Edit,
+  MultiEdit, Write and NotebookEdit of one path together; shell calls never dilute the count).
+  On the 4th edit of one file, then the 8th and so on, once each, the model reads: "You have
+  edited <path> 4 times in this session. Consider reconsidering your approach: re-read the error
+  and the task, and change approach rather than make another small variation."
+  `FORGE_LOOP_THRESHOLD` sets the count (default 4; `0` turns it off).
+- **Spec check in the completion gate.** When code changed, the gate's one block per session
+  also quotes the request that opened the session and the anchored goal. It asks the agent to
+  list the request's requirements, check each against what it actually ran (run the tests and
+  read the full output), fix what falls short, then finish. The request is the session's first
+  prompt that asks for something, kept in `.forge/sessions/<sid>.ask`, secret-redacted and cut
+  to about 600 characters. There is still one block. `FORGE_SPEC_CHECK=0` drops the check, and
+  `FORGE_STOPGATE=0` still turns off the gate.
+- **Local context at session start.** The detected stack (languages, package managers, the test
+  command and `forge verify`), a map of the working directory and the versions of node,
+  python3, git and the test runner. The map lists top-level entries and one level below, skips
+  build and VCS folders, and names about 60 entries, counting the rest. Versions come from
+  `--version` with 2 s each, cached per session, and only from a PATH directory outside the
+  project (a `node_modules/.bin` or `.venv/bin` that `npm run` or an activated venv puts first
+  is skipped). The block ranks below the handoff snapshot and fits in the room the earlier
+  blocks leave under the 12000-byte cap. A resume skips it.
+  `FORGE_LOCAL_CONTEXT=0` turns it off.
+- **A snapshot before compaction.** Claude Code, Codex, Cursor, Copilot and Kimi get a
+  `PreCompact` hook, and Gemini CLI gets `PreCompress`. Each host's docs list that event; Devin
+  and OpenCode get none. The hook writes one marked, timestamped section into `.forge/state.md`:
+  the goal, the files this session edited, the last failing command, the latest decisions and,
+  in Claude Code, the open todos. A handoff's own sections stay byte for byte, and the next
+  `forge handoff` replaces the automatic section. SessionStart(compact) injects it again. The
+  hook prints nothing (Claude Code reads that stdout as instructions for the summary) and
+  never blocks. The completion gate does not count the automatic snapshot as the agent's state
+  record: it compares the part of the file outside the snapshot section with what the last
+  automatic write left, so any number of compactions with no agent edit still owe a record.
+  The manifests, budgets (`PreCompact`: 2000 bytes), hook timeouts and the host-hooks table
+  now include the event. `FORGE_COMPACT_SNAPSHOT=0` turns it off.
+- **Diagnostics after an edit.** After formatting, `format-on-edit` returns the first 40 lines
+  of the edited file's own findings. It runs `ruff check` (never `--fix`), `biome lint` with
+  the project's Biome config, or ESLint when the project's config is data (strict JSON that
+  loads no plugins, parser or shared configs). It also runs `tsc --noEmit -p` for the nearest
+  `tsconfig.json` (10 s, this file's errors only) and `node --check`. The run takes about
+  12 s in all. A missing tool or a clean file says nothing. A tool comes only from a PATH
+  directory outside the project, so the project's own binaries never run.
+  `FORGE_EDIT_DIAGNOSTICS=0` turns it off.
+- **Session budget warnings.** `FORGE_SESSION_MINUTES` (wall clock from session start) and
+  `FORGE_SESSION_TURNS` (tool calls) each warn once at 50%, 75% and 90%: "75% of this session's
+  budget used (12 min left): finish the required work and head for verification." Unset, they
+  are off.
+- **`forge steer "<text>"` redirects a running agent from another terminal.** It queues a
+  message for the project. The next tool event there (an edit's PreToolUse, or any
+  PostToolUse) carries it once, labelled `[The person added while you worked]`, and clears it.
+  `--list` shows the queue and `--clear` empties it. A host whose event cannot carry context
+  leaves it queued for one that can. The queue lives in the per-user state directory
+  (`steer/` under `FORGE_HOME` or `$XDG_STATE_HOME/forgekit`), keyed by a hash of the project's
+  real path, mode 0600. A file inside the project is never read as a steering message, since a
+  repository can ship one, and `--list` reports an old in-project queue as ignored. A message
+  that looks like a credential or an instruction override is refused when queued and withheld
+  when read. `FORGE_STEER=0` stops delivery.
+- **The Workflow rules in `AGENTS.md` are now the build-and-verify loop** ("Workflow: build and
+  verify"): Plan & Discover, then Build (tests if none exist, real inputs over heavy mocking),
+  Verify (run the tests, read the FULL output, compare against the task spec, not your own
+  code) and Fix. They add "your work will be checked by programmatic tests: follow named file
+  paths, names and formats exactly". The Testing section's rules were folded in, so the default
+  `AGENTS.md` stays under the 12 KiB sync budget (12146 bytes on disk for a new repo, 4 more
+  than before). Two clauses went, each said elsewhere: "skip planning for one-line fixes" and
+  "show the command + output" (the cognitive-substrate rules still say to show the output before
+  claiming done). The section id `workflow` is kept, and a `disableSections` entry naming the
+  old `testing` id, `Testing` or the old title `Workflow` still drops the section. The
+  SessionStart orientation states the same loop.
+- **`forge batch`** (Labs) runs one repo-wide change as parallel workers in the six moves of Anthropic's parallel-build guide: `plan` splits it into units with exclusive file ownership (a file two or more others import becomes a contract unit the rest wait for), `approve` binds an approval to the plan's hash, `isolate` gives each unit a git worktree and branch with its `.worktreeinclude` files and a port, `brief` and `run --host claude --budget-usd` hand out the work, `check` fails a unit that changed a file it does not own, `integrate` merges every unit in a throwaway worktree and runs the combined check, and `clean` removes clean worktrees (only under `.forge/worktrees/<id>/`) while keeping branches. Every step that runs the plan's commands refuses an unapproved plan. It never merges into your branch or pushes. A new `parallel-build` skill covers Claude Code's `/batch` and the same flow on other hosts.
+- **A two-pass humanizer with a validation gate.** `forge humanize check <draft> <rewrite>` runs four checks (locked facts kept, including dates; no taboo phrase; natural-rhythm score and sentence range per preset; limited drift) and the 8-criteria rubric, and exits 1 on a failure. Presets: general, blog, email, docs, social. `forge humanize taboo add|list` grows a per-project list of AI tells in `.forge/humanize/taboo.json`; a file that does not parse is an error, never overwritten. The rewrite loop runs the gate after each pass and goes back for another pass while it fails. The lexicon gains abstract verbs and template structures. The `writing-voice` pack routes a draft through diagnosis, reconstruction and validation, and adds `rubric.md`, `edit-library.md`, `taboo-phrases.md` and `fact-preservation.md`.
+- **`forge loop`** (Labs) is a two-model agent loop. A strong model plans the task and checks each step, answering DONE or `FIX: <what to change>`. A fast model does each step. A step still not approved after `--max-fixes` rounds is marked blocked, and the command exits 1. On the Gemini Enterprise Agent Platform (`--backend gemini`, `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION`), it follows Google's documented pattern: `gemini-4-neon` plans at thinking level high, `gemini-4-hydrogen` works at medium, every Interactions API call is stored, and each worker call carries `previous_interaction_id` set to the planner's last decision. Elsewhere it uses forgekit's own providers, with the opus tier planning and the haiku tier working, and passes the plan and approved results in each prompt as data. It prints its call limit first, saves the transcript to `.forge/loop/<id>.json`, and runs no tool, command or edit. A new `two-model-loop` skill does the same split with Claude Code subagents on a cheaper `model`.
+- **`forge appstore`** (Labs) checks an app before App Store or Google Play submission. It reads files only: Expo, React Native, Flutter, Capacitor, native iOS and native Android projects. On iOS it flags protected resources requested without a purpose string (from Info.plist, Xcode's `INFOPLIST_KEY_*` build settings or app.json; code or packages that only may need one are a warning), empty or placeholder purpose strings, a missing privacy manifest, required-reason API categories used but not declared (the ITMS-91053 rejection) or declared without an approved reason (all five of Apple's categories and their reason codes), tracking that disagrees with the manifest, account creation without in-app deletion (5.1.1(v)), a third-party login without an equivalent option (4.8), placeholder text and a missing privacy policy link. On Android it flags the app module's `targetSdk` below 36 (35 for Wear OS and Automotive, 34 for TV; a variable is followed to the root Gradle file, gradle.properties or the version catalog), restricted permissions that need a Play Console declaration, debuggable and cleartext builds, and the permissions to cover in Data safety. Each rule is forgekit's own text, cites Apple's or Google's page and the date it was checked (`forge appstore rules`), and exits 1 on an error. `--with "<command>"` also runs a checker you installed yourself. A new `appstore-review` skill walks the submission.
+- **`forge sdlc`** (Labs) runs the artifact chain of Anthropic's AI-native SDLC playbook. `intent` starts a change as `intent/<date>-<slug>/intent.md` from the playbook's template (problem, proposed outcome, affected users and systems, constraints, open questions) and never overwrites. `check` fails an `intent.md`, `spec.md` or `plan.md` that lacks a required part, leaves one empty, or holds placeholder text. `status` reads each change's stage, intent→spec and spec→plan hours, and the intent edits after the spec from git. `band` is a deterministic control band: mean and σ over a rolling window, Western Electric rules, and tiers with tools and routes from `bands.json` (the playbook's `bands.yaml` fields). It exits 2 on a breach at the diagnose or propose tier, and `--write-intent` writes the breach as the next `intent.md`. It never calls a model. A new `ai-native-sdlc` skill maps the six stages to forgekit and names who approves each gate.
+- **`forge aios check`** (Labs) runs the final checks of an AI operating-system guide in code: the nine sections, 3 to 5 agent blueprints each with purpose, system prompt, responsibilities, inputs, outputs, tools, success criteria and guardrails, every agent in the workflow, a named human approval point, a 7-day plan covering every day, and no placeholder text. A new `ai-os-designer` skill turns one business goal into that guide (the leanest agent team, workflow, prompts, tools, QA and approval points, launch plan) from a template.
+- **`forge vault`** (Labs) is the mechanical side of a second brain kept in a folder of markdown notes (`inbox/`, `notes/`, `people/`, `projects/`, `sources/`, `daily/`, `index.md`). `init` creates the layout without touching what exists. `check` runs the monthly clean-up: broken links and notes missing their folder's parts are errors; fewer than two links, orphans older than six months, duplicate titles and an index over 200 lines are warnings; waiting inbox items, UNVERIFIED claims and notes the index cannot reach are notes. `ask` returns the notes that answer a question with quoted lines and paths. `resurface` brings back an older note that fits current work. `digest daily|weekly` gathers what was filed, open promises and the strongest unlinked pair, and `--write` saves it without overwriting. It is local and offline. A new `second-brain` skill does the filing, linking, answering from notes only, and the daily, weekly and monthly rhythm.
+- **`forge standup`** (Labs) puts every local Claude Code, Codex and Mistral Vibe session on one board: working, needs you (a turn ended, a tool call waiting on a permission prompt, a Codex approval), blocked (an API error, a failed tool), stalled or idle, most urgent first, each with the reason and its sub-agents (a sub-agent's own metadata marks it done). `history` lists past sessions with start, duration and sub-agents; `watch` refreshes the board in the terminal. It reads the head and tail of each session file under `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and `VIBE_HOME`, sends nothing and spends no tokens; every status is labelled inferred. `forge dash` gains a Standup page, served only on loopback; the GUIDE has a VS Code task that keeps `forge standup watch` open.
+- **`forge uicheck scroll`** checks scroll-driven pages at scroll checkpoints (`--at`, default 0/25/50/75/100%) and widths (`--widths`, default 1280 and 390 px). It saves a screenshot per checkpoint to `.forge/uicheck/scroll/` and reports animated elements that never change, sideways overflow (an error on a phone) and motion under `prefers-reduced-motion: reduce`. It uses `visual`'s optional Playwright tier and loopback-only URL rule. A new `scroll-story` skill builds such pages with CSS scroll-driven animations (entry reveals, layered parallax, self-drawing SVG paths, pinned horizontal reels, cross-element scenes), with feature detection, reduced-motion handling, an original example page, and a full-source handoff prompt for Lovable, Bolt, v0 or Cursor.
+- **`forge harness map`** reports the coding-agent harness diagram as coverage for the repo: interactive (steering queue, priority gate, streamed events), headless core (context and compaction, agent loop, providers, memory, skills, sandbox, permissions, MCP, LSP), remote (runtime, CLI/CI, cron and webhook triggers, parallel runs) and evals (benchmarks, regressions, replays, telemetry). Each part is set, provided by the host, or missing with the evidence and what to add first. It reads files and environment variable names only. A new `agent-harness` skill explains the parts and the order to fill the gaps.
+- **The eight human-in-the-loop controls in `forge harness`.** `controls` reports approval gate, confidence routing, sampled review, exception queue (pending approvals against an SLA), escalation path, dual control, audit replay and kill switch against the risk tiers in `.forge/controls.json`, naming each gap and every action whose tier lacks a control; it exits 1 while a gap remains. Dual control: a profile's `dual` tool list makes an approval need two different `--by` names (`approvals grant <id> --by <name>`), and one denial denies; single approvals are unchanged. `pause`/`resume` is a kill switch supervised runs obey at their next step (`killed`, resumable), and `resume --rehearsal` records the drill. `sample` draws a reproducible review slice of recent runs. A new `agent-controls` skill covers each control, when to use it and what to watch.
+- **An agent directory for the `ai-os-designer` skill.** `references/agent-directory.md` lists 30 agents in six jobs (sales and lead generation, content and marketing, automation and operations, customer support, research and productivity, coding and building) with what each automates and who it suits, as an infographic of 2026 states them (credited and dated, marked "check current capabilities and pricing"). It adds the "which one do I need" table, agent versus chatbot, and the safety check before an agent gets access. The skill's tool step links it.
+- **`forge sdlc fence`, `living` and `usage`** for an AI-SDLC on GitHub where agents draft and people approve each phase. `fence --agent <name>` fails when an agent's change since `--base` (from the merge base, uncommitted and untracked files included) touches files outside its folders in `fences.json`. `living` fails when code changed without a spec, design note or code map in the same diff. `usage add` logs a phase's tokens and cost to `.forge/sdlc/usage.csv`, and `usage report` sums them per issue and phase. The `ai-native-sdlc` skill gains a GitHub, Slack and Vercel section with a sample workflow.
+- **`buildHttpRunner` takes `maxTokens` and `pin`.** `pin` makes a model a person named win over `ANTHROPIC_MODEL` and the provider's default. `httpModelFor()` reports which model a call will use. Existing callers behave as before.
+- **`forge brief`** (Labs) writes the eight-part prompt for a deliverable as a file to fill, and checks it in code. The parts are: the task and what success means, the context files to read first, a reference with its patterns written as Always/Never rules, a success brief (type and length, the reader's reaction, what it must not sound like, what success means), the rules, clarifying questions before execution, the 3 rules that matter most with a plan of at most 5 steps, and alignment before work. `new` never overwrites. `check` exits 1 on a missing or empty part, a task with no success criteria, a reference with no Always or Never rule, an unanswered success-brief question, a plan over 5 steps, or a placeholder left. A new `prompt-anatomy` skill says when the full structure earns its length.
+- **`forge gantt`** (Labs) turns a JSON plan into a schedule and an interactive Gantt chart. The scheduling is done in code: a working-day calendar with weekdays and holidays, each task after its dependencies, and CPM for each task's early and late start, its slack and the critical path. A plan that cannot work fails with the reason (unknown dependency, a cycle and its tasks, a date that does not exist). The page is one HTML file with no network, and a Content-Security-Policy that allows only its own script and style. Bars can be dragged to move and resize. The arrow keys move a bar, and Shift with the arrow keys changes its length. The fields edit a task without dragging. Dependent tasks reschedule with the same `computeSchedule` the CLI runs. The page also has dependency arrows, the critical path marked, a today line, day and week zoom, group rows, progress, undo, Export JSON, and light and dark themes. `--json` prints the schedule. `--from batch <id>` and `--from sdlc` chart a forge batch plan or the intent/ changes.
+- **`forge discover-audit`** (Labs) checks whether search engines and AI answer engines can find, read and cite a site. It reads a site folder, or a URL on loopback (or anywhere with `--remote`). It checks robots.txt for each crawler by the token its vendor documents, checked on 2026-11-29: Googlebot, Bingbot and Applebot for search; OAI-SearchBot, Claude-SearchBot and PerplexityBot for AI search; GPTBot, ClaudeBot, Google-Extended, Applebot-Extended and CCBot for training; and the user fetchers. The matching follows RFC 9309. A blocked search crawler is an error, a blocked AI search crawler a warning, and a blocked training token only a note. It also checks the sitemap and llms.txt (labelled a proposal), each page's title, description, canonical, noindex, Open Graph, lang and h1, and the structured data: broken JSON-LD, a missing Organization, LocalBusiness or Person and their fields, and an Article without author and dates. Further checks cover name, address and phone consistency and answer-ready question headings. Each finding links to its source. `track add|report` keeps a dated log in `.forge/discovery.jsonl` of whether the brand appeared for a query on each surface, and reports the weekly share and trend. forgekit sends no queries itself. A new `discovery-visibility` skill covers multi-platform discovery: search and AI, communities, app stores, social proof and the weekly review.
+- **`forge peer`** (Labs) lets two people's agents ask each other questions, with a person approving every message that leaves. Each machine has an X25519 and an Ed25519 key, kept owner-only outside the workspace. The people exchange invite codes, then compare a 30-digit safety number by voice. Each message is sealed for one recipient with a fresh X25519 key, HKDF-SHA256 and AES-256-GCM (with the header as associated data), and the whole envelope is signed with Ed25519. Envelopes are refused for a bad signature, an unknown sender, the wrong recipient, a replay, a stale or future time, or failed authentication. Envelopes travel through a shared folder or a `forge peer serve` mailbox that stores only ciphertext. The mailbox takes per-person tokens (hashed and printed once), accepts envelopes only as the poster's own fingerprint, only for people with a token, and at most 100 waiting per sender and box. It lets only a box's owner read it, and listens on loopback. Clients require https off loopback, never follow a redirect, and read a token only from a FORGE_PEER_ variable. `ask` and `reply` only queue, with escapes and invisible characters removed. `approve` refuses without an interactive terminal, and sends only after a typed yes, bound to a hash of the text it showed. `inbox` stores each message before removing its envelope, so a failure part-way neither loses nor repeats one. `inbox` shows received text with escapes, bidi and invisible characters removed, framed as data, not instructions. A new `peer-agents` skill covers the agent's side, including a deny rule for `forge peer approve`.
+- **Planted instructions are flagged where the agent reads them.**
+  - A new advisory `injection-watch` guard runs after `Read`, `WebFetch` and MCP tools. It adds a
+    factual note next to a result whose text is written to steer an AI agent, and never blocks or
+    rewrites it. A shell prefilter skips Node for ordinary output.
+  - The patterns moved to `src/injection.js`, shared with `forge crawl`. They now catch forged turn
+    markers: a system-reminder tag, ChatML and Llama turn tokens, and "Human:" / "Assistant:" turns.
+    They also catch "ignore your rules" phrasing.
+  - Motivated by qybaihe/bla (MIT), a tool that plants such text in release files; nothing of its
+    code was used.
+- **`forge release-check <dir>`** (Labs) reads a build or publish folder offline and reports, by
+  path and count, what it would leak:
+  - source maps carrying the original source (also inlined), and `sourceMappingURL` lines;
+  - environment files, private keys and key stores, and registry tokens;
+  - debug symbols and a `.git` folder;
+  - credential-shaped strings.
+
+  It never prints a secret and exits 1 on an error. Add it to `ship.checks` to run it in
+  `forge ship`.
+- **Two worked AI operating-system guides** for the `ai-os-designer` skill: a research desk
+  (cited client briefs with a separate checker) and a support desk (triage, help-centre answers,
+  queue watch, with people approving every billing, deletion and outage reply). Both pass
+  `forge aios check`, and a test keeps them passing. Tools are named by kind, never by vendor.
+- **`forge vault` reads Obsidian vaults** (any folder with `.obsidian/`):
+  - YAML front matter with lists (`tags`, `aliases`);
+  - wiki links that resolve through aliases;
+  - the templates folder from its settings skipped;
+  - a free-form vault held only to broken links and duplicates. The layout rules apply where the
+    vault uses forge's folders.
+
+  **`forge vault diff`** shows word by word what changed in the notes: since `--snapshot`, or
+  through git. The `second-brain` skill now snapshots before editing and reviews the diff after.
+  Motivated by YishenTu/claudian (MIT), an Obsidian plugin for coding agents; forgekit stays a CLI
+  and ships no plugin.
+- **Spec-driven steps in `forge sdlc`**, deterministic and with no model call:
+  - `constitution`: MUST / SHOULD rules every plan answers;
+  - `spec` and `plan`, scaffolded from the intent;
+  - `clarify`: `[NEEDS CLARIFICATION]` marks, open questions, and vague words with no measure;
+  - `tasks`: `tasks.md` from the plan, with `[P]` for tasks that share no file;
+  - `analyze`: every requirement has a task and a test, and every rule is answered. CRITICAL, HIGH,
+    MEDIUM and LOW findings; exit 1 on CRITICAL, including a spec or plan still in its template;
+  - `converge`: the spec, the tasks and the diff against each other. It appends a task for a
+    changed file no task names, a requirement no task serves, an unchecked spec item, and a
+    requirement that names a file the diff deletes;
+  - `bug "<symptom>"` and `bug check --run`: verified only with a recorded red-to-green test that
+    passes now;
+  - `issues --create`: one GitHub issue per open task via `gh`, the number written back.
+
+  New `spec-driven` and `spec-clarify` skills drive the flow with a person at each gate. The flow
+  follows GitHub's Spec Kit (MIT); the code and templates are forgekit's own.
+- **`forge scan --config` reads the instruction files and grades the result.**
+  - It now reads `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `.cursorrules`, the Copilot instructions,
+    and the agents, commands and skills in the repository and at home.
+  - It flags forged turn markers (critical), and these at high: instructions to ignore earlier
+    rules, fake tool calls, invisible or bidi characters, and fetch-and-run, exfiltration or
+    destructive commands. Code blocks are skipped; HTML comments are read.
+  - The audit gets an A–F grade, and `--format sarif|md` gives SARIF 2.1.0 or a Markdown report.
+- **`forge skill mint "<name>"`** (Labs) drafts a SKILL.md from admitted guides, outcome-confirmed
+  lessons, and fix or revert commits, filtered by `--topic`. Every rule names its source. The draft
+  is scanned with the skill-gate rules, and `--write` saves it to `.claude/skills/`, never over a
+  critical finding.
+- **A new `issue-review` skill** turns a GitHub issue into a reproduced, mapped plan. It never
+  comments or pushes on its own.
+
+  These three fill gaps found against ECC (affaan-m/ECC, MIT): its AgentShield checks, its skill
+  creation from history, and its issue review. The code is forgekit's own.
+- **Review fixes for this wave.**
+  - The `injection-watch` prefilter catches phrases split by a newline, a tab or a Unicode space,
+    as the hook JSON carries them, and no longer matches the hook's own `tool_use_id` key. Its note
+    names the kinds of text and their counts and never quotes the planted words back.
+  - `forge scan --config` no longer flags a byte-order mark at the start of a file, the joiners
+    Persian, Hindi and emoji need, or the marks in Arabic text. It reads an indented fence, or one
+    never closed, as code.
+  - `forge vault diff` keeps notes named in Arabic or with accents in git mode.
+  - `forge release-check` reports a file or folder it cannot read instead of stopping, and shows a
+    source map URL without its query.
+  - `forge sdlc analyze` no longer counts a rule worded with "passes" as its own answer.
+- **`forge gemini`** (Labs): Gemini's media and research tools through its Interactions API,
+  with Node's own `fetch`.
+  - Commands: `image`, `tts`, `music`, `video`, `analyze -i <file>`, `transcribe` (md, srt, json
+    or text), `research` (Deep Research), and `result`, `cancel`, `jobs`, `models`.
+  - Each call is estimated from a price table checked on 2026-11-29. It sends nothing without
+    `--yes`; `--max-usd` and a spent daily `forge budget` refuse it; `--dry-run` prints the body.
+  - Outputs are written inside the repository, never over a file, each with a `.json` sidecar.
+    Background jobs are kept in `.forge/gemini/jobs.jsonl` and resume after a restart.
+  - `FORGE_GEMINI_BASE_URL` points it at a proxy or a test server. A `gemini-media` skill shows
+    the agent when to use it and to ask before spending.
+
+  The command set follows google-gemini/gemini-api-cli (Apache-2.0); the code is forgekit's own.
+
+### Changed
+
+- The skill-gate's heuristic findings carry a stable rule `id` (`curl-pipe-shell`,
+  `prompt-injection`, `credential-exfil`, …) beside `sev` and `msg`, so a caller can tell one
+  class of finding from another.
+- `FORGE_NET_TESTS=1` now survives the test suite's environment scrub: it runs the tests that
+  reach a real network host (today, the fetch of the real Gemini pack), which are skipped
+  without it.
+- **No default daily budget.** Without `forge budget set --daily N` or `FORGE_COST_CEILING`, there is no daily ceiling and the cost guard never asks. The shipped $10/day was passed by noon on agent-heavy days, so the question came all day and stopped meaning anything. Alerts, per-task budgets and the opt-in breaker are unchanged, and `forge budget clear` now leaves no ceiling.
+
+### Fixed
+
+- The docs check counts `FORGE_NET_TESTS` as the test harness's own opt-in, not a phantom
+  variable, so the release notes can name it.
+- **The doom-loop guard's warning reaches the model.** It wrote to stderr and exited 0. A
+  PreToolUse hook's stderr reaches nobody then, so the warning never reached anyone: the B8
+  class of bug `cost-budget.sh` describes. It now emits `additionalContext`, once per threshold
+  crossing. It also leaves edits to the per-file count and treats an edit as a fresh start, so
+  edit, test, edit, test is no longer flagged. It now warns when one command runs four times
+  with nothing changed in between.
+- **The identical-failure check sees Claude Code's failures.** Claude Code reports a failed
+  shell call only as PostToolUseFailure, which never reached the session log. The same failure
+  three times therefore never raised the doom-loop advisory, and the fail-then-pass lesson
+  signal never fired. The failure hook now logs the run.
+
 ## [1.30.0] - 2026-11-29
 
 ### Added
@@ -4587,7 +4844,8 @@ consolidate` reconciles deletions into tombstones. `putClaim` repairs corrupt/tr
   check; coverage + type-checking (`tsc --checkJs`); 2026 production-standard rules;
   OWASP-LLM / NIST SSDF / SLSA control mapping.
 
-[Unreleased]: https://github.com/CodeWithJuber/forgekit/compare/v1.30.0...HEAD
+[Unreleased]: https://github.com/CodeWithJuber/forgekit/compare/v1.31.0...HEAD
+[1.31.0]: https://github.com/CodeWithJuber/forgekit/compare/v1.30.0...v1.31.0
 [1.30.0]: https://github.com/CodeWithJuber/forgekit/compare/v1.29.0...v1.30.0
 [1.29.0]: https://github.com/CodeWithJuber/forgekit/compare/v1.28.0...v1.29.0
 [1.28.0]: https://github.com/CodeWithJuber/forgekit/compare/v1.27.0...v1.28.0
