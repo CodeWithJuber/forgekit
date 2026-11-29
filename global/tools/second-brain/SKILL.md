@@ -75,6 +75,21 @@ overwritten.
 - Private notes never leave the folder. `forge vault` makes no network calls. Do not paste notes
   into outside services.
 
+## Obsidian
+
+If the folder has `.obsidian/`, it is an Obsidian vault:
+- Keep the front matter as YAML: `tags` and `aliases` as lists.
+- Keep `[[wiki links]]`, including `[[Note|label]]` and `[[Note#heading]]`. Never rewrite them
+  as Markdown links.
+- Add an alias rather than renaming a note that other notes link to.
+- Leave the templates folder alone.
+
+## Review what you changed
+
+Before you file or edit notes, run `forge vault diff --snapshot`. When you finish, run
+`forge vault diff` and `forge vault check`. Show the user the word-level changes, and fix any
+broken link the check reports before you say you are done.
+
 ## After setup
 
 Show the folder map, `index.md` and the first five notes, starting with "HERE'S YOUR BRAIN". Then

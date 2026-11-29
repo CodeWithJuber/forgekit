@@ -1348,9 +1348,9 @@ export const COMMANDS = {
   },
   vault: {
     summary:
-      "the mechanical side of a self-organising second brain in a folder of markdown notes (inbox, notes, people, projects, sources, daily, index.md): set it up, run the monthly clean-up as checks (broken links, missing parts, notes with fewer than 2 links, orphans, duplicates, an index over 200 lines), find the notes that answer a question with quotes and paths, resurface an old note that fits current work, and gather the daily or weekly digest; local and offline",
+      "the mechanical side of a self-organising second brain in a folder of markdown notes (inbox, notes, people, projects, sources, daily, index.md): set it up, run the monthly clean-up as checks (broken links, missing parts, notes with fewer than 2 links, orphans, duplicates, an index over 200 lines), find the notes that answer a question with quotes and paths, resurface an old note that fits current work, gather the daily or weekly digest, and show word by word what an agent changed in the notes (since a snapshot, or a git revision); an Obsidian vault (.obsidian/) is read as one: YAML tags and aliases, links through aliases, template folder skipped, and the forge layout rules only where the vault uses forge's folders; local and offline",
     usage:
-      'forge vault init [<dir>]  |  forge vault check [<dir>]  |  forge vault ask "<question>" [<dir>]  |  forge vault resurface [<dir>] [--topic "<words>"]  |  forge vault digest daily|weekly [<dir>] [--date YYYY-MM-DD] [--write]  [--json]',
+      'forge vault init [<dir>]  |  forge vault check [<dir>]  |  forge vault ask "<question>" [<dir>]  |  forge vault resurface [<dir>] [--topic "<words>"]  |  forge vault digest daily|weekly [<dir>] [--date YYYY-MM-DD] [--write]  |  forge vault diff [<dir>] [--snapshot | --since <rev>]  [--json]',
     strict: false,
     flags: [
       {
@@ -1362,6 +1362,11 @@ export const COMMANDS = {
         flag: "--write",
         desc: "digest: save daily/<date>.md or daily/<date>-weekly.md (never overwrites)",
       },
+      {
+        flag: "--snapshot",
+        desc: "diff: save the notes as they are now, to compare against later",
+      },
+      { flag: "--since <rev>", desc: "diff: compare with a git revision instead of the snapshot" },
       { flag: "--json", desc: "machine-readable result" },
     ],
     exit: [
@@ -1373,6 +1378,8 @@ export const COMMANDS = {
       "forge vault check ~/brain",
       'forge vault ask "what did we decide about pricing" ~/brain',
       "forge vault digest daily ~/brain --write",
+      "forge vault diff --snapshot ~/brain",
+      "forge vault diff ~/brain",
     ],
   },
   aios: {

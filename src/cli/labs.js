@@ -1218,7 +1218,7 @@ HANDLERS.aios = async (argv) => {
     console.log(paint(`      line ${p.line}: ${p.text}`, "dim"));
 };
 
-const VAULT_USAGE = `usage: ${BRAND.cli} vault init|check|resurface [<dir>]  |  ${BRAND.cli} vault ask "<question>" [<dir>]  |  ${BRAND.cli} vault digest daily|weekly [<dir>] [--date YYYY-MM-DD] [--write]  [--json]`;
+const VAULT_USAGE = `usage: ${BRAND.cli} vault init|check|resurface [<dir>]  |  ${BRAND.cli} vault ask "<question>" [<dir>]  |  ${BRAND.cli} vault digest daily|weekly [<dir>] [--date YYYY-MM-DD] [--write]  |  ${BRAND.cli} vault diff [<dir>] [--snapshot | --since <rev>]  [--json]`;
 
 HANDLERS.vault = async (argv) => {
   const V = await import("../vault.js");
@@ -1229,11 +1229,11 @@ HANDLERS.vault = async (argv) => {
     const x = argv[i];
     const eq = x.indexOf("=");
     const name = x.startsWith("--") && eq > 0 ? x.slice(0, eq) : x;
-    if (name === "--topic" || name === "--date") {
+    if (name === "--topic" || name === "--date" || name === "--since") {
       const v = name !== x ? x.slice(eq + 1) : argv[++i];
       if (v === undefined || v === "") return fail("vault", `${name} needs a value`, VAULT_USAGE);
       opt[name.slice(2)] = v;
-    } else if (x === "--json" || x === "--write") opt[x.slice(2)] = true;
+    } else if (x === "--json" || x === "--write" || x === "--snapshot") opt[x.slice(2)] = true;
     else if (x.startsWith("--")) return fail("vault", `unknown flag ${x}`, VAULT_USAGE);
     else pos.push(x);
   }
@@ -1313,12 +1313,36 @@ HANDLERS.vault = async (argv) => {
         console.log(r.written ? `  wrote ${r.file}` : `  ${r.file} exists; left as it is`);
       return;
     }
+    if (sub === "diff") {
+      const dir = pos[0] ?? process.cwd();
+      if (opt.snapshot) {
+        if (opt.since)
+          return fail("vault", "--snapshot and --since do not go together", VAULT_USAGE);
+        const r = V.snapshot(dir);
+        if (opt.json) return json(r);
+        return console.log(
+          `  saved ${r.notes} note(s) as they are now; ${BRAND.cli} vault diff shows what changes next`,
+        );
+      }
+      const r = V.diff(dir, { since: opt.since });
+      if (opt.json) return json(r);
+      console.log(
+        `  ${r.changed.length} note(s) changed since ${r.mode === "git" ? r.since : `the snapshot of ${r.since}`}`,
+      );
+      for (const c of r.changed) {
+        console.log(`  ${paint(c.status, c.status === "removed" ? "err" : "ok")} ${c.file}`);
+        const body =
+          c.words ?? (c.hunks ?? []).map((h) => `@ line ${h.line}\n${h.words}`).join("\n");
+        for (const line of String(body).split("\n").slice(0, 40)) console.log(`    ${line}`);
+      }
+      return;
+    }
   } catch (err) {
     return fail("vault", String(err?.message ?? err));
   }
   return fail(
     "vault",
-    sub ? `unknown subcommand ${sub}` : "needs init, check, ask, resurface or digest",
+    sub ? `unknown subcommand ${sub}` : "needs init, check, ask, resurface, digest or diff",
     VAULT_USAGE,
   );
 };

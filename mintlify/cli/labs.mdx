@@ -181,6 +181,10 @@ forge vault digest daily ~/brain --write
 
 - `check` runs the monthly clean-up: broken links, missing parts, fewer than two links,
   orphans, duplicates, and an index over 200 lines.
+- `diff --snapshot`, then `diff`, shows word by word what an agent changed in the notes (or, in a
+  git repository, compares with a revision).
+- An Obsidian vault (`.obsidian/`) is read as one: YAML tags and aliases, links through aliases,
+  the templates folder skipped. The layout rules apply only where the vault uses forge's folders.
 - `ask` returns quoted lines with their paths.
 - `resurface` brings back one old note that fits current work.
 - `digest` gathers what was filed, open promises and one unlinked connection.

@@ -22,3 +22,14 @@
   (cited client briefs with a separate checker) and a support desk (triage, help-centre answers,
   queue watch, with people approving every billing, deletion and outage reply). Both pass
   `forge aios check`, and a test keeps them passing. Tools are named by kind, never by vendor.
+- **`forge vault` reads Obsidian vaults** (any folder with `.obsidian/`):
+  - YAML front matter with lists (`tags`, `aliases`);
+  - wiki links that resolve through aliases;
+  - the templates folder from its settings skipped;
+  - a free-form vault held only to broken links and duplicates. The layout rules apply where the
+    vault uses forge's folders.
+
+  **`forge vault diff`** shows word by word what changed in the notes: since `--snapshot`, or
+  through git. The `second-brain` skill now snapshots before editing and reviews the diff after.
+  Motivated by YishenTu/claudian (MIT), an Obsidian plugin for coding agents; forgekit stays a CLI
+  and ships no plugin.

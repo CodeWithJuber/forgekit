@@ -3076,6 +3076,21 @@ The `second-brain` skill does the filing:
   lines in people and projects), and the strongest pair of notes that do not link each other.
   The weekly digest adds the words that kept coming back and the UNVERIFIED lines to check.
   `--write` saves `daily/<date>.md` or `daily/<date>-weekly.md`, and never overwrites.
+- **`diff`** shows, word by word, what changed in the notes. Run `forge vault diff --snapshot`
+  before an agent works on the vault; afterwards `forge vault diff` marks each change as
+  `[-removed-]` and `{+added+}`. In a git repository, without a snapshot (or with `--since <rev>`),
+  it compares with git instead.
+
+**An Obsidian vault works as it is.** A folder with `.obsidian/` is read as Obsidian writes it:
+- YAML front matter with lists (`tags`, `aliases`);
+- `[[links]]` that resolve through aliases;
+- the templates folder named in its settings, which is skipped.
+
+A free-form vault is held only to broken links and duplicates, with a note for unlinked notes. The
+parts, link-count, orphan and index rules apply when the vault uses forge's folders.
+Obsidian-specific editing (inline diffs, a chat panel) needs an Obsidian plugin, which forgekit
+does not ship. Plugins such as Claudian run Claude Code inside a vault, and the same `forge vault`
+commands work there.
 
 #### `forge standup` — every agent session on one board
 

@@ -3,8 +3,10 @@
 // links, and that code checks, searches and resurfaces. Everything here is local and offline: no
 // note leaves the machine. The model's side (filing, writing, linking with reasons, answering
 // only from notes) is the second-brain skill.
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { BRAND } from "./brand.js";
 
 export const FOLDERS = ["inbox", "notes", "people", "projects", "sources", "daily"];
 export const INDEX_MAX_LINES = 200;
@@ -104,16 +106,74 @@ export function blankExamples(text) {
   return out;
 }
 
-/** Front matter (`key: value` lines between --- fences) and the body after it. */
-function frontMatter(text) {
+const unquote = (v) =>
+  String(v)
+    .trim()
+    .replace(/^(["'])(.*)\1$/, "$2");
+
+/**
+ * Front matter between --- fences and the body after it. Reads the YAML that notes use:
+ * `key: value`, an inline list `key: [a, b]`, and a block list (`key:` then `- item` lines), as
+ * Obsidian writes `tags` and `aliases`. Lists come back as arrays; everything else as a string.
+ * @returns {{fm: Record<string, any>, body: string}}
+ */
+export function frontMatter(text) {
   const m = text.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
+  /** @type {Record<string, any>} */
   const fm = {};
+  let list = null;
   if (m)
     for (const line of m[1].split(/\r?\n/)) {
+      const item = line.match(/^\s+-\s+(.*)$|^-\s+(.*)$/);
+      if (item && list) {
+        fm[list].push(unquote(item[1] ?? item[2]));
+        continue;
+      }
       const kv = line.match(/^([A-Za-z][\w -]*):\s*(.*)$/);
-      if (kv) fm[kv[1].trim().toLowerCase()] = kv[2].trim();
+      if (!kv) continue;
+      const key = kv[1].trim().toLowerCase();
+      const v = kv[2].trim();
+      if (v === "") {
+        fm[key] = [];
+        list = key;
+      } else if (/^\[.*\]$/.test(v)) {
+        fm[key] = v.slice(1, -1).split(",").map(unquote).filter(Boolean);
+        list = null;
+      } else {
+        fm[key] = unquote(v);
+        list = null;
+      }
     }
+  // An empty list key with no items is an empty value, not a list.
+  for (const [k, v] of Object.entries(fm)) if (Array.isArray(v) && !v.length) fm[k] = "";
   return { fm, body: m ? text.slice(m[0].length) : text };
+}
+
+/** Front matter values as a list: a YAML list, or a comma-separated string. */
+const listOf = (v) =>
+  Array.isArray(v)
+    ? v.map(String)
+    : String(v ?? "")
+        .split(",")
+        .map((x) => x.trim())
+        .filter(Boolean);
+
+/**
+ * Whether a folder is an Obsidian vault, and the template folder its settings name (links in
+ * templates are placeholders, not links).
+ * @param {string} root
+ */
+export function obsidian(root) {
+  const conf = join(root, ".obsidian");
+  if (!existsSync(conf)) return null;
+  let templates = null;
+  for (const f of ["templates.json", "core-plugins-migration.json"]) {
+    try {
+      const j = JSON.parse(readFileSync(join(conf, f), "utf8"));
+      if (typeof j.folder === "string" && j.folder.trim()) templates = j.folder.trim();
+    } catch {}
+  }
+  return { templates };
 }
 
 /** Does the note state `name`, as front matter, a heading with content, or a `Name:` line? */
@@ -152,7 +212,7 @@ export function load(dir) {
     const rel = relative(root, file);
     const kind = rel.includes(sep) ? rel.split(sep)[0] : "root";
     const heading = body.match(/^#\s+(.+)$/m)?.[1]?.trim();
-    const date = /^\d{4}-\d{2}-\d{2}/.test(fm.date ?? "")
+    const date = /^\d{4}-\d{2}-\d{2}/.test(String(fm.date ?? ""))
       ? Date.parse(fm.date.slice(0, 10))
       : statSync(file).mtimeMs;
     /** @type {{target: string, wiki: boolean, line: number, to?: string|null, file?: boolean, outside?: boolean}[]} */
@@ -175,13 +235,15 @@ export function load(dir) {
       rel,
       kind,
       name: basename(file, ".md"),
-      title: fm.title || heading || "",
+      title: (typeof fm.title === "string" && fm.title) || heading || "",
+      aliases: listOf(fm.aliases ?? fm.alias),
+      tags: listOf(fm.tags ?? fm.tag).map((t) => t.replace(/^#/, "")),
       fm,
       body,
       text,
       date,
       links,
-      terms: terms(`${fm.title ?? ""} ${body}`),
+      terms: terms(`${typeof fm.title === "string" ? fm.title : ""} ${body}`),
       termSet: new Set(),
     };
   });
@@ -191,6 +253,11 @@ export function load(dir) {
     const k = n.name.toLowerCase();
     if (!byName.has(k)) byName.set(k, n);
   }
+  for (const n of notes)
+    for (const a of n.aliases) {
+      const k = a.toLowerCase();
+      if (!byName.has(k)) byName.set(k, n);
+    }
   const byPath = new Map(
     notes.map((n) => [n.rel.split(sep).join("/").toLowerCase().replace(/\.md$/, ""), n]),
   );
@@ -268,7 +335,13 @@ export function init(root) {
  */
 export function check(root, o = {}) {
   const now = o.now ?? Date.now();
-  const notes = load(root);
+  const obs = obsidian(resolve(root));
+  // A free-form Obsidian vault is not held to the inbox/notes/… layout: only a vault that has
+  // forge's folders gets the parts, link-count, orphan and index rules.
+  const layout = FOLDERS.every((f) => existsSync(join(resolve(root), f)));
+  const strict = !obs || layout;
+  const templatesDir = obs?.templates ? `${obs.templates.replace(/[\\/]+$/, "")}${sep}` : null;
+  const notes = load(root).filter((n) => !(templatesDir && n.rel.startsWith(templatesDir)));
   const out = [];
   const add = (level, rule, message, where = {}) => out.push({ level, rule, message, ...where });
   const inbound = new Map();
@@ -283,13 +356,14 @@ export function check(root, o = {}) {
           `links to ${l.wiki ? `[[${l.target}]]` : l.target}, ${l.outside ? "which is outside the vault" : "which does not exist"}`,
           { file: n.rel, line: l.line },
         );
-    const need = REQUIRED[n.kind];
+    const need = strict ? REQUIRED[n.kind] : null;
     if (need) {
       const missing = need.filter((group) => !group.some((g) => has(n, g))).map((g) => g[0]);
       if (missing.length)
         add("error", "missing-parts", `missing: ${missing.join(", ")}`, { file: n.rel });
     }
     if (
+      strict &&
       (n.kind === "notes" || n.kind === "sources") &&
       new Set(n.links.filter((l) => l.to).map((l) => l.to)).size < 2
     )
@@ -297,6 +371,7 @@ export function check(root, o = {}) {
         file: n.rel,
       });
     if (
+      strict &&
       ["notes", "sources", "people", "projects"].includes(n.kind) &&
       !inbound.get(n.rel) &&
       now - n.date > ORPHAN_DAYS * DAY
@@ -312,9 +387,14 @@ export function check(root, o = {}) {
       add("warn", "duplicate", `same title as ${seen.get(k)}: merge them`, { file: n.rel });
     else seen.set(k, n.rel);
   }
+  if (!strict) {
+    const lonely = notes.filter((n) => !inbound.get(n.rel) && !n.links.some((l) => l.to)).length;
+    if (lonely) add("info", "unlinked", `${lonely} note(s) with no links in or out`);
+  }
   const index = notes.find((n) => n.rel === "index.md");
-  if (!index) add("warn", "index", "no index.md at the root");
-  else {
+  if (!index) {
+    if (strict) add("warn", "index", "no index.md at the root");
+  } else {
     const lines = index.text.split("\n").length;
     if (lines > INDEX_MAX_LINES)
       add("warn", "index", `index.md has ${lines} lines; keep it under ${INDEX_MAX_LINES}`, {
@@ -350,6 +430,7 @@ export function check(root, o = {}) {
   const count = (l) => out.filter((f) => f.level === l).length;
   return {
     root,
+    mode: obs ? (layout ? "obsidian+forge" : "obsidian") : "forge",
     notes: notes.length,
     findings: out,
     summary: { error: count("error"), warn: count("warn"), info: count("info") },
@@ -574,4 +655,181 @@ export function digest(kind, root, o = {}) {
     if (out.written) writeFileSync(file, lines.join("\n"), { flag: "wx" });
   }
   return out;
+}
+
+// ── What changed in the notes: a word-level diff ────────────────────────────
+
+const SNAPSHOT = join(".forge", "vault-snapshot.json");
+const MAX_SNAPSHOT = 50_000_000;
+
+/** Longest common subsequence pairs of two token lists (bounded, so a huge pair is refused). */
+function lcs(a, b) {
+  if (a.length * b.length > 4_000_000) return null;
+  const w = b.length + 1;
+  const dp = new Uint32Array((a.length + 1) * w);
+  for (let i = a.length - 1; i >= 0; i--)
+    for (let j = b.length - 1; j >= 0; j--)
+      dp[i * w + j] =
+        a[i] === b[j]
+          ? dp[(i + 1) * w + j + 1] + 1
+          : Math.max(dp[(i + 1) * w + j], dp[i * w + j + 1]);
+  const pairs = [];
+  let i = 0;
+  let j = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) {
+      pairs.push([i, j]);
+      i++;
+      j++;
+    } else if (dp[(i + 1) * w + j] >= dp[i * w + j + 1]) i++;
+    else j++;
+  }
+  return pairs;
+}
+
+/**
+ * A word-level diff in git's `--word-diff=plain` form: `[-removed-]` and `{+added+}` around the
+ * words that changed, the rest as it was. Texts too large to compare word by word are shown
+ * whole as removed and added.
+ */
+export function wordDiff(before, after) {
+  const a = String(before).split(/(\s+)/);
+  const b = String(after).split(/(\s+)/);
+  const pairs = lcs(a, b);
+  if (!pairs) return `[-${before}-]{+${after}+}`;
+  let out = "";
+  let i = 0;
+  let j = 0;
+  for (const [pi, pj] of [...pairs, [a.length, b.length]]) {
+    const del = a.slice(i, pi).join("");
+    const ins = b.slice(j, pj).join("");
+    if (del.trim()) out += `[-${del}-]`;
+    else out += del;
+    if (ins.trim()) out += `{+${ins}+}`;
+    else if (!del) out += ins;
+    if (pi < a.length) out += a[pi];
+    i = pi + 1;
+    j = pj + 1;
+  }
+  return out;
+}
+
+/** The changed stretches of two texts, line by line, each with its word-level diff. */
+export function hunks(before, after) {
+  const a = String(before).split("\n");
+  const b = String(after).split("\n");
+  const pairs = lcs(a, b);
+  if (!pairs) return [{ line: 1, words: wordDiff(before, after) }];
+  const out = [];
+  let i = 0;
+  let j = 0;
+  for (const [pi, pj] of [...pairs, [a.length, b.length]]) {
+    if (pi > i || pj > j)
+      out.push({
+        line: j + 1,
+        words: wordDiff(a.slice(i, pi).join("\n"), b.slice(j, pj).join("\n")),
+      });
+    i = pi + 1;
+    j = pj + 1;
+  }
+  return out;
+}
+
+const markdownFiles = (root) => walk(root).md.map((f) => relative(root, f).split(sep).join("/"));
+
+/**
+ * Save the notes as they are now, so `diff` can show what an agent changes next. The snapshot
+ * lives in the vault's `.forge/` folder, which the vault's own checks skip.
+ * @param {string} dir
+ */
+export function snapshot(dir) {
+  const root = resolve(dir);
+  const notes = {};
+  let size = 0;
+  for (const rel of markdownFiles(root)) {
+    const text = readFileSync(join(root, rel), "utf8");
+    size += text.length;
+    if (size > MAX_SNAPSHOT)
+      throw new Error("the vault is over 50 MB of notes; use git and --since instead");
+    notes[rel] = text;
+  }
+  mkdirSync(join(root, ".forge"), { recursive: true });
+  writeFileSync(join(root, SNAPSHOT), JSON.stringify({ at: new Date().toISOString(), notes }));
+  return { root, notes: Object.keys(notes).length, file: join(root, SNAPSHOT) };
+}
+
+/**
+ * What changed in the notes since the snapshot, or (with `since`, or when there is no snapshot and
+ * the vault is in a git repository) since a git revision.
+ * @param {string} dir
+ * @param {{since?: string}} [o]
+ * @returns {{root: string, mode: string, since: string, changed: {file: string, status: string, words?: string, hunks?: {line: number, words: string}[]}[]}}
+ */
+export function diff(dir, { since } = {}) {
+  const root = resolve(dir);
+  const snap = join(root, SNAPSHOT);
+  const git = (args) =>
+    execFileSync("git", ["-C", root, ...args], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+      maxBuffer: 64e6,
+    });
+  let inRepo = false;
+  try {
+    git(["rev-parse", "--show-toplevel"]);
+    inRepo = true;
+  } catch {}
+  if (since !== undefined || (!existsSync(snap) && inRepo)) {
+    const ref = since ?? "HEAD";
+    if (!inRepo) throw new Error("--since needs the vault to be in a git repository");
+    if (!/^[\w./~^@{}-]+$/.test(ref) || ref.startsWith("-"))
+      throw new Error(`not a git revision: ${ref}`);
+    /** @type {{file: string, status: string, words?: string, hunks?: {line: number, words: string}[]}[]} */
+    const changed = [];
+    const status = git(["diff", "--name-status", "--no-renames", ref, "--", "."]);
+    for (const line of status.split("\n").filter(Boolean)) {
+      const [code, path] = line.split("\t");
+      if (!path?.endsWith(".md")) continue;
+      const rel = relative(root, join(git(["rev-parse", "--show-toplevel"]).trim(), path))
+        .split(sep)
+        .join("/");
+      if (rel.startsWith("..") || rel.split("/").some((p) => p.startsWith("."))) continue;
+      const words = git(["diff", "--word-diff=plain", "--no-color", "--unified=1", ref, "--", rel])
+        .split("\n")
+        .filter((l) => !/^(?:diff --git|index |--- |\+\+\+ |new file|deleted file)/.test(l))
+        .join("\n")
+        .trim();
+      changed.push({
+        file: rel,
+        status: code === "A" ? "added" : code === "D" ? "removed" : "changed",
+        words,
+      });
+    }
+    for (const rel of git(["ls-files", "--others", "--exclude-standard", "--", "."]).split("\n"))
+      if (rel.endsWith(".md") && !rel.split("/").some((p) => p.startsWith(".")))
+        changed.push({
+          file: rel,
+          status: "added",
+          words: `{+${readFileSync(join(root, rel), "utf8")}+}`,
+        });
+    return { root, mode: "git", since: ref, changed };
+  }
+  if (!existsSync(snap))
+    throw new Error(
+      `no snapshot yet: run ${BRAND.cli} vault diff --snapshot before the agent works`,
+    );
+  const before = JSON.parse(readFileSync(snap, "utf8"));
+  const now = new Set(markdownFiles(root));
+  /** @type {{file: string, status: string, words?: string, hunks?: {line: number, words: string}[]}[]} */
+  const changed = [];
+  for (const rel of [...new Set([...Object.keys(before.notes), ...now])].sort()) {
+    const old = before.notes[rel];
+    const cur = now.has(rel) ? readFileSync(join(root, rel), "utf8") : undefined;
+    if (old === cur) continue;
+    if (old === undefined)
+      changed.push({ file: rel, status: "added", hunks: [{ line: 1, words: `{+${cur}+}` }] });
+    else if (cur === undefined) changed.push({ file: rel, status: "removed", hunks: [] });
+    else changed.push({ file: rel, status: "changed", hunks: hunks(old, cur) });
+  }
+  return { root, mode: "snapshot", since: before.at, changed };
 }
