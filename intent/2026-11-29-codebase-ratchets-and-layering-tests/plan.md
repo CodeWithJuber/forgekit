@@ -5,12 +5,12 @@
 - `test/ratchet.test.js` — new: reads each ratchet file and compares the current count with the recorded value.
 - `test/ratchets/` — new: one JSON file per metric (readJson definitions, files that spawn git, directory walkers, token estimators, empty catches, strict argument specs, largest file), each holding its recorded value.
 - `test/layering.test.js` — new: reads the layer map and fails on an upward import that is not on the allow-list.
-- `source/layers.json` — new: maps path globs to the layers core, engine, feature, host, cli, in that order.
+- `test/ratchets/layers.json` — new: maps path globs to the layers core, engine, feature, host, cli, in that order.
 
 ## Order of the work
 
 1. Count today's values and write the ratchet test with one JSON file per metric (FR-002, FR-003, FR-004, FR-005, FR-006) — `test/ratchet.test.js`, `test/ratchets/`
-2. Derive the layer globs from the source, write the layer map and the allow-list, and write the layering test (FR-001) — `source/layers.json`, `test/layering.test.js`. Blocked until the layer glob question in intent.md is answered.
+2. Derive the layer globs from the source, write the layer map and the allow-list, and write the layering test (FR-001) — `test/ratchets/layers.json`, `test/layering.test.js`. Blocked until the layer glob question in intent.md is answered.
 3. Run both test files on the untouched tree and record the result (FR-001, FR-002, FR-003, FR-004, FR-005, FR-006) — `test/layering.test.js`, `test/ratchet.test.js`
 
 ## Tests that prove it

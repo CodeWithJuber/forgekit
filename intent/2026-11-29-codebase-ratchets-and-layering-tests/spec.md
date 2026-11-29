@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- **FR-001**: `test/layering.test.js` reads `source/layers.json`, which maps path globs to the layers core, engine, feature, host, cli, in that order. It fails when a module imports a higher layer, unless that pair is on an allow-list that can only shrink. `src/test_select.js` importing `src/cli/shared.js` is on the allow-list today. The globs are given under Clarifications.
+- **FR-001**: `test/layering.test.js` reads `test/ratchets/layers.json`, which maps path globs to the layers core, engine, feature, host, cli, in that order. It fails when a module imports a higher layer, unless that pair is on an allow-list that can only shrink. `src/test_select.js` importing `src/cli/shared.js` is on the allow-list today. The globs are given under Clarifications.
 - **FR-002**: `test/ratchet.test.js` fails when a count rises above its recorded value for: `readJson` definitions (about 12 today), files that spawn git (28 today), directory walkers, and token estimators. Each recorded value is the count the test measures on the unchanged tree.
 - **FR-003**: The count of empty `catch {}` blocks outside hook entry points is a ratchet that can only fall. The hook entry points are named under Clarifications, and the recorded value is the count the test measures on the unchanged tree.
 - **FR-004**: The count of commands with strict argument specs is a ratchet that can only rise (26 today).
@@ -14,7 +14,7 @@
 Wave 1 records today's values and changes no source file. Two new test files hold the checks:
 `test/layering.test.js` for the layer rule and `test/ratchet.test.js` for the counts.
 
-`source/layers.json` maps path globs to the five layers, in order: core, engine, feature, host, cli. The
+`test/ratchets/layers.json` maps path globs to the five layers, in order: core, engine, feature, host, cli. The
 layering test reads it and treats an import to a later layer from an earlier one as an upward import.
 Upward imports that exist today sit in an allow-list inside the test. The list can only shrink.
 

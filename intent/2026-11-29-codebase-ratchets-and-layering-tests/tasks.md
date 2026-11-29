@@ -3,7 +3,7 @@
 <!-- From plan.md by forge sdlc tasks. Tick a task when it is done; [P] tasks share no file. -->
 
 - [ ] T001 Count today's values and write the ratchet test with one JSON file per metric (FR-002, FR-003, FR-004, FR-005, FR-006) — `test/ratchet.test.js`, `test/ratchets/`
-- [ ] T002 Derive the layer globs from the source, write the layer map and the allow-list, and write the layering test (FR-001) — `source/layers.json`, `test/layering.test.js`. Blocked until the layer glob question in intent.md is answered.
+- [ ] T002 Derive the layer globs from the source, write the layer map and the allow-list, and write the layering test (FR-001) — `test/ratchets/layers.json`, `test/layering.test.js`. Blocked until the layer glob question in intent.md is answered.
 - [ ] T003 Run both test files on the untouched tree and record the result (FR-001, FR-002, FR-003, FR-004, FR-005, FR-006) — `test/layering.test.js`, `test/ratchet.test.js`
 - [ ] T004 Test: A module importing a higher layer fails unless the pair is on the allow-list, and the allow-list shrinks when an entry is gone (FR-001) — `test/layering.test.js`
 - [ ] T005 Test: A count above its recorded value fails for readJson definitions, files that spawn git, directory walkers and token estimators (FR-002) — `test/ratchet.test.js`

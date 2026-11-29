@@ -17,7 +17,7 @@ recorded baseline, a cleanup cannot be shown to hold. Source: plan sections 10 a
 
 ## Proposed outcome
 Layering and ratchet tests exist and pass on the untouched tree, with today's values recorded and
-no source change. The layering test reads `source/layers.json`, which maps path globs to the layers
+no source change. The layering test reads `test/ratchets/layers.json`, which maps path globs to the layers
 core, engine, feature, host, cli, in that order. It fails when a module imports a higher layer, unless
 that pair is on an allow-list that can only shrink. `src/test_select.js` importing `src/cli/shared.js`
 is on it today. The ratchet tests fail when a count rises above its recorded value (readJson
@@ -31,7 +31,7 @@ island, folder moves, and splitting the two largest files.
 ## Affected users and systems
 Maintainers of forgekit, and any change that touches `src/` and needs the ratchets to hold. Systems:
 `test/ratchet.test.js` (new), `test/ratchets/` (new JSON files), `test/layering.test.js` (new) and
-`source/layers.json` (new). No file under `src/` or `global/` changes in wave 1.
+`test/ratchets/layers.json` (new). No file under `src/` or `global/` changes in wave 1.
 
 ## Constraints
 - Wave 1 records today's values only. No source change, and no value is set to a target from plan
