@@ -2423,4 +2423,301 @@ function geminiFinish(G, St, root, j, job, opt) {
     console.log("  the interaction finished with no output");
 }
 
+const QUOTA_USAGE = `usage: ${BRAND.cli} quota [status] [--json]  |  ${BRAND.cli} quota plan [--approved] [--json]  |  ${BRAND.cli} quota next [--json]
+       ${BRAND.cli} quota queue add "<task>" [--value 1-5] [--size S|M|L] [--hard] [--approve] [--agent <a>] [--notes "<text>"]
+       ${BRAND.cli} quota queue list | approve <id> | done <id> | import <sdlc-change>
+       ${BRAND.cli} quota claim <id> [--by <name>]  |  ${BRAND.cli} quota release <id> [--by <name>] [--done]
+       ${BRAND.cli} quota note <agent> <window> <percent> [--resets <ISO time | +90m>]  |  ${BRAND.cli} quota record < statusline.json
+       ${BRAND.cli} quota autopilot [--go] [--max-minutes N]`;
+
+const pctText = (v) => (v === null || v === undefined ? "?" : `${Math.round(v * 10) / 10}%`);
+const hhmm = (t) => (t ? `${new Date(t).toISOString().slice(11, 16)} UTC` : "?");
+
+HANDLERS.quota = async (argv) => {
+  const sub = argv[1] && !argv[1].startsWith("--") ? argv[1] : "status";
+  const rest = argv[1] && !argv[1].startsWith("--") ? argv.slice(2) : argv.slice(1);
+  const VALUE = ["--value", "--size", "--agent", "--notes", "--by", "--resets", "--max-minutes"];
+  const BOOL = ["--json", "--approved", "--hard", "--approve", "--done", "--go"];
+  /** @type {Record<string, any>} */
+  const opt = {};
+  const pos = [];
+  for (let i = 0; i < rest.length; i++) {
+    const x = rest[i];
+    const eq = x.indexOf("=");
+    const name = x.startsWith("--") && eq > 0 ? x.slice(0, eq) : x;
+    if (VALUE.includes(name)) {
+      const v = name !== x ? x.slice(eq + 1) : rest[++i];
+      if (v === undefined || v === "") return fail("quota", `${name} needs a value`, QUOTA_USAGE);
+      opt[name.slice(2)] = v;
+    } else if (BOOL.includes(x)) opt[x.slice(2)] = true;
+    else if (x.startsWith("--")) return fail("quota", `unknown flag ${x}`, QUOTA_USAGE);
+    else pos.push(x);
+  }
+  const Q = await import("../quota.js");
+  const P = await import("../quota_plan.js");
+  const root = process.cwd();
+  const isApproved = P.approvals(root);
+  const out = (o) => console.log(JSON.stringify(o, null, 2));
+  // Who holds a claim: --by names the session; by default the user on this machine. Several
+  // sessions on one machine pass --by with their own name.
+  const { hostname, userInfo } = await import("node:os");
+  const me = opt.by ?? `${userInfo().username}@${hostname()}`;
+  try {
+    if (sub === "status") {
+      const st = Q.quotaStatus();
+      if (opt.json) return out(st);
+      if (!st.windows.length) console.log("  no usage windows on record yet");
+      for (const w of st.windows) {
+        const left =
+          w.verdict === "runs out before reset" && w.hitsAt
+            ? `runs out ~${hhmm(w.hitsAt)}`
+            : w.atReset !== null && w.atReset !== undefined
+              ? `~${Math.round(w.atReset)}% at reset`
+              : "";
+        const color = w.used >= 85 ? "err" : w.used >= 70 ? "warn" : "ok";
+        console.log(
+          `  ${w.agent.padEnd(7)} ${w.window.padEnd(10)} ${paint(pctText(w.used).padStart(6), color)}  resets ${hhmm(w.resetsAt).padEnd(10)} ${paint(`${w.source}${w.exact ? "" : ", estimate"}`, "dim")}${left ? `  ${left}` : ""}${w.share !== undefined ? paint(`  Fable ${w.share}% of this week's Claude use; cap ${w.cap}% of the weekly limit on Max/Ultra`, "dim") : ""}`,
+        );
+      }
+      for (const n of st.notes) console.log(paint(`  ${n}`, "dim"));
+      return;
+    }
+    if (sub === "plan" || sub === "next") {
+      const st = Q.quotaStatus();
+      const plan = P.planQuota({
+        windows: st.windows,
+        tasks: P.readQueue(root),
+        claims: P.liveClaims(root),
+        me,
+        approvedOnly: sub === "next" || opt.approved,
+        approved: isApproved,
+        cost: P.learnedCosts(root),
+      });
+      if (sub === "next") {
+        if (opt.json) return out({ next: plan.next, advice: plan.advice });
+        if (!plan.next)
+          return console.log("  nothing approved fits the limits now; `forge quota plan` says why");
+        const n = plan.next;
+        console.log(`  ${n.task.id} ${n.task.title}`);
+        console.log(paint(`  on ${n.agent}/${n.model} (${n.why}; cost from ${n.estimate})`, "dim"));
+        return;
+      }
+      if (opt.json) return out(plan);
+      for (const a of plan.advice) console.log(paint(`  ${a}`, "warn"));
+      if (!plan.assigned.length && !plan.skipped.length)
+        console.log("  the queue is empty: add tasks with `forge quota queue add`");
+      for (const a of plan.assigned)
+        console.log(
+          `  ${a.task.id} ${isApproved(a.task) ? " " : paint("?", "warn")} ${a.agent}/${a.model} ${a.when.padEnd(14)} ${a.task.title.slice(0, 70)}${paint(`  (${a.why}; ${a.estimate})`, "dim")}`,
+        );
+      for (const s of plan.skipped)
+        console.log(paint(`  ${s.task.id}   waits: ${s.why}  ${s.task.title.slice(0, 60)}`, "dim"));
+      if (plan.assigned.some((a) => !isApproved(a.task)))
+        console.log(
+          paint(
+            "  ? = not approved yet: the autopilot runs approved tasks only (`forge quota queue approve <id>`)",
+            "dim",
+          ),
+        );
+      return;
+    }
+    if (sub === "queue") {
+      const verb = pos[0] ?? "list";
+      if (verb === "add") {
+        const t = P.addTask(root, pos.slice(1).join(" "), {
+          value: opt.value === undefined ? undefined : Number(opt.value),
+          size: opt.size,
+          hard: opt.hard,
+          approved: opt.approve,
+          agent: opt.agent,
+          notes: opt.notes,
+        });
+        return opt.json
+          ? out(t)
+          : console.log(`  added ${t.id}${opt.approve ? " (approved)" : ""}: ${t.title}`);
+      }
+      if (verb === "approve" || verb === "done") {
+        if (!pos[1]) return fail("quota", `queue ${verb} needs a task id`, QUOTA_USAGE);
+        const t =
+          verb === "approve"
+            ? P.readQueue(root).find((x) => x.id === pos[1])
+            : P.updateTask(root, pos[1], { done: true });
+        if (!t) return fail("quota", `no task ${pos[1]} in the queue`);
+        // The approval is kept in your own state folder, tied to this title and these notes.
+        if (verb === "approve") P.approve(root, t);
+        return opt.json
+          ? out(t)
+          : console.log(`  ${t.id}: ${verb === "approve" ? "approved" : "done"}`);
+      }
+      if (verb === "import") {
+        if (!pos[1]) return fail("quota", "queue import needs an sdlc change", QUOTA_USAGE);
+        const S = await import("../sdlc_spec.js");
+        const { readFileSync } = await import("node:fs");
+        const { join } = await import("node:path");
+        const md = readFileSync(join(S.changeDir(root, pos[1]), "tasks.md"), "utf8");
+        const added = P.importTasks(root, S.readTasks(md));
+        return opt.json
+          ? out(added)
+          : console.log(
+              `  imported ${added.length} open task(s); approve the ones the autopilot may run`,
+            );
+      }
+      if (verb === "list") {
+        const tasks = P.readQueue(root);
+        if (opt.json) return out(tasks);
+        if (!tasks.length) return console.log("  the queue is empty");
+        for (const t of tasks)
+          console.log(
+            `  ${t.id} ${t.done ? paint("done", "dim") : isApproved(t) ? paint("ok  ", "ok") : paint("?   ", "warn")} v${t.value} ${t.size}${t.hard ? " hard" : "     "} ${t.title.slice(0, 80)}${t.status ? paint(`  [${t.status}${t.branch ? ` ${t.branch}` : ""}]`, "dim") : ""}`,
+          );
+        return;
+      }
+      return fail("quota", `unknown queue action ${verb}`, QUOTA_USAGE);
+    }
+    if (sub === "claim" || sub === "release") {
+      if (!pos[0]) return fail("quota", `${sub} needs a task id`, QUOTA_USAGE);
+      if (!P.readQueue(root).some((t) => t.id === pos[0]))
+        return fail("quota", `no task ${pos[0]} in the queue`);
+      const held = P.liveClaims(root).get(pos[0]);
+      if (sub === "claim" && held && held.by !== me)
+        return fail(
+          "quota",
+          `${pos[0]} is claimed by ${held.by} until ${hhmm(Date.parse(held.until))}`,
+        );
+      P.claim(root, pos[0], me, sub === "claim" ? "claimed" : opt.done ? "done" : "released");
+      return console.log(
+        `  ${pos[0]}: ${sub === "claim" ? `claimed by ${me} for 3 hours` : opt.done ? "done" : "released"}`,
+      );
+    }
+    if (sub === "note") {
+      const [agent, window, pct] = pos;
+      if (!agent || !window || pct === undefined)
+        return fail("quota", "note needs an agent, a window and a percent", QUOTA_USAGE);
+      if (!opt.resets)
+        return fail(
+          "quota",
+          "note needs --resets: when the window resets (an ISO time, or +90m)",
+          QUOTA_USAGE,
+        );
+      let resetsAt = null;
+      if (opt.resets) {
+        const rel = String(opt.resets).match(/^\+(\d+)(m|h)$/);
+        resetsAt = rel
+          ? Date.now() + Number(rel[1]) * (rel[2] === "h" ? 3600000 : 60000)
+          : Date.parse(opt.resets);
+        if (!Number.isFinite(resetsAt))
+          return fail("quota", "--resets is an ISO time or +90m / +2h", QUOTA_USAGE);
+      }
+      Q.noteSnapshot(agent, window, Number(String(pct).replace(/%$/, "")), { resetsAt });
+      return console.log(`  noted ${agent} ${window} at ${pct}`);
+    }
+    if (sub === "record") {
+      let raw = "";
+      process.stdin.setEncoding("utf8");
+      for await (const chunk of process.stdin) raw += chunk;
+      let input;
+      try {
+        input = JSON.parse(raw);
+      } catch {
+        return fail("quota", "record reads the status line's JSON on stdin");
+      }
+      const saved = Q.saveClaudeSnapshot(input);
+      return opt.json ? out({ saved }) : undefined;
+    }
+    if (sub === "autopilot") {
+      const A = await import("../quota_autopilot.js");
+      const maxMinutes = opt["max-minutes"] === undefined ? 90 : Number(opt["max-minutes"]);
+      if (!(Number.isFinite(maxMinutes) && maxMinutes >= 5 && maxMinutes <= 600))
+        return fail("quota", "--max-minutes is 5 to 600", QUOTA_USAGE);
+      const run = A.nextRun(root, { me: "autopilot" });
+      if (!run.task || !run.command) {
+        if (opt.json) return out({ ran: false, why: run.none });
+        return console.log(`  ${run.none}`);
+      }
+      if (!opt.go) {
+        if (opt.json)
+          return out({
+            dryRun: true,
+            task: run.task,
+            agent: run.agent,
+            model: run.model,
+            dir: run.dir,
+            branch: run.branch,
+            command: run.command,
+          });
+        console.log(`  would run ${run.task.id} on ${run.agent}/${run.model}: ${run.task.title}`);
+        console.log(paint(`  in ${run.dir} (branch ${run.branch}); ${run.why}`, "dim"));
+        console.log(
+          paint(
+            `  command: ${run.command[0]} ${run.command
+              .slice(1)
+              .map((a) => (a.length > 40 ? `"${a.slice(0, 37)}…"` : a))
+              .join(" ")}`,
+            "dim",
+          ),
+        );
+        return console.log(
+          paint(
+            "  dry run: nothing started. Add --go to run it; it never pushes or merges.",
+            "dim",
+          ),
+        );
+      }
+      console.log(
+        `  running ${run.task.id} on ${run.agent}/${run.model} (up to ${maxMinutes} min)…`,
+      );
+      const r = await A.runTask(root, run, { maxMinutes, log: (s) => console.log(s) });
+      if (opt.json) return out(r);
+      console.log(
+        `  ${r.finished ? "finished" : "stopped"}: ${r.commits} commit(s) on ${r.branch} (exit ${r.code})${r.limitNote ? `; ${r.limitNote}` : ""}`,
+      );
+      console.log(paint(`  review it in ${r.dir}; log: ${r.logFile}`, "dim"));
+      if (!r.finished) process.exitCode = 1;
+      return;
+    }
+    return fail("quota", `unknown subcommand ${sub}`, QUOTA_USAGE);
+  } catch (err) {
+    return fail("quota", String(err?.message ?? err));
+  }
+};
+
+const MD_USAGE = `usage: ${BRAND.cli} md [check] [--json]`;
+
+HANDLERS.md = async (argv) => {
+  const sub = argv[1] && !argv[1].startsWith("--") ? argv[1] : "check";
+  if (sub !== "check") return fail("md", `unknown subcommand ${sub}`, MD_USAGE);
+  const bad = argv.slice(1).filter((a) => a.startsWith("--") && a !== "--json");
+  if (bad.length) return fail("md", `unknown flag ${bad[0]}`, MD_USAGE);
+  try {
+    const M = await import("../md_chain.js");
+    const S = await import("../sdlc_spec.js");
+    const r = M.mdChain(process.cwd(), { analyze: S.analyze });
+    if (!r.ok) process.exitCode = 1;
+    if (argv.includes("--json")) return console.log(JSON.stringify(r, null, 2));
+    for (const row of r.rows) {
+      const mark = row.present
+        ? paint("✓", "ok")
+        : row.needed === "yes"
+          ? paint("✗", "err")
+          : paint("·", "dim");
+      const need =
+        row.needed === "yes"
+          ? ""
+          : paint(row.needed === "optional" ? "  optional" : "  not needed here", "dim");
+      console.log(`  ${mark} ${row.file.padEnd(10)} ${row.role}${need}`);
+      for (const f of row.findings)
+        console.log(
+          `      ${paint(f.level === "error" ? "error" : f.level === "warn" ? "warn " : "note ", f.level === "error" ? "err" : f.level === "warn" ? "warn" : "dim")} ${f.message}`,
+        );
+    }
+    console.log(
+      r.ok
+        ? `  ${paint("✓", "ok")} the chain holds`
+        : `  ${r.errors} error(s)${r.missing.length ? `; missing: ${r.missing.join(", ")}` : ""}`,
+    );
+  } catch (err) {
+    return fail("md", String(err?.message ?? err));
+  }
+};
+
 export default HANDLERS;

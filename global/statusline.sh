@@ -23,6 +23,8 @@ del=""
 over=""
 cread=""
 cwrite=""
+q5=""
+q7=""
 if command -v node > /dev/null 2>&1 && [ -f "$HOOKFIELD" ]; then
   ok=""
   {
@@ -34,7 +36,9 @@ if command -v node > /dev/null 2>&1 && [ -f "$HOOKFIELD" ]; then
       IFS= read -r -d '' del &&
       IFS= read -r -d '' over &&
       IFS= read -r -d '' cread &&
-      IFS= read -r -d '' cwrite
+      IFS= read -r -d '' cwrite &&
+      IFS= read -r -d '' q5 &&
+      IFS= read -r -d '' q7
   } < <(printf '%s' "$input" | node "$HOOKFIELD" -0 \
     "workspace.current_dir|cwd" \
     "model.display_name|model.id" \
@@ -43,7 +47,9 @@ if command -v node > /dev/null 2>&1 && [ -f "$HOOKFIELD" ]; then
     cost.total_lines_removed \
     exceeds_200k_tokens \
     "current_usage.cache_read_input_tokens|cost.cache_read_input_tokens" \
-    "current_usage.cache_creation_input_tokens|cost.cache_creation_input_tokens") || true
+    "current_usage.cache_creation_input_tokens|cost.cache_creation_input_tokens" \
+    rate_limits.five_hour.used_percentage \
+    rate_limits.seven_day.used_percentage) || true
   [ "$ok" = "1" ] || model=""
 elif command -v jq > /dev/null 2>&1; then
   dir="$(printf '%s' "$input" | jq -r '.workspace.current_dir // .cwd // empty')"
@@ -54,6 +60,15 @@ elif command -v jq > /dev/null 2>&1; then
   over="$(printf '%s' "$input" | jq -r '.exceeds_200k_tokens // false')"
   cread="$(printf '%s' "$input" | jq -r '.current_usage.cache_read_input_tokens // .cost.cache_read_input_tokens // empty')"
   cwrite="$(printf '%s' "$input" | jq -r '.current_usage.cache_creation_input_tokens // .cost.cache_creation_input_tokens // empty')"
+  q5="$(printf '%s' "$input" | jq -r '.rate_limits.five_hour.used_percentage // empty')"
+  q7="$(printf '%s' "$input" | jq -r '.rate_limits.seven_day.used_percentage // empty')"
+fi
+
+# Usage windows (Claude Code 2.1.80+, Pro/Max/Ultra): `forge quota` keeps each change. In the
+# background, so the status line never waits on a disk write.
+USAGE_SAVE="$DIR/guards/usage-save.mjs"
+if [ -n "${q5:-}${q7:-}" ] && command -v node > /dev/null 2>&1 && [ -f "$USAGE_SAVE" ]; then
+  printf '%s' "$input" | node "$USAGE_SAVE" > /dev/null 2>&1 &
 fi
 
 [ -n "${dir:-}" ] || dir="$PWD"
@@ -121,6 +136,25 @@ if [ -n "${cread:-}" ] && [ "$cread" != "null" ] && command -v awk >/dev/null 2>
     out="${out}${SEP}${cc}⚡${p}%${R}"
   fi
 fi
+
+# usage windows: muted while there is room, ember from 70%, red from 85% (forge quota's
+# wrap-up line: finish what is open, start nothing large).
+qseg=""
+for pair in "5h:${q5:-}" "7d:${q7:-}"; do
+  label="${pair%%:*}"
+  val="${pair#*:}"
+  [ -n "$val" ] && [ "$val" != "null" ] || continue
+  pct="$(printf '%.0f' "$val" 2> /dev/null)" || continue
+  if [ "$pct" -ge 85 ]; then
+    qc="$RED"
+  elif [ "$pct" -ge 70 ]; then
+    qc="$EMBER"
+  else
+    qc="$MUTED"
+  fi
+  qseg="${qseg:+$qseg }${qc}${label} ${pct}%${R}"
+done
+[ -n "$qseg" ] && out="${out}${SEP}${qseg}"
 
 # context warning — a subtle ember marker, not an alarming red block.
 [ "${over:-false}" = "true" ] && out="${out}${SEP}${EMBER}⚠ ctx>200k → /clear${R}"

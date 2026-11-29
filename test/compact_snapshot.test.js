@@ -99,6 +99,18 @@ test("snapshotFacts: goal, files edited, the last failing command and the latest
   assert.match(f.decisions[0], /keep the cursor in the job row/);
 });
 
+// The test above failed about once in 150 runs: the entropy rule masked a random mkdtemp
+// folder name inside the edited path, and a masked path cannot be shown relative to the repo.
+test("snapshotFacts: an edited path under a random-looking folder stays whole; key formats are still masked", () => {
+  const root = gitRepo();
+  const folder = ["build", "Kq7Zp2Xw9Lm4Rt8"].join("-");
+  appendSessionEvent(root, "s2", { type: "edit", file: join(root, folder, "out.js") });
+  appendSessionEvent(root, "s2", { type: "edit", file: join(root, `${fakeGithubPat()}.txt`) });
+  const f = snapshotFacts(root, "s2", {});
+  assert.equal(f.edited[0], `${folder}/out.js`);
+  assert.equal(f.edited[1].includes(fakeGithubPat()), false, "a token-shaped name is still masked");
+});
+
 test("mergeAutoSnapshot: a hand-written handoff stays byte for byte; a second snapshot replaces the first", () => {
   const hand =
     "# Session state\n\n## Next steps\n- wire the retry\n\n<!-- written 2026-11-01T00:00:00.000Z — forge handoff -->\n";

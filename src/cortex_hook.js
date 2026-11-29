@@ -17,14 +17,17 @@ export const sessionPath = (root, sid, ext = "jsonl") =>
 
 const sessionFile = (root, sid) => sessionPath(root, sid);
 
-/** Every string leaf of an event, secret-redacted; structure and non-strings untouched. */
-const redactEvent = (v) =>
+/** Every string leaf of an event, secret-redacted; structure and non-strings untouched. An
+ *  edited file's path keeps the key-format rules but not the entropy one: a random temp or
+ *  cache folder name is not a credential, and a masked path can no longer be shown relative
+ *  to the repository. */
+const redactEvent = (v, key) =>
   typeof v === "string"
-    ? redactSecrets(v)
+    ? redactSecrets(v, { entropy: key !== "file" })
     : Array.isArray(v)
-      ? v.map(redactEvent)
+      ? v.map((x) => redactEvent(x))
       : v && typeof v === "object"
-        ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, redactEvent(x)]))
+        ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, redactEvent(x, k)]))
         : v;
 
 /** Append one normalized event to a session's log (called by capture hooks). Prompts and
