@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scroll story example</title>
+<!--
+  A complete, original example for the scroll-story skill: layered parallax, a self-drawing
+  path, a horizontal reel and entry reveals, all driven by CSS scroll-driven animations.
+  Without support (or with reduced motion) every section is still readable: the reel becomes a
+  normal sideways scroller and nothing is hidden.
+-->
+<style>
+  :root { color-scheme: light dark; --ink: #1c1b19; --paper: #f6f3ec; --accent: #c2410c; }
+  @media (prefers-color-scheme: dark) { :root { --ink: #f2efe8; --paper: #141311; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 18px/1.6 system-ui, sans-serif; color: var(--ink); background: var(--paper); }
+  section { padding: 12vh 6vw; }
+  h1, h2 { line-height: 1.1; margin: 0 0 0.5em; }
+
+  /* 1. Layered parallax: three layers, one view timeline, different travel distances. */
+  .hero { position: relative; height: 100vh; overflow: clip; padding: 0; }
+  .hero .layer { position: absolute; inset: 0; display: grid; place-items: center; }
+  .hero .back { background: radial-gradient(circle at 30% 40%, #e7d8c3, transparent 60%); }
+  .hero .mid span { width: 40vmin; aspect-ratio: 1; border-radius: 50%; background: var(--accent); opacity: 0.25; }
+  .hero h1 { font-size: clamp(2.5rem, 8vw, 6rem); }
+
+  /* 2. A self-drawing path: pathLength="1" makes the dash maths independent of the path. */
+  .route svg { width: 100%; height: auto; max-width: 900px; display: block; margin: auto; }
+  .route path { fill: none; stroke: var(--accent); stroke-width: 6; stroke-linecap: round; }
+
+  /* 3. A horizontal reel: by default a normal sideways scroller that works everywhere. */
+  .reel .track { display: flex; gap: 4vw; overflow-x: auto; scroll-snap-type: x mandatory; }
+  .reel .card { flex: 0 0 min(80vw, 520px); min-height: 50vh; padding: 2rem; border-radius: 1rem;
+                background: color-mix(in oklab, var(--accent) 12%, var(--paper)); scroll-snap-align: start; }
+
+  @supports ((animation-timeline: view()) and (animation-range: entry)) {
+    @media (prefers-reduced-motion: no-preference) {
+      .hero { view-timeline: --hero; }
+      .hero .layer { animation: drift linear both; animation-timeline: --hero; animation-range: exit 0% exit 100%; }
+      .hero .back { --travel: 6vh; }
+      .hero .mid { --travel: 16vh; }
+      .hero .front { --travel: 28vh; }
+      @keyframes drift { to { transform: translateY(var(--travel)); } }
+
+      .route path { stroke-dasharray: 1; stroke-dashoffset: 1; animation: draw linear both;
+                    animation-timeline: view(); animation-range: entry 10% cover 60%; }
+      @keyframes draw { to { stroke-dashoffset: 0; } }
+
+      /* The reel pins while its section scrolls past, and the track slides sideways. */
+      .reel { height: 300vh; padding: 0; view-timeline: --reel block; }
+      .reel .pin { position: sticky; top: 0; height: 100vh; overflow: clip; display: grid; align-content: center; padding: 0 6vw; }
+      .reel .track { overflow: visible; scroll-snap-type: none; width: max-content;
+                     animation: slide linear both; animation-timeline: --reel; animation-range: contain 0% contain 100%; }
+      @keyframes slide { to { translate: calc(-100% + 88vw) 0; } }
+
+      .reveal { animation: rise linear both; animation-timeline: view(); animation-range: entry 0% entry 80%; }
+      @keyframes rise { from { opacity: 0; translate: 0 4rem; } }
+    }
+  }
+</style>
+</head>
+<body>
+  <section class="hero" aria-label="Opening">
+    <div class="layer back"></div>
+    <div class="layer mid"><span></span></div>
+    <div class="layer front"><h1>The long road</h1></div>
+  </section>
+
+  <section class="route">
+    <h2 class="reveal">The route draws itself</h2>
+    <svg viewBox="0 0 900 300" role="img" aria-label="A winding route from left to right">
+      <path pathLength="1" d="M20 250 C 200 40, 320 280, 460 150 S 720 40, 880 120"/>
+    </svg>
+  </section>
+
+  <section class="reel" aria-label="Chapters">
+    <div class="pin">
+      <h2>Chapters</h2>
+      <div class="track">
+        <article class="card"><h3>One</h3><p>Each card is a chapter of the story.</p></article>
+        <article class="card"><h3>Two</h3><p>Vertical scrolling moves the reel sideways.</p></article>
+        <article class="card"><h3>Three</h3><p>Without support it is a normal sideways scroller.</p></article>
+        <article class="card"><h3>Four</h3><p>Nothing is hidden when motion is reduced.</p></article>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2 class="reveal">The end</h2>
+    <p class="reveal">Check it with <code>forge uicheck scroll</code> at every checkpoint, on desktop and phone.</p>
+  </section>
+</body>
+</html>

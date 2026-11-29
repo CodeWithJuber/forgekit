@@ -2446,6 +2446,22 @@ Forge uicheck interact — browser interaction checks
   recorded as behavioral evidence on design claim e7a90b12cd34
 ```
 
+`forge uicheck scroll <file-or-url>` checks scroll-driven pages. It loads the page at each scroll
+checkpoint (default 0, 25, 50, 75 and 100% of the scroll range, `--at`) and at each width
+(default 1280 and 390 px, `--widths`), saves a screenshot per checkpoint to
+`.forge/uicheck/scroll/`, and records the computed transform, opacity and stroke state of every
+animated element. It reports three things:
+- an animated element that looks the same at every checkpoint (a warning);
+- sideways page overflow, an error on a phone and a warning on a desktop;
+- motion that still plays under `prefers-reduced-motion: reduce` (a warning).
+
+It uses the same optional Playwright tier and the same loopback-only URL rule as `visual`, and
+skips cleanly without a browser. The `scroll-story` skill covers building such pages: entry
+reveals, layered parallax, self-drawing SVG paths, pinned horizontal reels, and scenes driven by
+another element. It uses CSS scroll-driven animations with feature detection and reduced-motion
+handling, and ships a complete example page and a full-source handoff prompt for AI site
+builders.
+
 <a id="project-dashboard"></a>
 
 ### `forge dash [--port <n>] [--json]` — the local dashboard
