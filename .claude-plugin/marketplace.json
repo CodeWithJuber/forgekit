@@ -8,6 +8,11 @@
       "name": "forgekit",
       "source": ".",
       "description": "One config, every AI coding tool. Cross-tool rules emitter, enforced guards, code-graph, memory, and cost governor."
+    },
+    {
+      "name": "forge",
+      "source": "./global/commands",
+      "description": "One slash command per forge CLI command: /forge:impact src/x.js runs `forge impact src/x.js`. User-invoked only; needs the CLI on PATH."
     }
   ]
 }
