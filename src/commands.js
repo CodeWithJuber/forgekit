@@ -304,7 +304,7 @@ export const COMMANDS = {
     summary:
       "run host-neutral supervised tasks with policy, budgets, verification and replayable evidence",
     usage:
-      "forge harness init|connect|trust|supervise on|off|routes|run|resume|show|steps|replay|stats|audit|drift|approvals|memory|extensions|skills|jobs|council",
+      "forge harness init|connect|trust|supervise on|off|routes|run|resume|show|steps|replay|stats|audit|drift|approvals|memory|extensions|skills|jobs|council|map|controls|pause|sample",
     examples: [
       "forge harness init --hosts claude,codex,kimi,generic --supervised",
       "forge harness supervise off",
@@ -393,8 +393,8 @@ export const COMMANDS = {
   catalog: "Start Here — list every tool, crew, and guard with a one-line why",
   scan: {
     summary:
-      "vet a skill/MCP for injection/RCE/exfil before install (skill-gate), or audit the agent's own config with --config",
-    usage: "forge scan <SKILL.md | .mcp.json | path> | --config [--json]",
+      "vet a skill/MCP for injection/RCE/exfil before install (skill-gate), or audit the agent's own config with --config: settings, hooks, MCP servers, literal secrets, and the instruction files (CLAUDE.md, AGENTS.md, agents, commands, skills) for injection, forged turn markers, hidden characters and risky commands, graded A–F",
+    usage: "forge scan <SKILL.md | .mcp.json | path> | --config [--json | --format sarif|md]",
     strict: true,
     flags: [
       {
@@ -408,7 +408,12 @@ export const COMMANDS = {
       {
         flag: "--json",
         requires: "--config",
-        desc: "print files, findings, counts and verdict as JSON",
+        desc: "print files, findings, counts, verdict and grade as JSON",
+      },
+      {
+        flag: "--format <sarif|md>",
+        requires: "--config",
+        desc: "print the audit as SARIF 2.1.0 (for code scanning) or a Markdown report",
       },
     ],
     env: ["FORGE_SKILLGATE_NOEXTERNAL   1 skips the external scanner (path form; heuristic only)"],
@@ -422,6 +427,7 @@ export const COMMANDS = {
       "forge scan .mcp.json",
       "forge scan --config",
       "forge scan --config --json",
+      "forge scan --config --format sarif > agent-config.sarif",
     ],
   },
   vet: {
@@ -898,7 +904,7 @@ export const COMMANDS = {
     flags: [
       {
         flag: "--daily <n>",
-        desc: "per-day spend budget in USD. FORGE_COST_CEILING overrides it when set; unset, the historic $10/day soft ceiling applies.",
+        desc: "per-day spend budget in USD. FORGE_COST_CEILING overrides it when set; with neither, there is no daily ceiling.",
       },
       {
         flag: "--per-task <n>",
@@ -1253,11 +1259,450 @@ export const COMMANDS = {
       'forge meeting import notes.md --title "Release sync" --date 2026-11-28',
     ],
   },
+  gemini: {
+    summary:
+      "the Gemini API's media and research tools without leaving the terminal: images, speech, music, video, questions about files, transcripts and background Deep Research, through the Interactions API with Node's own fetch; every paid call shows a dated estimate and sends nothing until --yes, --max-usd caps it and a spent daily forge budget refuses it; outputs are written inside the repository, never over a file, each with a JSON sidecar, and background jobs are kept in .forge/gemini/jobs.jsonl so they resume after a restart",
+    usage:
+      'forge gemini image|tts|music|video|research "<prompt>" [--out <file>] [--model <id>] [--voice <name>] [--yes] [--max-usd <n>] [--dry-run] [--force] [--json]  |  forge gemini analyze -i <file>... "<question>"  |  forge gemini transcribe <file> [--format md|srt|json|text]  |  forge gemini result <id> [--wait] | cancel <id> | jobs | models  [--json]',
+    strict: false,
+    flags: [
+      {
+        flag: "--out <file>",
+        desc: "where to save the output, inside the repository (default a dated gemini-<kind>-… name)",
+      },
+      {
+        flag: "--model <id>",
+        desc: "use another model than the default (forge gemini models lists them)",
+      },
+      {
+        flag: "-i, --input <file>",
+        desc: "analyze: a file to send (repeatable): PDF, image, audio, video or text",
+      },
+      { flag: "--voice <name>", desc: "tts: a prebuilt voice name" },
+      { flag: "--format md|srt|json|text", desc: "transcribe: the transcript format (default md)" },
+      { flag: "--yes", desc: "spend the shown estimate; without it nothing is sent" },
+      { flag: "--max-usd <n>", desc: "refuse when the estimate's worst case is above n dollars" },
+      { flag: "--dry-run", desc: "print the request body and the estimate; send nothing" },
+      { flag: "--force", desc: "replace an existing output file" },
+      { flag: "--wait", desc: "result: poll until the job finishes, then save its output" },
+      { flag: "--json", desc: "machine-readable result" },
+    ],
+    exit: [
+      "0  done, or the estimate was shown (nothing sent without --yes)",
+      "1  refused by --max-usd or the daily budget, an API error, a failed job, or bad input",
+    ],
+    examples: [
+      'forge gemini image "a lighthouse at dawn, flat illustration" --out media/lighthouse.png',
+      'forge gemini analyze -i invoice.pdf "List the line items and the total" --yes',
+      "forge gemini transcribe standup.m4a --format srt --yes",
+      'forge gemini research "How do EU AI Act obligations apply to a hosting provider?" --yes',
+      "forge gemini result <id> --wait",
+    ],
+  },
+  skill: {
+    summary:
+      "draft a skill from what this repository has actually learned: admitted guides, active lessons and fix or revert commits, filtered by a topic, each rule naming where it came from; the draft is scanned with the skill-gate rules and only written (to .claude/skills/<name>/SKILL.md) with --write, never over a critical finding",
+    usage:
+      'forge skill mint "<name>" [--topic "<words>"] [--from guides,lessons,git] [--write] [--json]',
+    strict: false,
+    flags: [
+      { flag: '--topic "<words>"', desc: "only rules and failures that mention these words" },
+      { flag: "--from <list>", desc: "sources: guides, lessons, git (default all three)" },
+      {
+        flag: "--write",
+        desc: "save the draft as .claude/skills/<name>/SKILL.md (never overwrites)",
+      },
+      { flag: "--json", desc: "machine-readable result" },
+    ],
+    exit: [
+      "0  drafted (and written with --write)",
+      "1  nothing to mint, a critical scan finding with --write, or bad input",
+    ],
+    examples: [
+      'forge skill mint "Harness hardening" --topic "harness approval"',
+      'forge skill mint "Release rules" --from guides,lessons --write',
+    ],
+  },
+  "release-check": {
+    summary:
+      "what a build or publish folder would hand to everyone who downloads it: source maps that carry the original source (sourcesContent, also inlined), sourceMappingURL lines, environment files, private keys and key stores, registry tokens, debug symbols, a .git folder, and credential-shaped strings; read-only and offline, it reports paths and counts and never prints a secret",
+    usage: "forge release-check <dir> [--json]",
+    strict: false,
+    flags: [{ flag: "--json", desc: "machine-readable result" }],
+    exit: [
+      "0  nothing at error level",
+      "1  an error-level finding (original source in a map, a key, an environment file, a token) or bad input",
+    ],
+    examples: ["forge release-check dist", "forge release-check build --json"],
+  },
+  peer: {
+    summary:
+      "ask a teammate's agent a question, with a person approving every message that leaves: X25519 + HKDF + AES-256-GCM sealing per recipient, an Ed25519 signature on every envelope, replay protection, and a safety number to compare by voice; envelopes travel through a shared folder or a small mailbox server that stores ciphertext only; approve refuses without an interactive terminal, and received text is shown as data, not instructions",
+    usage:
+      'forge peer init --name <you> | invite | add <code> [--name <alias>] (--folder <dir> | --url <mailbox> [--token-env <VAR>]) | peers | ask <peer> "<text>" | reply <id> "<text>" | outbox | approve <id> | discard <id> | inbox [--all] [--json] | log [--json] | serve --dir <store> [--port N] | serve --dir <store> --add-token <fingerprint> [--name <who>]',
+    strict: false,
+    flags: [
+      {
+        flag: "--name <name>",
+        desc: "init: this machine's name; add: what to call the peer; serve --add-token: whose token",
+      },
+      {
+        flag: "--folder <dir>",
+        desc: "add: a folder both of you sync or share; envelopes are written there",
+      },
+      {
+        flag: "--url <mailbox>",
+        desc: "add: a forge peer serve mailbox (https, or http on loopback)",
+      },
+      {
+        flag: "--token-env <VAR>",
+        desc: "add: a FORGE_PEER_* variable holding your mailbox token (default FORGE_PEER_TOKEN; no other name is read)",
+      },
+      { flag: "--all", desc: "inbox: every stored message, not only the new ones" },
+      { flag: "--dir <store>", desc: "serve: where the mailbox keeps envelopes and token hashes" },
+      {
+        flag: "--port <n>",
+        desc: "serve: port on 127.0.0.1 (default 8787; publish it through a TLS proxy)",
+      },
+      {
+        flag: "--add-token <fingerprint>",
+        desc: "serve: issue a token for that peer, printed once",
+      },
+      { flag: "--json", desc: "inbox, log: machine-readable" },
+    ],
+    env: ["FORGE_PEER_TOKEN   your mailbox token (or the variable named with --token-env)"],
+    exit: ["0  done", "1  bad input, no identity, a refused approval, or a transport error"],
+    examples: [
+      "forge peer init --name juber",
+      "forge peer add forgepeer1.eyJ2Ijo... --name sara --folder ~/Dropbox/agents",
+      'forge peer ask sara "How does /v2/orders paginate?"',
+      "forge peer approve 3fa1c0d2e4b5a6978877665544332211",
+      "forge peer inbox",
+    ],
+  },
+  "discover-audit": {
+    summary:
+      "can search engines and AI answer engines find, read and cite a site: robots.txt per crawler by its vendor-documented token (search, AI search, training, user fetches), the sitemap, llms.txt (a proposal), titles, descriptions, canonicals, noindex and Open Graph, structured data (Organization/LocalBusiness, Article with author and dates, FAQPage), name/address/phone consistency and answer-ready content, each finding with its source; plus a dated log of where the brand appeared per surface, with a weekly trend",
+    usage:
+      'forge discover-audit <site-folder|url> [--remote] [--pages N] [--json]  |  forge discover-audit track add --surface <name> --query "<q>" --found yes|no [--where <rank|url>] [--note <text>] [--date YYYY-MM-DD]  |  forge discover-audit track report [--weeks N] [--json]',
+    strict: false,
+    flags: [
+      { flag: "--remote", desc: "allow a non-loopback URL (off by default, like uicheck)" },
+      { flag: "--pages <n>", desc: "pages to read (default 50 in a folder, 20 by URL)" },
+      { flag: "--json", desc: "machine-readable result" },
+      {
+        flag: "--surface <name>",
+        desc: "track add: where you looked (google, chatgpt, claude, perplexity, reddit, google-play…)",
+      },
+      { flag: "--query <q>", desc: "track add: the search or question" },
+      { flag: "--found yes|no", desc: "track add: whether the brand appeared" },
+      { flag: "--where <text>", desc: "track add: the rank, or the URL that was cited" },
+      { flag: "--weeks <n>", desc: "track report: weeks to show (default 8)" },
+    ],
+    exit: [
+      "0  no error-level finding, or recorded/reported",
+      "1  an error-level finding (a search crawler blocked, home page noindex, broken JSON-LD…) or bad input",
+    ],
+    examples: [
+      "forge discover-audit ./public",
+      "forge discover-audit https://example.com --remote --pages 10",
+      'forge discover-audit track add --surface chatgpt --query "best web hosting in dubai" --found yes --where "cited, 2nd source"',
+      "forge discover-audit track report --weeks 12",
+    ],
+  },
+  gantt: {
+    summary:
+      "a JSON plan to an interactive Gantt chart: the schedule computed in code (working days with holidays, dependencies, the critical path by CPM with each task's slack), written as one self-contained HTML page with no network where bars drag to move and resize, arrow keys move them, successors reschedule, and the edited plan exports as JSON; also from a forge batch plan or the intent/ changes",
+    usage:
+      "forge gantt <plan.json> [--out gantt.html] [--json] [--today YYYY-MM-DD]  |  forge gantt --from batch <id>|sdlc [--out gantt.html] [--json]",
+    strict: false,
+    flags: [
+      {
+        flag: "--out <file>",
+        desc: "the page to write (default gantt.html; replaces only a page this command wrote)",
+      },
+      {
+        flag: "--json",
+        desc: "print the computed schedule instead of writing the page (unless --out is also given)",
+      },
+      {
+        flag: "--from batch <id>|sdlc",
+        desc: "build the plan from a forge batch plan, or from the intent/ changes",
+      },
+      { flag: "--today <date>", desc: "the date to anchor a plan with no start (default: today)" },
+    ],
+    exit: [
+      "0  written or printed",
+      "1  bad plan (unknown dependency, cycle, bad date) or bad input",
+    ],
+    examples: [
+      "forge gantt plan.json",
+      "forge gantt plan.json --json",
+      "forge gantt --from batch migrate-logger-1a2b --out batch.html",
+    ],
+  },
+  brief: {
+    summary:
+      "the anatomy of a strong prompt for a deliverable: write the eight-part brief to fill (task and what success means, context files to read first, a reference with its patterns as Always/Never rules, a success brief, rules, ask before executing, the three rules that matter most and a plan of at most five steps, alignment before work), and check a filled brief in code",
+    usage:
+      'forge brief new "<task>" [--files a.md,b.md] [--reference ref.md] [--out brief.md]  |  forge brief check <brief.md> [--json]',
+    strict: false,
+    flags: [
+      {
+        flag: "--files <list>",
+        desc: "new: context files the model must read first, comma separated",
+      },
+      { flag: "--reference <file>", desc: "new: the reference to match" },
+      {
+        flag: "--out <file>",
+        desc: "new: where to write the brief (default brief.md; never overwrites)",
+      },
+      { flag: "--json", desc: "check: machine-readable result" },
+    ],
+    exit: [
+      "0  written, or the brief passes every check",
+      "1  a part is missing or unfilled, or bad input",
+    ],
+    examples: [
+      'forge brief new "write the Q4 board memo" --files context.md,numbers.md',
+      "forge brief check brief.md",
+    ],
+  },
+  standup: {
+    summary:
+      "every local coding-agent session on one board: Claude Code, Codex and Mistral Vibe, with who is working, who waits for you, who is blocked or stalled, each session's sub-agents, and the sessions of past days; it reads the agents' own session files (head and tail only), sends nothing and spends no tokens; statuses are inferred and say why",
+    usage:
+      "forge standup [--since 24h] [--agent claude|codex|vibe] [--json]  |  forge standup history [--days 7] [--json]  |  forge standup watch [--every 5]",
+    strict: false,
+    flags: [
+      { flag: "--since <t>", desc: "sessions active within this window: 90m, 24h (default), 7d" },
+      { flag: "--agent <name>", desc: "only claude, codex or vibe sessions (repeatable)" },
+      { flag: "--days <n>", desc: "history: how many days back (default 7)" },
+      { flag: "--every <s>", desc: "watch: seconds between refreshes (default 5)" },
+      { flag: "--json", desc: "machine-readable result" },
+    ],
+    env: [
+      "CLAUDE_CONFIG_DIR  Claude Code's config folder (default ~/.claude); transcripts are under projects/",
+      "CODEX_HOME  Codex's home folder (default ~/.codex); sessions are under sessions/",
+      "VIBE_HOME  Mistral Vibe's home folder (default ~/.vibe); sessions are under logs/session/",
+    ],
+    exit: ["0  the board was shown", "1  bad input"],
+    examples: [
+      "forge standup",
+      "forge standup --since 2h --json",
+      "forge standup history --days 3",
+    ],
+  },
+  vault: {
+    summary:
+      "the mechanical side of a self-organising second brain in a folder of markdown notes (inbox, notes, people, projects, sources, daily, index.md): set it up, run the monthly clean-up as checks (broken links, missing parts, notes with fewer than 2 links, orphans, duplicates, an index over 200 lines), find the notes that answer a question with quotes and paths, resurface an old note that fits current work, gather the daily or weekly digest, and show word by word what an agent changed in the notes (since a snapshot, or a git revision); an Obsidian vault (.obsidian/) is read as one: YAML tags and aliases, links through aliases, template folder skipped, and the forge layout rules only where the vault uses forge's folders; local and offline",
+    usage:
+      'forge vault init [<dir>]  |  forge vault check [<dir>]  |  forge vault ask "<question>" [<dir>]  |  forge vault resurface [<dir>] [--topic "<words>"]  |  forge vault digest daily|weekly [<dir>] [--date YYYY-MM-DD] [--write]  |  forge vault diff [<dir>] [--snapshot | --since <rev>]  [--json]',
+    strict: false,
+    flags: [
+      {
+        flag: '--topic "<words>"',
+        desc: "resurface: what you are working on (default: the last week's notes)",
+      },
+      { flag: "--date <d>", desc: "digest: the day to digest (default today)" },
+      {
+        flag: "--write",
+        desc: "digest: save daily/<date>.md or daily/<date>-weekly.md (never overwrites)",
+      },
+      {
+        flag: "--snapshot",
+        desc: "diff: save the notes as they are now, to compare against later",
+      },
+      { flag: "--since <rev>", desc: "diff: compare with a git revision instead of the snapshot" },
+      { flag: "--json", desc: "machine-readable result" },
+    ],
+    exit: [
+      "0  done; check found no broken link or note missing its parts",
+      "1  bad input, or check found an error",
+    ],
+    examples: [
+      "forge vault init ~/brain",
+      "forge vault check ~/brain",
+      'forge vault ask "what did we decide about pricing" ~/brain',
+      "forge vault digest daily ~/brain --write",
+      "forge vault diff --snapshot ~/brain",
+      "forge vault diff ~/brain",
+    ],
+  },
+  aios: {
+    summary:
+      "the final checks of an AI operating-system guide (from the ai-os-designer skill), run by code: the nine sections, three to five agent blueprints each with purpose, system prompt, responsibilities, inputs, outputs, tools, success criteria and guardrails, every agent in the workflow, a named human approval point, a 7-day plan covering every day, and no placeholder text",
+    usage: "forge aios check <guide.md> [--json]",
+    strict: false,
+    flags: [{ flag: "--json", desc: "machine-readable result" }],
+    exit: ["0  the guide passes every check", "1  a check failed, or bad input"],
+    examples: ["forge aios check docs/ai-os/support-desk.md"],
+  },
+  sdlc: {
+    summary:
+      "the AI-native SDLC artifact chain from Anthropic's playbook: start a change as intent/<date>-<slug>/intent.md, hold intent.md, spec.md and plan.md to their required parts, read each change's stage and stage times from git, run a deterministic control band (rolling mean and σ, Western Electric rules, tiers from bands.json) that writes a breach as the next intent.md, and the spec-driven steps: a constitution of MUST/SHOULD rules, spec.md and plan.md scaffolded from the intent, clarify (what is still vague), tasks.md from the plan with [P] for tasks that share no file, analyze (every requirement has a task and a test, every constitution rule answered), converge (the diff against the task list), bug records whose verdict needs a test that failed before and passes now, and GitHub issues from the tasks; it never calls a model",
+    usage:
+      'forge sdlc intent "<title>" [--source idea|ticket|incident]  |  forge sdlc check <file>...  |  forge sdlc status  |  forge sdlc band --config <bands.json> --data <readings.csv|json> [--write-intent]  |  forge sdlc fence --config <fences.json> --agent <name>|--account <login> [--base <ref>]  |  forge sdlc living --config <fences.json> [--base <ref>]  |  forge sdlc usage add --issue <n> --phase <p> --agent <a> --tokens <n> --cost <usd>  |  forge sdlc usage report [--issue <n>]  |  forge sdlc constitution  |  forge sdlc spec|plan|clarify|tasks|analyze <change>  |  forge sdlc converge <change> [--base <ref>] [--dry-run]  |  forge sdlc bug "<symptom>"  |  forge sdlc bug check <bug.md> [--run "<test command>"]  |  forge sdlc issues <change> [--create]  [--json]',
+    strict: false,
+    flags: [
+      { flag: "--source <s>", desc: "intent: idea (default), ticket or incident" },
+      {
+        flag: "--config <file>",
+        desc: "band: the band config (metric, baseline rolling_<days>d, rules, tiers with action/tools/routes, systems)",
+      },
+      { flag: "--data <file>", desc: "band: readings as CSV (timestamp,value) or JSON" },
+      {
+        flag: "--write-intent",
+        desc: "band: at the diagnose or propose tier, write the breach as the next intent.md (never overwrites)",
+      },
+      {
+        flag: "--agent <name>",
+        desc: "fence: the agent whose change is checked against its folders in fences.json; usage add: the agent of the phase",
+      },
+      {
+        flag: "--account <login>",
+        desc: 'fence: the account that opened the pull request; fences.json "accounts" maps it to an agent (its author cannot choose it, unlike a branch name)',
+      },
+      {
+        flag: "--base <ref>",
+        desc: "fence, living: compare with this ref's merge base (default HEAD~1; in CI the PR base, e.g. origin/main)",
+      },
+      { flag: "--issue <n>", desc: "usage: the issue or change the tokens belong to" },
+      { flag: "--phase <p>", desc: "usage add: refine, design, build, test, …" },
+      { flag: "--tokens <n>", desc: "usage add: tokens used in the phase" },
+      { flag: "--cost <usd>", desc: "usage add: cost of the phase in US dollars" },
+      { flag: "--dry-run", desc: "converge: report without adding tasks to tasks.md" },
+      {
+        flag: '--run "<cmd>"',
+        desc: "bug check: run the test now (no shell; the command and its arguments)",
+      },
+      {
+        flag: "--create",
+        desc: "issues: file the open tasks with gh and write each issue number onto its task",
+      },
+      { flag: "--json", desc: "machine-readable result" },
+    ],
+    exit: [
+      "0  done; check, fence and living passed; band within limits or at the log tier",
+      "1  bad input, a file that exists, a check that failed, a change outside the agent's fence, code changed without its living context, analyze found a CRITICAL gap, or a bug is not verified",
+      "2  band: a breach at the diagnose or propose tier",
+    ],
+    examples: [
+      'forge sdlc intent "Claims status self-service"',
+      "forge sdlc check intent/2026-11-29-claims-status-self-service/intent.md",
+      "forge sdlc band --config bands.json --data ci_failure_rate.csv --write-intent",
+      "forge sdlc spec claims-status && forge sdlc plan claims-status && forge sdlc tasks claims-status",
+      "forge sdlc analyze claims-status",
+      'forge sdlc bug check intent/bugs/2026-11-29-pager-skips-page-2/bug.md --run "node --test test/orders.test.js"',
+    ],
+  },
+  appstore: {
+    summary:
+      "pre-submission checks for the App Store and Google Play: purpose strings, the privacy manifest and required-reason APIs (ITMS-91053), tracking, account deletion, login options, Play's target API level and restricted permissions, cleartext and debuggable builds; each finding cites Apple's or Google's own page; reads files only, and a clean scan is not an approval",
+    usage:
+      'forge appstore scan [<dir>] [--platform ios|android|all] [--with "<command>"] [--json]  |  forge appstore rules [--platform ios|android] [--json]',
+    strict: false,
+    flags: [
+      { flag: "--platform <p>", desc: "ios, android or all (default all)" },
+      {
+        flag: '--with "<command>"',
+        desc: "also run a checker you installed (such as your own compliance toolkit) in the project folder and report its exit code and output",
+      },
+      { flag: "--json", desc: "machine-readable result" },
+    ],
+    exit: [
+      "0  no error-level finding (and the --with command exited 0)",
+      "1  an error-level finding, a failed --with command, or bad input",
+    ],
+    examples: [
+      "forge appstore scan",
+      "forge appstore scan ./mobile --platform ios --json",
+      "forge appstore rules --platform android",
+    ],
+  },
+  loop: {
+    summary:
+      "a two-model agent loop: a smart model plans the task and checks each step, a fast model does each step; on the Gemini Enterprise Agent Platform it is Google's Neon-plans, Hydrogen-works pattern chained by previous_interaction_id, elsewhere forgekit's own providers (Claude, OpenAI, Gemini API); text in, text out, it runs no tool or command",
+    usage:
+      'forge loop "<task>" [--backend gemini|http] [--planner <model>] [--worker <model>] [--planner-thinking low|medium|high|xhigh] [--worker-thinking <level>] [--max-steps <n>] [--max-fixes <n>] [--json]',
+    strict: false,
+    flags: [
+      {
+        flag: "--backend gemini|http",
+        desc: "gemini: the Agent Platform Interactions API (needs GOOGLE_CLOUD_PROJECT and gcloud); http: forgekit's providers. Default: gemini when GOOGLE_CLOUD_PROJECT is set",
+      },
+      {
+        flag: "--planner <model>",
+        desc: "the planning and checking model (default gemini-4-neon, or the opus tier)",
+      },
+      {
+        flag: "--worker <model>",
+        desc: "the step model (default gemini-4-hydrogen, or the haiku tier)",
+      },
+      {
+        flag: "--planner-thinking <l>",
+        desc: "gemini: the planner's thinking_level (default high)",
+      },
+      {
+        flag: "--worker-thinking <l>",
+        desc: "gemini: the worker's thinking_level (default medium)",
+      },
+      { flag: "--max-steps <n>", desc: "at most this many steps (default 8)" },
+      { flag: "--max-fixes <n>", desc: "retries per step after a FIX (default 2)" },
+      { flag: "--json", desc: "machine-readable result" },
+    ],
+    env: [
+      "GOOGLE_CLOUD_PROJECT  the Google Cloud project for the gemini backend",
+      "GOOGLE_CLOUD_LOCATION  its location: global (default), us or eu",
+    ],
+    exit: [
+      "0  every step was approved",
+      "1  no backend, a refused or failed call, or a step left blocked",
+    ],
+    examples: [
+      'forge loop "Make a 3-step plan to move our REST service to gRPC in Go"',
+      'forge loop "Write migration notes for the v2 API" --backend http --max-steps 4',
+    ],
+  },
+  batch: {
+    summary:
+      "parallel builds in six moves: map a repo-wide change and split it into units with exclusive file ownership, approve the plan, give each unit its own git worktree and branch (with .worktreeinclude files, a port and setup), brief or run a worker per unit, check each unit, then merge them in a throwaway worktree and run the combined checks; never merges into your branch or pushes",
+    usage:
+      'forge batch plan "<change>" (--files <paths…> | --grep <regex>) [--max-units <n>] [--check "<cmd>"] [--id <id>] [--json] | forge batch show|approve|isolate|status|integrate|clean <id> | forge batch brief <id> <unit> | forge batch check <id> [--unit <u>] | forge batch run <id> --host claude --budget-usd <n> [--max-workers <n>]',
+    strict: false,
+    flags: [
+      { flag: "--files <paths…>", desc: "plan: the files the change touches (list them last)" },
+      { flag: "--grep <regex>", desc: "plan: every tracked file matching this pattern" },
+      { flag: "--max-units <n>", desc: "plan: at most this many units (default 30)" },
+      { flag: '--check "<cmd>"', desc: "plan and integrate: the check each unit must pass" },
+      { flag: "--id <id>", desc: "plan: the batch id (default: from the change text)" },
+      { flag: '--setup "<cmd>"', desc: "isolate: run in each new worktree, e.g. npm ci" },
+      { flag: "--port-base <n>", desc: "isolate: unit ports start here (default 4100)" },
+      { flag: "--unit <u>", desc: "check: one unit only" },
+      { flag: "--host claude", desc: "run: start Claude Code workers (paid)" },
+      { flag: "--budget-usd <n>", desc: "run: the total spend cap, split across units (required)" },
+      { flag: "--max-workers <n>", desc: "run: at most this many at once (default 4)" },
+      { flag: "--by <name>", desc: "approve: who approved (default: git user.name)" },
+      { flag: "--json", desc: "machine-readable result" },
+    ],
+    exit: [
+      "0  done; for check and integrate, everything passed",
+      "1  refused (not approved, overlapping owners, no budget), a failing check, or a merge conflict",
+    ],
+    examples: [
+      'forge batch plan "migrate src/ to the v2 logger" --grep "logger\\.v1"',
+      "forge batch approve migrate-src-to-the-1a2b",
+      'forge batch isolate migrate-src-to-the-1a2b --setup "npm ci"',
+      "forge batch brief migrate-src-to-the-1a2b u01-src-api",
+      "forge batch check migrate-src-to-the-1a2b",
+      "forge batch integrate migrate-src-to-the-1a2b",
+    ],
+  },
   humanize: {
     summary:
-      "measure a draft against the humanizer method — decoration, idle sentences, claim backing, reader fit and distance from the author's own voice — audit its claims against a facts file, store an author's voice profile, and run a rewrite loop where a language model only proposes edits and code accepts the ones that keep every backed claim and add none",
+      "measure a draft against the humanizer method — decoration, idle sentences, claim backing, reader fit and distance from the author's own voice — audit its claims against a facts file, store an author's voice profile, run a rewrite loop where a language model only proposes edits and code accepts the ones that keep every backed claim and add none, and gate a rewrite on four checks (facts kept, no taboo phrase, readable rhythm, limited drift) with presets and a project taboo list that grows",
     usage:
-      "forge humanize score <file> [--facts <file>] [--reader <file>] [--json] [--author <files…>] | forge humanize audit <file> --facts <file> [--llm] [--json] | forge humanize calibrate --author <files…> | forge humanize rewrite <file> --facts <file> [--reader <file>] [--out <file>] [--json] [--author <files…>]",
+      'forge humanize score <file> [--facts <file>] [--reader <file>] [--json] [--author <files…>] | forge humanize audit <file> --facts <file> [--llm] [--json] | forge humanize calibrate --author <files…> | forge humanize rewrite <file> --facts <file> [--preset <p>] [--reader <file>] [--out <file>] [--json] [--author <files…>] | forge humanize check <draft> <rewrite> [--preset <p>] [--facts <file>] [--reader <file>] [--json] | forge humanize taboo list|add "<phrase>" [--category <c>]',
     strict: false,
     flags: [
       {
@@ -1274,13 +1719,24 @@ export const COMMANDS = {
       },
       { flag: "--llm", desc: "check claims with a language model instead of the lexical test" },
       { flag: "--out <file>", desc: "rewrite: write the new text here" },
+      {
+        flag: "--preset <p>",
+        desc: "check and rewrite: general, blog, email, docs or social (sentence range, rhythm minimum, drift limit)",
+      },
+      { flag: "--category <c>", desc: "taboo add: the phrase's category (default custom)" },
       { flag: "--json", desc: "machine-readable result" },
+    ],
+    exit: [
+      "0  done; for check, every gate check passed",
+      "1  a usage error, a missing file, or (check) a gate check failed",
     ],
     examples: [
       "forge humanize score draft.md --facts facts.md --reader replies.md",
       "forge humanize audit draft.md --facts facts.md",
       "forge humanize calibrate --author post1.md post2.md post3.md",
-      "forge humanize rewrite draft.md --facts facts.md --out draft.new.md",
+      "forge humanize rewrite draft.md --facts facts.md --preset blog --out draft.new.md",
+      "forge humanize check draft.md draft.new.md --preset blog --facts facts.md",
+      'forge humanize taboo add "game-changing synergy" --category hype',
     ],
   },
   impact: {
@@ -1547,11 +2003,11 @@ export const COMMANDS = {
   },
   uicheck: {
     summary:
-      "deterministic UI checks — contrast <fg> <bg> · fingerprint <file...> · design <file...> · visual <file-or-url> · interact <file-or-url>",
+      "deterministic UI checks — contrast <fg> <bg> · fingerprint <file...> · design <file...> · visual <file-or-url> · interact <file-or-url> · scroll <file-or-url>",
     usage:
-      "forge uicheck contrast <fg> <bg> [--large] [--json] | fingerprint <file...> [--theme <file>]... [--mint] [--json] | design <file...> [--theme <file>]... [--taste <name>] [--json] | visual <file-or-url> [--taste <name>] [--remote] [--json] | interact <file-or-url> [--record] [--enforce] [--remote] [--json]",
+      "forge uicheck contrast <fg> <bg> [--large] [--json] | fingerprint <file...> [--theme <file>]... [--mint] [--json] | design <file...> [--theme <file>]... [--taste <name>] [--json] | visual <file-or-url> [--taste <name>] [--remote] [--json] | interact <file-or-url> [--record] [--enforce] [--remote] [--json] | scroll <file-or-url> [--at 0,25,50,75,100] [--widths 1280,390] [--remote] [--json]",
     strict: true,
-    subcommands: ["contrast", "fingerprint", "design", "visual", "interact"],
+    subcommands: ["contrast", "fingerprint", "design", "visual", "interact", "scroll"],
     defaultSub: "contrast",
     flags: [
       {
@@ -1577,8 +2033,18 @@ export const COMMANDS = {
       },
       {
         flag: "--remote",
-        for: ["visual", "interact"],
+        for: ["visual", "interact", "scroll"],
         desc: "allow a non-loopback URL. Without it only files and localhost are opened, because fetching an arbitrary URL can leak data",
+      },
+      {
+        flag: "--at <list>",
+        for: ["scroll"],
+        desc: "scroll checkpoints as percentages of the page's scroll range (default 0,25,50,75,100)",
+      },
+      {
+        flag: "--widths <list>",
+        for: ["scroll"],
+        desc: "viewport widths in pixels (default 1280,390: desktop and phone)",
       },
       {
         flag: "--record",
@@ -1597,11 +2063,11 @@ export const COMMANDS = {
     ],
     env: [
       "FORGE_ENFORCE=1      interact: a failing check exits 1, as with --enforce",
-      "FORGE_PLAYWRIGHT     visual/interact: path to an existing playwright-core install",
+      "FORGE_PLAYWRIGHT     visual/interact/scroll: path to an existing playwright-core install",
     ],
     exit: [
-      "0  the check passed; visual or interact found no browser runtime (skipped, reported as such); interact failed without --enforce",
-      "1  contrast below AA; design or visual verdict fail or insufficient-signal; --mint refused; interact failed with --enforce; a named --theme file missing; or a usage error",
+      "0  the check passed; visual, interact or scroll found no browser runtime (skipped, reported as such); interact failed without --enforce; scroll found only warnings",
+      "1  contrast below AA; design or visual verdict fail or insufficient-signal; --mint refused; interact failed with --enforce; scroll found sideways overflow on a phone; a named --theme file missing; or a usage error",
     ],
     examples: [
       'forge uicheck contrast "#777" "#fff"',
@@ -1853,7 +2319,28 @@ export const GROUPS = {
   // Every Labs command met the production bar on 2026-11-27. A new experimental command
   // goes back into a "Labs (experimental)" group here until it meets the bar too.
   // These bring Anthropic's November 2026 Claude features into forgekit.
-  "Labs (experimental)": ["codemode", "sheet", "data", "board", "meeting", "humanize"],
+  "Labs (experimental)": [
+    "codemode",
+    "sheet",
+    "data",
+    "board",
+    "meeting",
+    "humanize",
+    "batch",
+    "loop",
+    "appstore",
+    "sdlc",
+    "aios",
+    "vault",
+    "standup",
+    "brief",
+    "gantt",
+    "discover-audit",
+    "peer",
+    "release-check",
+    "skill",
+    "gemini",
+  ],
 };
 
 /**

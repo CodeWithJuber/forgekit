@@ -2,15 +2,18 @@
 // the voice profile, and the rewrite loop, where a model only proposes and code decides.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
+  addTaboo,
   applyEdit,
   auditClaims,
   buildProfile,
+  check,
+  datesIn,
   decorations,
   joinUnits,
   llmEntail,
@@ -18,12 +21,16 @@ import {
   parseEdits,
   readerFit,
   readProfile,
+  readTaboo,
   rewrite,
+  rhythmScore,
   score,
   sentenceUnits,
+  stem,
   voiceDistance,
   writeProfile,
 } from "../src/humanize.js";
+import { DECORATION } from "../src/humanize_lexicon.js";
 
 const CLI = fileURLToPath(new URL("../src/cli.js", import.meta.url));
 
@@ -293,6 +300,182 @@ test("llmEntail asks a yes/no question and reads only the answer", () => {
   assert.equal(no.backed, false);
 });
 
+// ── The validation gate, presets and the project taboo list ─────────────────
+
+// A rewrite of the scheduling-tool draft that keeps every fact, carries no taboo phrase, has a
+// varied rhythm with every sentence 8–25 words, and keeps most of the draft's words.
+const GOOD =
+  "The new scheduling tool is ready, and it replaces the calendar we use for rooms. Forty of us tried it for a month. Double bookings dropped from nine to one over that month, so rooms were free when people arrived. Booking a room now takes just two clicks.";
+const NO_ROOT = { root: join(tmpdir(), "forge-humanize-no-such-root") };
+
+test("the gate passes a faithful rewrite and fills the rubric", () => {
+  const r = check(DRAFT, GOOD, { facts: FACTS, ...NO_ROOT });
+  assert.equal(r.pass, true, JSON.stringify(r.checks));
+  assert.deepEqual(
+    r.rubric.map((x) => x.status),
+    ["pass", "pass", "pass", "pass", "pass", "pass", "judge", "judge"],
+  );
+});
+
+test("each gate check fails on its own fault", () => {
+  const ids = (text, opts = {}) =>
+    check(DRAFT, text, { facts: FACTS, ...NO_ROOT, ...opts })
+      .checks.filter((c) => !c.pass)
+      .map((c) => c.id);
+  // A locked number dropped, and a name added.
+  assert.deepEqual(ids(GOOD.replace("from nine to one", "a lot")), ["facts"]);
+  assert.ok(ids(`${GOOD} Stripe built it for the whole office team.`).includes("facts"));
+  // A taboo phrase survives.
+  assert.deepEqual(ids(GOOD.replace("is ready", "is a game-changer")), ["banned"]);
+  // Monotone rhythm: every sentence the same length.
+  const flat =
+    "Forty of us tried the tool for a month. Double bookings dropped from nine to one here. Booking a room now takes two clicks for us. The scheduling tool replaced the old room calendar.";
+  assert.ok(rhythmScore(flat.split(/(?<=\.)\s+/)) < 4);
+  assert.ok(ids(flat).includes("readability"));
+  // Too far from the draft: the facts survive but almost nothing else does.
+  assert.ok(
+    ids(
+      "Forty people tested something for a month, and clashes went from nine to one; two clicks book.",
+    ).includes("drift"),
+  );
+});
+
+test("presets change the range; an unknown preset is refused", () => {
+  const short =
+    "Forty of us tried it. Double bookings went from nine to one. It takes just two clicks.";
+  const general = check(DRAFT, short, { facts: FACTS, ...NO_ROOT });
+  const social = check(DRAFT, short, { facts: FACTS, preset: "social", ...NO_ROOT });
+  assert.ok(general.checks.find((c) => c.id === "readability").inRange < 0.8);
+  assert.equal(social.checks.find((c) => c.id === "readability").inRange, 1);
+  assert.throws(() => check(DRAFT, GOOD, { preset: "poetry" }), /unknown preset/);
+});
+
+test("dates are locked facts: dropping one fails the fact check", () => {
+  assert.deepEqual(datesIn("We ship on 5 March 2026 at 10:30 am, then again on Friday."), [
+    "5 March 2026",
+    "10:30 am",
+    "Friday",
+  ]);
+  assert.deepEqual(datesIn("May I ask whether the team will march on?"), []);
+  const draft =
+    "The move happens on 5 March 2026. Everyone gets a new desk that week in the office.";
+  const kept = check(draft, draft, NO_ROOT);
+  const lost = check(
+    draft,
+    "The move happens soon. Everyone gets a new desk that week in the office.",
+    NO_ROOT,
+  );
+  assert.equal(kept.checks[0].pass, true);
+  assert.equal(lost.checks[0].pass, false);
+  assert.match(lost.checks[0].lost.join(), /date "5 March 2026"/);
+});
+
+test("the project taboo list grows, counts in score and check, and ignores repeats", () => {
+  const root = mkdtempSync(join(tmpdir(), "forge-humanize-taboo-"));
+  assert.deepEqual(readTaboo(root), []);
+  assert.equal(addTaboo(root, "  Worth Noting ", "template").added, true);
+  assert.equal(addTaboo(root, "worth noting").added, false, "a repeat is left alone");
+  assert.throws(() => addTaboo(root, "   "), /empty/);
+  assert.deepEqual(readTaboo(root), [{ phrase: "worth noting", category: "template" }]);
+  const text = "It is worth noting that booking takes two clicks now for every team.";
+  const hit = score(text, { root }).decorations.find(
+    (d) => d.match.toLowerCase() === "worth noting",
+  );
+  assert.equal(hit.kind, "template");
+  assert.equal(hit.weight, DECORATION.template.weight);
+  assert.equal(score(text, NO_ROOT).decorations.length, 0, "only that project counts it");
+  const r = check(DRAFT, GOOD.replace("is ready", "is worth noting"), { facts: FACTS, root });
+  assert.equal(r.checks.find((c) => c.id === "banned").pass, false);
+});
+
+test("every built-in taboo word is listed in references/taboo-phrases.md", () => {
+  const ref = readFileSync(
+    fileURLToPath(
+      new URL("../global/tools/writing-voice/references/taboo-phrases.md", import.meta.url),
+    ),
+    "utf8",
+  ).toLowerCase();
+  for (const [kind, cat] of Object.entries(DECORATION))
+    for (const w of "words" in cat ? cat.words : [])
+      assert.match(
+        ref,
+        new RegExp(`(^|[^a-z-])${w.replace(/[.*+?^${}()|[\]\\-]/g, "\\$&")}([^a-z-]|$)`),
+        `${kind}: ${w}`,
+      );
+});
+
+test("a failing gate sends the rewrite back for another pass", () => {
+  // Eleven sentences; pass 1 changes one of them (under one in ten would normally stop the
+  // loop), but a taboo phrase is still there, so the gate fails and pass 2 runs.
+  const extra = Array.from(
+    { length: 9 },
+    (_, i) => `Room ${i + 1} stays open for the team on most days of the week.`,
+  );
+  const draft = [
+    "The tool is really fast.",
+    "The rollout was seamless for everyone.",
+    ...extra,
+  ].join(" ");
+  const facts = "Rooms 1 to 9 stay open.";
+  const prompts = [];
+  const replies = [
+    JSON.stringify([{ op: "replace", sentence: 1, text: "The tool is fast." }]),
+    "[]",
+  ];
+  const r = rewrite(draft, {
+    facts,
+    ...NO_ROOT,
+    runner: (p) => {
+      prompts.push(p);
+      return replies.shift() ?? "[]";
+    },
+  });
+  assert.equal(prompts.length, 2, "the gate failure caused a second pass");
+  assert.match(prompts[1], /GATE banned failed/);
+  assert.equal(r.gate.pass, false);
+  assert.equal(r.gate.checks.find((c) => c.id === "banned").hits.length, 1);
+});
+
+test("a corrupt project list is refused, never overwritten or ignored", () => {
+  const root = mkdtempSync(join(tmpdir(), "forge-humanize-corrupt-"));
+  mkdirSync(join(root, ".forge", "humanize"), { recursive: true });
+  const file = join(root, ".forge", "humanize", "taboo.json");
+  writeFileSync(file, "{ broken");
+  assert.throws(() => addTaboo(root, "circle back"), /not valid JSON/);
+  assert.equal(readFileSync(file, "utf8"), "{ broken", "the file is untouched");
+  assert.throws(
+    () => score("Booking takes two clicks for the team now.", { root }),
+    /not valid JSON/,
+  );
+  writeFileSync(file, JSON.stringify({ phrases: "nope" }));
+  assert.throws(() => readTaboo(root), /no "phrases" list/);
+});
+
+test("an edit that passes another gate check is accepted only when J does not rise", () => {
+  // Five sentences of nine words each: flat rhythm, so the readability check fails. Merging the
+  // first two changes nothing J measures and makes the lengths vary.
+  const s = (w) => `The team checks the ${w} room calendar every single morning.`;
+  const draft = [s("blue"), s("red"), s("green"), s("north"), s("south")].join(" ");
+  const facts = "The team checks the room calendar every morning.";
+  // 20 words then three of 10: the rhythm now varies (score 8), and J stays at 1.
+  const merged =
+    "The team checks the blue room calendar every single morning, and the red room calendar every single morning as well.";
+  const replies = [JSON.stringify([{ op: "merge", sentence: 1, text: merged }]), "[]"];
+  const r = rewrite(draft, { facts, ...NO_ROOT, runner: () => replies.shift() ?? "[]" });
+  const before = check(draft, draft, { facts, ...NO_ROOT });
+  assert.equal(before.checks.find((c) => c.id === "readability").pass, false);
+  assert.equal(r.accepted.length, 1, JSON.stringify(r.rejected));
+  assert.match(r.accepted[0].reason, /gate checks \d→\d of 4/);
+  assert.ok(r.after.J <= r.before.J);
+});
+
+test("stems meet across plural forms", () => {
+  assert.equal(stem("caches"), stem("cache"));
+  assert.equal(stem("sizes"), stem("size"));
+  assert.equal(stem("switches"), stem("switch"));
+  assert.equal(stem("tools"), stem("tool"));
+});
+
 // ── CLI ─────────────────────────────────────────────────────────────────────
 
 const dir = mkdtempSync(join(tmpdir(), "forge-humanize-cli-"));
@@ -337,6 +520,25 @@ test("forge humanize refuses what it cannot do", () => {
   assert.equal(flag.status, 1);
   assert.match(flag.stderr, /unknown flag --nope/);
   assert.equal(cli(["score", "missing.md"]).status, 1);
+});
+
+test("forge humanize check exits 1 on a failing gate and 0 on a passing one", () => {
+  writeFileSync(join(dir, "good.md"), GOOD);
+  writeFileSync(join(dir, "hype.md"), GOOD.replace("is ready", "is a game-changer"));
+  const pass = cli(["check", "draft.md", "good.md", "--facts", "facts.md"]);
+  assert.equal(pass.status, 0, pass.stdout + pass.stderr);
+  assert.match(pass.stdout, /PASS/);
+  const failed = cli(["check", "draft.md", "hype.md", "--facts", "facts.md", "--json"]);
+  assert.equal(failed.status, 1);
+  assert.equal(JSON.parse(failed.stdout).checks.find((c) => c.id === "banned").pass, false);
+  assert.equal(cli(["check", "draft.md", "good.md", "--preset", "nope"]).status, 1);
+});
+
+test("forge humanize taboo add and list", () => {
+  const add = cli(["taboo", "add", "circle back", "--category", "template"]);
+  assert.equal(add.status, 0, add.stderr);
+  const list = JSON.parse(cli(["taboo", "list", "--json"]).stdout);
+  assert.deepEqual(list.phrases, [{ phrase: "circle back", category: "template" }]);
 });
 
 // The runner blocks this process with spawnSync while it waits, so the fake API runs in its own.

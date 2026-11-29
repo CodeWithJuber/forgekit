@@ -1,6 +1,6 @@
 ---
 title: "Labs commands"
-description: "Experimental commands for Anthropic's November 2026 Claude features: codemode, sheet, data, board, meeting, humanize."
+description: "Experimental commands for Anthropic's November 2026 Claude features: codemode, sheet, data, board, meeting, humanize, batch, loop, appstore, sdlc, aios, vault, standup, brief, gantt, discover-audit, peer, release-check, skill, gemini."
 ---
 
 The Labs group brings the November 2026 Claude upgrades into forgekit where a CLI can do
@@ -56,6 +56,61 @@ its file, line and speaker; ratify the ones you confirm with `forge ledger ratif
 `meeting-ledger` skill does the same through the Claude Meetings connector. Meeting text is
 stored as data, never followed as instructions.
 
+## `forge batch`
+
+One repo-wide change as parallel workers, each in its own git worktree and branch.
+
+```bash
+forge batch plan "migrate src/ to the v2 logger" --grep "logger\.v1" --check "npm test"
+forge batch approve <id>
+forge batch isolate <id> --setup "npm ci"
+forge batch brief <id> <unit>
+forge batch check <id>
+forge batch integrate <id>
+```
+
+Units own their files exclusively; a shared file becomes a contract unit the others wait for.
+Approval is bound to the plan. `integrate` merges every unit in a throwaway worktree and runs the
+combined check, because separate worktrees can still conflict. forgekit never merges into your
+branch or pushes. On Claude Code, `/batch` runs the workers; the `parallel-build` skill covers
+both.
+
+## `forge loop`
+
+A two-model loop: a strong model plans the task and checks each step, and a fast model does each
+step.
+
+```bash
+forge loop "Make a 3-step plan to move our REST service to gRPC in Go"
+forge loop "Write migration notes for the v2 API" --backend http --max-steps 4
+```
+
+The planner answers each result with DONE or `FIX: <what to change>`. A step that is still not
+approved after `--max-fixes` rounds is marked blocked, and the command exits 1. On the Gemini
+Enterprise Agent Platform (`GOOGLE_CLOUD_PROJECT` set), `gemini-4-neon` plans and
+`gemini-4-hydrogen` works through the Interactions API, with each worker call chained to the
+planner's last decision by `previous_interaction_id`. Elsewhere, forgekit's own providers are
+used: the opus tier plans and the haiku tier works. It is text in, text out, and it runs no tool,
+command or edit. The `two-model-loop` skill does the same split with Claude Code subagents.
+
+## `forge appstore`
+
+Pre-submission checks for the App Store and Google Play.
+
+```bash
+forge appstore scan
+forge appstore scan ./mobile --platform ios --json
+forge appstore rules --platform android
+```
+
+It reads files only: purpose strings, the privacy manifest and Apple's five required-reason API
+categories (the ITMS-91053 rejection), tracking, account deletion, login options, placeholder
+text, Google Play's target API level (36), restricted permissions, debuggable and cleartext
+builds, and the permissions to cover in Data safety. Every finding cites Apple's or Google's own
+page and the date it was checked. It exits 1 on an error-level finding. `--with "<command>"`
+also runs a checker you installed yourself. A clean scan is not an approval. The
+`appstore-review` skill walks the whole submission.
+
 ## `forge humanize`
 
 Score a draft against the humanizer method, audit its claims, and rewrite it under constraints.
@@ -65,10 +120,212 @@ forge humanize score draft.md --facts facts.md --reader replies.md
 forge humanize audit draft.md --facts facts.md
 forge humanize calibrate --author post1.md post2.md post3.md
 forge humanize rewrite draft.md --facts facts.md --out draft.new.md
+forge humanize check draft.md draft.new.md --preset blog --facts facts.md
+forge humanize taboo add "circle back" --category template
 ```
 
 It reports decoration (D), idle sentences (U), claim backing (B), reader fit (R) and distance
 from the author's voice (V). The design is in the `writing-voice` skill pack. In `rewrite`, a
 model only proposes edits: code keeps an edit only if it adds no claim, keeps the draft's backed
-claims, leaves no claim less backed and does not lengthen the text. No score proves a text is
-human, and the author approves the final text.
+claims, leaves no claim less backed and does not lengthen the text. `check` gates a rewrite on
+four checks (locked facts kept, no taboo phrase, readable rhythm, limited drift) with presets
+for blogs, email, docs and social posts, and exits 1 when one fails. `taboo add` grows the
+project's own list of AI tells. No score proves a text is human, and the author approves the
+final text.
+
+## `forge sdlc`
+
+The artifact chain of Anthropic's AI-native SDLC playbook: `intent.md`, then `spec.md` and
+`plan.md` in one folder per change under `intent/`.
+
+```bash
+forge sdlc intent "Claims status self-service"
+forge sdlc check intent/2026-11-29-claims-status-self-service/intent.md
+forge sdlc status
+forge sdlc band --config bands.json --data ci_failures.csv --write-intent
+```
+
+`check` holds each file to its required parts. `status` reads stage times from git. `band` is a
+deterministic control band: rolling mean and σ, Western Electric rules, and tiers from
+`bands.json`. It exits 2 on a breach at the diagnose or propose tier, and can write the breach
+as the next `intent.md`. It never calls a model. The `ai-native-sdlc` skill maps the six stages.
+
+Spec-driven steps, with no model involved:
+- `constitution`: the MUST / SHOULD rules;
+- `spec`, `plan` and `tasks`, scaffolded from the intent, with `[P]` marking parallel tasks;
+- `clarify`: what is still vague;
+- `analyze`: every requirement has a task and a test, and every rule is answered. It exits 1 on a
+  CRITICAL gap;
+- `converge`: the spec, the tasks and the diff against each other, adding a task for each gap;
+- `bug`: verified only with a recorded red-to-green test;
+- `issues`: one GitHub issue per task.
+
+The `spec-driven` and `spec-clarify` skills drive them.
+
+## `forge aios`
+
+```bash
+forge aios check docs/ai-os/support-desk.md
+```
+
+It checks the guide written by the `ai-os-designer` skill (one goal, a team of 3 to 5 agents, a
+7-day plan) in code:
+- all nine sections are present;
+- each agent's eight parts are filled;
+- every agent appears in the workflow;
+- a human approval point is named;
+- days 1 to 7 are covered;
+- no placeholders are left.
+
+It exits 1 and lists each gap.
+
+## `forge vault`
+
+A second brain in a folder of markdown notes: `inbox/`, `notes/`, `people/`, `projects/`,
+`sources/`, `daily/` and `index.md`.
+
+```bash
+forge vault init ~/brain
+forge vault check ~/brain
+forge vault ask "what did we decide about pricing" ~/brain
+forge vault digest daily ~/brain --write
+```
+
+- `check` runs the monthly clean-up: broken links, missing parts, fewer than two links,
+  orphans, duplicates, and an index over 200 lines.
+- `diff --snapshot`, then `diff`, shows word by word what an agent changed in the notes (or, in a
+  git repository, compares with a revision).
+- An Obsidian vault (`.obsidian/`) is read as one: YAML tags and aliases, links through aliases,
+  the templates folder skipped. The layout rules apply only where the vault uses forge's folders.
+- `ask` returns quoted lines with their paths.
+- `resurface` brings back one old note that fits current work.
+- `digest` gathers what was filed, open promises and one unlinked connection.
+
+Everything runs locally. The `second-brain` skill files and links the notes.
+
+## `forge standup`
+
+Every local Claude Code, Codex and Mistral Vibe session on one board: working, needs you,
+blocked, stalled or idle, each with its reason and its sub-agents.
+
+```bash
+forge standup
+forge standup history --days 7
+forge standup watch
+```
+
+It reads only the agents' own session files on this machine. Statuses are inferred, because the
+formats are internal. `forge dash` shows the same board on its Standup page, and a VS Code task can
+keep `forge standup watch` open in a panel.
+
+## `forge brief`
+
+```bash
+forge brief new "write the Q4 board memo" --files context.md,numbers.md
+forge brief check brief.md
+```
+
+`new` writes the eight-part prompt for a deliverable as a file to fill: the task and what
+success means, the context files, a reference with Always/Never rules, a success brief, the
+rules, questions first, a plan of at most 5 steps, and alignment. `check` exits 1 and lists
+each part that is missing, empty or still a placeholder. The `prompt-anatomy` skill explains
+each part.
+
+## `forge gantt`
+
+```bash
+forge gantt plan.json
+forge gantt plan.json --json
+forge gantt --from batch migrate-logger-1a2b
+```
+
+It turns a JSON plan into a schedule and an interactive chart. The tasks carry `id`, `days`
+(working days, `0` for a milestone), `deps`, `start`, `progress`, `group` and `owner`. The
+schedule uses a working-day calendar with holidays, and CPM gives the slack and the critical
+path. The page is a single HTML file that makes no network requests:
+- drag or resize the bars, or move them with the keyboard;
+- dependent tasks reschedule as you edit;
+- undo, and export the edited plan as JSON.
+
+## `forge discover-audit`
+
+```bash
+forge discover-audit ./public
+forge discover-audit https://example.com --remote
+forge discover-audit track add --surface perplexity --query "web hosting dubai" --found yes
+forge discover-audit track report
+```
+
+It checks whether search engines and AI answer engines can find, read and cite a site:
+- robots.txt for each crawler, by the token its vendor documents (search, AI search, training
+  and user fetches);
+- the sitemap, and llms.txt (labelled a proposal);
+- titles, descriptions, canonicals, noindex and Open Graph;
+- the structured data;
+- whether the name, address and phone match across pages;
+- answer-ready content.
+
+Each finding links to its source. `track` logs where the brand appeared, query by query and
+surface by surface, and reports the weekly trend. The `discovery-visibility` skill covers the
+rest of the loop.
+
+## `forge peer`
+
+```bash
+forge peer init --name juber
+forge peer add <code> --name sara --folder ~/Dropbox/agents
+forge peer ask sara "How does /v2/orders paginate?"
+forge peer approve <id>
+forge peer inbox
+```
+
+Agent-to-agent questions between teammates, with a person approving every message that leaves:
+- messages are sealed end to end (X25519, HKDF, AES-256-GCM) and signed with Ed25519, with
+  replay protection;
+- both people compare a safety number by voice;
+- the transport is a shared folder, or a `forge peer serve` mailbox that stores only ciphertext;
+- `approve` refuses without an interactive terminal;
+- received text is shown as data, not instructions.
+
+## `forge release-check`
+
+```bash
+forge release-check dist
+```
+
+It reads a build or publish folder and reports what would leak to everyone who downloads it:
+- source maps that carry the original source;
+- environment files, private keys and registry tokens;
+- debug symbols and a `.git` folder;
+- credential-shaped strings.
+
+It works offline, reports paths only, and exits 1 on an error. Add it to `ship.checks` to run it
+in `forge ship`.
+
+## `forge skill`
+
+```bash
+forge skill mint "Database migrations" --topic "migration"
+```
+
+It drafts a skill from what the repository has learned:
+- admitted guides;
+- lessons that outcomes have confirmed;
+- fix and revert commits.
+
+Every rule names its source. The draft is scanned, and it is saved only with `--write`.
+
+## `forge gemini`
+
+```bash
+forge gemini image "a lighthouse at dawn" --out media/lighthouse.png
+forge gemini analyze -i invoice.pdf "List the line items" --yes
+forge gemini video "waves at night" --yes && forge gemini result <id> --wait
+```
+
+Images, speech, music, video, questions about files, transcripts and background Deep Research
+through the Gemini Interactions API. It needs `GEMINI_API_KEY`.
+
+Every call shows a dated estimate first. Nothing is sent without `--yes`. `--max-usd` and the
+daily `forge budget` can refuse it. Outputs are written inside the repository, never over a file,
+each with a `.json` sidecar. Background jobs resume with `forge gemini result <id>`.

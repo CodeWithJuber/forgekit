@@ -347,6 +347,70 @@ const VERDICT_LABEL = {
 
 HANDLERS.uicheck = async (argv) => {
   const sub = argv[1];
+  if (sub === "scroll") {
+    // Scroll checkpoints for scroll-driven pages: screenshots and animation states at each
+    // checkpoint and width. The same optional Playwright tier as visual: absent means skipped.
+    const { scrollCheck, parseList } = await import("../uiscroll.js");
+    const args = argv.slice(2);
+    const usage = `usage: ${BRAND.cli} uicheck scroll <file-or-url> [--at 0,25,50,75,100] [--widths 1280,390] [--remote] [--json]`;
+    const take = (flag) => {
+      const i = args.indexOf(flag);
+      return i >= 0 ? args.splice(i, 2)[1] : undefined;
+    };
+    let at;
+    let widths;
+    try {
+      const a = take("--at");
+      const w = take("--widths");
+      at = a === undefined ? undefined : parseList(a, { min: 0, max: 100, name: "--at" });
+      widths =
+        w === undefined ? undefined : parseList(w, { min: 240, max: 3840, name: "--widths" });
+    } catch (err) {
+      console.error(`  ${BRAND.cli} uicheck scroll: ${err.message}`);
+      process.exitCode = 1;
+      return;
+    }
+    const json = args.includes("--json");
+    const remote = args.includes("--remote");
+    const targets = args.filter((x) => !x.startsWith("--"));
+    if (
+      targets.length !== 1 ||
+      args.some((x) => x.startsWith("--") && x !== "--json" && x !== "--remote")
+    ) {
+      console.error(usage);
+      process.exitCode = 1;
+      return;
+    }
+    let r;
+    try {
+      r = await scrollCheck(targets[0], { at, widths, remote, root: process.cwd() });
+    } catch (err) {
+      console.error(`  ${BRAND.cli} uicheck scroll: ${err?.message ?? err}`);
+      process.exitCode = 1;
+      return;
+    }
+    if (r.findings.some((f) => f.level === "error")) process.exitCode = 1;
+    if (json) return console.log(JSON.stringify(r, null, 2));
+    if (r.skipped) {
+      heading(`${BRAND.brand} uicheck scroll — skipped (no browser runtime)\n`);
+      console.log(`  ${r.reason}`);
+      console.log("  enable it: npm i -D playwright-core   (or set FORGE_PLAYWRIGHT)");
+      return;
+    }
+    heading(
+      `${BRAND.brand} uicheck scroll — ${r.at.length} checkpoint(s) at ${r.widths.join(" and ")}px\n`,
+    );
+    for (const f of r.findings)
+      console.log(`  ${f.level === "error" ? "✗" : "!"} ${f.width}px ${f.rule}: ${f.message}`);
+    if (!r.findings.length)
+      console.log(
+        "  every animated element changed between checkpoints; no sideways overflow; reduced motion respected",
+      );
+    console.log(
+      `  screenshots: ${r.screenshots.length} in .forge/uicheck/scroll/ — look at them: a check that passes is not a design review`,
+    );
+    return;
+  }
   if (sub === "visual") {
     // The Playwright visual loop (spec §5): render in a real browser, fingerprint
     // the COMPUTED styles, run the same design gate. Playwright is an optional

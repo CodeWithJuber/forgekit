@@ -24,6 +24,7 @@ import {
   scriptBudgetProblem,
   scriptReport,
 } from "./harness_codemode.js";
+import { harnessPaused } from "./harness_controls.js";
 import { createHarnessHooks } from "./harness_hooks.js";
 import { assembleHarnessContext, harnessRepoSlices, noteLine } from "./harness_memory.js";
 import {
@@ -391,6 +392,13 @@ export async function runHarness(options) {
     const remainingMs = () => budget.milliseconds - (previousMs + performance.now() - clock);
     function active() {
       if (signal?.aborted) throw statusError("killed", "Cancelled by caller");
+      // The kill switch: a pause stops the run at its next step; it can be resumed later.
+      const paused = harnessPaused(root);
+      if (paused)
+        throw statusError(
+          "killed",
+          `Paused by the kill switch${paused.reason ? `: ${paused.reason}` : ""}`,
+        );
       if (remainingMs() <= 0) throw statusError("budget_exhausted", "milliseconds");
     }
     async function bounded(fn, maxMs = Infinity, kind = "operation") {
@@ -1386,11 +1394,16 @@ export async function runHarness(options) {
           const admitted = await admit(call);
           call = admitted.call;
           const { tool, decision, args } = admitted;
+          // Dual control: a profile can name tools whose calls need two different approvers.
+          // A single tool name given as a string still counts (fail closed, not open).
+          const listed = policy.profiles?.[profile]?.dual;
+          const dual = typeof listed === "string" ? [listed] : listed;
           const binding = {
             runId: id,
             profile,
             attempt: head.attempt,
             call: { name: call.name, args },
+            ...(Array.isArray(dual) && dual.includes(call.name) ? { approvers: 2 } : {}),
           };
           const deny = (reason) => {
             log("act", "gate.denied", { tool: call.name, reason, argsDigest: harnessDigest(args) });

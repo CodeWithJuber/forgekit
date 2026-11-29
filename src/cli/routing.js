@@ -57,7 +57,7 @@ HANDLERS.cost = async (argv) => {
   }
   console.log(
     paint(
-      `\n  ceiling: FORGE_COST_CEILING (default $10) — the cost-budget guard warns when a day exceeds it.`,
+      `\n  ceiling: none by default — set forge budget set --daily N (or FORGE_COST_CEILING) and the cost-budget guard asks when a day exceeds it.`,
       "dim",
     ),
   );

@@ -538,11 +538,11 @@ rect.c-bg-rect { fill: var(--bg); }
         </g>
         </g>
 
-        <g data-edge-from="agent" data-edge-to="hooks" data-edge-label="PostToolUse: format-on-edit · secret-redact · cortex capture" data-edge-key="8" data-edge-id="post-tool">
+        <g data-edge-from="agent" data-edge-to="hooks" data-edge-label="PostToolUse: format-on-edit · secret-redact · injection-watch · cortex capture" data-edge-key="8" data-edge-id="post-tool">
           <path data-composition-edge-from="agent" data-composition-edge-to="hooks" data-composition-edge-id="post-tool" data-composition-points="566.6666666666667,456;955.3333333333334,456" d="M 566.6666666666667 456 L 955.3333333333334 456" class="a-default" stroke-width="1.4" marker-end="url(#arrowhead)"/>
         <g>
-          <rect x="599" y="436" width="324" height="16" rx="3" class="c-mask"/>
-          <text x="761" y="446" class="t-backend" font-size="9" text-anchor="middle">PostToolUse: format-on-edit · secret-redact · cortex capture</text>
+          <rect x="552.2" y="436" width="417.6" height="16" rx="3" class="c-mask"/>
+          <text x="761" y="446" class="t-backend" font-size="9" text-anchor="middle">PostToolUse: format-on-edit · secret-redact · injection-watch · cortex capture</text>
         </g>
         </g>
 

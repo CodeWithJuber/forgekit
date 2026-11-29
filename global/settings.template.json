@@ -271,6 +271,21 @@
             ]
           }
         ]
+      },
+      {
+        "matcher": "Read|WebFetch|mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "~/.forge/guards/run.mjs",
+              "--event",
+              "PostToolUse",
+              "~/.forge/guards/injection-watch.sh"
+            ]
+          }
+        ]
       }
     ],
     "PostToolUseFailure": [

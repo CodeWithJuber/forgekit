@@ -9,7 +9,18 @@ import { readSkillResource } from "../src/cortex_skills.js";
 import { parseSkillFile } from "../src/skill_audit.js";
 
 const tools = join(dirname(fileURLToPath(import.meta.url)), "..", "global", "tools");
-const PACKS = ["writing-voice", "work-method", "change-safety", "ai-limits", "founder-methods"];
+const PACKS = [
+  "writing-voice",
+  "work-method",
+  "change-safety",
+  "ai-limits",
+  "founder-methods",
+  "test-and-review",
+  "source-knowledge",
+  "records-and-numbers",
+  "signals-and-story",
+  "persuasion-design",
+];
 const read = (...p) => readFileSync(join(tools, ...p), "utf8");
 const refs = (pack) =>
   readdirSync(join(tools, pack, "references"))
@@ -61,7 +72,7 @@ test("each pack has a SKILL.md whose name matches its folder and a short descrip
   }
 });
 
-test("the packs hold all 33 reference files and every one is linked from its SKILL.md", () => {
+test("the packs hold all 58 reference files and every one is linked from its SKILL.md", () => {
   let total = 0;
   for (const pack of PACKS) {
     const skill = read(pack, "SKILL.md");
@@ -71,8 +82,9 @@ test("the packs hold all 33 reference files and every one is linked from its SKI
     for (const [, linked] of skill.matchAll(/\]\(references\/([a-z0-9-]+\.md)\)/g))
       assert.ok(files.includes(linked), `${pack}/SKILL.md links a missing references/${linked}`);
   }
-  // 32 methods plus the humanizer's measurable design.
-  assert.equal(total, 33);
+  // 37 in the first five packs (32 methods, the humanizer's measurable design, and its rubric,
+  // edit library, taboo list and fact-preservation rules) plus 21 methods in the five new packs.
+  assert.equal(total, 58);
 });
 
 test("every method has its Steps and its Limits", () => {
