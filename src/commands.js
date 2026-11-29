@@ -1176,6 +1176,18 @@ export const COMMANDS = {
       'forge meeting import notes.md --title "Release sync" --date 2026-11-28',
     ],
   },
+  "release-check": {
+    summary:
+      "what a build or publish folder would hand to everyone who downloads it: source maps that carry the original source (sourcesContent, also inlined), sourceMappingURL lines, environment files, private keys and key stores, registry tokens, debug symbols, a .git folder, and credential-shaped strings; read-only and offline, it reports paths and counts and never prints a secret",
+    usage: "forge release-check <dir> [--json]",
+    strict: false,
+    flags: [{ flag: "--json", desc: "machine-readable result" }],
+    exit: [
+      "0  nothing at error level",
+      "1  an error-level finding (original source in a map, a key, an environment file, a token) or bad input",
+    ],
+    examples: ["forge release-check dist", "forge release-check build --json"],
+  },
   peer: {
     summary:
       "ask a teammate's agent a question, with a person approving every message that leaves: X25519 + HKDF + AES-256-GCM sealing per recipient, an Ed25519 signature on every envelope, replay protection, and a safety number to compare by voice; envelopes travel through a shared folder or a small mailbox server that stores ciphertext only; approve refuses without an interactive terminal, and received text is shown as data, not instructions",
@@ -2120,6 +2132,7 @@ export const GROUPS = {
     "gantt",
     "discover-audit",
     "peer",
+    "release-check",
   ],
 };
 

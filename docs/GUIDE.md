@@ -39,7 +39,7 @@ Every command is real and wired. Grouped by what it does:
 | **Quality**             | `forge scan` · `forge vet` · `forge skill-audit` · `forge spec` · `forge harden` · `forge radar` · `forge hooks` · `forge uicheck` · `forge rank`                                                                                                                                                                                                                                                                                                                                                                 |
 | **Config**              | `forge prompts` · `forge discover` · `forge brand` · `forge atlas` · `forge stack` · `forge integrations` · `forge cost` · `forge cache` · `forge budget` · `forge models` · `forge taste`                                                                                                                                                                                                                                                                                                                        |
 | **Sync**                | `forge cloud` · `forge relay`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| **Labs (experimental)** | `forge codemode` · `forge sheet` · `forge data` · `forge board` · `forge meeting` · `forge humanize` · `forge batch` · `forge loop` · `forge appstore` · `forge sdlc` · `forge aios` · `forge vault` · `forge standup` · `forge brief` · `forge gantt` · `forge discover-audit` · `forge peer`                                                                                                                                                                                                                    |
+| **Labs (experimental)** | `forge codemode` · `forge sheet` · `forge data` · `forge board` · `forge meeting` · `forge humanize` · `forge batch` · `forge loop` · `forge appstore` · `forge sdlc` · `forge aios` · `forge vault` · `forge standup` · `forge brief` · `forge gantt` · `forge discover-audit` · `forge peer` · `forge release-check`                                                                                                                                                                                            |
 <!-- forge:render:command-groups:end -->
 
 The fourteen commands that were once in **Labs** (`taste`, `uicheck`, `imagine`, `lean`,
@@ -3282,6 +3282,38 @@ file changes after it is shown, nothing is sent. It sends only after a typed `ye
 what was sent, received, discarded and rejected. The `peer-agents` skill tells the agent to
 draft questions and answers, never approve them, and show what arrives to the person first. It
 also gives the deny rule that keeps `forge peer approve` out of the agent's reach.
+
+#### `forge release-check` — what a release folder would leak
+
+```console
+$ forge release-check dist          # exit 1 on an error-level finding
+$ forge release-check build --json
+```
+
+It reads a build or publish folder, offline, and reports by path and count. It never prints a
+secret, only where one is:
+- **errors:**
+  - a source map that carries the original source (`sourcesContent`), including one inlined as
+    a data URL;
+  - an environment file (`.env`, `.env.production`; `.env.example` is fine);
+  - a private key or key store;
+  - a registry or login file with a credential (`.npmrc`, `.pypirc`, `.netrc`);
+  - a credential-shaped string in a text file;
+- **warnings:** a paths-only source map, a `sourceMappingURL` line, debug symbols (`.pdb`, `.dSYM`,
+  `.dwo`), and a `.git` folder.
+
+Symlinks and `node_modules` are skipped. To run it in `forge ship`'s gate, add it to
+`ship.checks`, for example `["forge", "release-check", "dist"]`.
+
+#### The `injection-watch` guard — planted instructions in what the agent reads
+
+Text in a file, a page or an MCP result can be written for the agent rather than the person: a
+forged system-reminder tag, ChatML or Llama turn tokens (`<|im_start|>`, `[INST]`), "Human:" and
+"Assistant:" turns, "ignore your previous instructions", or a fake tool call. Tools exist that plant
+such text in release files on purpose. The `injection-watch` guard runs after `Read`, `WebFetch`
+and MCP tools. When the output holds such text, it adds a factual note next to the result naming
+where the text came from, and it never blocks or rewrites. A cheap prefilter skips Node for ordinary
+output. It uses the same patterns as `forge crawl`'s page flags (`src/injection.js`).
 
 #### `forge humanize` — measure a draft, audit its claims, rewrite under constraints
 

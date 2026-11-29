@@ -181,6 +181,21 @@
             ]
           }
         ]
+      },
+      {
+        "matcher": "Read|WebFetch|mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/global/guards/run.mjs",
+              "--event",
+              "PostToolUse",
+              "${CLAUDE_PLUGIN_ROOT}/global/guards/injection-watch.sh"
+            ]
+          }
+        ]
       }
     ],
     "PostToolUseFailure": [

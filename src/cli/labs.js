@@ -1896,4 +1896,31 @@ HANDLERS.peer = async (argv) => {
   }
 };
 
+HANDLERS["release-check"] = async (argv) => {
+  const usage = `usage: ${BRAND.cli} release-check <dir> [--json]`;
+  const args = argv.slice(1);
+  const json = args.includes("--json");
+  const unknown = args.find((a) => a.startsWith("--") && a !== "--json");
+  if (unknown) return fail("release-check", `unknown flag ${unknown}`, usage);
+  const pos = args.filter((a) => !a.startsWith("--"));
+  if (pos.length !== 1) return fail("release-check", "needs one folder", usage);
+  const { existsSync, statSync } = await import("node:fs");
+  if (!existsSync(pos[0]) || !statSync(pos[0]).isDirectory())
+    return fail("release-check", `${pos[0]} is not a folder`, usage);
+  const { releaseCheck } = await import("../release_check.js");
+  const r = releaseCheck(pos[0]);
+  if (r.counts.error) process.exitCode = 1;
+  if (json) return console.log(JSON.stringify(r, null, 2));
+  console.log(
+    `  ${pos[0]}: ${r.files} file${r.files === 1 ? "" : "s"} checked${r.truncated ? " (stopped at the file limit)" : ""}`,
+  );
+  for (const f of r.findings)
+    console.log(
+      `  ${f.level === "error" ? paint("✗", "err") : paint("!", "warn")} ${f.kind}: ${f.path} — ${f.detail}`,
+    );
+  console.log(
+    `  ${r.counts.error} error, ${r.counts.warn} warning${r.findings.length ? "" : ": nothing found"}`,
+  );
+};
+
 export default HANDLERS;
