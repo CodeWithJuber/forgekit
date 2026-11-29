@@ -293,6 +293,10 @@ budgets, jobs and an extension lockfile. Select only the hosts you use. The `gen
 | `forge harness replay RUN_ID` | Reconstruct the recorded trace without executing tools. |
 | `forge harness map` | The coding-agent harness diagram as a coverage report: interactive (steering queue, priority gate, streamed events), headless core (compaction, agent loop, providers, memory, skills, sandbox, permissions, MCP and LSP), remote (runtime and CLI, cron and webhook triggers, parallel runs) and evals (benchmarks, regressions, replays, telemetry), each set, host-provided or missing with evidence and what to add first. Read-only. The `agent-harness` skill explains the parts and the order to fill them. |
 | `forge harness approvals list` | Inspect actions awaiting an operator decision. |
+| `forge harness approvals grant ID --by NAME` | Grant an approval. A tool listed in a profile's `dual` list needs two different names before it runs; one denial denies it. |
+| `forge harness controls` | The eight human-in-the-loop controls (approval gate, confidence routing, sampled review, exception queue, escalation path, dual control, audit replay, kill switch) against the risk tiers in `.forge/controls.json`, each ok or a gap with its fix, plus every action whose tier lacks a control. Exits 1 while a gap remains. The `agent-controls` skill covers each control. |
+| `forge harness pause [--reason R]` / `resume [--rehearsal]` | The kill switch: supervised runs stop at their next step as `killed` (resumable). `--rehearsal` records the drill the controls report looks for. |
+| `forge harness sample [--rate 5] [--days 7] [--seed S]` | A reproducible random slice of recent runs for weekly review. |
 
 On an MCP host use `forge_harness_run` and `forge_harness_status`. Worker jobs also enter the same
 loop. An operator can select a pinned container verifier for code edits or use a signed suite

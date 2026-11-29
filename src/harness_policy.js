@@ -1,6 +1,6 @@
 // The supervised runtime and native adapters use the same role and stage policy.
 // Approval records live outside the checkout, and cannot be minted by a harness tool.
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   existsSync,
   linkSync,
@@ -230,6 +230,15 @@ export function approvalStore(root, { now = Date.now } = {}) {
     const data = readRecord(rows(id, "json"));
     if (!data) throw new Error("Approval not found");
     const decision = readRecord(rows(id, "decision"));
+    // Dual control: an approval that needs more than one person lists who has granted it.
+    const need = data.approvers ?? 1;
+    const grants =
+      need > 1
+        ? readdirSync(dir)
+            .filter((f) => f.startsWith(`${id}.grant-`))
+            .map((f) => readRecord(join(dir, f))?.by)
+            .filter(Boolean)
+        : undefined;
     const status = existsSync(rows(id, "used"))
       ? "consumed"
       : decision?.status === "denied"
@@ -237,13 +246,26 @@ export function approvalStore(root, { now = Date.now } = {}) {
         : now() >= data.expiresAt
           ? "expired"
           : (decision?.status ?? "pending");
-    return { ...data, status };
+    return { ...data, status, ...(grants ? { grants } : {}) };
   }
-  function decide(id, status) {
+  function decide(id, status, by = "") {
     const row = get(id);
     if (row.status !== "pending") return row;
-    publish(rows(id, "decision"), { status, at: now() });
+    publish(rows(id, "decision"), { status, at: now(), ...(by ? { by } : {}) });
     return get(id);
+  }
+  /** A grant: one person for a single approval; two distinct people for dual control. */
+  function grant(id, by = "") {
+    const row = get(id);
+    if (row.status !== "pending") return row;
+    const need = row.approvers ?? 1;
+    if (need === 1) return decide(id, "granted", by);
+    const who = String(by).trim();
+    if (!who) throw new Error(`This action needs ${need} different approvers: pass --by <name>`);
+    const key = createHash("sha256").update(who.toLowerCase()).digest("hex").slice(0, 16);
+    publish(rows(id, `grant-${key}`), { by: who, at: now() });
+    const after = get(id);
+    return (after.grants?.length ?? 0) >= need ? decide(id, "granted", who) : after;
   }
   return {
     request(binding) {
@@ -257,8 +279,10 @@ export function approvalStore(root, { now = Date.now } = {}) {
       // redaction would change the arguments a human needs to inspect.
       if (redactSecrets(exact(call)) !== exact(call))
         throw new Error("Refusing secret-bearing approval arguments");
+      const approvers = binding.approvers === 2 || binding.approvers === 3 ? binding.approvers : 1;
       publish(rows(id, "json"), {
         id,
+        ...(approvers > 1 ? { approvers } : {}),
         runId: binding.runId,
         profile: binding.profile,
         attempt: binding.attempt,
@@ -273,8 +297,9 @@ export function approvalStore(root, { now = Date.now } = {}) {
       readdirSync(dir)
         .filter((f) => /^[a-f0-9]{64}\.json$/.test(f))
         .map((f) => get(f.slice(0, -5))),
-    grant: (id) => decide(id, "granted"),
-    deny: (id) => decide(id, "denied"),
+    grant,
+    // One denial denies, whoever else has granted.
+    deny: (id, by = "") => decide(id, "denied", by),
     consume(id, binding) {
       if (identity(binding) !== id || get(id).status !== "granted") return false;
       const row = get(id),

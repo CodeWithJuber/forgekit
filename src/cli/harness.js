@@ -60,6 +60,30 @@ async function setupHosts(root, chosen, additive = false) {
 }
 
 async function command(root, op, args) {
+  if (op === "controls" || op === "pause" || op === "resume" || op === "sample") {
+    const C = await import("../harness_controls.js");
+    const flag = (name) => {
+      const i = args.indexOf(name);
+      return i >= 0 ? args[i + 1] : undefined;
+    };
+    if (op === "pause")
+      return C.pauseHarness(root, { reason: flag("--reason") ?? "", by: flag("--by") ?? "" });
+    if (op === "resume") return C.resumeHarness(root, { rehearsal: args.includes("--rehearsal") });
+    if (op === "sample") {
+      const rate = flag("--rate") === undefined ? 5 : Number(flag("--rate"));
+      const days = flag("--days") === undefined ? 7 : Number(flag("--days"));
+      return C.sampleRuns(C.recordedRuns(root), { rate, days, seed: flag("--seed") });
+    }
+    let policy = null;
+    try {
+      policy = loadHarnessConfig(root, { trusted: false })?.policy ?? null;
+    } catch {
+      policy = null;
+    }
+    const r = C.controlsReport(root, { policy });
+    if (r.summary.gaps) process.exitCode = 1;
+    return r;
+  }
   if (op === "map") {
     if (args.length) throw new Error("Use forge harness map");
     return (await import("../harness_map.js")).harnessMap(root);
@@ -132,8 +156,13 @@ async function command(root, op, args) {
     const [action = "list", id, ...extra] = args,
       store = approvalStore(root);
     if (action === "list" && !id) return store.list();
-    if (id && !extra.length && ["get", "grant", "deny"].includes(action)) return store[action](id);
-    throw new Error("Use approvals list or get|grant|deny <approval-id>");
+    const by = extra[0] === "--by" && extra.length === 2 ? extra[1] : extra.length ? null : "";
+    if (id && by !== null && action === "get" && !extra.length) return store.get(id);
+    if (id && by !== null && (action === "grant" || action === "deny"))
+      return store[action](id, by);
+    throw new Error(
+      "Use approvals list, get <approval-id>, or grant|deny <approval-id> [--by <name>]",
+    );
   }
   const schemas = {
     connect: { hosts: { type: "string" } },
