@@ -250,6 +250,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- The docs check counts `FORGE_NET_TESTS` as the test harness's own opt-in, not a phantom
+  variable, so the release notes can name it.
 - **The doom-loop guard's warning reaches the model.** It wrote to stderr and exited 0. A
   PreToolUse hook's stderr reaches nobody then, so the warning never reached anyone: the B8
   class of bug `cost-budget.sh` describes. It now emits `additionalContext`, once per threshold
