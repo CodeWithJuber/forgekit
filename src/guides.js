@@ -43,11 +43,11 @@ function canon(v) {
       .join(",")}}`;
   return JSON.stringify(v);
 }
-// The content of a playbook, not its provenance: the same rules under another origin note are
-// the same candidate (and stay on the ledger if they were rejected).
+// The content of a playbook, not its provenance: the same rules under another origin note or
+// admission date are the same candidate (and stay on the ledger if they were rejected).
 const hashOf = (rules) =>
   createHash("sha256")
-    .update(canon(rules.map(({ origin: _origin, ...r }) => r)))
+    .update(canon(rules.map(({ origin: _o, admittedAt: _a, pinnedAt: _p, ...r }) => r)))
     .digest("hex")
     .slice(0, 16);
 function write(file, value) {
@@ -203,10 +203,19 @@ export function judgeGuides(root, measurements, opts = {}) {
   // Pin: a rule whose checks the admitted playbook obeys everywhere, with no regression.
   const after = directionalRegret(incumbent, measurements.candidates[winner.id]);
   const mastered = new Set(after.mastered.map((r) => r.check));
-  const rules = winner.rules.map((r) => ({
-    ...r,
-    pinned: r.pinned || (r.checks.length > 0 && r.checks.every((c) => mastered.has(c))),
-  }));
+  // A rule new to the playbook is stamped with this round's time, and so is a new pin, so
+  // `forge recap` can count them by month. Rules admitted before the stamp stay undated.
+  const at = new Date().toISOString();
+  const had = new Set(pb.rules.map((r) => r.id));
+  const rules = winner.rules.map((r) => {
+    const pinned = r.pinned || (r.checks.length > 0 && r.checks.every((c) => mastered.has(c)));
+    return {
+      ...r,
+      pinned,
+      ...(had.has(r.id) ? {} : { admittedAt: at }),
+      ...(pinned && !r.pinned ? { pinnedAt: at } : {}),
+    };
+  });
   const next = {
     version: 1,
     round: round.round,

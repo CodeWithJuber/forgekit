@@ -190,6 +190,8 @@ test("guides: a failure proposes, a GUARD round admits through the gate, mastere
   assert.deepEqual(r.pinned, ["g1"], "its check is obeyed on every buffer task: pinned");
   const pb = readPlaybook(root);
   assert.equal(pb.rules[0].pinned, true);
+  assert.ok(Date.parse(pb.rules[0].admittedAt), "admission is dated (forge recap counts it)");
+  assert.equal(pb.rules[0].pinnedAt, pb.rules[0].admittedAt, "pinned in the same round");
   // The ratchet: automation cannot rewrite or retire a pinned rule.
   assert.throws(() => proposeGuide(root, { retire: "g1", origin: "noise" }), /pinned/);
   assert.throws(
