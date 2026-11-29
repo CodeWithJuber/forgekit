@@ -10,6 +10,7 @@ import {
   fmtMs,
   fmtRate,
   formatTable,
+  hookRows,
   makeArtifacts,
   makeSpec,
   median,
@@ -18,6 +19,7 @@ import {
   resolvedEvidenceRepo,
   timeIt,
 } from "../bench/bench.mjs";
+import { hookChains, runHookBench } from "../bench/hooks.mjs";
 
 test("median: odd, even, single, empty", () => {
   assert.equal(median([3, 1, 2]), 2);
@@ -103,4 +105,16 @@ test("bench: coldSketches clears every cache the lookup path memoizes", () => {
   const c = { _sketch: [1], _terms: new Set(), _specSketch: [2], _keySketch: [3] };
   coldSketches([c]);
   assert.deepEqual(Object.keys(c), []);
+});
+
+test("bench hooks: every manifest event reports p50, p95 and the node floor", async () => {
+  const res = await runHookBench({ runs: 1 });
+  assert.deepEqual(Object.keys(res.events).sort(), Object.keys(hookChains()).sort());
+  for (const [event, t] of Object.entries(res.events)) {
+    assert.ok(t.commands > 0, `${event} has a hook chain`);
+    assert.ok(t.p50 > 0 && Number.isFinite(t.p50), `${event} p50`);
+    assert.ok(t.p95 > 0 && Number.isFinite(t.p95), `${event} p95`);
+  }
+  assert.ok(res.floor.p50 > 0 && res.floor.p95 > 0, "floor measured");
+  assert.equal(hookRows(res).length, Object.keys(res.events).length + 1);
 });
