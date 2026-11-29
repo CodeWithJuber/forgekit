@@ -20,7 +20,6 @@ import { after, test } from "node:test";
 import { BRAND } from "../src/brand.js";
 import { UsageError } from "../src/cli/args.js";
 import { handleRecap } from "../src/cli/recap.js";
-import { COMMANDS } from "../src/commands.js";
 import { claudeLogFolder, estimateSpendFromLogs } from "../src/cost_report.js";
 import { openHarnessRun } from "../src/harness_trace.js";
 import { factClaim, recordLessonEvent } from "../src/ledger_bridge.js";
@@ -30,29 +29,15 @@ import { buildRecap, recapWindow, renderRecap } from "../src/recap.js";
 import { checkoutId, verifyEventMac } from "../src/verify.js";
 
 // Real paths throughout: harness records refuse a state dir reached through a symlink, and
-// Claude Code names a project's log folder after the real working directory. `.native`, because
-// Windows hands out tmpdir as an 8.3 short name (C:\Users\RUNNER~1\…) that the JS realpath keeps
-// while process.cwd() reports the long one, so the log folder names would differ.
+// Claude Code names a project's log folder after the real working directory. `.native` also
+// expands Windows 8.3 short names (C:\Users\RUNNER~1\…), which the JS realpath keeps.
 const real = (p) => realpathSync.native(p);
 const home = real(mkdtempSync(join(tmpdir(), "forge-recap-home-")));
+// os.homedir() reads $HOME on POSIX and $USERPROFILE on Windows; test/_setup.js points both at
+// its own sandbox, so both move here, or the CLI reads the setup's home on Windows.
 process.env.HOME = home;
+process.env.USERPROFILE = home;
 after(() => rmSync(home, { recursive: true, force: true }));
-
-// The strict help entry the lead registers in src/commands.js; until then, test-local.
-COMMANDS.recap ??= {
-  summary: "a month of agent work, counted from the records on disk",
-  usage:
-    "forge recap [--month <YYYY-MM|this>] [--since <date> [--until <date>]] [--out <file.md>] [--json]",
-  strict: true,
-  flags: [
-    { flag: "--month <YYYY-MM|this>", desc: "the month" },
-    { flag: "--since <date>", desc: "window start" },
-    { flag: "--until <date>", requires: "--since", desc: "window end" },
-    { flag: "--out <file.md>", desc: "also write the Markdown" },
-    { flag: "--json", desc: "machine-readable" },
-  ],
-  examples: [],
-};
 
 const DAY = 86_400_000;
 /** Local noon on a day of 2026 (or the given year): inside that month in every time zone. */
