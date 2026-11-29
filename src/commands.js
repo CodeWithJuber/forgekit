@@ -821,7 +821,7 @@ export const COMMANDS = {
     flags: [
       {
         flag: "--daily <n>",
-        desc: "per-day spend budget in USD. FORGE_COST_CEILING overrides it when set; unset, the historic $10/day soft ceiling applies.",
+        desc: "per-day spend budget in USD. FORGE_COST_CEILING overrides it when set; with neither, there is no daily ceiling.",
       },
       {
         flag: "--per-task <n>",
@@ -1174,6 +1174,139 @@ export const COMMANDS = {
     examples: [
       "forge meeting import standup.vtt --dry-run",
       'forge meeting import notes.md --title "Release sync" --date 2026-11-28',
+    ],
+  },
+  peer: {
+    summary:
+      "ask a teammate's agent a question, with a person approving every message that leaves: X25519 + HKDF + AES-256-GCM sealing per recipient, an Ed25519 signature on every envelope, replay protection, and a safety number to compare by voice; envelopes travel through a shared folder or a small mailbox server that stores ciphertext only; approve refuses without an interactive terminal, and received text is shown as data, not instructions",
+    usage:
+      'forge peer init --name <you> | invite | add <code> [--name <alias>] (--folder <dir> | --url <mailbox> [--token-env <VAR>]) | peers | ask <peer> "<text>" | reply <id> "<text>" | outbox | approve <id> | discard <id> | inbox [--all] [--json] | log [--json] | serve --dir <store> [--port N] | serve --dir <store> --add-token <fingerprint> [--name <who>]',
+    strict: false,
+    flags: [
+      {
+        flag: "--name <name>",
+        desc: "init: this machine's name; add: what to call the peer; serve --add-token: whose token",
+      },
+      {
+        flag: "--folder <dir>",
+        desc: "add: a folder both of you sync or share; envelopes are written there",
+      },
+      {
+        flag: "--url <mailbox>",
+        desc: "add: a forge peer serve mailbox (https, or http on loopback)",
+      },
+      {
+        flag: "--token-env <VAR>",
+        desc: "add: a FORGE_PEER_* variable holding your mailbox token (default FORGE_PEER_TOKEN; no other name is read)",
+      },
+      { flag: "--all", desc: "inbox: every stored message, not only the new ones" },
+      { flag: "--dir <store>", desc: "serve: where the mailbox keeps envelopes and token hashes" },
+      {
+        flag: "--port <n>",
+        desc: "serve: port on 127.0.0.1 (default 8787; publish it through a TLS proxy)",
+      },
+      {
+        flag: "--add-token <fingerprint>",
+        desc: "serve: issue a token for that peer, printed once",
+      },
+      { flag: "--json", desc: "inbox, log: machine-readable" },
+    ],
+    env: ["FORGE_PEER_TOKEN   your mailbox token (or the variable named with --token-env)"],
+    exit: ["0  done", "1  bad input, no identity, a refused approval, or a transport error"],
+    examples: [
+      "forge peer init --name juber",
+      "forge peer add forgepeer1.eyJ2Ijo... --name sara --folder ~/Dropbox/agents",
+      'forge peer ask sara "How does /v2/orders paginate?"',
+      "forge peer approve 3fa1c0d2e4b5a6978877665544332211",
+      "forge peer inbox",
+    ],
+  },
+  "discover-audit": {
+    summary:
+      "can search engines and AI answer engines find, read and cite a site: robots.txt per crawler by its vendor-documented token (search, AI search, training, user fetches), the sitemap, llms.txt (a proposal), titles, descriptions, canonicals, noindex and Open Graph, structured data (Organization/LocalBusiness, Article with author and dates, FAQPage), name/address/phone consistency and answer-ready content, each finding with its source; plus a dated log of where the brand appeared per surface, with a weekly trend",
+    usage:
+      'forge discover-audit <site-folder|url> [--remote] [--pages N] [--json]  |  forge discover-audit track add --surface <name> --query "<q>" --found yes|no [--where <rank|url>] [--note <text>] [--date YYYY-MM-DD]  |  forge discover-audit track report [--weeks N] [--json]',
+    strict: false,
+    flags: [
+      { flag: "--remote", desc: "allow a non-loopback URL (off by default, like uicheck)" },
+      { flag: "--pages <n>", desc: "pages to read (default 50 in a folder, 20 by URL)" },
+      { flag: "--json", desc: "machine-readable result" },
+      {
+        flag: "--surface <name>",
+        desc: "track add: where you looked (google, chatgpt, claude, perplexity, reddit, google-play…)",
+      },
+      { flag: "--query <q>", desc: "track add: the search or question" },
+      { flag: "--found yes|no", desc: "track add: whether the brand appeared" },
+      { flag: "--where <text>", desc: "track add: the rank, or the URL that was cited" },
+      { flag: "--weeks <n>", desc: "track report: weeks to show (default 8)" },
+    ],
+    exit: [
+      "0  no error-level finding, or recorded/reported",
+      "1  an error-level finding (a search crawler blocked, home page noindex, broken JSON-LD…) or bad input",
+    ],
+    examples: [
+      "forge discover-audit ./public",
+      "forge discover-audit https://example.com --remote --pages 10",
+      'forge discover-audit track add --surface chatgpt --query "best web hosting in dubai" --found yes --where "cited, 2nd source"',
+      "forge discover-audit track report --weeks 12",
+    ],
+  },
+  gantt: {
+    summary:
+      "a JSON plan to an interactive Gantt chart: the schedule computed in code (working days with holidays, dependencies, the critical path by CPM with each task's slack), written as one self-contained HTML page with no network where bars drag to move and resize, arrow keys move them, successors reschedule, and the edited plan exports as JSON; also from a forge batch plan or the intent/ changes",
+    usage:
+      "forge gantt <plan.json> [--out gantt.html] [--json] [--today YYYY-MM-DD]  |  forge gantt --from batch <id>|sdlc [--out gantt.html] [--json]",
+    strict: false,
+    flags: [
+      {
+        flag: "--out <file>",
+        desc: "the page to write (default gantt.html; replaces only a page this command wrote)",
+      },
+      {
+        flag: "--json",
+        desc: "print the computed schedule instead of writing the page (unless --out is also given)",
+      },
+      {
+        flag: "--from batch <id>|sdlc",
+        desc: "build the plan from a forge batch plan, or from the intent/ changes",
+      },
+      { flag: "--today <date>", desc: "the date to anchor a plan with no start (default: today)" },
+    ],
+    exit: [
+      "0  written or printed",
+      "1  bad plan (unknown dependency, cycle, bad date) or bad input",
+    ],
+    examples: [
+      "forge gantt plan.json",
+      "forge gantt plan.json --json",
+      "forge gantt --from batch migrate-logger-1a2b --out batch.html",
+    ],
+  },
+  brief: {
+    summary:
+      "the anatomy of a strong prompt for a deliverable: write the eight-part brief to fill (task and what success means, context files to read first, a reference with its patterns as Always/Never rules, a success brief, rules, ask before executing, the three rules that matter most and a plan of at most five steps, alignment before work), and check a filled brief in code",
+    usage:
+      'forge brief new "<task>" [--files a.md,b.md] [--reference ref.md] [--out brief.md]  |  forge brief check <brief.md> [--json]',
+    strict: false,
+    flags: [
+      {
+        flag: "--files <list>",
+        desc: "new: context files the model must read first, comma separated",
+      },
+      { flag: "--reference <file>", desc: "new: the reference to match" },
+      {
+        flag: "--out <file>",
+        desc: "new: where to write the brief (default brief.md; never overwrites)",
+      },
+      { flag: "--json", desc: "check: machine-readable result" },
+    ],
+    exit: [
+      "0  written, or the brief passes every check",
+      "1  a part is missing or unfilled, or bad input",
+    ],
+    examples: [
+      'forge brief new "write the Q4 board memo" --files context.md,numbers.md',
+      "forge brief check brief.md",
     ],
   },
   standup: {
@@ -1983,6 +2116,10 @@ export const GROUPS = {
     "aios",
     "vault",
     "standup",
+    "brief",
+    "gantt",
+    "discover-audit",
+    "peer",
   ],
 };
 

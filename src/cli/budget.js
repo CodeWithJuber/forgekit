@@ -131,7 +131,7 @@ async function cmdClear(root, argv) {
   if (f.json) return console.log(JSON.stringify(res.budget, null, 2));
   console.log(
     which === "all"
-      ? "  budget cleared — the guard falls back to the $10/day soft ceiling (FORGE_COST_CEILING to change it)"
+      ? "  budget cleared — no daily ceiling now; the guard will not ask (set one with forge budget set --daily N, or FORGE_COST_CEILING)"
       : `  ${which} budget cleared`,
   );
 }

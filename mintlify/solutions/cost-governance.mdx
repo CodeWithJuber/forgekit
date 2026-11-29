@@ -27,8 +27,8 @@ forge budget check --session-id <sid>
 - **The honesty rule** — unknown spend never alerts and never blocks. No
   telemetry, no verdict; the command says so plainly.
 
-`FORGE_COST_CEILING` overrides the daily budget when set; unset, a historic
-$10/day soft ceiling applies.
+`FORGE_COST_CEILING` overrides the daily budget when set. There is no default daily
+ceiling: without either, the guard never asks.
 
 ## Try it
 

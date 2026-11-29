@@ -74,10 +74,11 @@ test("validateBudget: null clears a key, undefined leaves it alone", () => {
 
 // --- readBudget: config + env precedence -------------------------------------
 
-test("readBudget: no config → historic $10/day soft default", () => {
+test("readBudget: no config → no daily ceiling (there is no shipped default)", () => {
   const b = readBudget(tmp());
-  assert.equal(b.daily, DEFAULT_DAILY_CEILING);
-  assert.equal(b.dailySource, "default");
+  assert.equal(DEFAULT_DAILY_CEILING, null);
+  assert.equal(b.daily, null);
+  assert.equal(b.dailySource, "none");
   assert.equal(b.hard, false);
   assert.equal(b.perTask, null);
 });
@@ -141,8 +142,8 @@ test("clearBudget: clears one key or all", () => {
   writeBudget(root, { daily: 10, perTask: 2 });
   assert.equal(clearBudget(root, "daily").ok, true);
   let b = readBudget(root);
-  assert.equal(b.daily, DEFAULT_DAILY_CEILING); // back to the default ceiling
-  assert.equal(b.dailySource, "default");
+  assert.equal(b.daily, null); // no default ceiling to fall back to
+  assert.equal(b.dailySource, "none");
   assert.equal(b.perTask, 2);
   assert.equal(clearBudget(root, "all").ok, true);
   b = readBudget(root);

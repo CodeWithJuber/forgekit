@@ -39,7 +39,7 @@ Every command is real and wired. Grouped by what it does:
 | **Quality**             | `forge scan` · `forge vet` · `forge skill-audit` · `forge spec` · `forge harden` · `forge radar` · `forge hooks` · `forge uicheck` · `forge rank`                                                                                                                                                                                                                                                                                                                                                                 |
 | **Config**              | `forge prompts` · `forge discover` · `forge brand` · `forge atlas` · `forge stack` · `forge integrations` · `forge cost` · `forge cache` · `forge budget` · `forge models` · `forge taste`                                                                                                                                                                                                                                                                                                                        |
 | **Sync**                | `forge cloud` · `forge relay`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| **Labs (experimental)** | `forge codemode` · `forge sheet` · `forge data` · `forge board` · `forge meeting` · `forge humanize` · `forge batch` · `forge loop` · `forge appstore` · `forge sdlc` · `forge aios` · `forge vault` · `forge standup`                                                                                                                                                                                                                                                                                            |
+| **Labs (experimental)** | `forge codemode` · `forge sheet` · `forge data` · `forge board` · `forge meeting` · `forge humanize` · `forge batch` · `forge loop` · `forge appstore` · `forge sdlc` · `forge aios` · `forge vault` · `forge standup` · `forge brief` · `forge gantt` · `forge discover-audit` · `forge peer`                                                                                                                                                                                                                    |
 <!-- forge:render:command-groups:end -->
 
 The fourteen commands that were once in **Labs** (`taste`, `uicheck`, `imagine`, `lean`,
@@ -2741,8 +2741,8 @@ A day or task with no measurable spend is reported as unknown and never triggers
 alert or a block.
 
 To remove budgets: `forge budget clear --daily`, `forge budget clear --per-task`, or
-`forge budget clear` for both (clearing everything falls back to the $10/day soft ceiling,
-changeable with `FORGE_COST_CEILING`).
+`forge budget clear` for both (clearing everything leaves no daily ceiling; there is no
+default, and `FORGE_COST_CEILING` sets one from the environment).
 
 **Reading any cost number.** A figure is only comparable when it states: the currency and the
 date of the prices; whether it is actual spend or a counterfactual (tokens repriced at another
@@ -3116,6 +3116,172 @@ For VS Code, add a task that keeps the board open in a terminal panel. In `.vsco
 ```
 
 `--json` gives the same data to any extension or script.
+
+#### `forge brief` — the eight-part prompt for a deliverable
+
+```console
+$ forge brief new "write the Q4 board memo" --files context.md,numbers.md --reference last-memo.md
+$ forge brief check brief.md        # exit 1 with each gap listed
+```
+
+`new` writes `brief.md` (or `--out`; it never overwrites) with eight parts to fill:
+1. the task and what success means ("so that …");
+2. the context files to read completely first, each with what it holds;
+3. the reference, with what makes it work written as "Always…" and "Never…" rules;
+4. the success brief: type and length, the reader's reaction, what it must not sound like, and
+   what success means;
+5. the rules, kept in the context file, with an instruction to stop before breaking one;
+6. clarifying questions before any execution;
+7. the 3 rules that matter most and a plan of at most 5 steps;
+8. alignment before work.
+
+`check` fails a brief with a part missing or empty, a task with no success criteria, a reference
+with no Always or Never rule, an unanswered success-brief question, a plan over 5 steps, or a
+placeholder left (outside code blocks and comments). The `prompt-anatomy` skill says when the
+full structure is worth its length and when one clear line is better.
+
+#### `forge gantt` — a JSON plan to an interactive Gantt chart
+
+```console
+$ forge gantt plan.json                     # writes gantt.html and prints the critical path
+$ forge gantt plan.json --json              # the computed schedule, for scripts
+$ forge gantt --from batch <id>             # a forge batch plan: one day per unit, its dependencies
+$ forge gantt --from sdlc                   # the intent/ changes: when each stage was committed
+```
+
+A plan is JSON:
+
+```json
+{ "title": "Website relaunch", "start": "2026-11-30",
+  "workdays": ["mon", "tue", "wed", "thu", "fri"], "holidays": ["2026-12-02"],
+  "tasks": [
+    { "id": "brief", "name": "Brief and goals", "days": 2, "owner": "Juber", "progress": 100, "group": "Plan" },
+    { "id": "design", "days": 5, "deps": ["brief"] },
+    { "id": "launch", "days": 0, "deps": ["design"] } ] }
+```
+
+`days` counts working days, and `0` makes a milestone. Without `days`, `start` and `end` set the
+length. A task's `start` means "not before". The schedule is computed in code:
+- the working-day calendar skips weekends and holidays;
+- each task starts after its dependencies finish;
+- CPM gives each task its early and late start and its slack;
+- the tasks with no slack form the critical path.
+
+A plan that is impossible fails with the reason: an unknown dependency, a cycle (with its tasks
+named), a date that does not exist, or a task that ends before it starts.
+
+The page is one HTML file with no network and no dependency. Its Content-Security-Policy allows
+only its own script and style. In it you can:
+- drag a bar to move it, or drag its right edge to resize it;
+- with a bar focused, move it with the arrow keys, or change its length with Shift and the arrow
+  keys;
+- open the fields with Enter or a click, to set the start, length and progress without dragging.
+
+The dependent tasks reschedule as you edit, with the same `computeSchedule` the CLI runs. A task
+cannot be moved before its dependencies finish. The page also has dependency arrows, the critical
+path in a second colour and marked in the task list, a today line, day and week zoom, group
+rows, progress fill, undo (Ctrl+Z), Export JSON, light and dark themes, and no motion under
+reduced motion. `--out` replaces only a page that `forge gantt` wrote.
+
+#### `forge discover-audit` — can search engines and AI answer engines find and cite a site
+
+```console
+$ forge discover-audit ./public                        # a built site folder
+$ forge discover-audit http://localhost:3000           # a local server; --remote for a live site
+$ forge discover-audit track add --surface chatgpt --query "web hosting dubai" --found yes --where "cited"
+$ forge discover-audit track report --weeks 12         # share found per surface and week
+```
+
+The audit reads the site's own files. A URL must be on loopback unless `--remote` is given, the
+same rule as `forge uicheck`. With `--remote`, a public site may not redirect the audit into a
+private, loopback, link-local or multicast address, including an IPv4 address carried inside
+IPv6. The check runs after DNS resolution; a DNS answer that changes between the check and the
+request is not caught. Each page is read up to 2 MB, in one linear pass. Each finding links to
+its source. It checks:
+- **robots.txt for each crawler by its documented token** (RFC 9309 matching: the crawler's own
+  group, else `*`; the longest rule wins):
+  - search: Googlebot, Bingbot, Applebot;
+  - AI search: OAI-SearchBot, Claude-SearchBot, PerplexityBot;
+  - training: GPTBot, ClaudeBot, Google-Extended, Applebot-Extended, CCBot;
+  - user fetches: ChatGPT-User, Claude-User, Perplexity-User.
+
+  A blocked search crawler is an error, and a blocked AI search crawler a warning. A blocked
+  training token is a note, because it does not remove the site from answers. The tokens were
+  checked on each vendor's page on the date the output shows.
+- **the sitemap:** found, valid, named in robots.txt, and carrying `<lastmod>`;
+- **llms.txt:** labelled as a proposal, not a standard;
+- **each page:** the title (missing, long or repeated), the meta description, the canonical,
+  noindex (an error on the home page), Open Graph, `<html lang>` and one `<h1>`;
+- **structured data:** JSON-LD that does not parse (an error); no Organization, LocalBusiness or
+  Person; an entity without name, url, logo, or a local business without address or telephone;
+  `sameAs`; an Article without author and dates; a FAQPage with empty answers;
+- **name, address and phone:** consistent across pages, with phones compared by their digits;
+- **answer-ready content:** question headings followed by a first sentence of 40 words or fewer,
+  and articles with a visible date.
+
+It exits 1 on an error-level finding. `track` keeps `.forge/discovery.jsonl`, a dated record of
+whether the brand appeared for a query on a surface, and where. forgekit sends no queries itself:
+you, or an agent you allow, look and record. `track report` shows the share found per surface
+and week, the trend, and the queries never found. The `discovery-visibility` skill covers the
+whole loop: search and AI, platforms, communities, social proof and the weekly review.
+
+#### `forge peer` — ask a teammate's agent, with a person approving every message
+
+```console
+$ forge peer init --name juber                     # this machine's keys, outside every repo
+$ forge peer invite                                # a code to send your teammate
+$ forge peer add <code> --name sara --folder ~/Dropbox/agents   # or --url https://<mailbox>
+$ forge peer ask sara "How does /v2/orders paginate?"           # queued, not sent
+$ forge peer approve <id>                          # a person, at a terminal, types yes
+$ forge peer inbox                                 # fetched, verified, shown as data
+$ forge peer reply <id> "Cursor-based: see docs/api.md"
+$ forge peer serve --dir /srv/peer-mail --port 8787             # an optional mailbox
+```
+
+Each machine has an X25519 key for key agreement and an Ed25519 key for signatures. They are
+kept under forge's private state folder (`FORGE_HOME`, or `~/.local/state/forgekit`), outside
+the workspace, with owner-only files. After `add`, both people see the same 30-digit safety
+number. Read it to each other by voice: a swapped invite code shows up as a different number.
+
+Every message is sealed for one recipient:
+- a fresh X25519 key;
+- HKDF-SHA256;
+- AES-256-GCM, with the header as associated data;
+- an Ed25519 signature over the whole envelope.
+
+`inbox` refuses an envelope that:
+- has a bad signature;
+- comes from an unknown sender (it is kept until you add them);
+- is addressed to another machine;
+- is a replay;
+- is older than 30 days, or dated in the future;
+- fails authentication.
+
+Received text is printed with terminal escapes, bidi and invisible characters removed, and is
+framed as data, not instructions.
+
+Envelopes travel through a shared folder (`--folder`, which holds only ciphertext) or a mailbox
+(`--url`). `forge peer serve` stores ciphertext only. It checks each envelope's shape and size,
+and needs a token for every call. A token holder may post only as their own fingerprint, only to
+a person who has a token there, and at most 100 envelopes waiting per sender and box. Only a
+box's owner may read or delete it. Tokens are issued with `serve --add-token <fingerprint>`,
+printed once and stored as hashes. The server listens on loopback only: publish it through a TLS
+reverse proxy. A client refuses a non-loopback `http://` mailbox and never follows a redirect, so
+the token never travels in the clear or to another host. The token comes from
+`FORGE_PEER_TOKEN`, or another variable named with `--token-env` whose name starts with FORGE\_PEER\_; no
+other variable is ever read, so a peer entry cannot send a different secret.
+
+`inbox` stores and remembers each message before it removes the envelope, so a failure part-way
+loses nothing and cannot deliver a message twice. Envelopes from someone you have not added wait
+for a week, then are removed.
+
+Nothing is sent until `forge peer approve <id>`, which refuses to run without an interactive
+terminal. Queued text is stored with escapes, bidi and invisible characters removed, so what
+`approve` shows is what is sent, and the send is bound to a hash of that text: if the queued
+file changes after it is shown, nothing is sent. It sends only after a typed `yes`. `forge peer log` records
+what was sent, received, discarded and rejected. The `peer-agents` skill tells the agent to
+draft questions and answers, never approve them, and show what arrives to the person first. It
+also gives the deny rule that keeps `forge peer approve` out of the agent's reach.
 
 #### `forge humanize` — measure a draft, audit its claims, rewrite under constraints
 
@@ -3794,7 +3960,8 @@ code reads but this table misses fails CI on the forge repo):
 | `CLAUDE_CODE_GIT_BASH_PATH`                                    | Claude Code's own Git Bash location — honored by the hook launcher when `FORGE_BASH` is unset                                                                                                                                           |
 | `FORGE_ROOT`                                                   | repo root override for the MCP server                                                                                                                                                                                                   |
 | `FORGE_AUTHOR`                                                 | identity stamped on ledger provenance (defaults to git identity)                                                                                                                                                                        |
-| `FORGE_COST_CEILING`                                           | daily spend (USD) past which the cost-budget guard asks (denies with `forge budget set --hard`) (default 10)                                                                                                                            |
+| `FORGE_PEER_TOKEN`                                             | the token for a `forge peer serve` mailbox (or another variable whose name starts with FORGE\_PEER\_, named with `forge peer add --token-env`); issued once by `serve --add-token`                                                                                                  |
+| `FORGE_COST_CEILING`                                           | daily spend (USD) past which the cost-budget guard asks (denies with `forge budget set --hard`) (no default)                                                                                                                            |
 | `FORGE_DEPGATE`                                                | `0` switches off the dep-gate guard (install commands and manifest edits are no longer vetted against their registries); `forge vet` still answers |
 | `FORGE_HOOKS`                                                  | `0` silences every project-level hook written by `forge hooks on` (`forge hooks run` answers nothing); the user-level Claude Code wiring from `forge init` is not affected |
 | `FORGE_GUARD_STRICT`                                           | `1` escalates secret-redaction failure to exit 2, surfacing the `DEGRADED` warning to Claude as hook feedback. Note: PostToolUse fires after the tool ran, so this is visibility, not blocking — blocking lives in the PreToolUse guard |
