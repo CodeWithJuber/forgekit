@@ -4,15 +4,7 @@
 // note leaves the machine. The model's side (filing, writing, linking with reasons, answering
 // only from notes) is the second-brain skill.
 import { execFileSync } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { BRAND } from "./brand.js";
 
@@ -777,8 +769,7 @@ export function snapshot(dir) {
  * @returns {{root: string, mode: string, since: string, changed: {file: string, status: string, words?: string, hunks?: {line: number, words: string}[]}[]}}
  */
 export function diff(dir, { since } = {}) {
-  // The real path, as git reports its top level (macOS: /var/... is /private/var/...).
-  const root = realpathSync(resolve(dir));
+  const root = resolve(dir);
   const snap = join(root, SNAPSHOT);
   const git = (args) =>
     execFileSync("git", ["-C", root, ...args], {
@@ -798,15 +789,25 @@ export function diff(dir, { since } = {}) {
       throw new Error(`not a git revision: ${ref}`);
     /** @type {{file: string, status: string, words?: string, hunks?: {line: number, words: string}[]}[]} */
     const changed = [];
+    // --relative: git names each path from the vault folder itself, so no absolute path is
+    // compared (macOS reports /private/var for /var, Windows a short 8.3 name for a long one).
     // -z: names come NUL-separated and unquoted, so a note named in Arabic or with an accent
     // is not C-quoted ("\330\…") and still ends in .md.
-    const top = git(["rev-parse", "--show-toplevel"]).trim();
-    const status = git(["diff", "--name-status", "--no-renames", "-z", ref, "--", "."]).split("\0");
+    const status = git([
+      "diff",
+      "--name-status",
+      "--no-renames",
+      "--relative",
+      "-z",
+      ref,
+      "--",
+      ".",
+    ]).split("\0");
     for (let i = 0; i + 1 < status.length; i += 2) {
       const code = status[i];
       const path = status[i + 1];
       if (!path?.endsWith(".md")) continue;
-      const rel = relative(root, join(top, path)).split(sep).join("/");
+      const rel = path.split(sep).join("/");
       if (rel.startsWith("..") || rel.split("/").some((p) => p.startsWith("."))) continue;
       const words = git(["diff", "--word-diff=plain", "--no-color", "--unified=1", ref, "--", rel])
         .split("\n")
