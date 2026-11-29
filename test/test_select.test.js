@@ -49,6 +49,44 @@ test("high: mixed types and empty detection both fail safe", () => {
   assert.match(empty.reason, /fail-safe/);
 });
 
+// ── Characterisation: forgekit change sets pinned before the profile change ──
+
+const PINNED = [
+  [["docs/GUIDE.md", "README.md"], { tier: "cosmetic", reason: "docs/assets only" }],
+  [
+    ["src/atlas.js"],
+    { tier: "medium", reason: "src changes: 1 file(s)", srcFiles: ["src/atlas.js"] },
+  ],
+  [
+    ["test/atlas.test.js"],
+    { tier: "low", reason: "test files only", tests: ["test/atlas.test.js"] },
+  ],
+  [["package.json"], { tier: "high", reason: "high-risk files: package.json" }],
+  [
+    [".github/workflows/ci.yml"],
+    { tier: "high", reason: "high-risk files: .github/workflows/ci.yml" },
+  ],
+  [["src/cli.js"], { tier: "high", reason: "high-risk files: src/cli.js" }],
+  [["global/guards/secret.js"], { tier: "high", reason: "mixed change types (fail-safe)" }],
+  [["global/hooks/x.sh"], { tier: "high", reason: "high-risk files: global/hooks/x.sh" }],
+  [["biome.json"], { tier: "high", reason: "high-risk files: biome.json" }],
+  [["README.md", "src/atlas.js"], { tier: "high", reason: "mixed change types (fail-safe)" }],
+  [[], { tier: "high", reason: "no changed files detected (fail-safe)" }],
+  [["landing/index.html"], { tier: "cosmetic", reason: "docs/assets only" }],
+  [["mintlify/docs.json"], { tier: "cosmetic", reason: "docs/assets only" }],
+  [["bin/forge.js"], { tier: "high", reason: "high-risk files: bin/forge.js" }],
+  [["test/_setup.js"], { tier: "high", reason: "high-risk files: test/_setup.js" }],
+  [
+    ["src/a.js", "src/b.mjs"],
+    { tier: "medium", reason: "src changes: 2 file(s)", srcFiles: ["src/a.js", "src/b.mjs"] },
+  ],
+];
+
+test("characterisation: forgekit change sets classify exactly as pinned", () => {
+  for (const [files, expected] of PINNED)
+    assert.deepEqual(classifyDeterministic(files), expected, JSON.stringify(files));
+});
+
 // ── Tier 2: blast radius uses the real impact module (not the CLI) ──────────
 
 test("blastRadius: a leaf src file stays small; central files explode", async () => {
