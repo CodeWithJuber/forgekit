@@ -6,6 +6,144 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.29.0] - 2026-11-29
+
+### Added
+
+- **`forge scan --config`** audits the agent configuration this repo and this user already run
+  with, by structure rather than as text. It reads `.claude/settings.json`,
+  `.claude/settings.local.json`, `~/.claude/settings.json`, `.mcp.json`, the MCP servers in
+  `~/.claude.json` (nothing else in that file), `.cursor/mcp.json` and `~/.cursor/mcp.json`,
+  `.gemini/settings.json`, `~/.codex/config.toml` and `.vscode/mcp.json`; JSON with comments and
+  trailing commas is accepted, and Codex TOML is read by a small built-in parser. It reports
+  Claude Code permission rules that allow any shell command, an interpreter or network tool with
+  a wildcard, writes outside the repository or reads of credential paths, bypass mode, and an
+  allow that a deny overrides; hook, `statusLine`, `apiKeyHelper` and Codex `notify` commands that
+  pipe a download into a shell, evaluate fetched content, decode a payload and run it, reach the
+  network, or use a world-writable path; MCP servers started through `npx`, `uvx`, `bunx` or
+  `pnpm dlx` without an exact version, through a shell that downloads, over plain `http://` to a
+  non-loopback host, or with a literal credential in `env`, `headers` or `args`; one server name
+  defined twice for the same agent with different commands; literal credentials in settings
+  `env` blocks; and a `settings.local.json`, or a file holding a credential, that git does not
+  ignore. Each finding has a stable id, a severity, the file and JSON pointer of the entry, the
+  value as evidence with any secret cut to its first four characters, why it matters and how to
+  fix it. The verdict is block (a critical finding, exit 2), warn (a high one, exit 1) or pass
+  (exit 0); `--json` prints the whole result. Nothing is written and nothing a config names is run.
+- **`forge crawl <url>`, a polite best-first crawler** that returns each page's main content as Markdown with provenance. It has no runtime dependencies.
+  - **robots.txt:** the most specific `User-agent` group applies (`forgekit-crawl`, else `*`). Within it, the longest matching `Allow`/`Disallow` rule decides, `Allow` wins a tie, and `*` and `$` wildcards work. A disallowed URL is never requested and is counted. Redirect targets are checked again. A 5xx robots.txt means disallow all; a 4xx means no rules.
+  - **Politeness:** requests to one host are at least max(`Crawl-delay`, `--delay-ms`) apart, timed from the end of the previous response. The default gap is 1000 ms.
+  - **Best-first frontier:** the next page is the link with the highest BM25 score of `--goal` against its anchor text (from every inbound link) and URL path, × 0.8^depth. Ties go in discovery order. Without a goal the crawl is breadth-first.
+  - **Budgets:** `--max-pages` (default 50), `--max-depth` (default 3), 2 MB per page and a total time limit. The crawl stays on one origin unless `--external` is given.
+  - **One fetch per URL:** before dedupe, URLs are normalized. The scheme and host are lower-cased; default ports, fragments, `utm_*`, `fbclid` and `gclid` are dropped; query parameters are sorted; duplicate slashes are collapsed. Redirects are followed by hand, at most 5.
+  - **Main content by text density, not a CSS blocklist:** each block scores `textLen − 2·linkTextLen − 20`. The main region is the contiguous run of blocks with the largest sum, plus the heading above it. `confidence` is the share of the page's text that the region keeps. It produces Markdown headings, lists, code fences, quotes, tables, links, emphasis and images.
+  - **Near-duplicates:** a page whose extracted text is within Hamming distance 3 of a kept page (64-bit SimHash over word 3-shingles) is marked `duplicateOf`, and its links are not followed.
+  - **Provenance per page:** `url`, `finalUrl`, `fetchedAt`, `status`, `contentType`, `bytes`, the SHA-256 of the body bytes, `depth`, `priority`, `robots` and extraction `confidence`.
+  - **Network policy:** a crawl that starts on a public site never requests a private, loopback, link-local or metadata address, whether a link, a sitemap entry or a redirect points there. This covers IP literals in any form the URL parser accepts, IPv4-mapped IPv6, `.localhost`/`.local`/`.internal`/`.home.arpa` names, and names that resolve to such addresses (one lookup per host). Refusals are counted as `skipped.private`. A crawl started on a private host is not limited. DNS rebinding can still race the check.
+  - **Untrusted content:** page text is always labelled as untrusted data. Instruction-like spans are flagged with an excerpt: "ignore previous instructions", "you are now…", requests for the system prompt, "do not tell the user", and tool-call-shaped JSON.
+  - **Sitemaps:** sitemaps listed in robots.txt and `/sitemap.xml` (urlset or sitemap index, up to 3 levels and 500 URLs) seed the frontier at depth 1.
+  - **Output:** `--out <dir>` writes one `.md` file per page with a provenance front-matter block, plus `pages.jsonl`. `--json` prints the whole result.
+- **`forge guides`: earned guides with GUARD's gate** (Zhang et al., Google Cloud, arXiv 2611.23476).
+  - **Propose.** A failure proposes a scoped rule, a narrower trigger, or a retirement, as a whole candidate playbook.
+  - **Judge.** A round ranks at least two candidates by group-relative fitness over a buffer's pre-execution self-checks. It admits the winner only through the Soft-HURT gate: few regressions, an improvement whenever anything regressed, and a mean gain above the hurt. Admitted candidates therefore never lower the buffer score; a seeded property test checks this.
+  - **Pin.** Directional regret tells a check an edit newly broke from one still unsolved. Mastered rules are pinned and cannot be rewritten or retired by automation.
+  - **Ledger.** Rejected candidates are ledgered and never judged again.
+  - **Render.** Admitted rules reach `AGENTS.md` as "Earned guides" on `forge sync`.
+- **Trip wires in `forge harness stats`.** A one-sided CUSUM per run metric (cost, tokens, tool calls, repairs, denials, failures) against its own baseline. It fires on sustained drift, not on one spike.
+- **Orphans in `forge lean`.** An import or top-level helper your change left unused is reported for you to remove. Pre-existing dead code is listed for you to mention, not delete.
+- **Five working-method rules** derived from the Karpathy coding guidelines (multica-ai/andrej-karpathy-skills, MIT): state assumptions, minimum code, a surgical diff, only your own orphans, and task to test.
+- **`src/hnsw.js`: a pure-JS HNSW index (Malkov & Yashunin), measured and not yet wired into retrieval.**
+  - **Parameters:** M=16, efConstruction=200, efSearch=max(64, k), the Algorithm 4 neighbour heuristic with keepPrunedConnections, and levels drawn from a seeded PRNG.
+  - **Deterministic:** the same seed builds the same index, and `toJSON()`/`fromJSON()` round-trip byte-identically. Incremental `add` gives the same graph as a bulk build.
+  - **Tested** in `test/hnsw.test.js`: exact answers on tiny sets, recall@10 ≥ 0.95 on a seeded 5k clustered set, determinism and persistence.
+- **`node bench/hnsw.mjs`** measures build time, query time and recall against an exhaustive cosine pass. On synthetic clustered vectors (200 queries, 4-core 2.1 GHz Xeon), a top-10 query on an index kept in memory was:
+
+  | candidates | speedup at d=384 | speedup at d=1024 |
+  | --- | --- | --- |
+  | 1k | 1.1× | 1.7× |
+  | 5k | 6.0× | 5.5× |
+  | 20k | 23× | 21× |
+  | 50k | 23× | 41× |
+
+  Recall@10 was 1.000 throughout, except 0.995 at 50k with d=1024.
+- **Why it is not wired into `ledger query` or `reuse query`:**
+  - **No real pool is big enough.** The gain starts near 5,000 embedded candidates, but the 4 MB embed cache holds about 520 vectors at d=384 (196 at d=1024).
+  - **Building the index is slow.** The first query past the threshold would take 12–31 s at 5k candidates, and 270–636 s at 50k.
+  - **One-shot queries get slower.** A CLI query that must load the index file pays more than the cosines it saves at every measured size: 29 ms against 10.5 ms at 5k/384.
+
+  Wiring it in becomes worthwhile once a long-running process, such as the MCP server, holds a pool that large.
+- **Almost-JSON model replies are repaired instead of dropped.** `src/json_repair.js` adds `repairJson(text)`, a small tokenizer that applies only named repairs outside strings: a markdown fence, `//` and `/* */` comments, trailing commas, single-quoted and smart-quoted strings, bare keys, Python `True`/`False`/`None` and JS `undefined`, `NaN`/`Infinity` (to `null`), raw control characters in strings, and a missing comma between values on separate lines. It never guesses a value or merges two objects. If the result still fails `JSON.parse`, the reply stays rejected. A reply cut off mid-string or with open brackets is closed only with `{allowTruncated: true}`, which drops a dangling key. Nothing calls it with that flag yet.
+- **Where it applies.** `extractJson` still tries the strict scan first and repairs only when no candidate parses (`{repair: false}` restores the old behaviour). The caller's validator checks a repaired value exactly as it checks a clean one, so a repaired value that fails validation is still rejected. This covers every `FORGE_LLM=1` proposer (route, preflight, anchor, impact, the reviewer lens) and the cortex lesson distiller, which used to take everything from the first brace to the last. The harness checkpoint verdict, which used to fail the whole run with `checkpoint_failed` on a fenced reply, is repaired too.
+- **Repairs are counted.** Each repaired reply in `adjudicate` writes a `json_repair` line to `.forge/metrics.jsonl` with `outcome` `accepted` or `rejected` and the repair names. A clean reply writes nothing. In the harness, a repaired checkpoint verdict adds a `json.repaired` event to the run trace, and `forge harness stats` reports the total as `jsonRepairs`.
+- **Measured by a seeded fuzz test.** It applies random damage from the supported repairs to generated objects. It recovered 1,500 of 1,500 objects exactly (1,315 of them needed at least one repair) and named no repair that was not applied. On 2,000 random prose strings, 1,548 of which contain brackets, it returned 0 false positives.
+- **`forge recap`: a month of agent work, counted from the records on disk.** Nothing is estimated by a model.
+  - **Sources, each through its existing reader:**
+    - spend and sessions from this folder's Claude Code logs;
+    - commits, files and lines from `git log` of the current branch;
+    - PASS/FAIL/INCOMPLETE verdicts from `.forge/verify-events.jsonl`;
+    - harness runs, their cost and the trip wires that first fired;
+    - sprint grades;
+    - lessons and ledger claims added;
+    - earned guides admitted or pinned.
+  - **Window:** the last full calendar month in local time by default. `--month YYYY-MM` names a month. `--month this` is month-to-date, compared with the same days of the month before. `--since`/`--until` give any window, compared with the window of the same length just before it.
+  - **Comparison:** every metric shows its change from the earlier window. When that window has no record of a source, the change is `n/a`, never 0.
+  - **Output:** a source with no record in the window is left out. The footer lists the sources read and the ones absent. `--json` prints `{window, previous, metrics, sources}`. `--out <file.md>` also writes the Markdown page and overwrites only an earlier recap. Nothing else is written.
+- **`estimateSpendFromLogs` takes `until`** and reports `activeSessions`: the sessions with a response counted in the window.
+- **`forge guides` dates its rules.** An admitted rule carries `admittedAt` and a newly pinned rule carries `pinnedAt`. Neither date changes the playbook hash.
+- **`forge research recent "<topic>"`: recent research weighed by evidence, not popularity.**
+  - **Window:** only dated reports count; undated ones are excluded and counted.
+  - **Chains:** near-duplicate copies and same-origin reports collapse into one provenance chain.
+  - **Support:** noisy-OR corroboration over independent chains, with recency 2^(−age/half-life) and per-domain reliability from a Beta posterior that `forge research outcome` updates.
+  - **Engagement:** only breaks ties between equally supported stories.
+  - **Statuses:** contested stories show both sides, corrections mark a story superseded, and single-chain stories are unverified and listed to check before relaying.
+  - **Diversity:** MMR and a per-origin cap.
+  - **Sources and skill:** the keyless Hacker News source is built in, and hosts add their own reports with `--items`. The `recent-research` skill gives the workflow.
+- **`forge skill-audit`** measures what each skill costs to carry (after "SkillReducer: Optimizing LLM Agent Skills for Token Efficiency", 2026). It reads `<dir>/<name>/SKILL.md` folders (by default `global/tools`, `.claude/skills` and `~/.claude/skills`) and counts tokens as ceil(UTF-8 bytes / 4).
+  - **Three costs per skill:** the name and description (always on), the body (each time the skill triggers), and the other files in the folder (on demand). The body is also split into sections.
+  - **Flags, each with an estimated saving:**
+    - a description over 1,024 characters, under 40, or with no "Use when / for / to" cue;
+    - a body over `--body-budget` (default 2,500 tokens), with the sections that would move to `references/<slug>.md` behind one-line pointers. Reference material moves first and core steps last;
+    - a paragraph of 40+ words repeated inside one skill;
+    - a paragraph shared across skills (MinHash Jaccard ≥ 0.8), with one shared reference proposed;
+    - a sentence found word for word in 3 or more skills;
+    - two descriptions at Jaccard ≥ 0.6, which make routing ambiguous.
+  - **Totals:** always-on tokens, average body tokens, and the always-on and per-trigger savings if every proposal were applied. Savings never overlap.
+  - **Advisory only:** it never rewrites a skill. `--json` gives the full report. An installed copy (a symlink or an identical SKILL.md) is counted once.
+  - **On this repo's `global/tools`:** 22 skills cost ~1,842 always-on tokens a turn. The one proposal is to split `code-modernization` (~2,993 body tokens), which saves ~632 tokens per trigger.
+- **`forge skill-audit` also reports the standing instruction files**: what each host loads into every session beside the skills' routing lines. For Claude Code that is `CLAUDE.md` (repo, `.claude/`, local, `~/.claude/`) with its `@path` imports (outside code, up to five deep, each file once) and every `.claude/rules/**/*.md` without a `paths:` scope. It also lists `AGENTS.md` (Codex), `GEMINI.md`, `.github/copilot-instructions.md`, and Cursor rules with `alwaysApply: true`. On this repo: `CLAUDE.md` ~462 tokens and the Copilot instructions ~597.
+- **`forge sprint`, a three-agent app harness** (after Anthropic's "Harness design for long-running application development").
+  - **Three new crew agents:** `app-planner` turns 1-4 sentences into a product spec split into sprints. `app-generator` builds one sprint against a contract that `app-evaluator` agreed. `app-evaluator` tests the running app with Playwright and grades it.
+  - **The gate between them refuses:**
+    - a spec that names files, code or the stack;
+    - code before both roles sign the same contract version, or a contract edited after signing;
+    - a hand-off that is not a new, clean commit;
+    - a grade that is not the evaluator's, is for another commit or contract, skips a criterion, or fails one without a bug at a real `file:line`;
+    - any grade after the code changed since the hand-off.
+  - **Hard thresholds:** a sprint passes only when every criterion passes and depth, functionality, design and code all reach `--bar`. Otherwise `feedback.md` goes back to the generator.
+  - **Budget:** `next` drives the loop and stops at `--budget-hours`, at `--budget-usd` (estimated from this project's Claude Code logs since `init`), or after `--max-attempts` failed grades.
+  - **The `app-harness` skill** gives the lead the loop.
+- **`estimateSpendFromLogs` takes `since` and `project`** to count one run's spend in one project.
+- **`forge squeeze`** compresses command output for an agent with deterministic rules and no
+  model: `forge squeeze [--budget <tokens>] [--json] -- <command> [args…]` runs the command
+  without a shell, captures stdout and stderr in arrival order (capped at 20 MB, keeping the
+  start and the most recent output), prints the squeezed text and a one-line stats footer, and
+  exits with the command's own status (127 when it cannot be started). `--stdin` squeezes piped
+  output instead. The rules: ANSI escapes stripped, `\r` redraws resolved to their final state,
+  spinner and progress-bar lines dropped; identical lines folded to `line  (×N)`; lines equal
+  once numbers, hashes, durations, timestamps, URLs and paths are masked kept as first and last
+  with `(… N similar)`; error, failure, panic, traceback and assertion lines kept with their
+  indented report, ±2 context lines and at most 6 stack frames; failing tests kept whole and
+  passing tests folded to a count for node:test/TAP, jest, vitest, pytest, go test, cargo test
+  and mocha; JSON pruned structurally and kept valid; a shared directory prefix folded to `…/`
+  with one legend line. With `--budget`, lines are kept by priority (errors, then summaries,
+  warnings, head and tail) in their original order, with `[… N lines omitted]` in each gap; the
+  last line and the exit-status line are never dropped. Measured on the test fixtures (tokens
+  estimated as ceil(bytes / 4)): an npm install log 8,178 → 474 tokens (94%), a node:test TAP
+  run with 2 failures in 202 tests 7,205 → 511 (93%), a pytest -v run with a traceback
+  3,554 → 627 (82%), a cargo build with `error[E0308]` 1,694 → 320 (81%), a 120-item JSON API
+  response 35,695 → 472 (99%), and a 5,000-line service log with 3 errors 94,459 → 565 (99%).
+  The core is `src/squeeze.js` (`squeeze`, plus `stripAnsi`, `collapseRuns`,
+  `templateCollapse`, `extractEvidence`, `pruneJson` and `foldPaths`).
+
 ## [1.28.0] - 2026-11-28
 
 ### Added
@@ -4134,7 +4272,8 @@ consolidate` reconciles deletions into tombstones. `putClaim` repairs corrupt/tr
   check; coverage + type-checking (`tsc --checkJs`); 2026 production-standard rules;
   OWASP-LLM / NIST SSDF / SLSA control mapping.
 
-[Unreleased]: https://github.com/CodeWithJuber/forgekit/compare/v1.28.0...HEAD
+[Unreleased]: https://github.com/CodeWithJuber/forgekit/compare/v1.29.0...HEAD
+[1.29.0]: https://github.com/CodeWithJuber/forgekit/compare/v1.28.0...v1.29.0
 [1.28.0]: https://github.com/CodeWithJuber/forgekit/compare/v1.27.0...v1.28.0
 [1.27.0]: https://github.com/CodeWithJuber/forgekit/compare/v1.26.0...v1.27.0
 [1.26.0]: https://github.com/CodeWithJuber/forgekit/compare/v1.25.0...v1.26.0
