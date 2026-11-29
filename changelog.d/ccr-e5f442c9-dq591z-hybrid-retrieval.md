@@ -1,6 +1,6 @@
 ### Added
 
-- **`forge sources search` is hybrid when an embedding provider is configured (`FORGE_EMBED`).** BM25 and the embedding cosine rank the same chunks, reciprocal rank fusion (Cormack et al. 2009, k = 60) fuses the two rankings, and maximal marginal relevance (Carbonell & Goldstein 1998, λ = 0.7) orders the top 64 so near-duplicate passages do not fill the budget. The result is packed into the existing token budget, at most 12 hits.
+- **`forge sources search` is hybrid when an embedding provider is configured (`FORGE_EMBED`).** BM25 and the embedding cosine rank the same chunks, reciprocal rank fusion (Cormack et al. 2009, k = 60) fuses the two rankings, and maximal marginal relevance (Carbonell & Goldstein 1998, λ = 0.9) orders the top 64 so near-duplicate passages do not fill the budget. The result is packed into the existing token budget, at most 12 hits.
   - **Chunks:** every snapshot passage is re-split by `chunkText` (headings first, then paragraphs, then sentences; at most 300 estimated tokens, 40 of overlap).
   - **Citations:** each hybrid line reads `["source", "path:start-end", cachedAt] "text"`, and the span is the lines of exactly the text shown. For local text and code, the passage is replayed against the current file (only files that pass the same version and ignore checks as lexical hits), so trimmed blank lines and a file's final newline never shift a line number. Remote records count lines within the record, and PDF pages cite `path#page=N:start-end`.
   - **`--json`** adds `mode: "hybrid"`, `fusion` (`method`, `k`, `mmrLambda`, `chunks`, `embedded`) and, per hit, `lexicalRank`, `semanticRank` (1-based; null when that ranking lacks the chunk), `fusedScore` and `cite` / `lineStart` / `lineEnd`.
@@ -20,9 +20,9 @@
   | BM25 alone | 0.000 / 0.000 | 1.000 / 1.000 | 1.000 / 0.962 | 0.667 / 0.654 |
   | embeddings alone | 1.000 / 0.987 | 0.604 / 0.443 | 1.000 / 1.000 | 0.868 / 0.810 |
   | RRF | 1.000 / 0.880 | 0.896 / 0.863 | 1.000 / 0.997 | 0.965 / 0.913 |
-  | RRF + MMR | 0.833 / 0.773 | 0.875 / 0.864 | 0.979 / 0.971 | 0.896 / 0.869 |
-  | `sources search` end to end, hybrid | 0.896 / 0.796 | 0.875 / 0.856 | 0.979 / 0.973 | 0.917 / 0.875 |
+  | RRF + MMR (λ = 0.9) | 0.979 / 0.851 | 0.938 / 0.874 | 1.000 / 0.993 | 0.972 / 0.906 |
+  | `sources search` end to end, hybrid | 0.979 / 0.851 | 0.958 / 0.876 | 1.000 / 0.990 | 0.979 / 0.906 |
 
   - **The hybrid beats both single rankings on the full set,** and did so on seeds 1–3 as well.
-  - **MMR costs recall here:** 0.896 against 0.965 for plain RRF. A third of the facts have a second relevant document that restates the first, which is exactly the redundancy MMR pushes down.
+  - **λ was chosen by measurement.** At λ = 0.7, MMR cost recall: 0.896 against 0.965 for plain RRF, because a third of the facts have a second relevant document that restates the first. A sweep over λ ∈ {0.7, 0.8, 0.85, 0.9, 0.95, 1.0} on seeds 20261129, 1 and 2 put λ = 0.9 best overall. End to end it reached recall@5 0.97–0.99 and nDCG@10 0.91–0.93, against 0.90–0.94 and 0.88–0.90 at 0.7. It stays within about 0.01 nDCG of no diversity at all (λ = 1) and still demotes a passage that repeats one already chosen.
   - **The embedding is a deterministic stand-in, not a model,** so these numbers measure fusion on a constructed split, not a real model's quality.

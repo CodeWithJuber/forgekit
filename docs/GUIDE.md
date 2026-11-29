@@ -2168,6 +2168,18 @@ with `FORGE_EMBED_ANN=1`. A one-shot CLI query uses the index only once it is co
 `FORGE_EMBED_ANN=0` turns it off. When the index served, the query's `sim:` line reads
 `embed(cmd)+hnsw`.
 
+**Hybrid retrieval.** With `FORGE_EMBED` set, `forge sources search` ranks the same chunks
+twice, by BM25 and by embedding cosine. It fuses the two rankings with reciprocal rank fusion
+(k=60), then orders the top 64 by MMR (λ=0.9) so near-duplicates don't fill the budget. Each line
+cites `path:start-end`, the exact lines shown, and `--json` adds `lexicalRank`, `semanticRank`
+and `fusedScore`. Without a provider, or with `--lexical`, the search is the lexical one, byte
+for byte.
+
+`forge ledger query --hybrid` fuses the lexical and embedding Eq. 3 rankings the same way. It is
+a separate mode, and the default query is unchanged. `node bench/retrieval.mjs` reports recall@5
+and nDCG@10 for each method. On its labelled corpus, the hybrid reaches recall@5 0.97–0.99 end to
+end, against 0.67 for BM25 alone and 0.87 for embeddings alone.
+
 ### `forge context "<task>"` — budgeted assembly + completeness gate
 
 Derives the required-knowledge set for an edit (the target's definitions, hop-1

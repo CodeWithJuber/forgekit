@@ -17,7 +17,7 @@
 // the digits erased (so family members collide, as subword models tend to make them), and
 // gives other words a weak hashed direction. So the paraphrase/identifier split is built in by
 // construction; what the run measures is how much each ranking recovers on the other kind,
-// and whether RRF (k = 60) and RRF + MMR (λ = 0.7, as `sources search` ships) keep the
+// and whether RRF (k = 60) and RRF + MMR (λ = 0.9, as `sources search` ships) keep the
 // strengths of both. "End to end" runs the real `searchSources` over the corpus written to a
 // local source: chunking, field weighting, revalidation, MMR and the 12-hit cap included.
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";

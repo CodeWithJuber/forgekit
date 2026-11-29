@@ -17,8 +17,10 @@
 export const BM25_DEFAULTS = Object.freeze({ k1: 1.2, b: 0.75 });
 /** Cormack et al.'s k: large enough that a rank-1 hit in one list does not swamp the rest. */
 export const RRF_K = 60;
-/** MMR's relevance weight: 1 is plain relevance order, 0 is pure novelty. */
-export const MMR_LAMBDA = 0.7;
+/** MMR's relevance weight: 1 is plain relevance order, 0 is pure novelty. 0.9 measured best on
+ *  bench/retrieval.mjs (seeds 20261129, 1, 2): 0.7 cost 5–7 points of recall@5 end to end, while
+ *  0.9 kept recall within a point of plain RRF and still demotes a near-duplicate passage. */
+export const MMR_LAMBDA = 0.9;
 /** The repo's token estimate (sources' budget uses the same): one token per 3.6 characters. */
 export const TOKEN_CHARS = 3.6;
 

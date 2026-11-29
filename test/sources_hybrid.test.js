@@ -118,7 +118,7 @@ test("hybrid: a paraphrase BM25 cannot see is found through the embedding rankin
   assert.equal(r.mode, "hybrid");
   assert.equal(r.fusion.method, "rrf");
   assert.equal(r.fusion.k, 60);
-  assert.equal(r.fusion.mmrLambda, 0.7);
+  assert.equal(r.fusion.mmrLambda, 0.9);
   assert.equal(r.fusion.embedded, r.fusion.chunks);
   const top = r.hits[0];
   assert.equal(top.path, "docs/accounts.md");
@@ -312,7 +312,7 @@ test("CLI --json shows lexical rank, semantic rank and fused score; text names t
   const text = cli(["remove", "a", "user", "account"], env);
   assert.match(
     text.split("\n")[0],
-    /^retrieval: hybrid — BM25 \+ embed\(cmd\) ranks fused by RRF \(k=60\), diversified by MMR \(λ=0\.7\)$/,
+    /^retrieval: hybrid — BM25 \+ embed\(cmd\) ranks fused by RRF \(k=60\), diversified by MMR \(λ=0\.9\)$/,
   );
   assert.match(text, /"docs\/accounts\.md:1-7"/);
   // The vectors of private text are cached beside the private source state, not in the tree.

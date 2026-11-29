@@ -213,7 +213,11 @@ test("mmr: a near-duplicate of the first pick yields to a less relevant but diff
   const candidates = [c("a", 1), c("dup", 0.95), c("b", 0.6)];
   const sim = (x, y) => cosine(vec[x.id], vec[y.id]);
   const ids = (list) => list.map((x) => x.id);
-  assert.deepEqual(ids(mmr(candidates, { sim })), ["a", "b", "dup"]);
+  assert.deepEqual(ids(mmr(candidates, { lambda: 0.7, sim })), ["a", "b", "dup"]);
+  // The shipped λ (0.9) leans on relevance: the duplicate yields only to a close rival.
+  const close = [c("a", 1), c("dup", 0.95), c("b", 0.85)];
+  assert.deepEqual(ids(mmr(close, { sim })), ["a", "b", "dup"]);
+  assert.deepEqual(ids(mmr(candidates, { sim })), ["a", "dup", "b"], "a weak rival stays below");
   assert.deepEqual(ids(mmr(candidates, { lambda: 1, sim })), ["a", "dup", "b"], "λ=1 is relevance");
   assert.deepEqual(ids(mmr(candidates, { lambda: 0, sim, k: 2 })), ["a", "b"]);
   assert.deepEqual(mmr([], { sim }), []);

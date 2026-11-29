@@ -842,7 +842,7 @@ function citation(row, place, a, b) {
  *      across the snapshots) and cosine to the embedded query;
  *   2. fused by reciprocal rank fusion (k = 60), so the two score scales never meet;
  *   3. the top 64 fused chunks are revalidated like lexical hits (a changed, ignored or
- *      unreadable local file drops out) and ordered by MMR (λ = 0.7, cosine between chunks)
+ *      unreadable local file drops out) and ordered by MMR (λ = 0.9, cosine between chunks)
  *      so near-duplicate passages do not fill the budget;
  *   4. packed into the same token budget, at most 12 hits, each line cited
  *      `["source", "path:start-end", cachedAt] "text"` with the span of the text shown.

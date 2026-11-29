@@ -365,10 +365,18 @@ export const COMMANDS = {
     summary:
       "sync scoped project sources privately and search, route live reads or aggregate local tables",
     usage:
-      "forge sources init|status|sync [id] [--full]|update-page <id> <page> --version N --title TITLE --body-file FILE|probe <id>|get <id> [item] [--chunk N]|sql <id> <SELECT>|read <id> <record>|search <query>|route <id> <operation>|aggregate <id> <path> <operation>",
+      "forge sources init|status|sync [id] [--full]|update-page <id> <page> --version N --title TITLE --body-file FILE|probe <id>|get <id> [item] [--chunk N]|sql <id> <SELECT>|read <id> <record>|search <query> [--lexical] [--json]|route <id> <operation>|aggregate <id> <path> <operation>",
     flags: [
       { flag: "--source <id>", desc: "restrict search to one configured source" },
       { flag: "--budget <tokens>", desc: "estimated token budget for search excerpts" },
+      {
+        flag: "--lexical",
+        desc: "search: BM25 only, even with FORGE_EMBED set (otherwise search fuses BM25 and embedding ranks by RRF, diversifies by MMR and cites each hit path:start-end)",
+      },
+      {
+        flag: "--json",
+        desc: "machine-readable report; hybrid hits add lexicalRank, semanticRank, fusedScore and cite",
+      },
       { flag: "--fresh --mcp", desc: "route a live operation through an available MCP server" },
       {
         flag: "--column X --group-by Y --sheet Z",
@@ -849,7 +857,7 @@ export const COMMANDS = {
     ],
   },
   ledger:
-    "evidence-referenced memory — stats / verify / show / blame / query / compact / at / diff / root / ratify / retract / merge / sync / import",
+    "evidence-referenced memory — stats / verify / show / blame / query [--hybrid] / compact / at / diff / root / ratify / retract / merge / sync / import",
   claim: {
     summary:
       "claim interop — export the ledger's claims as open JSON any tool can read (step 1 toward claims as a standard)",
