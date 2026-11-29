@@ -51,7 +51,9 @@ State the assumptions you make for anything left unanswered.
 ## 3. Write the guide
 
 Write it to `docs/ai-os/<slug>.md`, or where the user wants it, from
-[references/blueprint-template.md](references/blueprint-template.md). It has nine sections:
+[references/blueprint-template.md](references/blueprint-template.md). Two complete worked
+examples show the level of detail: [a research desk](references/example-research-desk.md) and
+[a support desk](references/example-support-desk.md). It has nine sections:
 1. Executive summary
 2. Recommended AI operating system
 3. Agent-by-agent blueprints

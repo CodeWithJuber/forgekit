@@ -18,3 +18,7 @@
 
   It never prints a secret and exits 1 on an error. Add it to `ship.checks` to run it in
   `forge ship`.
+- **Two worked AI operating-system guides** for the `ai-os-designer` skill: a research desk
+  (cited client briefs with a separate checker) and a support desk (triage, help-centre answers,
+  queue watch, with people approving every billing, deletion and outage reply). Both pass
+  `forge aios check`, and a test keeps them passing. Tools are named by kind, never by vendor.

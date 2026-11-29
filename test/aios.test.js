@@ -177,3 +177,11 @@ test("review fixes: day ranges, generic agent names, headings in code, line numb
   const line = commented.split("\n").findIndex((l) => l.includes("[insert tool name]")) + 1;
   assert.equal(check(commented).placeholders[0].line, line);
 });
+
+test("the worked example guides pass every check", () => {
+  for (const name of ["example-research-desk.md", "example-support-desk.md"]) {
+    const r = checkGuide(join(dirname(TEMPLATE), name));
+    assert.deepEqual(r.problems, [], name);
+    assert.equal(r.ok, true, name);
+  }
+});
