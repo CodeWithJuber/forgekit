@@ -8,6 +8,7 @@ import {
   fstatSync,
   mkdtempSync,
   openSync,
+  readSync,
   realpathSync,
   rmSync,
 } from "node:fs";
@@ -225,6 +226,18 @@ function passages(parts, isPdf, cap) {
   return { chunks, truncated: false };
 }
 
+/** Mask full multiline key material, then known secrets, keeping every newline: the
+ * indexer masks text this way before splitting, so page and line locations stay put. */
+function maskText(raw) {
+  let text = raw;
+  text = text.replace(
+    /-----BEGIN [\s\S]*?(?:-----END [^\n-]*-----|$)/gi,
+    (m) => `[REDACTED]${m.replace(/[^\n\f]/g, "")}`,
+  );
+  text = redactSecrets(text);
+  return text;
+}
+
 function convert(rel, bytes, cap, docling) {
   const ext = extname(rel).toLowerCase();
   if (ext === ".docx" || ext === ".pptx") return extractDocument(ext, bytes, cap);
@@ -269,11 +282,7 @@ function convert(rel, bytes, cap, docling) {
     text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   }
   // Mask full multiline material before splitting while keeping original page/line locations.
-  text = text.replace(
-    /-----BEGIN [\s\S]*?(?:-----END [^\n-]*-----|$)/gi,
-    (m) => `[REDACTED]${m.replace(/[^\n\f]/g, "")}`,
-  );
-  text = redactSecrets(text);
+  text = maskText(text);
   const parts = ext === ".pdf" ? text.replace(/\f$/, "").split("\f") : [text];
   return {
     ...passages(parts, ext === ".pdf", cap),
@@ -413,6 +422,45 @@ export function eligibleLocalRows(source, rows, requester = undefined) {
     eligible.clear();
   }
   return eligible;
+}
+
+/** The current lines of one eligible local text file, or null: eligibleLocalRows' ignore,
+ * path and exact file-version checks, a bounded synchronous read, then the indexer's own
+ * decoding and masking, so every line sits where the snapshot's locators put it. A hybrid
+ * `sources search` reads at most its hits' files this way, only to resolve a cited passage
+ * to exact lines; PDFs and converted formats have no file lines and get null.
+ * @param {{root:string}} source @param {string} rel @param {string} fileVersion
+ * @returns {string[]|null} */
+export function eligibleLocalLines(source, rel, fileVersion, requester = undefined) {
+  if (typeof rel !== "string" || !safePath(rel) || typeof fileVersion !== "string") return null;
+  // The files convert() reads as plain text, and nothing else.
+  if (TABLE.test(rel) || /\.(?:pdf|docx|pptx)$/i.test(rel)) return null;
+  if (!CODE_EXT.test(rel) && !TEXT.test(rel)) return null;
+  let fd;
+  try {
+    const root = realpathSync.native(source.root);
+    if (!listFiles(root, [rel], requester).includes(rel)) return null;
+    const path = resolve(root, rel);
+    if (realpathSync.native(path) !== path) return null;
+    fd = openSync(path, READ_FLAGS);
+    const stat = fstatSync(fd);
+    if (!stat.isFile() || stat.size > MAX_BYTES || version(stat) !== fileVersion) return null;
+    const buf = Buffer.alloc(stat.size + 1);
+    let offset = 0;
+    while (offset < buf.length) {
+      const n = readSync(fd, buf, offset, buf.length - offset, offset);
+      if (!n) break;
+      offset += n;
+    }
+    if (offset !== stat.size || version(fstatSync(fd)) !== fileVersion) return null;
+    const bytes = buf.subarray(0, offset);
+    if (bytes.includes(0)) return null;
+    return maskText(new TextDecoder("utf-8", { fatal: true }).decode(bytes)).split(/\r?\n/);
+  } catch {
+    return null;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
 }
 
 /** Read an explicitly named, current table with the same ignore, path and redaction

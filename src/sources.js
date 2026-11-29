@@ -19,8 +19,20 @@ import {
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { itemIndex } from "./mirror_items.js";
 import { outsideWorkspace } from "./private_paths.js";
+import {
+  BM25_DEFAULTS,
+  bm25,
+  bm25Idf,
+  bm25Tf,
+  chunkText,
+  cosine,
+  diversify,
+  hybridFuse,
+  MMR_LAMBDA,
+  RRF_K,
+} from "./retrieval.js";
 import { redactSecrets } from "./secrets.js";
-import { eligibleLocalRows, readLocalSource } from "./source_local.js";
+import { eligibleLocalLines, eligibleLocalRows, readLocalSource } from "./source_local.js";
 import {
   fetchRemoteRecord,
   fetchRemoteSource,
@@ -556,10 +568,32 @@ function matchingIndex(pack, terms) {
 }
 
 /** Search fresh private snapshots offline. BM25 uses global DF across selected snapshots.
- *  The rendered citation + JSON-quoted text stays within the chars/3.6 token estimate. */
-export function searchSources(root, query, { budget = 600, sourceId = undefined } = {}) {
+ *  The rendered citation + JSON-quoted text stays within the chars/3.6 token estimate.
+ *
+ *  `embed` (optional) turns the search hybrid; see hybridSearch. It is the caller's
+ *  embeddings tier — (texts) => one vector or null per text, or null — so this module never
+ *  loads a provider. Without it the search is the lexical one, unchanged. When it cannot
+ *  embed the query, the lexical result comes back with a warning saying so.
+ *  @param {string} root @param {string} query
+ *  @param {{budget?:number, sourceId?:string, embed?:(texts:string[])=>((number[]|null)[]|null)}} [opts] */
+export function searchSources(
+  root,
+  query,
+  { budget = 600, sourceId = undefined, embed = undefined } = {},
+) {
   if (!Number.isSafeInteger(budget) || budget < 1 || budget > 8192)
     throw new Error("Set budget to 1–8192 estimated tokens");
+  if (embed === undefined) return lexicalSearch(root, query, budget, sourceId);
+  if (typeof embed !== "function") throw new Error("embed must be a function of texts");
+  const hybrid = hybridSearch(root, query, budget, sourceId, embed);
+  if (hybrid) return hybrid;
+  const lexical = lexicalSearch(root, query, budget, sourceId);
+  lexical.warnings.push("embedding provider unavailable: lexical ranking only");
+  return lexical;
+}
+
+/** The lexical search over the packs' postings, exactly as it was before hybrid retrieval. */
+function lexicalSearch(root, query, budget, sourceId) {
   const cfg = configuration(root);
   const terms = [...new Set(tokenList(String(query ?? "").slice(0, 4000)))].slice(
     0,
@@ -601,11 +635,11 @@ export function searchSources(root, query, { budget = 600, sourceId = undefined 
       const scores = new Map();
       for (const [term, list] of index.postings) {
         const freq = df.get(term);
-        const idf = Math.log(1 + (docs - freq + 0.5) / (freq + 0.5));
+        const idf = bm25Idf(docs, freq);
         for (let i = 0; i < list.length; i += 2) {
           const row = list[i],
             tf = list[i + 1];
-          const weight = (tf * 2.2) / (tf + 1.2 * (0.25 + (0.75 * index.header.l[row]) / avg));
+          const weight = bm25Tf(tf, index.header.l[row], avg, BM25_DEFAULTS.k1, BM25_DEFAULTS.b);
           scores.set(row, (scores.get(row) ?? 0) + idf * weight);
         }
       }
@@ -678,6 +712,318 @@ export function searchSources(root, query, { budget = 600, sourceId = undefined 
   } finally {
     for (const { index } of indexes) index.close();
   }
+}
+
+/** The search's query/document terms (bench/retrieval.mjs tokenizes with them too). */
+export const searchTerms = tokenList;
+
+/** Where a hybrid search's embedding cache belongs: this working tree's private source
+ *  state, outside the tree (vectors of private text stay as private as the text). */
+export function sourcesCacheDir(root) {
+  return dirname(configPathFor(root));
+}
+
+const HYBRID_POOL = 64; // fused candidates revalidated and diversified (eligibleLocalRows' cap)
+const HYBRID_HITS = 12;
+const EMBED_BATCH = 128;
+const HYBRID_CHUNK = Object.freeze({ maxTokens: 300, overlap: 40 });
+const LINES = /^(?:page (\d+) \/ )?lines (\d+)-(\d+)$/;
+const ONE_LINE = /^(?:page (\d+) \/ )?line (\d+) \/ chars \d+-\d+$/;
+const RECORD = /^record .+, chars \d+-\d+$/;
+
+const lineCount = (text) => text.split("\n").length;
+/** 1-based line of a character offset in text. */
+const lineAt = (text, offset) => {
+  let line = 1;
+  for (let i = text.indexOf("\n"); i !== -1 && i < offset; i = text.indexOf("\n", i + 1)) line++;
+  return line;
+};
+const isVector = (v) =>
+  Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === "number" && Number.isFinite(x));
+
+/** Vectors for texts in bounded batches; a failed batch or a malformed vector is null. */
+function embedAll(embed, texts) {
+  const out = texts.map(() => null);
+  for (let i = 0; i < texts.length; i += EMBED_BATCH) {
+    let vectors = null;
+    try {
+      vectors = embed(texts.slice(i, i + EMBED_BATCH));
+    } catch {
+      vectors = null;
+    }
+    if (!Array.isArray(vectors)) continue;
+    for (let j = 0; j < vectors.length && i + j < texts.length; j++)
+      if (isVector(vectors[j])) out[i + j] = vectors[j];
+  }
+  return out;
+}
+
+/** Line where each ordinal of a remote record starts: the rows are consecutive slices of
+ *  one redacted text, so a row starts after the newlines of the rows before it. Only for a
+ *  record whose ordinals are complete (0..n-1). */
+function recordLines(rows) {
+  const byRecord = new Map();
+  for (const r of rows) {
+    if (typeof r.recordId !== "string" || !RECORD.test(r.locator ?? "")) continue;
+    if (!byRecord.has(r.recordId)) byRecord.set(r.recordId, []);
+    byRecord.get(r.recordId).push(r);
+  }
+  const start = new Map();
+  for (const list of byRecord.values()) {
+    list.sort((a, b) => a.ordinal - b.ordinal);
+    if (list.some((r, i) => r.ordinal !== i)) continue;
+    let line = 1;
+    for (const r of list) {
+      start.set(r, line);
+      line += lineCount(r.text) - 1;
+    }
+  }
+  return start;
+}
+
+/** Exact file lines of a local passage. The indexer took the file lines S..E, set aside
+ *  over-long ones (more than 1600 characters: they became chunks of their own), joined the
+ *  rest and trimmed the result — which drops blank lines at both ends. Replaying that over
+ *  the current file maps each text line to its file line; null unless the replay reproduces
+ *  the stored text exactly. @returns {number[]|null} kept[i] = file line of text line i+1 */
+function passageLines(fileLines, S, E, text) {
+  const group = [];
+  for (let n = S; n <= E && n <= fileLines.length; n++)
+    if (fileLines[n - 1].length <= 1600) group.push(n);
+  if (
+    group
+      .map((n) => fileLines[n - 1])
+      .join("\n")
+      .trim() !== text
+  )
+    return null;
+  let a = 0;
+  let b = group.length;
+  while (a < b && !fileLines[group[a] - 1].trim()) a++;
+  while (b > a && !fileLines[group[b - 1] - 1].trim()) b--;
+  const kept = group.slice(a, b);
+  return kept.length === lineCount(text) ? kept : null;
+}
+
+/**
+ * The citation of lines a..b (1-based, within row.text) in the row's own coordinates:
+ * `path:start-end` for text, code and remote records, `path#page=N:start-end` for a PDF page.
+ * A local text passage resolves to exact file lines through `kept` (passageLines). Without
+ * it (a PDF page, or a file that no longer replays) the passage's range stands in, widened
+ * by its `slack` — the lines its trimmed text lacks — so the cited range always CONTAINS the
+ * cited text, and is exact whenever slack is 0. Rows without lines (tables, Office sections)
+ * cite their own locator: `path#rows 2-16`, with null line numbers.
+ * @param {any} row @param {{recordLine?:number, kept?:number[]|null}} place
+ * @param {number} a @param {number} b
+ */
+function citation(row, place, a, b) {
+  const cite = (page, s, e) => ({
+    cite: `${row.path}${page ? `#page=${page}` : ""}:${s}-${e}`,
+    lineStart: s,
+    lineEnd: e,
+  });
+  let m = LINES.exec(row.locator ?? "");
+  if (m) {
+    if (!m[1] && place.kept) return cite(undefined, place.kept[a - 1], place.kept[b - 1]);
+    const [S, E] = [Number(m[2]), Number(m[3])];
+    const slack = Math.max(0, E - S + 1 - lineCount(row.text));
+    return cite(m[1], Math.min(E, S + a - 1), Math.min(E, S + slack + b - 1));
+  }
+  m = ONE_LINE.exec(row.locator ?? "");
+  if (m) return cite(m[1], Number(m[2]), Number(m[2]));
+  if (place.recordLine) return cite(undefined, place.recordLine + a - 1, place.recordLine + b - 1);
+  return { cite: `${row.path}#${row.locator}`, lineStart: null, lineEnd: null };
+}
+
+/**
+ * Hybrid search: every passage of the selected snapshots is re-split with chunkText (≤300
+ * estimated tokens, 40 of overlap), then
+ *   1. ranked twice over the SAME chunks — BM25 (the shared retrieval.js scorer, global DF
+ *      across the snapshots) and cosine to the embedded query;
+ *   2. fused by reciprocal rank fusion (k = 60), so the two score scales never meet;
+ *   3. the top 64 fused chunks are revalidated like lexical hits (a changed, ignored or
+ *      unreadable local file drops out) and ordered by MMR (λ = 0.7, cosine between chunks)
+ *      so near-duplicate passages do not fill the budget;
+ *   4. packed into the same token budget, at most 12 hits, each line cited
+ *      `["source", "path:start-end", cachedAt] "text"` with the span of the text shown.
+ * Each hit adds lexicalRank / semanticRank (1-based, null when that ranking lacks it),
+ * fusedScore and cite/lineStart/lineEnd. Returns null when the query cannot be embedded.
+ */
+function hybridSearch(root, query, budget, sourceId, embed) {
+  const cfg = configuration(root);
+  const q = String(query ?? "").slice(0, 4000);
+  const [qv] = embedAll(embed, [q]);
+  if (!qv) return null;
+  const terms = [...new Set(tokenList(q))].slice(0, MAX_QUERY_TERMS);
+  const warnings = [];
+  /** @type {{source:any, meta:any, row:any, recordLine:number|undefined, sub:ReturnType<typeof chunkText>[number]}[]} */
+  const chunks = [];
+  for (const source of selected(cfg.sources, sourceId)) {
+    const meta = metadata(cfg.configPath, source);
+    if (meta.status !== "ready") {
+      warnings.push(`${source.id}: ${meta.status}, ${meta.reason ?? "sync this source"}`);
+      continue;
+    }
+    if (meta.partial)
+      warnings.push(`${source.id}: partial snapshot; see sources status for details`);
+    let rows;
+    try {
+      const index = openIndex(meta.pack);
+      try {
+        rows = index.header.r.map(index.read);
+      } finally {
+        index.close();
+      }
+    } catch (e) {
+      warnings.push(`${source.id}: ${e.message}; run sources sync`);
+      continue;
+    }
+    const starts = source.provider === "local" ? new Map() : recordLines(rows);
+    for (const row of rows)
+      for (const sub of chunkText(String(row.text ?? ""), HYBRID_CHUNK))
+        chunks.push({ source, meta, row, recordLine: starts.get(row), sub });
+  }
+  const docs = chunks.map(({ row, sub }) => {
+    const fields = tokenList(`${row.path} ${row.title ?? ""} ${row.locator}`);
+    return [...fields, ...fields, ...tokenList(sub.text)];
+  });
+  const lexical = terms.length ? bm25(terms, docs) : docs.map(() => 0);
+  const vectors = embedAll(
+    embed,
+    chunks.map(({ row, sub }) => [row.title, row.path, sub.text].filter(Boolean).join("\n")),
+  );
+  const semantic = vectors.map((v) => (v ? cosine(qv, v) : null));
+  const fused = hybridFuse(lexical, semantic, { k: RRF_K });
+
+  // Revalidate the pool's local rows per source, as the lexical path does for its hits.
+  const requester = sourceWorkspaceRoot(root);
+  const pool = fused.slice(0, HYBRID_POOL);
+  const allowed = new Map();
+  for (const source of selected(cfg.sources, sourceId)) {
+    if (source.provider !== "local") continue;
+    const rows = [
+      ...new Set(
+        pool
+          .map((f) => chunks[f.id])
+          .filter((c) => c.source.id === source.id)
+          .map((c) => c.row),
+      ),
+    ];
+    if (!rows.length) continue;
+    const paths = eligibleLocalRows(source, rows, requester);
+    allowed.set(source.id, paths);
+    if (rows.some((r) => !paths.has(r.path)))
+      warnings.push(
+        `${source.id}: skipped files changed or no longer accessible; run sources sync`,
+      );
+  }
+  const usable = pool.filter(({ id }) => {
+    const { source, row } = chunks[id];
+    return source.provider !== "local" || allowed.get(source.id)?.has(row.path);
+  });
+  const ordered = diversify(usable, {
+    lambda: MMR_LAMBDA,
+    sim: (a, b) => (vectors[a.id] && vectors[b.id] ? cosine(vectors[a.id], vectors[b.id]) : 0),
+  });
+
+  // Where a row's lines are: remote rows by their record, local text rows by replaying the
+  // indexer over the current file (read once per file, only for rows about to be cited).
+  const files = new Map();
+  const kept = new Map();
+  const placeOf = ({ source, row, recordLine }) => {
+    if (source.provider !== "local") return { recordLine };
+    if (!kept.has(row)) {
+      const m = LINES.exec(row.locator ?? "");
+      let lines = null;
+      if (m && !m[1]) {
+        const key = `${source.id}\0${row.path}`;
+        if (!files.has(key))
+          files.set(key, eligibleLocalLines(source, row.path, row.fileVersion, requester));
+        const file = files.get(key);
+        if (file) lines = passageLines(file, Number(m[2]), Number(m[3]), row.text);
+      }
+      kept.set(row, lines);
+    }
+    return { kept: kept.get(row) };
+  };
+
+  const hits = [],
+    lines = [];
+  let left = Math.floor(budget * 3.6);
+  for (const f of ordered) {
+    const { source, meta, row, sub } = chunks[f.id];
+    const place = placeOf(chunks[f.id]);
+    const lower = sub.text.toLowerCase();
+    const first =
+      terms
+        .map((t) => lower.indexOf(t))
+        .filter((i) => i >= 0)
+        .sort((a, b) => a - b)[0] ?? 0;
+    const from = Math.max(0, first - 90);
+    // The span of exactly the characters shown, in the row's own lines.
+    const span = (shown) => {
+      const lead = shown.length - shown.trimStart().length;
+      const body = shown.trim();
+      const at = sub.start + from + lead;
+      return citation(
+        row,
+        place,
+        lineAt(row.text, at),
+        lineAt(row.text, at + Math.max(0, body.length - 1)),
+      );
+    };
+    const sep = lines.length ? 1 : 0;
+    const widest = span(sub.text.slice(from, from + 500));
+    // Trimming the end can only lower the end line, so the final label is never longer.
+    const room = left - JSON.stringify([source.id, widest.cite, meta.cachedAt]).length - 4 - sep;
+    if (room < 12) continue;
+    let text = sub.text.slice(from, from + Math.min(500, room));
+    let quoted = JSON.stringify(text);
+    while (quoted.length > room && text.length) {
+      text = text.slice(0, Math.max(0, text.length - Math.ceil((quoted.length - room) / 2)));
+      quoted = JSON.stringify(text);
+    }
+    if (!text.trim()) continue;
+    const where = span(text);
+    const line = `${JSON.stringify([source.id, where.cite, meta.cachedAt])} ${quoted}`;
+    left -= line.length + sep;
+    lines.push(line);
+    hits.push({
+      sourceId: source.id,
+      itemId: row.recordId ?? row.path,
+      chunk: Number.isSafeInteger(row.ordinal) ? row.ordinal : undefined,
+      path: row.path,
+      locator: row.locator,
+      title: row.title,
+      updatedAt: row.updatedAt,
+      recordId: row.recordId,
+      cachedAt: meta.cachedAt,
+      text,
+      score: f.score,
+      cite: where.cite,
+      lineStart: where.lineStart,
+      lineEnd: where.lineEnd,
+      lexicalRank: f.ranks[0],
+      semanticRank: f.ranks[1],
+      fusedScore: f.score,
+    });
+    if (hits.length >= HYBRID_HITS) break;
+  }
+  const text = lines.join("\n");
+  return {
+    mode: "hybrid",
+    fusion: {
+      method: "rrf",
+      k: RRF_K,
+      mmrLambda: MMR_LAMBDA,
+      chunks: chunks.length,
+      embedded: vectors.filter(Boolean).length,
+    },
+    hits,
+    warnings,
+    text,
+    estimatedTokens: Math.ceil(text.length / 3.6),
+  };
 }
 
 /** A mirror session pins one complete, identity-checked generation, including its authorization

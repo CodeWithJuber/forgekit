@@ -14,6 +14,7 @@
 //    logs. That is what makes every file either byte-identical across teammates or
 //    union-mergeable — the join-semilattice property is structural, not aspirational.
 //  - Unreviewed claims decay toward the PRIOR (0.5, uncertainty), not toward false.
+import { RRF_K, rrf } from "./retrieval.js";
 import { hasSecret } from "./secrets.js";
 import { contentHash } from "./util.js";
 
@@ -824,6 +825,65 @@ export function retrieve(
     })
     .sort((a, b) => b.score - a.score || (a.claim.id < b.claim.id ? -1 : 1))
     .slice(0, budget);
+}
+
+/**
+ * `ledger query --hybrid`: a SEPARATE ranking mode, "rrf(eq3 lexical, eq3 embed)". It fuses
+ * two complete Eq. 3 rankings by reciprocal rank fusion (retrieval.js rrf, k = 60): one where
+ * `rel` is the lexical MinHash/coverage term, one where it is the embedding cosine. Each input
+ * is retrieve() itself over every live claim, so recency, validity and scope weigh in both —
+ * a contradicted claim cannot ride a good cosine past a verified one — and each ranking uses
+ * ONE relevance backend, the same never-mix rule retrieve() keeps. What it is not: an Eq. 3
+ * score. Fusing relevance-only rankings would drop b·rec + g·val + s·scope, and writing an RRF
+ * value into `rel` would make a claim's score depend on the rest of the pool; both break
+ * Eq. 3, so score() and retrieve() are untouched and stay the default.
+ *
+ * The embedding ranking needs a cosine for every live claim (retrieve()'s own rule); when
+ * `sim` is missing or leaves a claim out, only the lexical ranking is fused, which keeps
+ * retrieve()'s order exactly. Rows: {claim, score (the fused one), lexical:{rank, score, rel},
+ * semantic:{rank, score, rel}|null}.
+ * @param {*} query
+ * @param {any[]} claims
+ * @param {{nowDay?:number, budget?:number, weights?:{a:number,b:number,g:number,s?:number},
+ *          sim?:((query:any, claim:any)=>number|null)|null, k?:number}} [opts]
+ * @returns {{mode:string, rows:{claim:any, score:number,
+ *   lexical:{rank:number, score:number, rel:number},
+ *   semantic:{rank:number, score:number, rel:number}|null}[]}}
+ */
+export function retrieveFused(
+  query,
+  claims,
+  { nowDay = 0, budget = 12, weights = EQ3_WEIGHTS, sim, k = RRF_K } = {},
+) {
+  const q = String(query);
+  const all = { nowDay, budget: claims.length, weights };
+  const lexical = retrieve(q, claims, all);
+  let semantic = null;
+  if (sim && lexical.length) {
+    const cosines = new Map(lexical.map(({ claim }) => [claim, sim(q, claim)]));
+    if ([...cosines.values()].every((x) => typeof x === "number" && Number.isFinite(x)))
+      semantic = retrieve(q, claims, { ...all, sim: (_q, c) => cosines.get(c) ?? null });
+  }
+  const at = (list) =>
+    new Map(list.map((r, i) => [r.claim.id, { rank: i + 1, score: r.score, rel: r.rel }]));
+  const lex = at(lexical);
+  const sem = semantic ? at(semantic) : null;
+  const byId = new Map(lexical.map((r) => [r.claim.id, r.claim]));
+  const fused = rrf(
+    semantic
+      ? [lexical, semantic].map((l) => l.map((r) => r.claim.id))
+      : [lexical.map((r) => r.claim.id)],
+    { k },
+  );
+  return {
+    mode: semantic ? "rrf(eq3 lexical, eq3 embed)" : "rrf(eq3 lexical)",
+    rows: fused.slice(0, budget).map(({ id, score }) => ({
+      claim: byId.get(id),
+      score,
+      lexical: /** @type {{rank:number, score:number, rel:number}} */ (lex.get(id)),
+      semantic: sem?.get(id) ?? null,
+    })),
+  };
 }
 
 /**

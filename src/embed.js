@@ -44,6 +44,7 @@ import {
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { HNSW } from "./hnsw.js";
+import { cosine } from "./retrieval.js";
 import { contentHash } from "./util.js";
 
 /** Hard ceilings — a misbehaving provider must never hang or flood a forge command. */
@@ -168,35 +169,11 @@ export function getProvider() {
   return provider;
 }
 
-/** Cosine similarity in [-1,1]; zero-norm, empty or non-finite vectors → 0 (never NaN).
- *  Each vector is scaled by its largest |component| first — cosine is scale-invariant, and
- *  unscaled squares overflow to Infinity (components ≳ 1e154 gave Infinity/Infinity = NaN)
- *  or underflow to 0 (≲ 1e-162 read as a zero vector). */
-export function cosine(a, b) {
-  const n = Math.min(a?.length ?? 0, b?.length ?? 0);
-  if (!n) return 0;
-  let ma = 0;
-  let mb = 0;
-  for (let i = 0; i < n; i++) {
-    const x = Math.abs(a[i]);
-    const y = Math.abs(b[i]);
-    if (!Number.isFinite(x) || !Number.isFinite(y)) return 0; // NaN / ±Infinity component
-    if (x > ma) ma = x;
-    if (y > mb) mb = y;
-  }
-  if (!ma || !mb) return 0;
-  let dot = 0;
-  let na = 0;
-  let nb = 0;
-  for (let i = 0; i < n; i++) {
-    const x = a[i] / ma;
-    const y = b[i] / mb;
-    dot += x * y;
-    na += x * x;
-    nb += y * y;
-  }
-  return Math.max(-1, Math.min(1, dot / Math.sqrt(na * nb))); // rounding can overshoot ±1
-}
+/** Cosine similarity in [-1,1] (zero-norm, empty or non-finite vectors → 0, never NaN). It
+ *  lives in retrieval.js with the rest of the pure retrieval math, so the provider-free cores
+ *  (ledger.js, sources.js) can use it without importing this module; re-exported here for the
+ *  callers that always took it from embed.js. */
+export { cosine };
 
 const isVec = (v) => Array.isArray(v) && v.length > 0 && v.every((x) => Number.isFinite(x));
 
