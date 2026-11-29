@@ -59,6 +59,28 @@ test("SRT and Markdown notes parse to the same shape", () => {
   );
 });
 
+test("only a cue timing line is a timestamp, and nested tags leave nothing behind", () => {
+  const vtt = [
+    "WEBVTT",
+    "",
+    "00:00:01.000 --> 00:00:04.000 align:start",
+    "<v Ana>Decision: route traffic A --> B.</v>",
+    "",
+    "1",
+    "00:00:05,000 --> 00:00:07,000",
+    "<scr<script>ipt>alert(1)</script> Action: Ben will test it.",
+  ].join("\n");
+  const lines = parseTranscript(vtt, ".vtt");
+  assert.deepEqual(
+    lines.map((l) => l.text),
+    ["Decision: route traffic A --> B.", "alert(1) Action: Ben will test it."],
+  );
+  assert.ok(
+    lines.every((l) => !/</.test(l.text)),
+    "no tag survives",
+  );
+});
+
 test("extractItems finds decisions and actions, with owners", () => {
   const items = extractItems([
     ...parseTranscript(VTT, ".vtt"),

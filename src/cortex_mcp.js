@@ -506,8 +506,16 @@ export async function handle(msg, session = { host: undefined }) {
     const name = params?.name;
     const args = params?.arguments ?? {};
     // Check in with the person before a tool that changes something, when the client can
-    // show a form. The approval comes back on a retry of this same call.
-    if (modern && CONFIRM_TOOLS.includes(name) && clientDeclares(meta, "elicitation")) {
+    // show a form. The approval comes back on a retry of this same call. Claude Code is left
+    // out: its own permission prompt and `--allowedTools` already decide every MCP tool call,
+    // and in `claude -p` it declares forms but refuses each one, which would override a tool
+    // the person explicitly allowed. Like not declaring forms, this grants nothing new.
+    if (
+      modern &&
+      CONFIRM_TOOLS.includes(name) &&
+      host !== "claude" &&
+      clientDeclares(meta, "elicitation")
+    ) {
       const state =
         params?.requestState === undefined ? "absent" : checkState(params.requestState, name, args);
       if (state === "invalid")

@@ -24,7 +24,9 @@ export function stripControl(text) {
   }
   return out;
 }
-const TIMESTAMP = /-->/;
+// A cue timing line: "00:01.000 --> 00:04.000" (WebVTT) or "00:00:01,000 --> 00:00:04,000"
+// (SRT), optionally followed by cue settings. A spoken line that merely contains "-->" is kept.
+const TIMESTAMP = /^(?:\d+:)?\d{1,2}:\d{2}[.,]\d{3}\s+-->\s+(?:\d+:)?\d{1,2}:\d{2}[.,]\d{3}\b/;
 const SPEAKER_LINE = /^([A-Z][\w.'-]*(?: [A-Z][\w.'-]*){0,3}):\s+(.+)$/;
 const VOICE_TAG = /^<v(?:\.[\w.-]+)?\s+([^>]+)>(.*?)(?:<\/v>)?$/;
 
@@ -61,9 +63,14 @@ export function parseTranscript(text, ext = ".txt") {
     }
     s = s
       .replace(/^[-*+]\s+(\[[ xX]\]\s+)?/, (m) => (/\[ \]/.test(m) ? "TODO: " : ""))
-      .replace(/^\d+[.)]\s+/, "")
-      .replace(/<[^>]+>/g, "")
-      .trim();
+      .replace(/^\d+[.)]\s+/, "");
+    // Cue tags (<c>, <i>, <00:01.000>…) are stripped until none is left, so a nested
+    // "<scr<script>ipt>" cannot leave a tag behind after one pass.
+    for (let prev = ""; prev !== s; ) {
+      prev = s;
+      s = s.replace(/<[^<>]*>/g, "");
+    }
+    s = s.trim();
     const named = speaker ? null : SPEAKER_LINE.exec(s);
     if (
       named &&

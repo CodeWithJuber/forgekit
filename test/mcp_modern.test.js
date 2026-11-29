@@ -95,6 +95,27 @@ test("a changing tool asks first when the client can show a form", async () => {
   assert.match(accepted.result.content[0].text, /^Refused: forge_ledger_retract needs one full/);
 });
 
+// Claude Code's own permission prompt and --allowedTools decide its MCP calls; in `claude -p`
+// it declares forms but refuses every one, which blocked an explicitly allowed tool (the
+// native-harness CI job). So Claude Code gets no second check-in.
+test("Claude Code gets no check-in: its own permission system is the check", async () => {
+  const r = await handle({
+    jsonrpc: "2.0",
+    id: "cc-retract",
+    method: "tools/call",
+    params: {
+      _meta: {
+        ...meta({ elicitation: {} }),
+        "io.modelcontextprotocol/clientInfo": { name: "claude-code", version: "2.1.325" },
+      },
+      name: "forge_ledger_retract",
+      arguments: { id: "not-a-full-id", reason: "test" },
+    },
+  });
+  assert.equal(r.result.resultType, "complete");
+  assert.match(r.result.content[0].text, /^Refused: forge_ledger_retract needs one full/);
+});
+
 test("an approval can't be forged or moved to other arguments", async () => {
   const args = { id: "abc", reason: "x" };
   const first = await call("forge_ledger_retract", args);

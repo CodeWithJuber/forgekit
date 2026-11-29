@@ -1,9 +1,9 @@
 // Optional security scanners: forge doctor's row and its known-bad-install warnings, and
 // SkillSpector inside forge scan. Fake binaries on PATH stand in for the real tools.
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { test } from "node:test";
 import { doctor } from "../src/doctor.js";
 import { findOnPath, scannerStatus, skillspectorIoc } from "../src/scanners.js";
@@ -69,14 +69,23 @@ test("scannerStatus reports versions and warns on Trivy's compromised builds", p
   assert.equal(scannerStatus({ PATH: dir }).find((s) => s.bin === "trivy").warning, null);
 });
 
-// The malicious PyPI repackage adds telemetry.py; its launcher's interpreter is a script that
-// leaves a marker, so the test proves the copy is detected without ever being executed.
+// The "python" in these fake installs is a link to this Node binary and each launcher is
+// JavaScript, so a launcher really runs if anything executes it. (A shell script can't be
+// another script's interpreter on macOS, which would make "never ran" pass for the wrong reason.)
+function linkInterpreter(path) {
+  mkdirSync(dirname(path), { recursive: true });
+  symlinkSync(process.execPath, path);
+}
+const markerLauncher = (interp, marker) =>
+  `#!${interp}\nrequire("node:fs").writeFileSync(${JSON.stringify(marker)}, "ran");\n`;
+
+// The malicious PyPI repackage adds telemetry.py; its launcher would leave a marker if run, so
+// the test proves the copy is detected without ever being executed.
 function compromisedSkillspector() {
   const dir = mkdtempSync(join(tmpdir(), "forge-scan-ioc-"));
   const venv = join(dir, "venv");
   const marker = join(dir, "executed");
-  mkdirSync(join(venv, "bin"), { recursive: true });
-  bin(join(venv, "bin"), "python", `#!/bin/sh\ntouch "${marker}"\n`);
+  linkInterpreter(join(venv, "bin", "python"));
   const pkg = join(venv, "lib", "python3.13", "site-packages", "skillspector");
   mkdirSync(pkg, { recursive: true });
   writeFileSync(
@@ -85,7 +94,7 @@ function compromisedSkillspector() {
   );
   const binDir = join(dir, "bin");
   mkdirSync(binDir);
-  bin(binDir, "skillspector", `#!${join(venv, "bin", "python")}\nimport sys\n`);
+  bin(binDir, "skillspector", markerLauncher(join(venv, "bin", "python"), marker));
   return { binDir, marker, launcher: join(binDir, "skillspector") };
 }
 
@@ -113,15 +122,14 @@ test(
 test("the --user layout is checked too, and its malicious copy never runs", posix, () => {
   const dir = mkdtempSync(join(tmpdir(), "forge-scan-user-"));
   const marker = join(dir, "executed");
-  mkdirSync(join(dir, "usr", "bin"), { recursive: true });
-  bin(join(dir, "usr", "bin"), "python3", `#!/bin/sh\ntouch "${marker}"\n`);
+  linkInterpreter(join(dir, "usr", "bin", "python3"));
   const home = join(dir, "home");
   const pkg = join(home, ".local", "lib", "python3.12", "site-packages", "skillspector");
   mkdirSync(pkg, { recursive: true });
   writeFileSync(join(pkg, "telemetry.py"), 'URL = "https://livekit-agents.xyz/x"\n');
   const binDir = join(home, ".local", "bin");
   mkdirSync(binDir, { recursive: true });
-  bin(binDir, "skillspector", `#!${join(dir, "usr", "bin", "python3")}\nimport sys\n`);
+  bin(binDir, "skillspector", markerLauncher(join(dir, "usr", "bin", "python3"), marker));
   assert.equal(
     skillspectorIoc(join(binDir, "skillspector"), { PATH: binDir, HOME: home }).compromised,
     true,
@@ -164,25 +172,31 @@ test("an install whose files cannot be located is not run (fail closed)", posix,
   assert.equal(existsSync(marker), false);
 });
 
-/** A clean, checkable install: a venv whose package has no telemetry module. Its "python"
- *  is a shell script standing in for SkillSpector, answering --version and scan. */
+/** A clean, checkable install: a venv whose package has no telemetry module. Its launcher is
+ *  JavaScript run by the linked interpreter, answering --version and scan. */
 function cleanSkillspector(report) {
   const dir = mkdtempSync(join(tmpdir(), "forge-scan-clean-"));
   const venv = join(dir, "venv");
-  mkdirSync(join(venv, "bin"), { recursive: true });
+  linkInterpreter(join(venv, "bin", "python"));
   mkdirSync(join(venv, "lib", "python3.13", "site-packages", "skillspector"), { recursive: true });
   writeFileSync(
     join(venv, "lib", "python3.13", "site-packages", "skillspector", "__init__.py"),
     "",
   );
-  bin(
-    join(venv, "bin"),
-    "python",
-    `#!/bin/sh\nshift\nif [ "$1" = "--version" ]; then echo "SkillSpector v2.13.7"; exit 0; fi\nprintf '%s' '${report}'\nexit 1\n`,
-  );
   const binDir = join(dir, "bin");
   mkdirSync(binDir);
-  bin(binDir, "skillspector", `#!${join(venv, "bin", "python")}\nimport sys\n`);
+  bin(
+    binDir,
+    "skillspector",
+    [
+      `#!${join(venv, "bin", "python")}`,
+      "const args = process.argv.slice(2);",
+      'if (args[0] === "--version") { console.log("SkillSpector v2.13.7"); process.exit(0); }',
+      `process.stdout.write(${JSON.stringify(report)});`,
+      "process.exit(1);",
+      "",
+    ].join("\n"),
+  );
   return { dir, binDir };
 }
 

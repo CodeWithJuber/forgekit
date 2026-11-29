@@ -2,7 +2,7 @@
 
 - **The MCP server speaks more of revision 2026-07-28.**
   - **Tool annotations.** Every tool now has a `title` and `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint`, so hosts can run read-only calls in parallel.
-  - **A check-in before a changing tool.** `forge_tool_install`, `forge_ledger_ratify`, `forge_ledger_retract` and `forge_harness_run` ask a client that can show forms for a yes/no answer first (`resultType: "input_required"`). The signed `requestState` is bound to the same arguments and expires after five minutes.
+  - **A check-in before a changing tool.** Except in Claude Code, whose own permission prompt and `--allowedTools` already decide each MCP call, `forge_tool_install`, `forge_ledger_ratify`, `forge_ledger_retract` and `forge_harness_run` ask a client that can show forms for a yes/no answer first (`resultType: "input_required"`). The signed `requestState` is bound to the same arguments and expires after five minutes.
   - **Tasks extension.** `forge_harness_run` comes back as a task for clients that opt in, with `tasks/get`, `tasks/update` and `tasks/cancel`.
   - **Skills extension (SEP-2640).** The plugin's skills are served through `skills/list`, `skills/get` and `resources/read` as `skill://<name>/<file>`. Handshake-era hosts other than Claude Code get them as `prompts/list` and `prompts/get`.
 - **`forge_batch` MCP tool** runs up to ten read-only forge-cortex tools in one call and refuses write tools.
