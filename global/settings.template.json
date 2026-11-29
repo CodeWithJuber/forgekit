@@ -290,6 +290,23 @@
         ]
       }
     ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "~/.forge/guards/run.mjs",
+              "--event",
+              "PreCompact",
+              "~/.forge/guards/cortex.sh",
+              "pre-compact"
+            ]
+          }
+        ]
+      }
+    ],
     "Stop": [
       {
         "hooks": [

@@ -129,6 +129,40 @@ export function readBaseline(root, sid) {
   }
 }
 
+// The session's first request survives every Stop: the event log is cleared at each one, so
+// by the time the completion gate blocks (often turns later) the log no longer holds it.
+const ASK_STORE_CAP = 4000;
+
+/** Keep the session's first real request (not a dialogue turn — the caller decides), once,
+ *  secret-redacted and bounded. An existing record wins: a later prompt never replaces it.
+ *  @param {string} root @param {string} sid @param {string} text @returns {boolean} written */
+export function recordFirstRequest(root, sid, text) {
+  const body = redactSecrets(String(text ?? "").trim()).slice(0, ASK_STORE_CAP);
+  if (!body) return false;
+  try {
+    mkdirSync(join(root, ".forge", "sessions"), { recursive: true });
+    writeFileSync(sessionPath(root, sid, "ask"), body, { flag: "wx" });
+    return true;
+  } catch {
+    return false; // already recorded (the exclusive create lost), or unwritable
+  }
+}
+
+/** The session's first request, redacted again on read and cut to `cap` characters (a cut
+ *  ends with "…"), or "" when none was recorded.
+ *  @param {string} root @param {string} sid @param {{cap?: number}} [opts] */
+export function readFirstRequest(root, sid, { cap = 600 } = {}) {
+  let text = "";
+  try {
+    text = redactSecrets(readFileSync(sessionPath(root, sid, "ask"), "utf8"))
+      .replace(/\s+/g, " ")
+      .trim();
+  } catch {
+    return "";
+  }
+  return text.length > cap ? `${text.slice(0, cap - 1).trimEnd()}…` : text;
+}
+
 /** Age out stale per-session artifacts (logs, baselines, markers) in one sweep. */
 export function pruneSessions(root, { maxAgeDays = 7, now = Date.now() } = {}) {
   const dir = join(root, ".forge", "sessions");
@@ -477,6 +511,26 @@ export function readTrail(root, sid) {
   }
   const { paths, e2e, authoritative } = parseTrail(text, sid);
   return { paths, e2e, authoritative };
+}
+
+/** The files this session's edit tools touched, in first-edit order (absolute paths), from
+ *  its trail — which, unlike the event log, outlives every Stop. [] when there is no trail.
+ *  @param {string} root @param {string} sid @returns {string[]} */
+export function trailEdits(root, sid) {
+  let text;
+  try {
+    text = readFileSync(sessionPath(root, sid, TRAIL), "utf8");
+  } catch {
+    return [];
+  }
+  const out = new Set();
+  for (const line of text.split("\n")) {
+    try {
+      const e = JSON.parse(line);
+      if (e?.k === "edit" && typeof e.p === "string") out.add(e.p);
+    } catch {}
+  }
+  return [...out];
 }
 
 // One spelling per file on both sides: symlinked checkouts (/tmp → /private/tmp), Windows
