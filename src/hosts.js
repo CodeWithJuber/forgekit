@@ -52,7 +52,7 @@ import { readForgeConfig, recordedTools } from "./repo_config.js";
 import { readJsonSafe, userStateDir } from "./util.js";
 
 /** The events forge has guards for — Claude Code's names, the shape every guard reads.
- *  @typedef {"SessionStart"|"UserPromptSubmit"|"PreToolUse"|"PostToolUse"|"PostToolUseFailure"|"Stop"} CanonEvent */
+ *  @typedef {"SessionStart"|"UserPromptSubmit"|"PreToolUse"|"PostToolUse"|"PostToolUseFailure"|"PreCompact"|"Stop"} CanonEvent */
 /** One native event of a host: which canonical event it is, and what a hook may say there.
  *  `tool` + `lift`: the event carries no tool name, it IS one tool, its input lifted from
  *  top-level fields. `skipTools`: canonical tools another event of this host already covers.
@@ -89,7 +89,13 @@ export const HOSTS = {
     file: ".claude/settings.json",
     layout: "groups",
     dialect: "claude",
-    events: { ...CLAUDE_EVENTS, PostToolUseFailure: { as: "PostToolUseFailure", context: true } },
+    events: {
+      ...CLAUDE_EVENTS,
+      PostToolUseFailure: { as: "PostToolUseFailure", context: true },
+      // Its stdout would become instructions for the summary, and exit 2 blocks compaction:
+      // forge's handler only writes the snapshot, so the event carries no verdict at all.
+      PreCompact: { as: "PreCompact" },
+    },
     tools: {},
     trust: "runs once the folder is trusted; also read by Cursor, Copilot CLI and Devin",
   },
@@ -103,6 +109,7 @@ export const HOSTS = {
       ...CLAUDE_EVENTS,
       // Codex has no "ask" on PreToolUse, and a Stop hook that exits 0 must print JSON.
       PreToolUse: { as: "PreToolUse", context: true },
+      PreCompact: { as: "PreCompact" },
       Stop: { as: "Stop", block: true, emptyJson: true },
     },
     tools: { apply_patch: "Edit" },
@@ -121,6 +128,8 @@ export const HOSTS = {
       // hookSpecificOutput.tool_input merges with and overrides the model's arguments.
       BeforeTool: { as: "PreToolUse", rewrite: true },
       AfterTool: { as: "PostToolUse", context: true, block: true },
+      // Asynchronous and advisory: it cannot block or change the compression.
+      PreCompress: { as: "PreCompact" },
       AfterAgent: { as: "Stop", block: true },
     },
     tools: {
@@ -154,6 +163,7 @@ export const HOSTS = {
       preToolUse: { as: "PreToolUse", skipTools: ["Bash"] },
       postToolUse: { as: "PostToolUse", context: true },
       postToolUseFailure: { as: "PostToolUseFailure", context: true },
+      preCompact: { as: "PreCompact" },
       stop: { as: "Stop", block: true },
     },
     tools: { Shell: "Bash", Write: "Write", Read: "Read", Grep: "Grep", Task: "Task" },
@@ -172,6 +182,7 @@ export const HOSTS = {
       preToolUse: { as: "PreToolUse", ask: true },
       postToolUse: { as: "PostToolUse", context: true },
       postToolUseFailure: { as: "PostToolUseFailure", context: true },
+      preCompact: { as: "PreCompact" },
       agentStop: { as: "Stop", block: true },
     },
     tools: {
@@ -203,6 +214,7 @@ export const HOSTS = {
       PreToolUse: { as: "PreToolUse" },
       PostToolUse: { as: "PostToolUse" },
       PostToolUseFailure: { as: "PostToolUseFailure" },
+      PreCompact: { as: "PreCompact" },
       Stop: { as: "Stop", block: true },
     },
     tools: {},
@@ -1042,6 +1054,9 @@ export async function runHook({
     if (!norm?.payloads.length) return empty;
 
     const first = norm.payloads[0];
+    // A guard that SPENDS something to say it (a steering message, a once-only budget nudge)
+    // must know when this event's context never reaches the model, and keep it for one that does.
+    if (!norm.def.context) for (const p of norm.payloads) p.context_dropped = true;
     const defer = as === "cursor" || as === "copilot";
     const sid = pick(payload, FIELDS.session_id);
     if (defer && norm.event === "UserPromptSubmit") first.defer_evidence = true;

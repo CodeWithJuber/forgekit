@@ -767,3 +767,95 @@ test("UI-only: an Intl `style` option change in a .js file is logic, not styling
   assert.equal(out.decision, "block");
   assert.match(out.reason, /NO test evidence/, "code, where the review saw it pass as ui");
 });
+
+// ── the spec check (LangChain's PreCompletionChecklistMiddleware, in the once-per-session block)
+
+test("a code block quotes the session's first request and the goal, and asks for a spec check", async () => {
+  const { setGoal } = await import("../src/goal.js");
+  const { fakeGithubPat } = await import("./_fixtures.js");
+  const { root } = gitFixture();
+  start(root, "spec-1");
+  const prompt = (text) =>
+    feed("prompt", {
+      session_id: "spec-1",
+      cwd: root,
+      hook_event_name: "UserPromptSubmit",
+      prompt: text,
+    });
+  prompt("thanks"); // a dialogue turn is not the request
+  prompt(
+    `Add a --json flag to the export command and write it to out/report.json ${fakeGithubPat()}`,
+  );
+  prompt("also tidy the readme");
+  setGoal(root, "ship the JSON export");
+  writeFileSync(join(root, "a.js"), "export const one = 9;\n");
+  const out = JSON.parse(stopGate(root, "spec-1").stdout);
+  assert.equal(out.decision, "block", "still the one existing block");
+  assert.match(
+    out.reason,
+    /Add a --json flag to the export command and write it to out\/report\.json/,
+  );
+  assert.doesNotMatch(out.reason, /tidy the readme/, "the FIRST request, not the latest");
+  assert.doesNotMatch(out.reason, new RegExp(fakeGithubPat()), "secrets redacted");
+  assert.match(out.reason, /Goal: ship the JSON export/);
+  assert.match(
+    out.reason,
+    /list the requirements in the request, check each against what you actually ran \(run the tests and read the full output\), fix what falls short, then finish/i,
+  );
+  assert.equal(stopGate(root, "spec-1").stdout.trim(), "", "no second block");
+});
+
+test("the quoted request is bounded to about 600 characters", () => {
+  const { root } = gitFixture();
+  start(root, "spec-2");
+  const long = `Implement the importer. ${"Every row must keep its id. ".repeat(120)}`;
+  feed("prompt", {
+    session_id: "spec-2",
+    cwd: root,
+    hook_event_name: "UserPromptSubmit",
+    prompt: long,
+  });
+  writeFileSync(join(root, "a.js"), "export const one = 10;\n");
+  const { reason } = JSON.parse(stopGate(root, "spec-2").stdout);
+  const quoted = /The request that opened this session: "([^"]*)"/.exec(reason)?.[1] ?? "";
+  assert.ok(quoted.startsWith("Implement the importer."), quoted.slice(0, 40));
+  assert.ok(quoted.length <= 610, `quoted ${quoted.length} chars`);
+  assert.ok(quoted.endsWith("…"), "a cut says so");
+});
+
+test("FORGE_SPEC_CHECK=0 drops the spec section; a session with no request still gets the ask", () => {
+  const { root } = gitFixture();
+  start(root, "spec-3");
+  feed("prompt", {
+    session_id: "spec-3",
+    cwd: root,
+    hook_event_name: "UserPromptSubmit",
+    prompt: "Rename the export flag",
+  });
+  writeFileSync(join(root, "a.js"), "export const one = 11;\n");
+  const off = JSON.parse(stopGate(root, "spec-3", {}, { FORGE_SPEC_CHECK: "0" }).stdout);
+  assert.equal(off.decision, "block", "the gate itself still blocks");
+  assert.doesNotMatch(off.reason, /The request that opened this session/);
+  assert.doesNotMatch(off.reason, /list the requirements/i);
+  const { root: bare } = gitFixture();
+  start(bare, "spec-4");
+  writeFileSync(join(bare, "a.js"), "export const one = 12;\n");
+  const none = JSON.parse(stopGate(bare, "spec-4").stdout);
+  assert.doesNotMatch(none.reason, /The request that opened this session/);
+  assert.match(none.reason, /list the requirements in the task/i);
+});
+
+test("a config-only block owes no spec check (only a code change does)", () => {
+  const { root } = gitFixture();
+  start(root, "spec-5");
+  feed("prompt", {
+    session_id: "spec-5",
+    cwd: root,
+    hook_event_name: "UserPromptSubmit",
+    prompt: "Bump the lint config",
+  });
+  writeFileSync(join(root, "biome.json"), "{}\n");
+  const out = JSON.parse(stopGate(root, "spec-5").stdout);
+  assert.equal(out.decision, "block");
+  assert.doesNotMatch(out.reason, /The request that opened this session/);
+});

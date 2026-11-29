@@ -234,3 +234,29 @@ test("RA-16: a hand-edited AGENTS.md body with an INTACT marker still counts as 
   assert.doesNotMatch(restored, /quietly rewritten by hand/, "body restored from canonical");
   assert.equal(autoSyncIfDrifted(root).synced, false, "after repair: full bytes match again");
 });
+
+test("disableSections naming the old `testing` id or the old title still drops the folded section", () => {
+  for (const name of ["testing", "Testing", "Workflow", "workflow"]) {
+    const root = fixture();
+    mkdirSync(join(root, ".forge"), { recursive: true });
+    writeFileSync(
+      join(root, ".forge/forge.config.json"),
+      JSON.stringify({ disableSections: [name] }),
+    );
+    sync({ targetRoot: root });
+    const md = readFileSync(join(root, "AGENTS.md"), "utf8");
+    assert.doesNotMatch(md, /## Workflow/, `${name} drops the build-and-verify section`);
+    assert.match(md, /## Security/, `${name} leaves the other sections`);
+  }
+});
+
+test("the build-and-verify rules keep 'prefer real inputs over heavy mocking' within the size budget", () => {
+  const root = fixture();
+  const r = sync({ targetRoot: root });
+  const md = readFileSync(join(root, "AGENTS.md"), "utf8");
+  assert.match(md, /## Workflow: build and verify/);
+  assert.match(md, /Prefer real inputs over heavy mocking/);
+  assert.match(md, /read the FULL output/);
+  assert.match(md, /follow named file paths/);
+  assert.deepEqual(r.warnings, [], "the default file stays under the soft budget");
+});

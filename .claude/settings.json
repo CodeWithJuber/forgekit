@@ -206,6 +206,23 @@
         ]
       }
     ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PROJECT_DIR}/global/guards/run.mjs",
+              "--event",
+              "PreCompact",
+              "${CLAUDE_PROJECT_DIR}/global/guards/cortex.sh",
+              "pre-compact"
+            ]
+          }
+        ]
+      }
+    ],
     "Stop": [
       {
         "hooks": [

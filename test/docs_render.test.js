@@ -50,10 +50,12 @@ test("host table distinguishes context injection from a notification and uses na
     );
   assert.deepEqual(
     rows.find(([host]) => host === "Claude Code"),
-    ["Claude Code", "`UserPromptSubmit`", "`PreToolUse`", "`PostToolUseFailure`"],
+    ["Claude Code", "`UserPromptSubmit`", "`PreToolUse`", "`PostToolUseFailure`", "`PreCompact`"],
   );
   assert.equal(rows.find(([host]) => host === "Kimi Code")[3], "—");
   assert.equal(rows.find(([host]) => host === "Gemini CLI")[1], "`BeforeAgent`");
+  assert.equal(rows.find(([host]) => host === "Gemini CLI")[4], "`PreCompress`");
+  assert.equal(rows.find(([host]) => host === "OpenCode")[4], "—");
 });
 
 test("mermaidInit carries the two brand identity hexes the diagram check enforces", () => {

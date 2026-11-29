@@ -163,6 +163,8 @@ export const DEFAULT_HOOK_BUDGET = {
     UserPromptSubmit: 6000,
     PreToolUse: 4000,
     PostToolUse: 4000,
+    // Claude Code reads PreCompact stdout as instructions for the summary; keep it small.
+    PreCompact: 2000,
     Stop: 6000,
   },
 };
