@@ -1,5 +1,5 @@
 // forge CLI — the Labs commands that bring Anthropic's November 2026 Claude features into
-// forgekit: `codemode` (Claude Code's Code Mode switch), `ship` (PR + checks), `sheet`
+// forgekit: `codemode` (Claude Code's Code Mode switch), `sheet`
 // (CSV/TSV export), `data` (certified views),
 // `board` (JSON Canvas / Mermaid), `meeting` (meeting notes into the ledger), `humanize`, `batch`
 // (parallel builds in worktrees), `loop` (a two-model plan/work/check loop), `appstore`
@@ -79,76 +79,6 @@ HANDLERS.codemode = async (argv) => {
       "dim",
     ),
   );
-};
-
-HANDLERS.ship = async (argv) => {
-  const { fileURLToPath } = await import("node:url");
-  const ship = await import("../ship.js");
-  const root = process.cwd();
-  const json = argv.includes("--json");
-  const dry = argv.includes("--dry-run");
-  const watch = argv.includes("--watch");
-  const base = flagValue(argv, "--base");
-  const cli = fileURLToPath(new URL("../cli.js", import.meta.url));
-  const run = ship.defaultRunner;
-  const out = (o) => json && console.log(JSON.stringify(o, null, 2));
-
-  const pre = ship.preflightShip(root, {
-    run,
-    base,
-    verify: () => run(process.execPath, [cli, "verify"], { cwd: root }),
-  });
-  if (!dry && run("gh", ["auth", "status"], { cwd: root }).status !== 0)
-    pre.refusals.push("the GitHub CLI (gh) is missing or not signed in — run `gh auth login`");
-  if (!json) {
-    console.log(
-      `  ${pre.branch || "(detached)"} → ${pre.base}: ${pre.ahead} commit(s) ahead, verify ${pre.verdict}`,
-    );
-    for (const r of pre.refusals) console.log(`  ${paint("✗", "err")} ${r}`);
-  }
-  if (pre.refusals.length) {
-    out({ state: "refused", ...pre });
-    process.exitCode = 1;
-    return;
-  }
-  if (dry) {
-    out({ state: "dry-run", ...pre });
-    if (!json)
-      console.log(
-        `  dry run: would push ${pre.branch} to origin without force and open or reuse a pull request into ${pre.base}`,
-      );
-    return;
-  }
-  const pr = ship.pushAndOpen(root, {
-    branch: pre.branch,
-    base: pre.base,
-    draft: argv.includes("--draft"),
-    run,
-  });
-  if (!pr.ok) {
-    out({ state: "error", reason: pr.reason, ...pre });
-    return fail("ship", pr.reason);
-  }
-  if (!json) console.log(`  ${pr.created ? "opened" : "reusing"} ${pr.url}`);
-  if (!watch) return out({ state: "opened", pr, ...pre });
-  if (!json) console.log(paint("  watching checks…", "dim"));
-  const w = await ship.watchChecks(root, pr.number, {
-    run,
-    timeoutMs: ship.parseDuration(flagValue(argv, "--timeout"), 30 * 60_000),
-  });
-  out({ state: w.state, pr, checks: w.checks, report: w.report ?? null, ...pre });
-  if (!json) {
-    const failed = w.checks.filter((c) => c.bucket === "fail").map((c) => c.name);
-    if (w.state === "green") console.log(`  ${paint("green", "ok")} — every check passed`);
-    else if (w.state === "failing")
-      console.log(
-        `  ${paint("failing", "err")}: ${failed.join(", ")} — log tails in ${w.report}; fix, verify, push, and watch again`,
-      );
-    else if (w.state === "timeout")
-      console.log(`  ${paint("timeout", "warn")} — checks still running`);
-    else console.log(`  ${paint("error", "err")} — ${w.reason}`);
-  }
-  process.exitCode = w.state === "green" ? 0 : w.state === "timeout" ? 2 : 1;
 };
 
 const SHEET_USAGE = `usage: ${BRAND.cli} sheet export <months|sessions|spend|verify|ledger|decisions> [--format csv|tsv] [--out <file>] [--all-projects]`;
@@ -1164,7 +1094,11 @@ HANDLERS.sdlc = async (argv) => {
       if (sub === "fence") {
         if (!opt.agent && !opt.account)
           return fail("sdlc", "fence needs --agent <name> or --account <login>", SDLC_USAGE);
-        const r = S.fenceCheck(files, fences, S.agentFor(fences, { agent: opt.agent, account: opt.account }));
+        const r = S.fenceCheck(
+          files,
+          fences,
+          S.agentFor(fences, { agent: opt.agent, account: opt.account }),
+        );
         if (!r.ok) process.exitCode = 1;
         return out(
           r,

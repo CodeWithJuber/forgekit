@@ -1,10 +1,10 @@
 ### Added
 
-- **The MCP server speaks more of revision 2026-07-28.**
+- **More of MCP revision 2026-07-28 in forge-cortex**, on top of its skills, tasks and check-ins:
   - **Tool annotations.** Every tool now has a `title` and `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint`, so hosts can run read-only calls in parallel.
-  - **A check-in before a changing tool.** Except in Claude Code, whose own permission prompt and `--allowedTools` already decide each MCP call, `forge_tool_install`, `forge_ledger_ratify`, `forge_ledger_retract` and `forge_harness_run` ask a client that can show forms for a yes/no answer first (`resultType: "input_required"`). The signed `requestState` is bound to the same arguments and expires after five minutes.
-  - **Tasks extension.** `forge_harness_run` comes back as a task for clients that opt in, with `tasks/get`, `tasks/update` and `tasks/cancel`.
-  - **Skills extension (SEP-2640).** The plugin's skills are served through `skills/list`, `skills/get` and `resources/read` as `skill://<name>/<file>`. Handshake-era hosts other than Claude Code get them as `prompts/list` and `prompts/get`.
+  - **`forge_harness_run` asks first and can run as a task.** A client that can show forms gets a check-in naming the task and its acceptance checks before a run that can edit files. A client that opts into tasks gets the run back as a task, which runs in the server's own process; `tasks/cancel` stops it at its next checkpoint.
+  - **No check-in for Claude Code.** Its own permission prompt and `--allowedTools` already decide each MCP call, and in `claude -p` it declares forms but refuses each one, which blocked a tool the person had explicitly allowed.
+  - **No skills-as-prompts for Claude Code.** It loads the skills from the plugin already, so its handshake no longer advertises `prompts`; other handshake-era hosts still get each skill as a prompt.
 - **`forge_batch` MCP tool** runs up to ten read-only forge-cortex tools in one call and refuses write tools.
 - **Claude Code Code Mode support.**
   - **`forge codemode [status|on|off]`** (Labs) reports whether Code Mode would start here, naming the documented blockers, and writes `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE` in `~/.claude/settings.json` with a backup.
@@ -13,8 +13,7 @@
   - **The prompt hooks ignore `poll_event` deliveries**, which is how Claude Code before v2.1.328 passed background code output to `UserPromptSubmit`.
   - **The crew agents list `REPL`** in their tools, so they use Code Mode when it is on.
 - **`forge advisor test`** makes one live Messages API call with the configured main/advisor pair and the advisor tool (beta `advisor-tool-2026-03-01`). It reports `ok`, `refused` (exit 1) or `unverified`.
-- **`forge ship`** (Labs) gets a committed branch to a pull request with green checks on any host. It refuses the base branch, uncommitted changes, a secret in the commits (by the commit gate's own rule) and a verify that is not PASS. It pushes without force and opens or reuses the PR. `--watch` waits for the checks through `gh pr view --json statusCheckRollup` and saves each failing check's redacted log tail to `.forge/ship/pr-<n>.md`. It never commits and never merges.
-- **A steward skill for Claude Code's `/ship`.** `forge sync` writes `.claude/skills/steward/SKILL.md` (forge-owned between markers) asking `/ship`, `/steward` and PR Steward watches to run `forge verify` and `forge precommit` before each push, since watch pushes skip git hooks. A new `forge-ship` skill drives the same loop on other hosts.
+- **A steward skill for Claude Code's `/ship`.** `forge sync` writes `.claude/skills/steward/SKILL.md` (forge-owned between markers) asking `/ship`, `/steward` and PR Steward watches to run `forge verify` and `forge precommit` before each push, since watch pushes skip git hooks. The `ship` skill sends Claude Code 2.1.330+ to `/ship` and every other host to `forge ship`.
 - **`forge sheet export`** (Labs) writes a forgekit dataset (months, sessions, spend, verify, ledger, decisions) as RFC 4180 CSV or TSV for Claude Sheets, Google Sheets or Excel. Text cells that look like formulas get a leading `'`.
 - **`forge data`** (Labs) keeps named views over those datasets (count, sum or average per group over a recent window) in `.forge/data-views.json`. `certify` records who approved a view and a hash of its spec, and any change drops the badge. `forge dash` has a new **Data views** page that computes them live.
 - **`forge board`** (Labs) turns the impact graph of a symbol or file, or the decision log, into JSON Canvas 1.0 or a Mermaid flowchart.

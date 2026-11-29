@@ -1,6 +1,10 @@
-// forge CLI — `forge squeeze`: run a command (or read stdin), print its output squeezed by
-// src/squeeze.js (the evidence kept, the noise folded) and one stats line. The command's exit
-// status is passed through, so `forge squeeze -- npm test` fails exactly when the tests do.
+// forge CLI — `forge squeeze`: run a command (or read stdin) and print its output squeezed —
+// by the command's own filter (src/squeeze_filters.js) or the generic rules (src/squeeze.js) —
+// with a pointer to the full output and one stats line. Output that squeezing would not cut by
+// at least 20% is printed exactly as the command printed it, with nothing added. The command's
+// exit status is passed through, so `forge squeeze -- npm test` fails exactly when the tests
+// do. Subcommands: recall <id> (the full output, redacted), gain (what squeezing saved here),
+// rewrite "<command>" (what the agent hook would run), discover (what it would have saved).
 import { spawn } from "node:child_process";
 import { constants } from "node:os";
 import { BRAND, paint } from "./shared.js";
@@ -114,16 +118,97 @@ function footer(stats, code) {
   return `[${BRAND.cli} squeeze] ${parts.join(" · ")}`;
 }
 
+/** Words of a command line, for detecting its filter (`--cmd "git diff --stat"`). */
+export const commandWords = (line) =>
+  String(line ?? "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w) => w.replace(/^(["'])(.*)\1$/, "$2"));
+
+const SUBCOMMANDS = ["run", "recall", "gain", "rewrite", "discover"];
+
 export async function handleSqueeze(argv) {
   const { checkArgs } = await import("./args.js");
-  const { squeeze } = await import("../squeeze.js");
   // Everything after `--` is the command, untouched: its flags are not ours to check.
   const dd = argv.indexOf("--");
   const own = dd < 0 ? argv : argv.slice(0, dd);
   const parsed = checkArgs("squeeze", own);
-  const values = /** @type {{budget?: string, json?: boolean, stdin?: boolean}} */ (parsed.values);
-  const command = dd < 0 ? parsed.positionals : argv.slice(dd + 1);
-  const usage = `${BRAND.cli} squeeze [--budget <tokens>] [--json] -- <command> [args…]  |  ${BRAND.cli} squeeze --stdin`;
+  const values =
+    /** @type {{budget?: string, json?: boolean, stdin?: boolean, cmd?: string, daily?: boolean, history?: boolean}} */ (
+      parsed.values
+    );
+  const pos = parsed.positionals;
+  const sub = SUBCOMMANDS.includes(pos[0]) ? pos[0] : "run";
+  const args = SUBCOMMANDS.includes(pos[0]) ? pos.slice(1) : pos;
+  const root = process.cwd();
+  if (sub === "recall") return recall(root, args, values);
+  if (sub === "gain") return gain(root, values);
+  if (sub === "rewrite") return rewrite(args, values);
+  if (sub === "discover") return discover(root, values);
+  return run(root, dd < 0 ? args : argv.slice(dd + 1), values);
+}
+
+async function recall(root, args, values) {
+  const { RECALL_ID, recallRaw } = await import("../squeeze_store.js");
+  const id = args[0] ?? "";
+  if (!RECALL_ID.test(id))
+    throw new Error(
+      `Give the 12-character id from a [full output: …] line.\nusage: ${BRAND.cli} squeeze recall <id>`,
+    );
+  const text = recallRaw(root, id);
+  if (text === null) {
+    process.stderr.write(
+      `${BRAND.cli} squeeze: no saved output ${id} in this project (the newest 200 runs, up to 50 MB, are kept)\n`,
+    );
+    process.exitCode = 1;
+    return;
+  }
+  if (values.json) console.log(JSON.stringify({ id, text }, null, 2));
+  else process.stdout.write(text.endsWith("\n") || !text ? text : `${text}\n`);
+}
+
+async function gain(root, values) {
+  const { aggregateGain, readGain, renderGain } = await import("../squeeze_store.js");
+  const agg = aggregateGain(readGain(root));
+  if (values.json) console.log(JSON.stringify(agg, null, 2));
+  else console.log(renderGain(agg, { daily: values.daily, history: values.history }));
+}
+
+async function rewrite(args, values) {
+  const { rewriteDecision } = await import("../squeeze_rewrite.js");
+  const command = args.join(" ");
+  if (!command.trim())
+    throw new Error(
+      `Give the shell command to check.\nusage: ${BRAND.cli} squeeze rewrite "<command>"`,
+    );
+  const d = rewriteDecision(command);
+  if (values.json)
+    console.log(
+      JSON.stringify(
+        { command, rewrite: d.rewrite, reason: d.reason, key: d.key || null },
+        null,
+        2,
+      ),
+    );
+  else if (d.rewrite) console.log(d.rewrite);
+  else process.stderr.write(`left alone: ${d.reason}\n`);
+  if (!d.rewrite) process.exitCode = 1;
+}
+
+async function discover(root, values) {
+  const { discoverMissed, renderDiscover } = await import("../squeeze_rewrite.js");
+  // Claude Code names a project's log folder after the directory it was started in;
+  // discoverMissed also tries that directory's real path.
+  const r = discoverMissed({ roots: [root] });
+  if (values.json) console.log(JSON.stringify(r, null, 2));
+  else console.log(renderDiscover(r));
+}
+
+async function run(root, command, values) {
+  const { estimateTokens } = await import("../squeeze.js");
+  const { FILTER_RULES, squeezeCommand } = await import("../squeeze_filters.js");
+  const usage = `${BRAND.cli} squeeze [--budget <tokens>] [--json] -- <command> [args…]  |  ${BRAND.cli} squeeze --stdin [--cmd "<command line>"]`;
   const budget = values.budget === undefined ? undefined : Number(values.budget); // checkArgs: ≥ 1
   if (values.stdin && command.length)
     throw new Error(`Give a command or --stdin, not both.\nusage: ${usage}`);
@@ -143,18 +228,53 @@ export async function handleSqueeze(argv) {
       process.stderr.write(`${BRAND.cli} squeeze: could not run "${command[0]}": ${why}\n`);
     }
   }
-  const r = squeeze(text, { budget });
-  if (values.json) {
-    console.log(
-      JSON.stringify(
-        { command: values.stdin ? null : command, exitCode: code, text: r.text, stats: r.stats },
-        null,
-        2,
-      ),
-    );
-  } else {
-    if (r.text) process.stdout.write(`${r.text}\n`);
-    console.log(paint(footer(r.stats, code), "dim"));
+  const argvForFilter = values.stdin ? (values.cmd ? commandWords(values.cmd) : null) : command;
+  const r = squeezeCommand(text, {
+    argv: argvForFilter,
+    exit: code,
+    budget,
+    cwd: root,
+    reserve: values.json ? 0 : FILTER_RULES.printReserve,
+  });
+  /** @type {string|null} */
+  let recallId = null;
+  if (r.cut) {
+    try {
+      const { saveRaw } = await import("../squeeze_store.js");
+      recallId = saveRaw(root, text).id;
+    } catch {} // a read-only project still gets its squeezed output, without the pointer
   }
+  let printed;
+  if (values.json) {
+    printed = `${JSON.stringify(
+      {
+        command: values.stdin ? null : command,
+        exitCode: code,
+        text: r.text,
+        cut: r.cut,
+        via: r.via,
+        recall: recallId,
+        stats: r.stats,
+      },
+      null,
+      2,
+    )}\n`;
+  } else if (r.cut) {
+    const pointer = recallId ? `[full output: ${BRAND.cli} squeeze recall ${recallId}]\n` : "";
+    printed = `${r.text}\n${pointer}${paint(footer(r.stats, code), "dim")}\n`;
+    // The guarantee, checked on what is actually printed: never more than the command printed.
+    if (Buffer.byteLength(printed) > Buffer.byteLength(text)) printed = text;
+  } else printed = text; // not worth cutting: exactly what the command printed
+  if (printed) process.stdout.write(printed);
+  try {
+    const { appendGain } = await import("../squeeze_store.js");
+    appendGain(root, {
+      at: new Date().toISOString(),
+      cmd: r.key,
+      inTokens: estimateTokens(text),
+      outTokens: values.json ? estimateTokens(r.text) : estimateTokens(printed),
+      exit: code,
+    });
+  } catch {} // the ledger is a convenience; it never fails a run
   if (code !== null) process.exitCode = code;
 }

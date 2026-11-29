@@ -98,6 +98,7 @@ export const FORGE_PRIVATE_DIRS = [
   "jev-skills.json",
   "provenance.json",
   "runtime-map.json",
+  "ship/",
 ];
 
 /**

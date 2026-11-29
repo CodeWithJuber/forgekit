@@ -17,7 +17,7 @@
 // it, and how the Eq. 3 bound in ledger.retrieve works out on a synthetic rec/val/scope mix.
 import { cpus } from "node:os";
 import { performance } from "node:perf_hooks";
-import { CACHE_MAX_BYTES, cosine } from "../src/embed.js";
+import { cacheEntry, cacheMaxBytes, cacheVector, cosine } from "../src/embed.js";
 import { HNSW } from "../src/hnsw.js";
 import { EQ3_WEIGHTS } from "../src/ledger.js";
 import { fmtMs, formatTable, mulberry32 } from "./bench.mjs";
@@ -251,21 +251,24 @@ function run(n, d) {
   };
 }
 
-/** What claimSim pays per candidate BEFORE any cosine: parsing its cache line. */
+/** What claimSim pays per candidate BEFORE any cosine: parsing and decoding its cache line
+ *  (the int8 {k, q, s} form src/embed.js writes; bench/embed_quant.mjs has the full story). */
 function cacheLineCost(d) {
   const rand = mulberry32(d);
   const lines = Array.from({ length: 500 }, () =>
-    JSON.stringify({
-      k: "f".repeat(64),
-      v: Array.from({ length: d }, () => Math.fround(rand() * 0.2 - 0.1)),
-    }),
+    JSON.stringify(
+      cacheEntry(
+        "f".repeat(64),
+        Array.from({ length: d }, () => Math.fround(rand() * 0.2 - 0.1)),
+      ),
+    ),
   );
   const t = performance.now();
-  for (const l of lines) JSON.parse(l);
+  for (const l of lines) cacheVector(JSON.parse(l));
   const parseUs = ((performance.now() - t) / lines.length) * 1000;
   return {
     parseUs,
-    perCache: Math.floor(CACHE_MAX_BYTES / (mean(lines.map((l) => l.length)) + 1)),
+    perCache: Math.floor(cacheMaxBytes() / (mean(lines.map((l) => l.length)) + 1)),
   };
 }
 
@@ -353,7 +356,7 @@ for (const d of DS) {
     `d=${d}: resident index ≥3× at recall ≥ 0.95 from n=${pays?.n ?? "none measured"}; ` +
       `with the load a fresh process pays: ${paysCold?.n ?? "none measured"}; ` +
       `claimSim's shortlist path ≥3× vs today's cosine() pass from n=${paysPath?.n ?? "none measured"}. ` +
-      `claimSim per candidate: cache-line parse ${c.parseUs.toFixed(1)} µs vs cosine() ` +
-      `${cosUs.toFixed(2)} µs; the ${CACHE_MAX_BYTES / 2 ** 20} MB embed cache holds ≈${c.perCache} vectors.\n`,
+      `claimSim per candidate: cache-line parse + decode ${c.parseUs.toFixed(1)} µs vs cosine() ` +
+      `${cosUs.toFixed(2)} µs; the ${cacheMaxBytes() / 2 ** 20} MB int8 embed cache holds ≈${c.perCache} vectors.\n`,
   );
 }

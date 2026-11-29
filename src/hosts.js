@@ -58,8 +58,10 @@ import { readJsonSafe, userStateDir } from "./util.js";
  *  top-level fields. `skipTools`: canonical tools another event of this host already covers.
  *  `ask` / `context` / `block`: the verdicts this event can express; anything else degrades
  *  (ask → deny) or is dropped. `emptyJson`: an empty reply must still be a JSON object.
+ *  `rewrite`: the reply can replace the tool's input (the opt-in squeeze rewriter uses it).
  *  @typedef {{as: CanonEvent, tool?: string, lift?: string[], skipTools?: string[],
- *    ask?: boolean, context?: boolean, block?: boolean, emptyJson?: boolean}} HostEvent */
+ *    ask?: boolean, context?: boolean, block?: boolean, emptyJson?: boolean,
+ *    rewrite?: boolean}} HostEvent */
 /** @typedef {{label: string, tool: string, file: string|null, layout: "groups"|"flat"|"copilot"|"module",
  *    dialect: keyof typeof DIALECTS, events: Record<string, HostEvent>,
  *    tools: Record<string, string>, timeoutMs?: boolean, named?: boolean, matchAll?: string,
@@ -69,7 +71,8 @@ import { readJsonSafe, userStateDir } from "./util.js";
 const CLAUDE_EVENTS = {
   SessionStart: { as: "SessionStart", context: true },
   UserPromptSubmit: { as: "UserPromptSubmit", context: true, block: true },
-  PreToolUse: { as: "PreToolUse", ask: true, context: true },
+  // updatedInput replaces a tool's input (Claude Code's PreToolUse decision control).
+  PreToolUse: { as: "PreToolUse", ask: true, context: true, rewrite: true },
   PostToolUse: { as: "PostToolUse", context: true, block: true },
   Stop: { as: "Stop", block: true },
 };
@@ -115,7 +118,8 @@ export const HOSTS = {
     events: {
       SessionStart: { as: "SessionStart", context: true },
       BeforeAgent: { as: "UserPromptSubmit", context: true, block: true },
-      BeforeTool: { as: "PreToolUse" },
+      // hookSpecificOutput.tool_input merges with and overrides the model's arguments.
+      BeforeTool: { as: "PreToolUse", rewrite: true },
       AfterTool: { as: "PostToolUse", context: true, block: true },
       AfterAgent: { as: "Stop", block: true },
     },
@@ -215,7 +219,8 @@ export const HOSTS = {
     events: {
       SessionStart: { as: "SessionStart", context: true },
       UserPromptSubmit: { as: "UserPromptSubmit", context: true, block: true },
-      PreToolUse: { as: "PreToolUse", ask: true, context: true },
+      // The plugin assigns a reply's `args` onto tool.execute.before's output.args.
+      PreToolUse: { as: "PreToolUse", ask: true, context: true, rewrite: true },
       PostToolUse: { as: "PostToolUse", context: true },
       Stop: { as: "Stop", block: true },
     },
@@ -612,7 +617,9 @@ export function runGuards(steps, payload, opts = {}) {
 
 // ── merge: many guards, one verdict ────────────────────────────────────────────────────────
 
-/** @typedef {{decision: "deny"|"ask"|"allow", reason: string, context: string, block: string}} Verdict */
+/** `updatedInput` (with `approve`): the tool input to run instead, in the host's own shape.
+ *  @typedef {{decision: "deny"|"ask"|"allow", reason: string, context: string, block: string,
+ *    updatedInput?: Record<string, any>, approve?: boolean}} Verdict */
 
 const RANK = { allow: 0, ask: 1, deny: 2 };
 const join2 = (/** @type {string} */ a, /** @type {string} */ b, sep = "\n") =>
@@ -717,6 +724,22 @@ export const DIALECTS = {
     context: (e, context) =>
       json({ hookSpecificOutput: { hookEventName: e.native, additionalContext: context } }),
     block: (_e, reason) => json({ decision: "block", reason }),
+    // "allow" only when the original was already allowed (squeeze_rewrite.js decides);
+    // otherwise no decision, so the rewritten input meets the normal permission flow.
+    rewrite: (e, input, approve, context) =>
+      json({
+        hookSpecificOutput: {
+          hookEventName: e.native,
+          ...(approve
+            ? {
+                permissionDecision: "allow",
+                permissionDecisionReason: `${BRAND.brand}: routed through ${BRAND.cli} squeeze`,
+              }
+            : {}),
+          updatedInput: input,
+          ...(context ? { additionalContext: context } : {}),
+        },
+      }),
   },
   gemini: {
     deny: (_e, reason) => ({ stdout: "", stderr: reason, exit: 2 }),
@@ -724,6 +747,14 @@ export const DIALECTS = {
     context: (e, context) =>
       json({ hookSpecificOutput: { hookEventName: e.native, additionalContext: context } }),
     block: (_e, reason) => json({ decision: "deny", reason }),
+    rewrite: (e, input, _approve, context) =>
+      json({
+        hookSpecificOutput: {
+          hookEventName: e.native,
+          tool_input: input,
+          ...(context ? { additionalContext: context } : {}),
+        },
+      }),
   },
   cursor: {
     deny: (_e, reason) => json({ permission: "deny", user_message: reason, agent_message: reason }),
@@ -756,6 +787,8 @@ export const DIALECTS = {
     ask: (_e, reason) => json({ decision: "ask", reason }),
     context: (_e, context) => json({ context }),
     block: (_e, reason) => json({ block: reason }),
+    rewrite: (_e, input, _approve, context) =>
+      json({ args: input, ...(context ? { context } : {}) }),
   },
 };
 
@@ -782,6 +815,8 @@ export function render(hostId, nativeEvent, verdict) {
         : say.deny(e, `${verdict.reason}${NO_CONFIRM}`);
     if (hostId === "cursor" && nativeEvent === "beforeMCPExecution")
       return json({ permission: "allow" });
+    if (verdict.updatedInput && def.rewrite && "rewrite" in say)
+      return say.rewrite(e, verdict.updatedInput, Boolean(verdict.approve), context);
     return context ? say.context(e, context) : nothing;
   }
   if (verdict.block && def.block) return say.block(e, verdict.block);
@@ -1055,6 +1090,26 @@ export async function runHook({
         `${BRAND.brand}: ${norm.unchecked} more file(s) in this patch were not checked (the first ${MAX_PATCH_FILES} were).`,
         "\n\n",
       );
+    // The opt-in squeeze rewriter (FORGE_SQUEEZE_HOOK): a shell command every guard allowed may
+    // be routed through `forge squeeze`, on a host whose reply can replace the input. An agent
+    // that merely reads Claude Code's file keeps its own rules, so it is never rewritten here.
+    if (
+      norm.event === "PreToolUse" &&
+      norm.def.rewrite &&
+      verdict.decision === "allow" &&
+      first.tool_name === "Bash" &&
+      env.FORGE_SQUEEZE_HOOK &&
+      !(as === "claude" && detectHost(env))
+    ) {
+      const { hookRewrite } = await import("./squeeze_rewrite.js");
+      const rw = await hookRewrite({ host: as, payload: first, env, home });
+      if (rw) {
+        const native = inputObject(pick(payload, FIELDS.tool_input));
+        const field = INPUT_FIELDS.command.find((k) => typeof native[k] === "string") ?? "command";
+        verdict.updatedInput = { ...native, [field]: rw.command };
+        verdict.approve = rw.approve;
+      }
+    }
     // Only the first delivery injects source text. A duplicate replays the decision without
     // saving private excerpts in the event-claim store or injecting them twice.
     if (ticket && "publish" in ticket)

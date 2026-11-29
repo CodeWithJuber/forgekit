@@ -47,6 +47,7 @@ import { IGNORE_DIRS } from "./util.js";
 // grammars, PEM, entropy tokens, opaque assigned literals — never a code expression):
 // one source of truth (secrets.js), calibrated to the verb (mizan).
 /**
+ * Exported for `forge ship`, which runs this same blocking test over a branch's whole diff.
  * @param {string} text
  * @param {{entropy?: boolean}} [opts]
  */
@@ -254,11 +255,12 @@ export function stagedBinaryFiles(root) {
 }
 
 /**
- * Parse a `--unified=0` diff into the added lines of each file.
+ * Parse a `--unified=0` diff into the added lines of each file. Several `diff --git` blocks
+ * for one path (a `git log -p` range) accumulate under that path. Exported for `forge ship`.
  * @param {string} raw
  * @returns {Map<string, string[]>}
  */
-function parseAddedLines(raw) {
+export function parseAddedLines(raw) {
   const byFile = new Map();
   let file = null;
   // A `+++ ` line is the file header ONLY between `diff --git` and the first `@@`; once

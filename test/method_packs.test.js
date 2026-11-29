@@ -5,7 +5,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { frontmatter, readSkillResource } from "../src/mcp_modern.js";
+import { readSkillResource } from "../src/cortex_skills.js";
+import { parseSkillFile } from "../src/skill_audit.js";
 
 const tools = join(dirname(fileURLToPath(import.meta.url)), "..", "global", "tools");
 const PACKS = [
@@ -64,7 +65,7 @@ const verseRef = /(?<!\d)\d{1,3}:\d{1,3}(?!\d)(?!\s?(?:am|pm)\b)/i;
 
 test("each pack has a SKILL.md whose name matches its folder and a short description", () => {
   for (const pack of PACKS) {
-    const fm = frontmatter(read(pack, "SKILL.md"));
+    const fm = parseSkillFile(read(pack, "SKILL.md")).meta;
     assert.equal(fm?.name, pack, `${pack}/SKILL.md name`);
     const desc = String(fm?.description ?? "");
     assert.ok(desc.length > 80 && desc.length <= 1024, `${pack} description length ${desc.length}`);
@@ -129,8 +130,10 @@ test("the banned-word and verse checks catch what they are meant to", () => {
 });
 
 test("the MCP Skills extension serves a pack's reference files", () => {
-  const [hit] =
-    readSkillResource("skill://writing-voice/references/humanizer-maths.md", tools) ?? [];
+  const hit = readSkillResource(
+    join(tools, "..", ".."),
+    "skill://writing-voice/references/humanizer-maths.md",
+  );
   assert.equal(hit?.mimeType, "text/markdown");
   assert.match(hit?.text ?? "", /Voice distance/);
 });

@@ -262,18 +262,54 @@ export function removeHarnessSkill(root, name, kind) {
   return { name, status: kind === "active" ? "removed" : "rejected" };
 }
 
-function permissionFlag() {
+/** The permission-model flag of this Node.js, or null: then nothing may run sandboxed. */
+export function sandboxPermissionFlag() {
   const flags = process.allowedNodeEnvironmentFlags;
   if (flags.has("--permission")) return "--permission";
   if (flags.has("--experimental-permission")) return "--experimental-permission";
   return null;
 }
 
-// The runner clears the environment before the skill's module loads: on Windows, libuv injects
+// A runner clears the environment before any confined code loads: on Windows, libuv injects
 // required system variables (PATH, TEMP, USERNAME, USERPROFILE, …) into every child even when it
 // is given an empty env. SystemRoot stays, since Windows system calls rely on it.
+export const SANDBOX_ENV_PRELUDE =
+  "for(const k of Object.keys(process.env))if(k.toLowerCase()!=='systemroot')delete process.env[k];";
+
+/**
+ * Start a confined Node.js process running `runner` (an ES module source) under the permission
+ * model: file reads only inside `readDir` (none at all when it is null), no writes, no child
+ * processes, workers, addons or WASI, a heap cap and an empty environment. Skills and Code Mode
+ * scripts share it. Throws when this Node.js has no permission model (fail closed).
+ * @param {string} runner
+ * @param {{readDir?: string|null, memoryMb: number, flags?: string[], argv?: string[]}} options
+ */
+export function spawnSandboxedNode(runner, { readDir = null, memoryMb, flags = [], argv = [] }) {
+  const flag = sandboxPermissionFlag();
+  if (!flag) throw new Error("This Node.js has no permission model: nothing can run sandboxed");
+  return spawn(
+    process.execPath,
+    [
+      flag,
+      ...(readDir ? [`--allow-fs-read=${readDir}`] : []),
+      `--max-old-space-size=${memoryMb}`,
+      ...flags,
+      "--input-type=module",
+      "-e",
+      runner,
+      ...argv,
+    ],
+    {
+      ...(readDir ? { cwd: readDir } : {}),
+      env: process.platform === "win32" ? { SystemRoot: process.env.SystemRoot ?? "" } : {},
+      stdio: ["pipe", "pipe", "pipe"],
+      windowsHide: true,
+    },
+  );
+}
+
 const RUNNER =
-  "for(const k of Object.keys(process.env))if(k.toLowerCase()!=='systemroot')delete process.env[k];" +
+  SANDBOX_ENV_PRELUDE +
   "const c=[];for await(const b of process.stdin)c.push(b);" +
   "const a=JSON.parse(Buffer.concat(c).toString()||'{}');" +
   "const m=await import(process.argv[1]);" +
@@ -296,30 +332,16 @@ export function runSkillSandbox(given, args, limits = {}) {
   } catch (e) {
     return Promise.reject(e);
   }
-  const flag = permissionFlag();
-  if (!flag)
+  if (!sandboxPermissionFlag())
     return Promise.reject(
       new Error("This Node.js has no permission model: skills cannot run sandboxed"),
     );
   return new Promise((resolve, reject) => {
-    const child = spawn(
-      process.execPath,
-      [
-        flag,
-        `--allow-fs-read=${dir}`,
-        `--max-old-space-size=${memoryMb}`,
-        "--input-type=module",
-        "-e",
-        RUNNER,
-        pathToFileURL(join(dir, "skill.mjs")).href,
-      ],
-      {
-        cwd: dir,
-        env: process.platform === "win32" ? { SystemRoot: process.env.SystemRoot ?? "" } : {},
-        stdio: ["pipe", "pipe", "pipe"],
-        windowsHide: true,
-      },
-    );
+    const child = spawnSandboxedNode(RUNNER, {
+      readDir: dir,
+      memoryMb,
+      argv: [pathToFileURL(join(dir, "skill.mjs")).href],
+    });
     let out = Buffer.alloc(0),
       err = "",
       done = false;

@@ -100,6 +100,7 @@ export const MCP_TOOL_GUIDE = [
       "cortex_status",
       "forge_doctor",
       "forge_cost",
+      "forge_cache",
       "forge_dash_summary",
       "forge_dash_data",
       "forge_provider_status",

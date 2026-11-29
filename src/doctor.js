@@ -35,7 +35,7 @@ import { PRICING_VERIFIED } from "./model_tiers.js";
 import { activeProvider, envModelOverride } from "./providers.js";
 import { readForgeConfig } from "./repo_config.js";
 import { scannerStatus } from "./scanners.js";
-import { agentsMdStatus, canonical, strandedAgentsBackup, sync } from "./sync.js";
+import { agentsMdStatus, canonicalParts, strandedAgentsBackup, sync } from "./sync.js";
 import { updateStatus } from "./update.js";
 
 const ok = (label, note = "") => ({ status: "ok", label, note });
@@ -629,8 +629,8 @@ function checkDrift(out, targetRoot, tools) {
   // for byte (an edited block with an intact marker still counts as drift, P0-08), and text
   // outside it is the person's, never "stale". Every fix below is sync, which only touches
   // the block (a pre-block file edited inside its generated text is backed up first).
-  const body = canonical(targetRoot);
-  const status = agentsMdStatus(targetRoot, body);
+  const canon = canonicalParts(targetRoot);
+  const status = agentsMdStatus(targetRoot, canon);
   const fixable = (note) => ({ ...warn("AGENTS.md", note), fix: syncFix });
   const rows = {
     missing: () => fixable("not emitted here — run `forge sync`"),
@@ -644,7 +644,8 @@ function checkDrift(out, targetRoot, tools) {
         "Forge block stale or edited inside its markers — run `forge sync` (text outside the block is kept)",
       ),
     legacy: () =>
-      extractHash(status.text) === hashContent(body)
+      // A pre-block file's header hashes the whole body it was written with.
+      extractHash(status.text) === hashContent(canon.body)
         ? ok("AGENTS.md", "in sync (pre-block format — the next sync converts it to a Forge block)")
         : fixable(
             "stale, pre-block format — `forge sync` converts it to a Forge block and keeps any text you added around it",

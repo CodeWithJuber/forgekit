@@ -115,6 +115,27 @@ export const TOOLS = [
     inputSchema: { type: "object", properties: {} },
   },
   {
+    name: "forge_cache",
+    description:
+      'Prompt-cache efficiency of this project\'s Claude Code sessions from their logs: hit ratio, $ paid against $ uncached, prefill/decode shares, and each cache-busting turn with its likely cause (TTL expiry, model switch, compaction, or a changed prefix). form "prefix" instead checks the instruction files sync writes (AGENTS.md, CLAUDE.md) for volatile text and reports the stable-prefix bytes and hash.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        form: {
+          type: "string",
+          enum: ["report", "prefix"],
+          description: "report (default): the logs; prefix: the stable-prefix check",
+        },
+        days: {
+          type: "integer",
+          minimum: 1,
+          maximum: 365,
+          description: "report window in days (default 7)",
+        },
+      },
+    },
+  },
+  {
     name: "forge_dash_data",
     description:
       "Dashboard JSON payload — ledger stats, metrics, atlas info. Same data forge dash serves at /api/data.",
@@ -347,6 +368,7 @@ const ANNOTATIONS = {
   substrate_check: ["Pre-action substrate check", true, false, true, false],
   scope_files: ["Cluster files by coupling", true, false, true, false],
   forge_cost: ["Cost report", true, false, true, false],
+  forge_cache: ["Prompt-cache report", true, false, true, false],
   forge_dash_data: ["Dashboard data", true, false, true, false],
   forge_dash_summary: ["Dashboard summary", true, false, true, false],
   forge_brain: ["Project memory index", true, false, true, false],

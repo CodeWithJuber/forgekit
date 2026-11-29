@@ -1,6 +1,6 @@
 ---
 title: "Labs commands"
-description: "Experimental commands for Anthropic's November 2026 Claude features: codemode, ship, sheet, data, board, meeting, humanize, batch, loop, appstore, sdlc, aios, vault, standup."
+description: "Experimental commands for Anthropic's November 2026 Claude features: codemode, sheet, data, board, meeting, humanize, batch, loop, appstore, sdlc, aios, vault, standup."
 ---
 
 The Labs group brings the November 2026 Claude upgrades into forgekit where a CLI can do
@@ -23,26 +23,6 @@ forge codemode off
   Claude Code ignores the variable in a project's settings, so the switch is per user.
   forgekit's guards already cover Code Mode: nested calls reach them under their own names,
   REPL output is secret-redacted, and the shell commands in a script are checked first.
-</Note>
-
-## `forge ship`
-
-A committed branch to a pull request with green checks, for any coding host. It never commits
-and never merges.
-
-```bash
-forge ship --dry-run      # every check, nothing pushed
-forge ship --watch        # push without force, open or reuse the PR, wait for the checks
-```
-
-It refuses the base branch, uncommitted changes, a possible secret in the commits and a
-`forge verify` that is not PASS. A failing check's log tail, secrets redacted, lands in
-`.forge/ship/pr-<n>.md`. Exit codes: 0 green, 1 failing or refused, 2 timeout.
-
-<Note>
-  On Claude Code v2.1.330+, use the built-in `/ship`. Its watch pushes with git hooks off, so
-  `forge sync` writes `.claude/skills/steward/SKILL.md` asking it to run `forge verify` and
-  `forge precommit` before each push.
 </Note>
 
 ## `forge sheet`, `forge data`, `forge board`

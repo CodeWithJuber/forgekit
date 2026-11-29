@@ -3,7 +3,10 @@
 // the contract: evidence survives, savings are real, budgets hold, order is kept.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { test } from "node:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
   cleanLines,
@@ -18,7 +21,6 @@ import {
   templateCollapse,
 } from "../src/squeeze.js";
 
-const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const ESC = "\u001b";
 
 // ── fixtures ──────────────────────────────────────────────────────────────────────────
@@ -808,9 +810,12 @@ test("token estimate is ceil(utf8 bytes / 4)", () => {
 
 const RUNNER = `import { handleSqueeze } from ${JSON.stringify(new URL("../src/cli/squeeze.js", import.meta.url).href)};
 await handleSqueeze(process.argv.slice(1));`;
+// A throwaway project: a run writes its recall store and savings ledger under .forge/squeeze/.
+const PROJECT = mkdtempSync(join(tmpdir(), "forge-squeeze-cli-"));
+after(() => rmSync(PROJECT, { recursive: true, force: true }));
 const cli = (args, input) =>
   spawnSync(process.execPath, ["--input-type=module", "-e", RUNNER, "squeeze", ...args], {
-    cwd: ROOT,
+    cwd: PROJECT,
     input,
     encoding: "utf8",
   });
@@ -818,8 +823,37 @@ const cli = (args, input) =>
 test("forge squeeze -- <command> passes the command's exit code through", () => {
   const r = cli(["--", process.execPath, "-e", "console.log('x'); process.exit(3)"]);
   assert.equal(r.status, 3, r.stderr);
-  assert.match(r.stdout, /^x\n/);
-  assert.match(r.stdout, /squeeze\] exit 3 · /);
+  // Nothing to cut: exactly what the command printed, no footer added.
+  assert.equal(r.stdout, "x\n");
+  const big = cli([
+    "--",
+    process.execPath,
+    "-e",
+    "for (let i = 0; i < 200; i++) console.log('row ' + i); process.exitCode = 3",
+  ]);
+  assert.equal(big.status, 3, big.stderr);
+  assert.match(big.stdout, /squeeze\] exit 3 · /);
+});
+
+test("the dispatcher leaves -h / --help after `--` to the wrapped command", () => {
+  // Regression: src/cli.js caught `-h` anywhere in argv and printed squeeze's own help.
+  const CLI = fileURLToPath(new URL("../src/cli.js", import.meta.url)); // not .pathname: /D:/… on Windows
+  const echo = join(PROJECT, "echo-args.mjs");
+  writeFileSync(echo, "console.log('ARGS ' + process.argv.slice(2).join(' '));\n");
+  for (const flag of ["-h", "--help"]) {
+    const r = spawnSync(process.execPath, [CLI, "squeeze", "--", process.execPath, echo, flag], {
+      cwd: PROJECT,
+      encoding: "utf8",
+    });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout, `ARGS ${flag}\n`, flag);
+  }
+  // Before `--`, the flag is still squeeze's own.
+  const help = spawnSync(process.execPath, [CLI, "squeeze", "--help"], {
+    cwd: PROJECT,
+    encoding: "utf8",
+  });
+  assert.match(help.stdout, /compress a command's output/);
 });
 
 test("forge squeeze captures stdout and stderr, squeezes, and reports stats as JSON", () => {

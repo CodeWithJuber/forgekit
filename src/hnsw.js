@@ -129,6 +129,11 @@ export class HNSW {
     return this.ids.length;
   }
 
+  /** Whether `id` has been added. */
+  has(id) {
+    return this.index.has(id);
+  }
+
   /** Cosine distance between node i and the vector q at offset qo. */
   dist(q, qo, i) {
     return 1 - dot(q, qo, this.vectors, i * this.dim, this.dim);

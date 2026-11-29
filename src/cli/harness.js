@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { harnessAdvisorConfig } from "../harness_advisor.js";
 import {
   connectHarnessHosts,
   initHarness,
@@ -267,6 +268,9 @@ async function command(root, op, args) {
         return {
           root,
           mode: c.policy.nativeMode,
+          codeMode: c.policy.codeMode === true,
+          // Advisor-executor: null when off, else {model, route, maxCalls, maxTokens, triggers}.
+          advisor: harnessAdvisorConfig(c.policy, c.routing),
           hosts: c.policy.hosts,
           digest: c.digest,
           profiles: Object.keys(c.policy.profiles),

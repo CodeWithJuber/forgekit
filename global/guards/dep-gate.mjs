@@ -93,24 +93,45 @@ export function route(data) {
 }
 
 async function main() {
-  if (process.env.FORGE_DEPGATE === "0") return 0;
+  const depgate = process.env.FORGE_DEPGATE !== "0";
+  // This fail-open Bash guard also carries the opt-in squeeze rewriter (FORGE_SQUEEZE_HOOK=1,
+  // src/squeeze_rewrite.js): once every package check passes, a plain shell command with a
+  // squeeze filter is handed back as `forge squeeze -- <command>`. Off, it costs nothing.
+  const squeeze = Boolean(process.env.FORGE_SQUEEZE_HOOK);
+  if (!depgate && !squeeze) return 0;
   let raw = "";
   process.stdin.setEncoding("utf8");
   for await (const chunk of process.stdin) raw += chunk;
   const data = raw.trim() ? JSON.parse(raw) : {};
-  const kind = route(data);
-  if (!kind) return 0;
-  const gate = await import("../../src/depgate.js");
-  const cwd = typeof data.cwd === "string" && data.cwd ? data.cwd : process.cwd();
-  const decision =
-    kind === "command"
-      ? await gate.depgateDecision({ command: String(data.tool_input.command), cwd })
-      : await gate.depgateEditDecision({
-          toolName: data.tool_name,
-          toolInput: data.tool_input,
-          cwd,
-        });
-  const out = hookResponse(decision);
+  const kind = depgate ? route(data) : null;
+  let out = hookResponse({ decision: "allow", reason: "" });
+  let note = "";
+  let rewritable = squeeze;
+  if (kind) {
+    const gate = await import("../../src/depgate.js");
+    const cwd = typeof data.cwd === "string" && data.cwd ? data.cwd : process.cwd();
+    const decision =
+      kind === "command"
+        ? await gate.depgateDecision({ command: String(data.tool_input.command), cwd })
+        : await gate.depgateEditDecision({
+            toolName: data.tool_name,
+            toolInput: data.tool_input,
+            cwd,
+          });
+    out = hookResponse(decision);
+    if (decision.decision === "note") note = decision.reason;
+    // A deny or ask from the package check is never turned into a rewrite.
+    else if (decision.decision !== "allow") rewritable = false;
+  }
+  if (rewritable) {
+    const { claudeRewriteReply } = await import("../../src/squeeze_rewrite.js");
+    const reply = await claudeRewriteReply(data);
+    if (reply) {
+      if (note) reply.hookSpecificOutput.additionalContext = note;
+      process.stdout.write(JSON.stringify(reply));
+      return 0;
+    }
+  }
   if (out.stdout) process.stdout.write(out.stdout);
   if (out.stderr) process.stderr.write(out.stderr);
   return out.exit;

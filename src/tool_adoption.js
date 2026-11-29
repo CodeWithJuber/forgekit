@@ -223,7 +223,8 @@ export function unregisterCatalogTool(root, id) {
 // npm already ships node-semver. Resolve from the npm installation paired with the
 // current Node executable, never from project-controlled node_modules or PATH. `null` when
 // npm is installed somewhere else (a distro package, a version manager, a container image).
-function npmCliPath() {
+// Exported for `forge ship`, which runs `npm run <check>` without a shell on Windows too.
+export function npmCliPath() {
   const dir = dirname(process.execPath);
   const paths = [
     join(dir, "..", "lib", "node_modules", "npm", "bin", "npm-cli.js"),

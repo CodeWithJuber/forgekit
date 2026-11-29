@@ -722,7 +722,8 @@ export function revalidate(artifact, atlas, { root = null } = {}) {
  * @param {any[]} claims live ledger claims (any kind — filtered here)
  * @param {string} spec the task
  * @param {{slice?:string, atlas?:any, nowDay?:number, root?:string|null,
- *          sim?:((query:any, claim:any)=>number|null)|null}} opts
+ *          sim?:(((query:any, claim:any)=>number|null)
+ *                & {ceiling?:number, shortlisted?:(claim:any)=>boolean})|null}} opts
  * @returns {{tier:"exact"|"near"|"adapt"|"miss", artifact?:any, jaccard?:number,
  *            similarity?:number, simBackend?:string, revalidation?:object,
  *            semanticEquivalence?:"identical"|"unverified", requiresReview?:boolean,
@@ -814,6 +815,10 @@ export function lookup(
   // starting point — the tier that says "generate only the delta" — but never as-is.
   const measure = (c) => {
     if (sim) {
+      // embed.js's ANN hint (big pools): off the shortlist the cosine is ≤ sim.ceiling, so
+      // below ADAPT_COS such a candidate cannot place — it is not asked.
+      if (sim.ceiling !== undefined && sim.ceiling < ADAPT_COS && !sim.shortlisted(c))
+        return { c, v: sim.ceiling, backend: "embed", near: false, adapt: false };
       const s = sim(key, c);
       if (typeof s === "number" && Number.isFinite(s))
         return { c, v: s, backend: "embed", near: s >= NEAR_COS, adapt: s >= ADAPT_COS };
