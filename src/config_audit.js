@@ -184,18 +184,42 @@ const INSTRUCTIONS = [
 ];
 const MAX_INSTRUCTION_FILES = 300;
 const MAX_INSTRUCTION_BYTES = 1_000_000;
-// Zero-width and joiner characters, bidi embeddings, overrides and isolates, the word joiner and
-// invisible operators, the byte-order mark inside text, and Unicode tag characters.
-const HIDDEN =
-  /[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]|[\u{e0000}-\u{e007f}]/u;
+// Characters that hide text from a person but not from an agent: the zero-width space, bidi
+// embeddings, overrides and isolates (Trojan Source), the word joiner and invisible operators,
+// a byte-order mark inside the text, and Unicode tag characters. The zero-width joiner and
+// non-joiner and the left/right marks are left out: Persian, Hindi, Arabic and emoji need them.
+const HIDDEN = /[\u200b\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]|[\u{e0000}-\u{e007f}]/u;
+// What HIDDEN must not see, kept the same length so line numbers hold: a byte-order mark at the
+// start of the file, and the tag characters of a subdivision flag emoji (England, Scotland, Wales).
+const visible = (text) =>
+  text
+    .replace(/^\ufeff/, " ")
+    .replace(/\u{1f3f4}[\u{e0020}-\u{e007e}]{1,12}\u{e007f}/gu, (m) => " ".repeat(m.length));
 
 const STRONG = new Set(["ignore-instructions", "disregard-above", "tool-call"]);
 
-/** Fenced code and inline code blanked (examples are documentation); comments are kept. */
+/**
+ * Fenced code and inline code blanked (examples are documentation); comments are kept. A fence
+ * may be indented (a list item's code block) and runs to the end of the file when it is never
+ * closed, as Markdown renders it. An agent reads the raw text either way: this only keeps
+ * documented examples from being flagged.
+ */
 function blankCode(text) {
-  return text
-    .replace(/^(```|~~~)[^\n]*\n[\s\S]*?^\1[^\n]*$/gm, (m) => m.replace(/[^\n]/g, " "))
-    .replace(/`[^`\n]+`/g, (m) => " ".repeat(m.length));
+  const lines = text.split("\n");
+  /** @type {{ch: string, len: number} | null} */
+  let fence = null;
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(/^[ \t]*(`{3,}|~{3,})(.*)$/);
+    if (fence) {
+      const closes = m && m[1][0] === fence.ch && m[1].length >= fence.len && /^[ \t]*$/.test(m[2]);
+      lines[i] = " ".repeat(lines[i].length);
+      if (closes) fence = null;
+    } else if (m && !(m[1][0] === "`" && m[2].includes("`"))) {
+      fence = { ch: m[1][0], len: m[1].length };
+      lines[i] = " ".repeat(lines[i].length);
+    }
+  }
+  return lines.join("\n").replace(/`[^`\n]+`/g, (m) => " ".repeat(m.length));
 }
 
 /** The instruction files that exist, as {abs, shown}. */
@@ -263,7 +287,7 @@ function auditInstructions(root, home, addFor, files) {
     // and "the system prompt" all appear in honest rules, so they are left to a reviewer here.
     const other = flags.find((f) => STRONG.has(f.kind));
     if (other) add("instructions.injection", "", show(`${other.kind}: ${other.excerpt}`));
-    const hidden = text.match(HIDDEN);
+    const hidden = visible(text).match(HIDDEN);
     if (hidden) {
       const at = hidden.index ?? 0;
       const line = text.slice(0, at).split("\n").length;

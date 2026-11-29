@@ -47,7 +47,8 @@ mean beat fifty nobody reads.
    the code (`test-and-review`).
 8. **Converge.** `forge sdlc converge <change> --base <ref>` compares the diff with the tasks:
    - open tasks whose files are untouched;
-   - changed files no task names, which it adds as new tasks.
+   - changed files no task names, requirements no task serves, unchecked items in spec.md, and
+     requirements that name a file the diff deletes. It adds a task for each.
 
    Account for every one: do it, or explain it in the plan. Then `forge verify`. **Gate:** a person
    reviews the pull request.

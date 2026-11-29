@@ -76,7 +76,16 @@ export function releaseCheck(dir, { maxFiles = MAX_FILES } = {}) {
   let files = 0;
   let truncated = false;
   const walk = (d) => {
-    for (const e of readdirSync(d, { withFileTypes: true })) {
+    let entries;
+    try {
+      entries = readdirSync(d, { withFileTypes: true });
+    } catch (err) {
+      // The release folder itself must be readable; a folder inside it that is not is reported.
+      if (d === dir) throw err;
+      add("warn", "unreadable", `${relative(dir, d).split(sep).join("/")}/`, "could not be read");
+      return;
+    }
+    for (const e of entries) {
       if (files >= maxFiles) {
         truncated = true;
         return;
@@ -99,50 +108,62 @@ export function releaseCheck(dir, { maxFiles = MAX_FILES } = {}) {
       }
       if (!e.isFile()) continue;
       files++;
-      const name = e.name;
-      const ext = extname(name).toLowerCase();
-      const size = lstatSync(p).size;
-      if (ENV_FILE.test(name) && !ENV_EXAMPLE.test(name))
-        add("error", "env-file", rel, "an environment file; these usually hold credentials");
-      if (KEY_NAMES.test(name) && !/\.pub$/i.test(name)) {
-        const text = head(p, 4096);
-        if (PRIVATE_KEY.test(text)) add("error", "private-key", rel, "a private key");
-        else if (/\.(?:p12|pfx|keystore|jks)$/i.test(name))
-          add("error", "private-key", rel, "a key store");
-      }
-      if (TOKEN_RC.test(name) && /_auth|token|password/i.test(head(p, 65536)))
-        add("error", "registry-token", rel, "a registry or login file with a credential");
-      if (DEBUG_EXT.has(ext)) add("warn", "debug-symbols", rel, "a debug symbol file");
-      if (ext === ".map") {
-        const n = size <= MAP_CAP ? embeddedSources(head(p, MAP_CAP)) : -1;
-        if (n > 0) add("error", "source-map", rel, `carries the original source of ${n} file(s)`);
-        else add("warn", "source-map", rel, "a source map (it reveals file paths and structure)");
-      }
-      if (SCRIPT_EXT.has(ext)) {
-        const tail = read(p, 4096, true);
-        const m = tail.match(MAP_URL);
-        if (m) {
-          const url = m[1].replace(/\*\/$/, "");
-          const inline = url.match(/^data:application\/json[^,]*;base64,([A-Za-z0-9+/=]+)/);
-          if (inline) {
-            const n = embeddedSources(Buffer.from(inline[1], "base64").toString("utf8"));
-            add(
-              n > 0 ? "error" : "warn",
-              "source-map",
-              rel,
-              n > 0
-                ? `an inline source map with the original source of ${n} file(s)`
-                : "an inline source map",
-            );
-          } else add("warn", "source-map-url", rel, `points at ${url.slice(0, 80)}`);
+      try {
+        const name = e.name;
+        const ext = extname(name).toLowerCase();
+        const size = lstatSync(p).size;
+        if (ENV_FILE.test(name) && !ENV_EXAMPLE.test(name))
+          add("error", "env-file", rel, "an environment file; these usually hold credentials");
+        if (KEY_NAMES.test(name) && !/\.pub$/i.test(name)) {
+          const text = head(p, 4096);
+          if (PRIVATE_KEY.test(text)) add("error", "private-key", rel, "a private key");
+          else if (/\.(?:p12|pfx|keystore|jks)$/i.test(name))
+            add("error", "private-key", rel, "a key store");
         }
-      }
-      const textLike = TEXT_EXT.has(ext) || ENV_FILE.test(name) || TOKEN_RC.test(name);
-      if (textLike && !findings.some((f) => f.path === rel && f.level === "error")) {
-        const text = head(p, Math.min(size, TEXT_CAP));
-        if (PRIVATE_KEY.test(text)) add("error", "private-key", rel, "contains a private key");
-        else if (ext !== ".map" && hasSecret(text, { entropy: false }))
-          add("error", "secret", rel, "contains a credential-shaped string");
+        if (TOKEN_RC.test(name) && /_auth|token|password/i.test(head(p, 65536)))
+          add("error", "registry-token", rel, "a registry or login file with a credential");
+        if (DEBUG_EXT.has(ext)) add("warn", "debug-symbols", rel, "a debug symbol file");
+        if (ext === ".map") {
+          const n = size <= MAP_CAP ? embeddedSources(head(p, MAP_CAP)) : -1;
+          if (n > 0) add("error", "source-map", rel, `carries the original source of ${n} file(s)`);
+          else add("warn", "source-map", rel, "a source map (it reveals file paths and structure)");
+        }
+        if (SCRIPT_EXT.has(ext)) {
+          const tail = read(p, 4096, true);
+          const m = tail.match(MAP_URL);
+          if (m) {
+            const url = m[1].replace(/\*\/$/, "");
+            const inline = url.match(/^data:application\/json[^,]*;base64,([A-Za-z0-9+/=]+)/);
+            if (inline) {
+              const n = embeddedSources(Buffer.from(inline[1], "base64").toString("utf8"));
+              add(
+                n > 0 ? "error" : "warn",
+                "source-map",
+                rel,
+                n > 0
+                  ? `an inline source map with the original source of ${n} file(s)`
+                  : "an inline source map",
+              );
+            } else
+              add(
+                "warn",
+                "source-map-url",
+                rel,
+                // Without its query or fragment: a signed URL's token is a secret too.
+                `points at ${url.replace(/[?#].*$/, "").slice(0, 80)}`,
+              );
+          }
+        }
+        const textLike = TEXT_EXT.has(ext) || ENV_FILE.test(name) || TOKEN_RC.test(name);
+        if (textLike && !findings.some((f) => f.path === rel && f.level === "error")) {
+          const text = head(p, Math.min(size, TEXT_CAP));
+          if (PRIVATE_KEY.test(text)) add("error", "private-key", rel, "contains a private key");
+          else if (ext !== ".map" && hasSecret(text, { entropy: false }))
+            add("error", "secret", rel, "contains a credential-shaped string");
+        }
+      } catch {
+        // One file that cannot be read (permissions, a race) is reported, not fatal.
+        add("warn", "unreadable", rel, "could not be read");
       }
     }
   };

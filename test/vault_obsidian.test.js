@@ -163,6 +163,42 @@ test("diff without a snapshot in a git repository compares with HEAD", () => {
   assert.throws(() => diff(d, { since: "--output=/tmp/x" }), /not a git revision/);
 });
 
+test("diff in git mode keeps notes named in Arabic or with accents", () => {
+  const d = vault({ "a.md": "x\n", "ملاحظة.md": "قديم\n", "café.md": "old\n" });
+  const git = (...a) =>
+    spawnSync(
+      "git",
+      [
+        "-C",
+        d,
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@example.invalid",
+        "-c",
+        "commit.gpgsign=false",
+        ...a,
+      ],
+      { encoding: "utf8" },
+    );
+  git("init", "-q");
+  git("add", ".");
+  assert.equal(git("commit", "-q", "-m", "first").status, 0);
+  for (const f of ["a.md", "ملاحظة.md", "café.md"]) writeFileSync(join(d, f), "new\n");
+  writeFileSync(join(d, "été.md"), "added\n");
+  const r = diff(d);
+  assert.deepEqual(
+    r.changed.map((c) => [c.file, c.status]).sort(),
+    [
+      ["a.md", "changed"],
+      ["café.md", "changed"],
+      ["ملاحظة.md", "changed"],
+      ["été.md", "added"],
+    ].sort(),
+  );
+  assert.match(r.changed.find((c) => c.file === "ملاحظة.md")?.words ?? "", /\[-قديم-\]\{\+new\+\}/);
+});
+
 test("diff without a snapshot outside git says what to run", () => {
   assert.throws(() => diff(vault({ "a.md": "x" })), /vault diff --snapshot/);
 });

@@ -2,7 +2,7 @@
 // converge, bug records and issues. Deterministic: files in, files and findings out.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -352,4 +352,57 @@ test("cli: tasks then analyze passes; a requirement with no step fails; bad inpu
   const file = bug.stdout.match(/wrote (\S+)/)[1];
   assert.equal(run(root, "bug", "check", file).status, 1, "a fresh record is partial");
   assert.equal(run(root, "converge", "claims", "--bogus").status, 1);
+});
+
+test("analyze: a rule worded with 'passes' does not answer itself", () => {
+  const constitution =
+    "# Constitution\n\n## Principles\n\n- MUST keep CI green: the full suite passes with it.\n";
+  const plan = PLAN.replace(
+    /## Constitution check[\s\S]*$/,
+    "## Constitution check\n\n- C1 (MUST keep CI green: the full suite passes with it):\n",
+  );
+  const { root } = repo({ constitution, plan });
+  assert.ok(kinds(analyze(root, "claims")).includes("CRITICAL:constitution"));
+  const answered = PLAN.replace(
+    /## Constitution check[\s\S]*$/,
+    "## Constitution check\n\n- C1 (MUST keep CI green: the full suite passes with it): pass, CI run 412 is green.\n",
+  );
+  assert.ok(
+    !kinds(analyze(repo({ constitution, plan: answered }).root, "claims")).includes(
+      "CRITICAL:constitution",
+    ),
+  );
+});
+
+test("converge: a requirement no task serves, an unchecked spec item, a requirement naming a deleted file", () => {
+  const spec = SPEC.replace(
+    "## Design",
+    "- **FR-003**: Old claims are archived by `src/archive.js` after a year.\n\n## Design",
+  ).replace(
+    "## Areas of concern",
+    "## Acceptance\n\n- [ ] Support signs off on the email wording\n\n## Areas of concern",
+  );
+  const { root, dir } = repo({ spec });
+  mkdirSync(join(root, "src"));
+  for (const f of ["claims.js", "mail.js", "archive.js"])
+    writeFileSync(join(root, "src", f), "v1\n");
+  git(root, "init", "-q");
+  git(root, "add", ".");
+  assert.equal(git(root, "commit", "-q", "-m", "base").status, 0);
+  tasks(root, "claims");
+  rmSync(join(root, "src", "archive.js"));
+  const r = converge(root, "claims");
+  assert.deepEqual(r.uncovered, ["FR-003"]);
+  assert.deepEqual(r.unchecked, ["Support signs off on the email wording"]);
+  assert.deepEqual(r.contradicted, [{ id: "FR-003", file: "src/archive.js" }]);
+  const md = readFileSync(join(dir, "tasks.md"), "utf8");
+  assert.match(md, /T\d{3} Serve FR-003: Old claims are archived/);
+  assert.match(md, /T\d{3} Do the unchecked spec item: Support signs off/);
+  assert.match(
+    md,
+    /T\d{3} Reconcile FR-003 with the code: it names `src\/archive\.js`, which this change deletes/,
+  );
+  // Converging again adds nothing new for what the first pass already listed.
+  const again = converge(root, "claims", { write: false });
+  assert.deepEqual(again.unchecked, []);
 });

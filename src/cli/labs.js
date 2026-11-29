@@ -1105,12 +1105,18 @@ async function sdlcSpec(argv) {
         console.log(`  ${r.change}: ${r.changed} file(s) changed since ${r.base}`);
         if (r.notStarted.length)
           console.log(`  open tasks whose files are untouched: ${r.notStarted.join(", ")}`);
-        if (r.untracked.length)
-          console.log(
-            `  changed but in no task: ${r.untracked.join(", ")}${r.added ? ` (added ${r.added} task(s) to tasks.md)` : ""}`,
-          );
-        if (!r.notStarted.length && !r.untracked.length)
-          console.log(`  ${paint("✓", "ok")} the tasks and the diff agree`);
+        if (r.untracked.length) console.log(`  changed but in no task: ${r.untracked.join(", ")}`);
+        if (r.uncovered.length)
+          console.log(`  requirements no task serves: ${r.uncovered.join(", ")}`);
+        if (r.unchecked.length)
+          console.log(`  unchecked spec items no task mentions: ${r.unchecked.length}`);
+        for (const c of r.contradicted)
+          console.log(`  ${c.id} names ${c.file}, which this change deletes`);
+        if (r.added) console.log(`  added ${r.added} task(s) to tasks.md`);
+        const gaps =
+          r.untracked.length + r.uncovered.length + r.unchecked.length + r.contradicted.length;
+        if (!r.notStarted.length && !gaps)
+          console.log(`  ${paint("✓", "ok")} the spec, the tasks and the diff agree`);
         return;
       }
       case "bug": {

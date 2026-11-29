@@ -786,13 +786,15 @@ export function diff(dir, { since } = {}) {
       throw new Error(`not a git revision: ${ref}`);
     /** @type {{file: string, status: string, words?: string, hunks?: {line: number, words: string}[]}[]} */
     const changed = [];
-    const status = git(["diff", "--name-status", "--no-renames", ref, "--", "."]);
-    for (const line of status.split("\n").filter(Boolean)) {
-      const [code, path] = line.split("\t");
+    // -z: names come NUL-separated and unquoted, so a note named in Arabic or with an accent
+    // is not C-quoted ("\330\…") and still ends in .md.
+    const top = git(["rev-parse", "--show-toplevel"]).trim();
+    const status = git(["diff", "--name-status", "--no-renames", "-z", ref, "--", "."]).split("\0");
+    for (let i = 0; i + 1 < status.length; i += 2) {
+      const code = status[i];
+      const path = status[i + 1];
       if (!path?.endsWith(".md")) continue;
-      const rel = relative(root, join(git(["rev-parse", "--show-toplevel"]).trim(), path))
-        .split(sep)
-        .join("/");
+      const rel = relative(root, join(top, path)).split(sep).join("/");
       if (rel.startsWith("..") || rel.split("/").some((p) => p.startsWith("."))) continue;
       const words = git(["diff", "--word-diff=plain", "--no-color", "--unified=1", ref, "--", rel])
         .split("\n")
@@ -805,7 +807,9 @@ export function diff(dir, { since } = {}) {
         words,
       });
     }
-    for (const rel of git(["ls-files", "--others", "--exclude-standard", "--", "."]).split("\n"))
+    for (const rel of git(["ls-files", "-z", "--others", "--exclude-standard", "--", "."]).split(
+      "\0",
+    ))
       if (rel.endsWith(".md") && !rel.split("/").some((p) => p.startsWith(".")))
         changed.push({
           file: rel,

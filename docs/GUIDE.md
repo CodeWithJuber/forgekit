@@ -3049,7 +3049,7 @@ $ forge sdlc clarify claims            # [NEEDS CLARIFICATION] marks, open quest
 $ forge sdlc plan claims               # plan.md: files, numbered steps tied to FRs, tests, a line per constitution rule
 $ forge sdlc tasks claims              # tasks.md: T001… per step and test, [P] when a task shares no file
 $ forge sdlc analyze claims            # exit 1 on a CRITICAL gap
-$ forge sdlc converge claims --base origin/main   # the diff against the tasks; new tasks for changed files no task names
+$ forge sdlc converge claims --base origin/main   # spec, tasks and diff; a new task for each gap
 $ forge sdlc bug "Pager skips page 2"  # intent/bugs/<date>-<slug>/bug.md
 $ forge sdlc bug check intent/bugs/…/bug.md --run "node --test test/pager.test.js"
 $ forge sdlc issues claims --create    # one GitHub issue per open task, via gh, numbers written back
@@ -3067,6 +3067,15 @@ folder. `analyze` reports four levels:
 A bug is **verified** only when the reproduction, cause and fix are written, the record shows
 `before: FAIL` and `after: PASS` for its test, and, with `--run`, the test passes now. Every
 scaffold is written once and never overwritten; `converge` only appends.
+
+`converge` adds a task, under a dated "Converge" heading in `tasks.md`, for each of:
+- a changed file no task names;
+- a requirement no task serves;
+- an unchecked item in `spec.md` no task mentions;
+- a requirement that names a file the diff deletes.
+
+It also lists the open tasks whose files are still untouched. It reads the files and the diff only,
+so it cannot judge whether code meets a requirement's meaning; `analyze` and the review do that.
 
 Three more checks fit an AI-SDLC run on GitHub, where each agent drafts and a person approves
 each phase:

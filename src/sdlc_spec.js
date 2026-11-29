@@ -17,6 +17,7 @@ import {
 } from "node:fs";
 import { basename, join } from "node:path";
 import { changedSince, checkArtifact, INTENT_DIR, slug } from "./sdlc.js";
+import { git } from "./util.js";
 
 export const CONSTITUTION = "constitution.md";
 export const VAGUE = [
@@ -399,10 +400,15 @@ export function analyze(root, change) {
   const check = section(plan, /^constitution\b/i).text;
   for (const r of rules) {
     const line = check.split("\n").find((l) => new RegExp(`\\b${r.id}\\b`).test(l));
+    // newPlan copies the rule into the line ("C1 (MUST …):"), so a rule worded "… passes …"
+    // would answer itself: only the text after the rule counts as the answer.
+    const answer = line
+      ?.replace(`(${r.level} ${r.text})`, "")
+      .replace(new RegExp(`^.*?\\b${r.id}\\b\\s*(?:\\([^)]*\\))?\\s*:?`), "");
     const answered =
-      line &&
-      !/<pass because|<[^>]*>|\bTODO\b/i.test(line) &&
-      /\b(?:pass|passes|waived|n\/a|not applicable)\b/i.test(line);
+      answer &&
+      !/<pass because|<[^>]*>|\bTODO\b/i.test(answer) &&
+      /\b(?:pass|passes|waived|n\/a|not applicable)\b/i.test(answer);
     if (!answered)
       add(
         r.level.startsWith("MUST") ? "CRITICAL" : "MEDIUM",
@@ -433,9 +439,13 @@ export function analyze(root, change) {
 // ── converge ────────────────────────────────────────────────────────────────
 
 /**
- * Compare the task list with the code: open tasks whose files the diff has not touched yet, and
- * files the diff changed that no task names. The second kind is appended to tasks.md as new tasks
- * under a dated "Converge" heading, so the list matches the work.
+ * Bring the task list back in line with the spec and the code. Reports open tasks whose files the
+ * diff has not touched yet, and appends a task, under a dated "Converge" heading, for each of:
+ * - a file the diff changed that no task names;
+ * - a requirement in spec.md that no task serves yet, and an unchecked item in spec.md that no
+ *   task mentions;
+ * - a requirement that names a file the diff deletes (the spec says one thing, the code another).
+ * Deterministic: it reads the files and the diff, and calls no model.
  * @param {string} root
  * @param {string} change
  * @param {{base?: string, write?: boolean}} [o]
@@ -448,21 +458,56 @@ export function converge(root, change, { base = "HEAD", write = true } = {}) {
   const list = readTasks(md);
   const changed = changedSince(root, base).filter((f) => !f.startsWith(`${INTENT_DIR}/`));
   const named = new Set(list.flatMap((t) => t.files));
+  const served = new Set(list.flatMap((t) => t.frs));
   const notStarted = list
     .filter((t) => !t.done && t.files.length && !t.files.some((f) => changed.includes(f)))
     .map((t) => t.id);
   const untracked = changed.filter((f) => !named.has(f));
-  let added = 0;
-  if (write && untracked.length) {
-    const last = list.reduce((m, t) => Math.max(m, Number(t.id.slice(1))), 0);
-    const lines = untracked.map(
-      (f, i) =>
-        `- [ ] T${String(last + i + 1).padStart(3, "0")} Account for the change to \`${f}\` (not in the plan)`,
-    );
-    appendFileSync(file, `\n## Converge ${today()}\n\n${lines.join("\n")}\n`);
-    added = lines.length;
+  const top = git(root, ["rev-parse", "--show-toplevel"]) || root;
+  const deleted = new Set(changed.filter((f) => !existsSync(join(top, f))));
+  const spec = stripComments(read(join(dir, "spec.md")));
+  const uncovered = [];
+  const contradicted = [];
+  for (const line of section(spec, /^requirements?\b/i).text.split("\n")) {
+    const id = line.match(/^\s*[-*]?\s*\**\s*(FR-\d{3,})\b/)?.[1];
+    if (!id) continue;
+    const text = line.replace(/^\s*[-*]?\s*\**\s*FR-\d{3,}\**\s*:?\s*/, "").trim();
+    if (!served.has(id)) uncovered.push({ id, text });
+    for (const f of filesIn(line)) if (deleted.has(f)) contradicted.push({ id, file: f });
   }
-  return { change: basename(dir), base, changed: changed.length, notStarted, untracked, added };
+  const mentioned = (item) => {
+    const key = item.toLowerCase().replace(/\s+/g, " ").slice(0, 60);
+    return list.some((t) => t.text.toLowerCase().replace(/\s+/g, " ").includes(key));
+  };
+  const unchecked = [...spec.matchAll(/^\s*[-*]\s+\[ \]\s+(.+)$/gm)]
+    .map((m) => m[1].trim())
+    .filter((item) => !mentioned(item));
+  const lines = [
+    ...untracked.map((f) => `Account for the change to \`${f}\` (not in the plan)`),
+    ...uncovered.map((r) => `Serve ${r.id}: ${r.text.slice(0, 160)}`),
+    ...unchecked.map((item) => `Do the unchecked spec item: ${item.slice(0, 160)}`),
+    ...contradicted.map(
+      (c) => `Reconcile ${c.id} with the code: it names \`${c.file}\`, which this change deletes`,
+    ),
+  ];
+  let added = 0;
+  if (write && lines.length) {
+    const last = list.reduce((m, t) => Math.max(m, Number(t.id.slice(1))), 0);
+    const tasks = lines.map((l, i) => `- [ ] T${String(last + i + 1).padStart(3, "0")} ${l}`);
+    appendFileSync(file, `\n## Converge ${today()}\n\n${tasks.join("\n")}\n`);
+    added = tasks.length;
+  }
+  return {
+    change: basename(dir),
+    base,
+    changed: changed.length,
+    notStarted,
+    untracked,
+    uncovered: uncovered.map((r) => r.id),
+    unchecked,
+    contradicted,
+    added,
+  };
 }
 
 // ── bug records ─────────────────────────────────────────────────────────────

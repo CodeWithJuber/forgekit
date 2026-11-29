@@ -40,7 +40,9 @@
   - `tasks`: `tasks.md` from the plan, with `[P]` for tasks that share no file;
   - `analyze`: every requirement has a task and a test, and every rule is answered. CRITICAL, HIGH,
     MEDIUM and LOW findings; exit 1 on CRITICAL, including a spec or plan still in its template;
-  - `converge`: the diff against the tasks, appending tasks for changed files no task names;
+  - `converge`: the spec, the tasks and the diff against each other. It appends a task for a
+    changed file no task names, a requirement no task serves, an unchecked spec item, and a
+    requirement that names a file the diff deletes;
   - `bug "<symptom>"` and `bug check --run`: verified only with a recorded red-to-green test that
     passes now;
   - `issues --create`: one GitHub issue per open task via `gh`, the number written back.
@@ -63,3 +65,14 @@
 
   These three fill gaps found against ECC (affaan-m/ECC, MIT): its AgentShield checks, its skill
   creation from history, and its issue review. The code is forgekit's own.
+- **Review fixes for this wave.**
+  - The `injection-watch` prefilter catches phrases split by a newline, a tab or a Unicode space,
+    as the hook JSON carries them, and no longer matches the hook's own `tool_use_id` key. Its note
+    names the kinds of text and their counts and never quotes the planted words back.
+  - `forge scan --config` no longer flags a byte-order mark at the start of a file, the joiners
+    Persian, Hindi and emoji need, or the marks in Arabic text. It reads an indented fence, or one
+    never closed, as code.
+  - `forge vault diff` keeps notes named in Arabic or with accents in git mode.
+  - `forge release-check` reports a file or folder it cannot read instead of stopping, and shows a
+    source map URL without its query.
+  - `forge sdlc analyze` no longer counts a rule worded with "passes" as its own answer.

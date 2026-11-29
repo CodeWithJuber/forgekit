@@ -1,7 +1,7 @@
 // forge release-check: what a release folder would leak, reported by path, never by value.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -104,4 +104,37 @@ test("cli: exit 1 on an error finding, JSON, and bad input", () => {
   assert.equal(run(folder({ "a.txt": "hi" })).status, 0);
   assert.equal(run().status, 1);
   assert.equal(run(join(bad, "missing")).status, 1);
+});
+
+test("an unreadable file or folder is reported, not fatal; a map URL loses its query", (t) => {
+  if (process.platform === "win32" || process.getuid?.() === 0) {
+    t.skip("permissions are not enforced here");
+    return;
+  }
+  const dir = mkdtempSync(join(tmpdir(), "forge-release-unreadable-"));
+  writeFileSync(
+    join(dir, "app.js"),
+    "x\n//# sourceMappingURL=https://cdn.test/app.js.map?token=abc123#x\n",
+  );
+  writeFileSync(join(dir, "locked.js"), "secret");
+  mkdirSync(join(dir, "private"));
+  writeFileSync(join(dir, "private", "a.js"), "x");
+  chmodSync(join(dir, "locked.js"), 0o000);
+  chmodSync(join(dir, "private"), 0o000);
+  try {
+    const r = releaseCheck(dir);
+    const got = r.findings.map((f) => `${f.kind}:${f.path}`).sort();
+    // The token in the map URL is itself a credential-shaped string, so app.js is an error too.
+    assert.deepEqual(got, [
+      "secret:app.js",
+      "source-map-url:app.js",
+      "unreadable:locked.js",
+      "unreadable:private/",
+    ]);
+    const url = r.findings.find((f) => f.kind === "source-map-url");
+    assert.equal(url?.detail, "points at https://cdn.test/app.js.map");
+  } finally {
+    chmodSync(join(dir, "locked.js"), 0o644);
+    chmodSync(join(dir, "private"), 0o755);
+  }
 });
