@@ -45,9 +45,13 @@ The four layers, brand-named and emitted cross-tool:
   (scout / verifier / frontend-verifier / independent-reviewer / doc-sync).
 - **guards** (`~/.forge/guards/` → `settings.json` hooks) — deterministic checks at lifecycle events supported by a trusted host. The supervised executor also checks its own tool calls.
 - **mcp** — the protocol layer. Forge ships one stdio server (`src/cortex_mcp.js`)
-  exposing 37 MCP tools in ordinary mode and two entry points in supervised mode. The ordinary registry includes substrate checks (`substrate_check` / `predict_impact` /
+  exposing 38 MCP tools in ordinary mode and two entry points in supervised mode. The ordinary registry includes substrate checks (`substrate_check` / `predict_impact` /
   `assumption_gate` / `rank_code` / …), memory reads AND writes (`forge_remember`,
   ledger ratify/retract), and operations and health checks. [Tool reference](docs/GUIDE.md#mcp-tools)
+  The same server offers the shipped and project skills as MCP skills, prompts and resources,
+  runs its long tools as MCP tasks for a client that declares the tasks extension, and asks for
+  confirmation before a durable write when the client can show an elicitation form.
+  [Protocol details](docs/INTEGRATIONS.md#connect-another-coding-host)
 
 Cross-cutting concerns thread through all four: **atlas** (the code graph), **lean**
 (minimalism — shipped as _both_ a tool and a Stop-guard, so it applies whether or not
@@ -655,7 +659,8 @@ forgekit/
     replay/               # replay engine (library, not wired into a command): request + trace generalization, provenance closure, prefix tree, evidence gate (docs/MATH-CORE.md)
     mathcore/             # decision mathematics (library, not wired): exact and anytime-valid evidence bounds, change detector, canary test, merge batching, flaky-test inference, evidence packing, rival-statement removal, vulnerability order under unknown reachability, clickable area
     router/cascade.js     # exact cascade order over attempt sets; returns what router/policy.js `choose` returns
-    embed.js              # optional embeddings tier (ADR-0005): FORGE_EMBED=cmd:<cmd>|http:<url>, swaps MinHash/Jaccard for cosine in `reuse query`/`ledger query`, disk-cached at .forge/embed-cache.jsonl, silent fallback to MinHash
+    embed.js              # optional embeddings tier (ADR-0005): FORGE_EMBED=cmd:<cmd>|http:<url>, swaps MinHash/Jaccard for cosine in `reuse query`/`ledger query`, disk-cached int8-quantized at .forge/embed-cache.jsonl (cap FORGE_EMBED_CACHE_MB, default 16), silent fallback to MinHash
+    hnsw.js               # HNSW approximate nearest neighbours (Malkov & Yashunin), pure JS, cosine; claimSim's top-200 shortlist above ANN_MIN_CANDIDATES, persisted per provider at .forge/embed-hnsw-<id>.json, built only by the MCP server or under FORGE_EMBED_ANN=1 (bench/hnsw.mjs, bench/embed_quant.mjs)
     context.js            # budgeted context assembly + completeness gate: R(edit) coverage, compression ladder, computed missing-set
     diagnose.js           # doom-loop diagnosis: normalized failure signatures; 3× = diagnosis claim + one-tier escalation
     imagine.js            # consequence simulation (Eq. 4): predicted breaks + minimal dry-run suite via greedy set cover
@@ -732,24 +737,24 @@ from the tree it describes.
 ```mermaid
 %%{init: {'theme':'base','themeVariables':{'primaryColor':'#201a15','primaryTextColor':'#f2ede7','primaryBorderColor':'#372c22','lineColor':'#f26430','secondaryColor':'#272019','tertiaryColor':'#171310','edgeLabelBackground':'#201a15','clusterBkg':'#171310','clusterBorder':'#4a3b2e','fontFamily':'ui-sans-serif, system-ui, sans-serif','fontSize':'14px'},'flowchart':{'curve':'basis','padding':10,'nodeSpacing':36,'rankSpacing':44}}}%%
 flowchart LR
-  src["src<br/>280+ files"]
-  test["test<br/>240+ files"]
+  src["src<br/>290+ files"]
+  test["test<br/>260+ files"]
   landing["landing<br/>60+ files"]
   research["research<br/>30+ files"]
   scripts["scripts<br/>18 files"]
-  bench["bench<br/>8 files"]
+  bench["bench<br/>10 files"]
   global["global<br/>6 files"]
   docs["docs<br/>1 file"]
   examples["examples<br/>1 file"]
-  test -- 570+ --> src
-  bench -- 17 --> src
+  test -- 620+ --> src
+  bench -- 20+ --> src
   scripts -- 17 --> src
   test -- 9 --> global
+  test -- 8 --> bench
   src -- 6 --> global
   test -- 6 --> scripts
   examples -- 4 --> src
   scripts -- 4 --> test
-  test -- 3 --> bench
-  global --> src
+  global -- 2 --> src
 ```
 <!-- forge:render:repo-map:end -->

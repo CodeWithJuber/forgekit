@@ -259,8 +259,9 @@ export function lastRouteEscalation(root, task) {
  */
 export const CACHE_PRICE_RATIO = Object.freeze({ write5m: 1.25, write1h: 2, read: 0.1 });
 
-/** Token counts of one `usage` object, cache writes split by TTL. Missing → 0. */
-function usageTokens(usage) {
+/** Token counts of one `usage` object, cache writes split by TTL. Missing → 0.
+ *  @param {any} usage */
+export function usageTokens(usage) {
   const n = (x) => (Number.isFinite(Number(x)) && Number(x) > 0 ? Number(x) : 0);
   const w1h = n(usage.cache_creation?.ephemeral_1h_input_tokens);
   const w5m = n(usage.cache_creation?.ephemeral_5m_input_tokens);
@@ -278,6 +279,68 @@ function usageTokens(usage) {
 /** Claude Code names a project's log folder after its path, every other character a dash. */
 export const claudeLogFolder = (project) => String(project).replace(/[^a-zA-Z0-9]/g, "-");
 
+/** readdirSync that answers [] for a folder that is missing or unreadable. */
+const listDir = (dir) => {
+  try {
+    return readdirSync(dir).sort();
+  } catch {
+    return [];
+  }
+};
+
+/**
+ * Claude Code's JSONL logs under ~/.claude/projects/: each project folder's session files
+ * (`<session>.jsonl`) and the transcripts of the subagents those sessions started
+ * (`<session>/subagents/agent-<id>.jsonl`, whose lines carry the parent's sessionId). Only the
+ * folder of `project` (a working directory) when given. Sorted, so every reader walks the
+ * same order. Never throws: a missing or unreadable folder contributes nothing.
+ * @param {{home?: string, project?: string}} [opts]
+ * @returns {{path: string, folder: string, subagent: boolean}[]}
+ */
+export function claudeLogFiles({ home, project } = {}) {
+  const projectsDir = join(home ?? homedir(), ".claude", "projects");
+  const only = project ? claudeLogFolder(project) : null;
+  const out = [];
+  for (const folder of listDir(projectsDir)) {
+    if (only && folder !== only) continue;
+    const pDir = join(projectsDir, folder);
+    for (const name of listDir(pDir)) {
+      if (name.endsWith(".jsonl")) {
+        out.push({ path: join(pDir, name), folder, subagent: false });
+        continue;
+      }
+      const agents = join(pDir, name, "subagents");
+      for (const f of listDir(agents))
+        if (f.endsWith(".jsonl")) out.push({ path: join(agents, f), folder, subagent: true });
+    }
+  }
+  return out;
+}
+
+/**
+ * The parsed lines of one log file, in file order. `needle` skips a line that does not
+ * contain it before parsing (the spend scan reads only `"usage"` lines). An unreadable file
+ * yields nothing and a corrupt line is skipped: a log half-written by a running session must
+ * not end the scan.
+ * @param {string} path
+ * @param {string} [needle]
+ * @returns {Generator<any>}
+ */
+export function* readLogEntries(path, needle) {
+  let text;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch {
+    return;
+  }
+  for (const line of text.split("\n")) {
+    if (!line || (needle && !line.includes(needle))) continue;
+    try {
+      yield JSON.parse(line);
+    } catch {}
+  }
+}
+
 /**
  * Fallback spend estimation from Claude's native JSONL session logs when ccusage
  * is unavailable. Scans ~/.claude/projects/ for session files and computes cost
@@ -288,9 +351,12 @@ export const claudeLogFolder = (project) => String(project).replace(/[^a-zA-Z0-9
  * prices is reported in `unpriced` and left out of the total — never billed at a guessed rate.
  * Claude Code writes one API response on several lines (one per content block), each repeating
  * the same message id and usage, and a resumed session re-logs its history into a new file,
- * so each message id is counted once across every file. Best-effort, never throws.
- * `sessions` is every session file of the scanned folders; `activeSessions` is how many distinct
- * sessions (the logged sessionId, else the file) had a response counted.
+ * so each message id is counted once across every file. Subagent transcripts
+ * (`<session>/subagents/*.jsonl`, see claudeLogFiles) are counted too: their responses are
+ * billed like the session's own. Best-effort, never throws.
+ * `sessions` is every session file of the scanned folders (subagent transcripts not counted
+ * as sessions); `activeSessions` is how many distinct sessions (the logged sessionId, else the
+ * file) had a response counted.
  * @param {{root?: string|null, fetchImpl?: Function, date?: string, since?: number,
  *   until?: number, project?: string, home?: string}} [opts] catalog cache root (default cwd)
  *   and test seams, passed to resolveModelPrice; `since`/`until` (epoch ms) count only responses
@@ -309,55 +375,37 @@ export function estimateSpendFromLogs({
   try {
     const projectsDir = join(home ?? homedir(), ".claude", "projects");
     if (!existsSync(projectsDir)) return null;
-    const only = project ? claudeLogFolder(project) : null;
     const byModel = {};
     const seen = new Set();
     const active = new Set();
     let sessions = 0;
-    for (const name of readdirSync(projectsDir)) {
-      if (only && name !== only) continue;
-      const pDir = join(projectsDir, name);
-      let files;
-      try {
-        files = readdirSync(pDir);
-      } catch {
-        continue;
-      }
-      for (const f of files) {
-        if (!f.endsWith(".jsonl")) continue;
-        sessions++;
-        try {
-          const lines = readFileSync(join(pDir, f), "utf8").split("\n");
-          for (const line of lines) {
-            if (!line.includes('"usage"')) continue;
-            try {
-              const entry = JSON.parse(line);
-              const usage = entry.usage || entry.message?.usage;
-              const model = entry.model || entry.message?.model || "";
-              if (!usage) continue;
-              if (since !== undefined || until !== undefined) {
-                const at = Date.parse(entry.timestamp ?? "");
-                // Undated, or outside the window: not counted.
-                if (!(at >= (since ?? -Infinity) && at < (until ?? Infinity))) continue;
-              }
-              const id = entry.message?.id ?? entry.requestId ?? null;
-              if (id) {
-                if (seen.has(id)) continue; // the same response, logged again
-                seen.add(id);
-              }
-              active.add(entry.sessionId ?? join(name, f));
-              const t = usageTokens(usage);
-              const acc = (byModel[model] ??= {
-                inTokens: 0,
-                outTokens: 0,
-                cacheWrite5mTokens: 0,
-                cacheWrite1hTokens: 0,
-                cacheReadTokens: 0,
-              });
-              for (const k of Object.keys(acc)) acc[k] += t[k];
-            } catch {}
-          }
-        } catch {}
+    for (const file of claudeLogFiles({ home, project })) {
+      if (!file.subagent) sessions++;
+      for (const entry of readLogEntries(file.path, '"usage"')) {
+        if (!entry || typeof entry !== "object") continue;
+        const usage = entry.usage || entry.message?.usage;
+        if (!usage || typeof usage !== "object") continue;
+        const model = entry.model || entry.message?.model || "";
+        if (since !== undefined || until !== undefined) {
+          const at = Date.parse(entry.timestamp ?? "");
+          // Undated, or outside the window: not counted.
+          if (!(at >= (since ?? -Infinity) && at < (until ?? Infinity))) continue;
+        }
+        const id = entry.message?.id ?? entry.requestId ?? null;
+        if (id) {
+          if (seen.has(id)) continue; // the same response, logged again
+          seen.add(id);
+        }
+        active.add(entry.sessionId ?? file.path);
+        const t = usageTokens(usage);
+        const acc = (byModel[model] ??= {
+          inTokens: 0,
+          outTokens: 0,
+          cacheWrite5mTokens: 0,
+          cacheWrite1hTokens: 0,
+          cacheReadTokens: 0,
+        });
+        for (const k of Object.keys(acc)) acc[k] += t[k];
       }
     }
     let totalCost = 0;

@@ -264,19 +264,67 @@ HANDLERS.ledger = async (argv) => {
     return console.log(lines.join("\n"));
   }
   if (sub === "query") {
-    const q = args.slice(2).join(" ");
+    const hybrid = args.includes("--hybrid");
+    const q = args
+      .slice(2)
+      .filter((a) => a !== "--hybrid")
+      .join(" ");
     if (!q) {
-      console.error('usage: forge ledger query "<what you are about to do>"');
+      console.error('usage: forge ledger query "<what you are about to do>" [--hybrid] [--json]');
       process.exitCode = 1;
       return;
     }
-    const { retrieve, claimText } = await import("../ledger.js");
+    const { retrieve, retrieveFused, claimText } = await import("../ledger.js");
     // The embeddings tier (ADR-0005) is assembled HERE, not in ledger.js — the pure
     // core stays provider-free. No FORGE_EMBED (or a failing provider) → sim is
     // null and retrieval is the stock MinHash path.
     const { claimSim, simLabel } = await import("../embed.js");
     const claims = ls.loadClaims(dir);
     const sim = claimSim(root, q, claims, claimText);
+    if (hybrid) {
+      // A separate ranking mode, not Eq. 3: RRF over the lexical and the embedding Eq. 3
+      // rankings (ledger.js retrieveFused says why it cannot be an Eq. 3 score).
+      const fused = retrieveFused(q, claims, { nowDay, budget: 8, sim });
+      ls.recordUse(
+        dir,
+        fused.rows.map((r) => r.claim.id),
+        { via: "cli.query", t: nowDay },
+      );
+      if (json)
+        return console.log(
+          JSON.stringify(
+            {
+              sim: simLabel(sim),
+              rank: fused.mode,
+              results: fused.rows.map((r) => ({
+                id: r.claim.id,
+                kind: r.claim.kind,
+                score: r.score,
+                lexicalRank: r.lexical.rank,
+                semanticRank: r.semantic?.rank ?? null,
+                lexicalScore: r.lexical.score,
+                semanticScore: r.semantic?.score ?? null,
+              })),
+            },
+            null,
+            2,
+          ),
+        );
+      console.log(paint(`  sim: ${simLabel(sim)}  rank: ${fused.mode}, k=60`, "dim"));
+      if (fused.mode === "rrf(eq3 lexical)")
+        console.log(
+          paint(
+            "  no embedding ranking (FORGE_EMBED unset, or not every claim embedded): the order is the default query's",
+            "dim",
+          ),
+        );
+      if (!fused.rows.length) return console.log("  no matching live claims");
+      for (const r of fused.rows)
+        console.log(
+          `  ${r.score.toFixed(4)}  ${paint(`L${r.lexical.rank} S${r.semantic?.rank ?? "-"}`.padEnd(9), "dim")} ${paint(r.claim.kind.padEnd(9), "accent")} ${paint(r.claim.id.slice(0, 8), "dim")}  ${claimText(r.claim).slice(0, 80)}`,
+        );
+      return;
+    }
     const ranked = retrieve(q, claims, { nowDay, budget: 8, sim });
     ls.recordUse(
       dir,

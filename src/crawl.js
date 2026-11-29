@@ -29,6 +29,7 @@ import { lookup as dnsLookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { gunzipSync } from "node:zlib";
 import { BRAND } from "./brand.js";
+import { bm25Score } from "./retrieval.js";
 
 export const CRAWL_DEFAULTS = Object.freeze({
   maxPages: 50,
@@ -1081,7 +1082,8 @@ export function linkTerms(url, anchorText = "") {
 /**
  * BM25 of `doc` for the `query` terms, discounted by depth:
  * Σ idf(q)·f(q)·(k1+1)/(f(q) + k1·(1 − b + b·|doc|/avgdl)) × decay^depth, with
- * idf = ln(1 + (N − df + 0.5)/(df + 0.5)). With no query terms the score is decay^depth, so
+ * idf = ln(1 + (N − df + 0.5)/(df + 0.5)) — retrieval.js bm25Score, the one BM25 that
+ * `sources search` scores with too. With no query terms the score is decay^depth, so
  * the order is breadth-first.
  * @param {string[]} query
  * @param {string[]} doc
@@ -1093,19 +1095,7 @@ export function bm25Priority(query, doc, stats, depth = 0, opts = {}) {
   const { k1 = CRAWL_DEFAULTS.k1, b = CRAWL_DEFAULTS.b, decay = CRAWL_DEFAULTS.depthDecay } = opts;
   const discount = decay ** depth;
   if (!query.length) return discount;
-  if (!doc.length) return 0;
-  const tf = new Map();
-  for (const t of doc) tf.set(t, (tf.get(t) ?? 0) + 1);
-  const avgdl = stats.avgdl || doc.length;
-  let score = 0;
-  for (const q of new Set(query)) {
-    const f = tf.get(q);
-    if (!f) continue;
-    const df = stats.df.get(q) ?? 0;
-    const idf = Math.log(1 + (stats.N - df + 0.5) / (df + 0.5));
-    score += (idf * f * (k1 + 1)) / (f + k1 * (1 - b + (b * doc.length) / avgdl));
-  }
-  return score * discount;
+  return bm25Score(query, doc, stats, { k1, b }) * discount;
 }
 
 // ── prompt-injection flags ───────────────────────────────────────────────────────────

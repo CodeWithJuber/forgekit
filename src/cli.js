@@ -117,6 +117,7 @@ const HANDLERS = {
   crawl: async (argv) => (await import("./cli/crawl.js")).handleCrawl(argv),
   squeeze: async (argv) => (await import("./cli/squeeze.js")).handleSqueeze(argv),
   recap: async (argv) => (await import("./cli/recap.js")).handleRecap(argv),
+  cache: async (argv) => (await import("./cli/cache.js")).handleCache(argv),
   ...evidenceHandlers,
   ...memoryHandlers,
   ...claimHandlers,
@@ -144,11 +145,9 @@ async function run(argv) {
   // Central interception: `forge <cmd> --help|-h` for ANY real command, BEFORE dispatch,
   // so every command gets uniform help without each branch parsing its own flag (the
   // gap the old banner advertised but never delivered). cortex-mcp is exempt (a server).
-  if (
-    cmd !== "cortex-mcp" &&
-    cmd in COMMANDS &&
-    argv.slice(1).some((a) => a === "--help" || a === "-h")
-  ) {
+  // Only flags BEFORE `--` are ours: `forge squeeze -- ls -h` passes `-h` to ls.
+  const ours = argv.indexOf("--") < 0 ? argv.slice(1) : argv.slice(1, argv.indexOf("--"));
+  if (cmd !== "cortex-mcp" && cmd in COMMANDS && ours.some((a) => a === "--help" || a === "-h")) {
     process.exitCode = printCommandHelp(cmd);
     return;
   }

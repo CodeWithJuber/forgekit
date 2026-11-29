@@ -36,6 +36,7 @@ import {
   readUserConfig,
   rowToolKey,
 } from "./repo_config.js";
+import { epochDay } from "./util.js";
 
 const MODULES = [
   codex,
@@ -146,9 +147,10 @@ function readLegacyRules(targetRoot) {
  *   2. disableSections — drop sections by id or title.
  *   3. orchestration — the agent-orchestration pack, rule by rule as configured (orchestration.js),
  *      then the working-method pack (source/method.json) the same way.
- *   4. advisor — the "Advisor" section, only when Forge's config names an advisor (advisor.js),
- *      then "Earned guides", only when a GUARD round admitted rules (guides.js).
+ *   4. advisor — the "Advisor" section, only when Forge's config names an advisor (advisor.js).
  *   5. appends — legacy `.forge/rules.json` sections, then `config.rules` sections.
+ * "Earned guides" (guides.js) is not a rule section here: it changes on every admitted GUARD
+ * round, so canonicalParts places it after these, with the other learned text.
  */
 function loadRules(targetRoot) {
   const cfg = loadConfig(targetRoot);
@@ -192,12 +194,6 @@ function loadRules(targetRoot) {
     Array.isArray(cfg.disableSections) &&
     (cfg.disableSections.includes(adv?.id) || cfg.disableSections.includes(adv?.title));
   if (adv && !advDropped) base.sections = [...(base.sections || []), adv];
-  // Earned guides (.forge/guides/playbook.json): the rules a GUARD round admitted from failures.
-  const earned = guidesSection(targetRoot);
-  const earnedDropped =
-    Array.isArray(cfg.disableSections) &&
-    (cfg.disableSections.includes(earned?.id) || cfg.disableSections.includes(earned?.title));
-  if (earned && !earnedDropped) base.sections = [...(base.sections || []), earned];
   const legacy = readLegacyRules(targetRoot);
   if (legacy.sections.length) base.sections = [...(base.sections || []), ...legacy.sections];
   if (Array.isArray(cfg.rules) && cfg.rules.length) {
@@ -206,12 +202,45 @@ function loadRules(targetRoot) {
   return base;
 }
 
-/** Full canonical body: rules + portable memory + learned lessons — one source of truth. */
-function buildCanonical(targetRoot) {
-  const rules = loadRules(targetRoot);
+/** The earned-guides section (.forge/guides/playbook.json: the rules a GUARD round admitted
+ *  from failures), rendered as assemble renders a section; "" when there is none or the
+ *  config's `disableSections` drops it. */
+function earnedGuidesText(targetRoot) {
+  const earned = guidesSection(targetRoot);
+  if (!earned) return "";
+  const drop = loadConfig(targetRoot).disableSections;
+  if (Array.isArray(drop) && (drop.includes(earned.id) || drop.includes(earned.title))) return "";
+  return `${`## ${earned.title}\n${earned.rules.map((r) => `- ${r}`).join("\n")}`.trimEnd()}\n`;
+}
+
+/**
+ * The canonical body in the order a prompt cache needs: the stable rules first, then the
+ * text the repo learns as it works, least to most volatile.
+ *   stable   the rule pack, orchestration, method, advisor, legacy and config rules. It changes
+ *            when a person edits rules or config, or forge is upgraded.
+ *   learned  "Earned guides" (an admitted GUARD round), "Project memory" (`forge remember`),
+ *            then "Lessons learned" (a correction, and confidence that decays with the clock).
+ *            The Stop hook writes these mid-session.
+ * A provider cache reuses only an unchanged prefix, so text that changes often goes last.
+ * `hash`, the `forge:sync:<hash>` marker in each generated header, covers the stable part
+ * only: a learned lesson then changes the tail of the file, not its first lines.
+ * @param {string} [targetRoot]
+ * @param {{nowDay?: number}} [opts] the day the lessons are ranked on (default today)
+ * @returns {{body: string, stable: string, hash: string,
+ *   learned: {id: "guides"|"brain"|"lessons", text: string}[]}}
+ */
+export function canonicalParts(targetRoot = process.cwd(), { nowDay = epochDay() } = {}) {
+  const stable = assemble(loadRules(targetRoot));
+  /** @type {{id: "guides"|"brain"|"lessons", text: string}[]} */
+  const learned = [];
+  const guides = earnedGuidesText(targetRoot);
+  if (guides) learned.push({ id: "guides", text: guides });
   const brain = brainBlock(targetRoot); // durable facts (forge brain)
-  const lessons = cortexBlock(targetRoot); // learned corrections (forge cortex)
-  return assemble(rules) + (brain ? `\n${brain}` : "") + (lessons ? `\n${lessons}` : "");
+  if (brain) learned.push({ id: "brain", text: brain });
+  const lessons = cortexBlock(targetRoot, nowDay); // learned corrections (forge cortex)
+  if (lessons) learned.push({ id: "lessons", text: lessons });
+  const body = stable + learned.map((p) => `\n${p.text}`).join("");
+  return { body, stable, hash: shared.hashContent(stable), learned };
 }
 
 /** Filesystem-safe timestamp for backup names (same convention as init / repo_config). */
@@ -230,15 +259,16 @@ const stamp = () => new Date().toISOString().replace(/[:.]/g, "-");
  *                  needs a backup, so only an explicit `forge sync` does it
  *   damaged        one marker without the other; forge will not guess where its text ends
  * @param {string} [targetRoot]
- * @param {string} [body] the canonical body (built from the repo when omitted)
+ * @param {{body: string, hash: string}} [canon] the canonical body and its header hash, as
+ *   canonicalParts returns them (built from the repo when omitted)
  * @returns {{state:"missing"|"hand-written"|"in-sync"|"drifted"|"legacy"|"legacy-edited"|"damaged",
  *   path:string, text:string|null, block:string,
  *   found?:{start:number, end:number}, legacy?:{lossless:boolean, before:string, after:string}}}
  */
-export function agentsMdStatus(targetRoot = process.cwd(), body = buildCanonical(targetRoot)) {
+export function agentsMdStatus(targetRoot = process.cwd(), canon = canonicalParts(targetRoot)) {
   const path = join(targetRoot, "AGENTS.md");
   const text = shared.readIfExists(path);
-  const block = shared.managedBlock(shared.mdHeader(shared.hashContent(body)), body);
+  const block = shared.managedBlock(shared.mdHeader(canon.hash), canon.body);
   if (text === null) return { state: "missing", path, text, block };
   const found = shared.findManagedBlock(text);
   if (found?.damaged === true) return { state: "damaged", path, text, block };
@@ -253,31 +283,30 @@ export function agentsMdStatus(targetRoot = process.cwd(), body = buildCanonical
 }
 
 /**
- * Bring AGENTS.md to the canonical block, touching nothing outside the markers. A person's
- * file gets the block APPENDED; a legacy fully generated file is converted, keeping every
- * byte a person added around forge's region. Only `legacy-edited` needs a full rewrite, and
- * only when `allowBackup` is set: the whole old file is first copied to a timestamped
- * `AGENTS.md.forge-bak-<time>` (never one fixed name that a later run would overwrite).
+ * What bringing AGENTS.md to the canonical block would write, without writing: the file is
+ * `before + status.block + after`, where `before` and `after` are the text outside forge's
+ * markers. A person's file gets the block APPENDED; a legacy fully generated file is
+ * converted, keeping every byte a person added around forge's region. `legacy-edited` needs
+ * a full rewrite, so it is planned only with `allowBackup` (and `backup: true`); a damaged
+ * file is never planned. Pure: writeAgentsBlock writes this plan, and `forge cache prefix`
+ * reads it to see the bytes every agent will load.
  * @param {ReturnType<typeof agentsMdStatus>} status
  * @param {{allowBackup:boolean}} opts
- * @returns {{action:string, note:string, backup?:string, warning?:string}}
+ * @returns {{action:"unchanged"|"written"|"skipped", note:string, before?:string,
+ *   after?:string, backup?:boolean, warning?:string}}
  */
-function writeAgentsBlock(status, { allowBackup }) {
-  const { state, path, block } = status;
+export function planAgentsBlock(status, { allowBackup }) {
+  const { state } = status;
   const text = status.text ?? "";
-  const put = (next, note, extra = {}) => {
-    writeFileSync(path, next);
-    return { action: "written", note, ...extra };
-  };
-  if (state === "in-sync") return { action: "unchanged", note: "Forge block current" };
-  if (state === "missing") return put(block, "new file (Forge block)");
-  if (state === "drifted" && status.found) {
+  if ((state === "in-sync" || state === "drifted") && status.found) {
     const { start, end } = status.found;
-    return put(
-      text.slice(0, start) + block + text.slice(end),
-      "Forge block refreshed; text outside it untouched",
-    );
+    const around = { before: text.slice(0, start), after: text.slice(end) };
+    return state === "in-sync"
+      ? { action: "unchanged", note: "Forge block current", ...around }
+      : { action: "written", note: "Forge block refreshed; text outside it untouched", ...around };
   }
+  if (state === "missing")
+    return { action: "written", note: "new file (Forge block)", before: "", after: "" };
   if (state === "hand-written") {
     const sep = !text.trim()
       ? ""
@@ -286,37 +315,73 @@ function writeAgentsBlock(status, { allowBackup }) {
         : text.endsWith("\n")
           ? "\n"
           : "\n\n";
-    return put(
-      `${text.trim() ? text : ""}${sep}${block}`,
-      "Forge block appended; your text untouched",
-    );
+    return {
+      action: "written",
+      note: "Forge block appended; your text untouched",
+      before: `${text.trim() ? text : ""}${sep}`,
+      after: "",
+    };
   }
   if (state === "legacy" && status.legacy) {
     const { before, after } = status.legacy;
-    return put(
-      `${before}${block}${after ? `\n${after}` : ""}`,
-      "converted to a Forge block (lossless)",
-    );
+    return {
+      action: "written",
+      note: "converted to a Forge block (lossless)",
+      before,
+      after: after ? `\n${after}` : "",
+    };
   }
   if (state === "legacy-edited" && status.legacy) {
     if (!allowBackup)
       return { action: "skipped", note: "generated text was hand-edited — run `forge sync`" };
-    const backup = `${path}.forge-bak-${stamp()}`;
-    writeFileSync(backup, text);
-    const name = `AGENTS.md${backup.slice(path.length)}`;
-    return put(`${status.legacy.before}${block}`, "converted to a Forge block", {
-      backup,
-      warning: [
-        `AGENTS.md was fully generated but edited inside the generated text — converted to a Forge block; the previous file is saved as ${name}.`,
-        "Copy your edits back OUTSIDE the <!-- forge:begin --> / <!-- forge:end --> markers, where sync never touches them.",
-      ].join(" "),
-    });
+    return {
+      action: "written",
+      note: "converted to a Forge block",
+      before: status.legacy.before,
+      after: "",
+      backup: true,
+    };
   }
   return {
     action: "skipped",
     note: "damaged Forge markers",
     warning:
       "AGENTS.md has a forge:begin marker without forge:end (or the reverse) — nothing written; fix or remove the marker lines by hand",
+  };
+}
+
+/**
+ * Bring AGENTS.md to the canonical block, touching nothing outside the markers (the plan is
+ * planAgentsBlock's). Only `legacy-edited` needs a full rewrite, and only when `allowBackup`
+ * is set: the whole old file is first copied to a timestamped `AGENTS.md.forge-bak-<time>`
+ * (never one fixed name that a later run would overwrite).
+ * @param {ReturnType<typeof agentsMdStatus>} status
+ * @param {{allowBackup:boolean}} opts
+ * @returns {{action:string, note:string, backup?:string, warning?:string}}
+ */
+function writeAgentsBlock(status, { allowBackup }) {
+  const plan = planAgentsBlock(status, { allowBackup });
+  if (plan.action !== "written") {
+    const { action, note, warning } = plan;
+    return warning ? { action, note, warning } : { action, note };
+  }
+  const { path, block } = status;
+  if (!plan.backup) {
+    writeFileSync(path, `${plan.before}${block}${plan.after}`);
+    return { action: "written", note: plan.note };
+  }
+  const backup = `${path}.forge-bak-${stamp()}`;
+  writeFileSync(backup, status.text ?? "");
+  const name = `AGENTS.md${backup.slice(path.length)}`;
+  writeFileSync(path, `${plan.before}${block}${plan.after}`);
+  return {
+    action: "written",
+    note: plan.note,
+    backup,
+    warning: [
+      `AGENTS.md was fully generated but edited inside the generated text — converted to a Forge block; the previous file is saved as ${name}.`,
+      "Copy your edits back OUTSIDE the <!-- forge:begin --> / <!-- forge:end --> markers, where sync never touches them.",
+    ].join(" "),
   };
 }
 
@@ -359,8 +424,9 @@ function resolveTools(explicit, cfg) {
  */
 export function sync({ targetRoot = process.cwd(), tools } = {}) {
   // Inline portable memory + learned lessons so every AGENTS.md-reading tool shares them.
-  const canonical = buildCanonical(targetRoot);
-  const hash = shared.hashContent(canonical);
+  const canon = canonicalParts(targetRoot);
+  const canonical = canon.body;
+  const hash = canon.hash;
   const bytes = Buffer.byteLength(canonical);
   const cfg = loadConfig(targetRoot);
   const selection = resolveTools(tools, cfg);
@@ -371,7 +437,7 @@ export function sync({ targetRoot = process.cwd(), tools } = {}) {
   // Forge owns only its marked block in it: a hand-written file keeps every line (the old
   // behaviour replaced the whole file and parked the original in AGENTS.md.forge-bak).
   const agentsPath = join(targetRoot, "AGENTS.md");
-  const agents = writeAgentsBlock(agentsMdStatus(targetRoot, canonical), { allowBackup: true });
+  const agents = writeAgentsBlock(agentsMdStatus(targetRoot, canon), { allowBackup: true });
   // Tools read the whole file, not just forge's block, and a person's text now shares it.
   // Size checks (Codex's 32 KiB truncation, Windsurf's ~12k-char cap) measure what is on disk.
   const agentsText = shared.readIfExists(agentsPath) ?? canonical;
@@ -493,7 +559,7 @@ export function sync({ targetRoot = process.cwd(), tools } = {}) {
 
 /** The assembled canonical body for a repo — same builder sync writes, so drift-check matches. */
 export function canonical(targetRoot = process.cwd()) {
-  return buildCanonical(targetRoot);
+  return canonicalParts(targetRoot).body;
 }
 
 /**
@@ -510,8 +576,8 @@ export function canonical(targetRoot = process.cwd()) {
  */
 export function autoSyncIfDrifted(targetRoot = process.cwd()) {
   if (process.env.FORGE_AUTOSYNC === "0") return { synced: false, reason: "disabled" };
-  const body = buildCanonical(targetRoot);
-  const status = agentsMdStatus(targetRoot, body);
+  const canon = canonicalParts(targetRoot);
+  const status = agentsMdStatus(targetRoot, canon);
   switch (status.state) {
     case "in-sync":
       return { synced: false, reason: "in sync" };
@@ -541,7 +607,7 @@ export function autoSyncIfDrifted(targetRoot = process.cwd()) {
   writeAgentsBlock(status, { allowBackup: false });
   const continueRules = join(targetRoot, ".continue", "rules", "00-forge.md");
   if (shared.isManaged(shared.readIfExists(continueRules)))
-    shared.writeManaged(continueRules, shared.mdHeader(shared.hashContent(body)), body);
+    shared.writeManaged(continueRules, shared.mdHeader(canon.hash), canon.body);
   return {
     synced: true,
     reason: status.state === "legacy" ? "converted to a Forge block" : "drifted — block refreshed",

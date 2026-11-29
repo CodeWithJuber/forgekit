@@ -99,15 +99,43 @@ async function sources(argv) {
     const { positionals, values } = parse(rest, {
       source: { type: "string" },
       budget: { type: "string" },
+      lexical: { type: "boolean" },
     });
     const query = required(positionals.join(" "), "a search query");
+    // The embeddings tier is assembled here, as for `ledger query`: with FORGE_EMBED set the
+    // search turns hybrid (BM25 + cosine, RRF, MMR); without it, or with --lexical, it is the
+    // lexical search unchanged. Vectors are cached beside the private source state, never
+    // in the working tree.
+    let embedTexts;
+    let label;
+    if (!values.lexical) {
+      const { embed, getProvider } = await import("../embed.js");
+      const provider = getProvider();
+      if (provider) {
+        const { sourcesCacheDir } = await import("../sources.js");
+        const cacheRoot = sourcesCacheDir(root);
+        embedTexts = (texts) => embed(texts, { root: cacheRoot });
+        label = `embed(${provider.kind})`;
+      }
+    }
     const report = searchSources(root, query, {
       sourceId: values.source,
       budget: values.budget === undefined ? undefined : Number(values.budget),
+      embed: embedTexts,
     });
     if (values.json) print(report);
     else
-      console.log([report.text || "No matching cached excerpts.", ...report.warnings].join("\n"));
+      console.log(
+        [
+          report.mode === "hybrid"
+            ? `retrieval: hybrid — BM25 + ${label} ranks fused by RRF (k=${report.fusion.k}), diversified by MMR (λ=${report.fusion.mmrLambda})`
+            : null,
+          report.text || "No matching cached excerpts.",
+          ...report.warnings,
+        ]
+          .filter((line) => line !== null)
+          .join("\n"),
+      );
     return;
   }
   if (verb === "aggregate") {

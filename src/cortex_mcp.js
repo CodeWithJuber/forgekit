@@ -6,7 +6,30 @@ import { readFileSync } from "node:fs";
 import { argv } from "node:process";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
+import { isMainThread } from "node:worker_threads";
 import { lessonsForContext, summary } from "./cortex.js";
+import {
+  answerOf,
+  CHECKIN_TOOLS,
+  formElicitation,
+  inputRequired,
+  issueState,
+  notWritten,
+  preview,
+  verifyState,
+} from "./cortex_checkin.js";
+import {
+  parseSkillUri,
+  readSkillResource,
+  SKILL_RESOURCE_TEMPLATES,
+  SKILLS_EXTENSION,
+  servedSkills,
+  skillEntry,
+  skillPrompt,
+  skillPrompts,
+  skillResources,
+} from "./cortex_skills.js";
+import { runsAsTask, TASKS_EXTENSION, TaskTable, tasksDeclared } from "./cortex_tasks.js";
 import { report as costReport } from "./cost_report.js";
 import { dashData, dashSummary } from "./dash.js";
 import { diagnose } from "./diagnose.js";
@@ -44,7 +67,9 @@ async function listedTools() {
     : TOOLS;
 }
 
-async function callTool(name, args = {}, host = undefined) {
+/** Run one tool and return its text, or null for a name no tool has. Exported for the task
+ *  worker (cortex_task_worker.js), which runs a long call off the main thread. */
+export async function callTool(name, args = {}, host = undefined) {
   if (name === "forge_harness_run" || name === "forge_harness_status") {
     const { harnessMcp } = await import("./harness_mcp.js");
     return harnessMcp(root, name, args, host);
@@ -104,6 +129,15 @@ async function callTool(name, args = {}, host = undefined) {
     return JSON.stringify(d, null, 2);
   }
   if (name === "forge_cost") return JSON.stringify(costReport(root), null, 2);
+  if (name === "forge_cache") {
+    if (args.form === "prefix") {
+      const { prefixCheck } = await import("./cache_prefix.js");
+      return JSON.stringify(prefixCheck({ root }), null, 2);
+    }
+    const { cacheReport } = await import("./cache_report.js");
+    const days = Number.isInteger(args.days) && args.days >= 1 && args.days <= 365 ? args.days : 7;
+    return JSON.stringify(cacheReport({ root, days }), null, 2);
+  }
   if (name === "forge_dash_data") return JSON.stringify(dashData(root), null, 2);
   if (name === "forge_dash_summary") return JSON.stringify(dashSummary(root), null, 2);
   if (name === "forge_brain") {
@@ -127,7 +161,10 @@ async function callTool(name, args = {}, host = undefined) {
       const dir = repoLedger(root);
       const q = String(args.query ?? "");
       const claims = loadClaims(dir);
-      const sim = claimSim(root, q, claims, claimText);
+      // This server is long-lived, so it may build the embeddings tier's ANN index (in
+      // bounded slices, embed.js ANN_BUILD_BUDGET_MS) and keeps it in memory between calls.
+      // A one-shot `forge ledger query` only uses an index that is already complete.
+      const sim = claimSim(root, q, claims, claimText, { buildIndex: true });
       const ranked = retrieve(q, claims, { nowDay: today(), budget: 8, sim });
       recordUse(
         dir,
@@ -288,8 +325,53 @@ export const SUPPORTED_VERSIONS = [...MODERN_VERSIONS, ...LEGACY_VERSIONS];
 const META_VERSION = "io.modelcontextprotocol/protocolVersion";
 const META_CLIENT = "io.modelcontextprotocol/clientInfo";
 const META_SERVER = "io.modelcontextprotocol/serverInfo";
+const META_CAPS = "io.modelcontextprotocol/clientCapabilities";
 // -32020..-32099 is the range the specification reserves for itself.
+const MISSING_CLIENT_CAPABILITY = -32021;
 const UNSUPPORTED_PROTOCOL_VERSION = -32022;
+
+// What this server offers. Prompts and resources are the package's and the repository's
+// skills (cortex_skills.js); neither list changes while the server runs in a way it would
+// announce, and there is nothing to subscribe to. A modern client is told about the skills and
+// tasks extensions in `extensions`; a handshake-era client has no such field, so the skills
+// extension goes under `experimental`, and tasks are never offered to it.
+const serverCapabilities = () => ({
+  tools: {},
+  prompts: { listChanged: false },
+  resources: { subscribe: false, listChanged: false },
+  extensions: { [SKILLS_EXTENSION]: {}, [TASKS_EXTENSION]: {} },
+});
+const legacyCapabilities = () => ({
+  tools: {},
+  prompts: { listChanged: false },
+  resources: { subscribe: false, listChanged: false },
+  experimental: { [SKILLS_EXTENSION]: {} },
+});
+
+const SKILL_METHODS = new Set([
+  "prompts/list",
+  "prompts/get",
+  "resources/list",
+  "resources/templates/list",
+  "resources/read",
+  "skills/list",
+  "skills/get",
+]);
+const TASK_METHODS = new Set(["tasks/get", "tasks/update", "tasks/cancel"]);
+
+let defaultTasks;
+/** The task table of this server process: the session's, or one shared by in-process callers. */
+const taskTable = (session) => session.tasks ?? (defaultTasks ??= new TaskTable({ root }));
+
+/** A supervised project answers only the harness pair, so nothing else becomes a task there. */
+async function supervised() {
+  try {
+    const { nativeHarnessPolicy } = await import("./harness_config.js");
+    return Boolean(nativeHarnessPolicy(root));
+  } catch {
+    return true;
+  }
+}
 
 // Cache hints every modern list and discovery result must carry. The listed tools follow
 // this checkout's harness activation, which can change between two calls, and this server
@@ -312,6 +394,150 @@ async function serverInstructions() {
   } catch {
     return "";
   }
+}
+
+/**
+ * tools/call. A modern request may first get a check-in (cortex_checkin.js) when the tool
+ * writes durable state and the client can show a form, and may be answered with a task handle
+ * (cortex_tasks.js) when the tool can run long and the client declared the tasks extension.
+ * Without those declarations the call runs at once, exactly as before.
+ */
+async function toolsCall(ctx) {
+  const { params, modern, meta, caps, host, session, reply, fail, done } = ctx;
+  const name = params?.name;
+  const args = params?.arguments;
+  // A supervised project refuses these tools anyway: nobody is asked about a call that fails.
+  if (modern && CHECKIN_TOOLS.includes(name) && !(await supervised())) {
+    const elicit = formElicitation(caps);
+    const hasState = params?.requestState !== undefined;
+    // Answers count even from a client that stopped declaring elicitation: a retry carrying a
+    // decline must never be read as "no check-in, run it".
+    if (elicit || hasState || params?.inputResponses !== undefined) {
+      const call = { tool: name, args, principal: String(meta?.[META_CLIENT]?.name ?? "") };
+      let accepted = false;
+      if (hasState) {
+        const v = verifyState(params.requestState, call);
+        if (!v.ok)
+          return fail(
+            -32602,
+            `Refused: ${v.reason}. Nothing was written; call ${name} again without requestState to be asked again.`,
+          );
+        const answer = answerOf(params.inputResponses);
+        if (answer === "invalid")
+          return fail(
+            -32602,
+            "inputResponses.confirm must be an elicitation result with action accept, decline or cancel",
+          );
+        if (answer === "decline")
+          return reply(
+            notWritten(`Not written — the person declined ${name}. Nothing was changed.`),
+          );
+        if (answer === "cancel")
+          return reply(
+            notWritten(
+              `Not written — the confirmation for ${name} was cancelled. Nothing was changed.`,
+            ),
+          );
+        accepted = answer === "accept";
+      }
+      if (!accepted) {
+        if (!elicit)
+          return reply(
+            notWritten(
+              `Refused: ${name} arrived with a confirmation answer but no confirmation this client can be asked for (it did not declare elicitation) — nothing was written.`,
+            ),
+          );
+        const asked = await preview(root, name, args);
+        if (asked?.refuse) return reply(notWritten(asked.refuse));
+        if (asked) return reply(inputRequired(asked.message, issueState(call)));
+        // null: whatever the answer, this call writes nothing; it runs and says so itself.
+      }
+    }
+  }
+  if (modern && tasksDeclared(caps) && runsAsTask(name, args) && !(await supervised())) {
+    const table = taskTable(session);
+    const task = table.create(name, args ?? {}, host);
+    if (task) return reply({ resultType: "task", ...table.view(task) });
+  }
+  let text;
+  try {
+    text = await callTool(name, args, host);
+  } catch (err) {
+    // A throwing handler (unwritable .forge, corrupt store, …) must still ANSWER — a
+    // request with no reply leaves the MCP client waiting until its own timeout.
+    return fail(-32603, `tool ${name} failed: ${String(err?.message ?? err).slice(0, 300)}`);
+  }
+  if (text === null) return fail(-32602, `unknown tool: ${name}`);
+  return reply({ ...done, content: [{ type: "text", text }] });
+}
+
+/** prompts/*, resources/* and skills/*: the skills catalog in its three shapes. */
+function skillsRequest(ctx) {
+  const { method, params, modern, reply, fail, done } = ctx;
+  const listed = (result) => reply(modern ? { ...done, ...result, ...NO_CACHE } : result);
+  // Every list fits one page; a cursor can only be one this server never issued.
+  if (method.endsWith("/list") && params?.cursor !== undefined)
+    return fail(-32602, "invalid cursor: this server returns every entry on one page");
+  if (method === "skills/list")
+    return listed({ skills: servedSkills(root).map((s) => skillEntry(s)) });
+  if (method === "skills/get") {
+    const parsed = parseSkillUri(params?.uri);
+    const [skill] =
+      parsed?.rel === "SKILL.md" ? servedSkills(root, { only: parsed.name }) : [undefined];
+    if (!skill) return fail(-32602, `unknown skill: ${String(params?.uri).slice(0, 200)}`);
+    return listed({ skill: skillEntry(skill) });
+  }
+  if (method === "resources/list") return listed({ resources: skillResources(servedSkills(root)) });
+  if (method === "resources/templates/list")
+    return listed({ resourceTemplates: SKILL_RESOURCE_TEMPLATES.map((t) => ({ ...t })) });
+  if (method === "resources/read") {
+    const contents = readSkillResource(root, params?.uri);
+    if (!contents) return fail(-32602, `unknown resource: ${String(params?.uri).slice(0, 200)}`);
+    return listed({ contents: [contents] });
+  }
+  if (method === "prompts/list") return listed({ prompts: skillPrompts(servedSkills(root)) });
+  // prompts/get
+  const name = params?.name;
+  const given = params?.arguments;
+  if (given !== undefined && (given === null || typeof given !== "object" || Array.isArray(given)))
+    return fail(-32602, "prompt arguments must be an object of strings");
+  const task = given?.task;
+  if (task !== undefined && typeof task !== "string")
+    return fail(-32602, "the task argument must be a string");
+  const prompt =
+    typeof name === "string"
+      ? skillPrompt(servedSkills(root, { only: name }), name, task ?? "")
+      : null;
+  if (!prompt) return fail(-32602, `unknown prompt: ${String(name).slice(0, 200)}`);
+  return reply({ ...done, ...prompt });
+}
+
+/** tasks/get, tasks/update, tasks/cancel — only for a client that declared the extension. */
+function tasksRequest(ctx) {
+  const { method, params, modern, caps, session, reply, fail, done } = ctx;
+  // Handshake-era clients are never given a task; these methods do not exist for them.
+  if (!modern) return fail(-32601, `unknown method: ${method}`);
+  if (!tasksDeclared(caps))
+    return fail(
+      MISSING_CLIENT_CAPABILITY,
+      `Missing required client capability: declare the ${TASKS_EXTENSION} extension in ${META_CAPS}`,
+    );
+  const taskId = params?.taskId;
+  if (typeof taskId !== "string" || !taskId)
+    return fail(-32602, "taskId must be a non-empty string");
+  const table = taskTable(session);
+  const unknown = () => fail(-32602, `unknown or expired task: ${taskId.slice(0, 64)}`);
+  if (method === "tasks/get") {
+    const task = table.get(taskId);
+    return task ? reply({ ...done, ...task }) : unknown();
+  }
+  if (method === "tasks/update") {
+    const responses = params?.inputResponses;
+    if (!responses || typeof responses !== "object" || Array.isArray(responses))
+      return fail(-32602, "inputResponses must be an object");
+    return table.update(taskId) ? reply({ ...done }) : unknown();
+  }
+  return table.cancel(taskId) ? reply({ ...done }) : unknown();
 }
 
 /** Handle one JSON-RPC message; returns a response object, or null for notifications. */
@@ -340,21 +566,22 @@ export async function handle(msg, session = { host: undefined }) {
   // No session exists in the modern protocol, so the host hint is read off each request.
   const host = modern ? hostOf(meta?.[META_CLIENT]?.name) : session.host;
   const done = modern ? { resultType: "complete" } : {};
+  // Client capabilities, too, arrive on every modern request and hold for that request only.
+  const caps = modern && meta && typeof meta === "object" ? meta[META_CAPS] : undefined;
+  const reply = (result) => ({ jsonrpc: "2.0", id, result });
+  const fail = (code, message) => ({ jsonrpc: "2.0", id, error: { code, message } });
+  const ctx = { method, params, modern, meta, caps, host, session, reply, fail, done };
 
   if (method === "server/discover") {
     const instructions = await serverInstructions();
-    return {
-      jsonrpc: "2.0",
-      id,
-      result: {
-        ...done,
-        supportedVersions: SUPPORTED_VERSIONS,
-        capabilities: { tools: {} },
-        _meta: { [META_SERVER]: { name: "forge-cortex", version: PKG_VERSION } },
-        ...(instructions ? { instructions } : {}),
-        ...NO_CACHE,
-      },
-    };
+    return reply({
+      ...done,
+      supportedVersions: SUPPORTED_VERSIONS,
+      capabilities: serverCapabilities(),
+      _meta: { [META_SERVER]: { name: "forge-cortex", version: PKG_VERSION } },
+      ...(instructions ? { instructions } : {}),
+      ...NO_CACHE,
+    });
   }
   if (method === "initialize") {
     session.host = hostOf(params?.clientInfo?.name);
@@ -363,69 +590,39 @@ export async function handle(msg, session = { host: undefined }) {
     // speaks, otherwise with one it does. The fallback is the oldest, which every client
     // that still performs a handshake accepts.
     const asked = params?.protocolVersion;
-    return {
-      jsonrpc: "2.0",
-      id,
-      result: {
-        protocolVersion: LEGACY_VERSIONS.includes(asked) ? asked : LEGACY_FALLBACK,
-        capabilities: { tools: {} },
-        serverInfo: { name: "forge-cortex", version: PKG_VERSION },
-        ...(instructions ? { instructions } : {}),
-      },
-    };
+    return reply({
+      protocolVersion: LEGACY_VERSIONS.includes(asked) ? asked : LEGACY_FALLBACK,
+      capabilities: legacyCapabilities(),
+      serverInfo: { name: "forge-cortex", version: PKG_VERSION },
+      ...(instructions ? { instructions } : {}),
+    });
   }
   // The handshake-era liveness check. 2026-07-28 removed it, so a modern request for it
   // falls through to "unknown method" like any other.
-  if (method === "ping" && !modern) return { jsonrpc: "2.0", id, result: {} };
+  if (method === "ping" && !modern) return reply({});
   if (method === "tools/list") {
     // TOOLS is a fixed table, so the order is the same on every call. The specification
     // asks for that so a host's prompt cache survives a re-list.
     const tools = await listedTools();
-    return {
-      jsonrpc: "2.0",
-      id,
-      result: modern ? { ...done, tools, ...NO_CACHE } : { tools },
-    };
+    return reply(modern ? { ...done, tools, ...NO_CACHE } : { tools });
   }
-  if (method === "tools/call") {
-    let text;
+  if (method === "tools/call") return toolsCall(ctx);
+  if (SKILL_METHODS.has(method)) {
     try {
-      text = await callTool(params?.name, params?.arguments, host);
+      return skillsRequest(ctx);
     } catch (err) {
-      // A throwing handler (unwritable .forge, corrupt store, …) must still ANSWER — a
-      // request with no reply leaves the MCP client waiting until its own timeout.
-      return {
-        jsonrpc: "2.0",
-        id,
-        error: {
-          code: -32603,
-          message: `tool ${params?.name} failed: ${String(err?.message ?? err).slice(0, 300)}`,
-        },
-      };
+      return fail(-32603, `${method} failed: ${String(err?.message ?? err).slice(0, 300)}`);
     }
-    if (text === null) {
-      return {
-        jsonrpc: "2.0",
-        id,
-        error: { code: -32602, message: `unknown tool: ${params?.name}` },
-      };
-    }
-    return {
-      jsonrpc: "2.0",
-      id,
-      result: { ...done, content: [{ type: "text", text }] },
-    };
   }
-  return {
-    jsonrpc: "2.0",
-    id,
-    error: { code: -32601, message: `unknown method: ${method}` },
-  };
+  if (TASK_METHODS.has(method)) return tasksRequest(ctx);
+  return fail(-32601, `unknown method: ${method}`);
 }
 
 export function serve(input = process.stdin, output = process.stdout) {
   const rl = createInterface({ input });
-  const session = { host: undefined };
+  const session = { host: undefined, tasks: new TaskTable({ root }) };
+  // With the client gone nobody can poll a task, so running ones stop and are recorded failed.
+  rl.on("close", () => session.tasks.shutdown());
   rl.on("line", (line) => {
     const trimmed = line.trim();
     if (!trimmed) return;
@@ -455,5 +652,5 @@ export function serve(input = process.stdin, output = process.stdout) {
 }
 
 // Only start the server when run directly (`forge cortex-mcp` / `node src/cortex_mcp.js`),
-// not when imported by tests.
-if (argv[1] && fileURLToPath(import.meta.url) === argv[1]) serve();
+// not when imported by tests — nor inside a task worker, which sees the parent's argv.
+if (isMainThread && argv[1] && fileURLToPath(import.meta.url) === argv[1]) serve();

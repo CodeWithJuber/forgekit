@@ -126,6 +126,9 @@ export const ForgeKit = async (ctx) => {
       });
       if (reply && (reply.decision === "deny" || reply.decision === "ask"))
         throw new Error(reply.reason || "ForgeKit blocked this tool call");
+      // A rewritten input (the opt-in squeeze hook) replaces the arguments the tool runs with.
+      if (reply && reply.args && typeof reply.args === "object" && output && output.args)
+        Object.assign(output.args, reply.args);
       if (reply) remember(input.sessionID, reply.context);
     },
     "tool.execute.after": async (input, output) => {

@@ -12,6 +12,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { harnessAdvisorConfig } from "./harness_advisor.js";
+import { SCRIPT_BUDGET, scriptBudgetProblem } from "./harness_codemode.js";
 import { readHarnessConfigData } from "./harness_config_data.js";
 import { parseHarnessHosts } from "./harness_hosts.js";
 import { defaultHarnessPolicy } from "./harness_policy.js";
@@ -59,6 +61,8 @@ function defaults() {
       nativeMode: "parallel",
       nativeProfile: "coder",
       hosts: [],
+      // Code Mode: offer run_script, one sandboxed script in place of many tool round trips.
+      codeMode: false,
     },
     routing: defaultHarnessRouting(),
     budgets: {
@@ -88,6 +92,11 @@ function controls(root) {
     !Array.isArray(c.policy.hosts)
   )
     throw new Error("Invalid harness policy nativeMode, nativeProfile or hosts");
+  if (c.policy.codeMode !== undefined && typeof c.policy.codeMode !== "boolean")
+    throw new Error("Invalid harness policy codeMode: expected true or false");
+  // Advisor-executor: off unless configured; its model must be served by a route that takes
+  // the "advisor" step (src/harness_advisor.js).
+  harnessAdvisorConfig(c.policy, c.routing);
   if (
     !c.budgets.classes ||
     !c.budgets.ceilings ||
@@ -339,6 +348,16 @@ export function harnessBudget(config, priority, override = {}) {
     if (!Number.isSafeInteger(every) || every < 1 || every > 50)
       throw new Error("Invalid budget cap compactEvery");
     result.compactEvery = every;
+  }
+  // Optional Code Mode limits. A class value caps a request's value; without one, the loop's
+  // default is the cap, so a request can lower a script limit but never raise it.
+  for (const key of Object.keys(SCRIPT_BUDGET)) {
+    const cap = Object.hasOwn(limits, key) ? limits[key] : SCRIPT_BUDGET[key].default;
+    const n = Object.hasOwn(given, key) ? given[key] : limits[key];
+    if (n === undefined) continue;
+    if (scriptBudgetProblem(key, n) || scriptBudgetProblem(key, cap))
+      throw new Error(`Invalid budget cap ${key}`);
+    result[key] = Math.min(n, cap);
   }
   return result;
 }

@@ -3,19 +3,27 @@
 // NO network anywhere — the provider is test/fixtures/fake_embed.mjs (deterministic
 // hash-based pseudo-vectors that make two designated spec strings close).
 import assert from "node:assert/strict";
+import { Buffer } from "node:buffer";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { mulberry32 } from "../bench/bench.mjs";
 import {
-  CACHE_MAX_BYTES,
+  CACHE_DEFAULT_MB,
+  CACHE_LIMIT_MB,
+  cacheEntry,
+  cacheMaxBytes,
+  cacheVector,
   claimSim,
   cosine,
+  dequantize,
   embed,
   embedCachePath,
   getProvider,
+  quantize,
   simLabel,
 } from "../src/embed.js";
 import { mintClaim, retrieve, score } from "../src/ledger.js";
@@ -128,19 +136,192 @@ test("embed: fake provider returns aligned vectors; cache hit avoids re-spawning
   });
 });
 
+test("embed cache memo: own appends are seen without a re-read; another writer's change is too", () => {
+  const root = tmp();
+  const log = join(root, "spawns.log");
+  withEnv({ FORGE_EMBED: fakeCmd(), FAKE_EMBED_LOG: log }, () => {
+    const a = embed(["alpha text one"], { root });
+    // This process appended "beta"; the in-process memo must serve it with no new spawn.
+    const b = embed(["beta text two"], { root });
+    assert.equal(spawnCount(log), 2);
+    assert.deepEqual(embed(["alpha text one", "beta text two"], { root }), [a[0], b[0]]);
+    assert.equal(spawnCount(log), 2, "both served from the memo/cache");
+
+    // Another process rewrites the file (drops beta): size and mtime change, the memo is
+    // dropped, and beta is a miss again (one more spawn), never a stale hit.
+    const path = embedCachePath(root);
+    const lines = readFileSync(path, "utf8").split("\n").filter(Boolean);
+    writeFileSync(path, `${lines[0]}\n`);
+    embed(["beta text two"], { root });
+    assert.equal(spawnCount(log), 3, "an outside rewrite invalidated the memo");
+  });
+});
+
 test("embed cache: corrupt lines are skipped, oversized file truncates oldest-first", () => {
   const root = tmp();
-  withEnv({ FORGE_EMBED: fakeCmd() }, () => {
+  withEnv({ FORGE_EMBED: fakeCmd(), FORGE_EMBED_CACHE_MB: "0.05" }, () => {
+    const cap = cacheMaxBytes();
     embed(["alpha"], { root });
     writeFileSync(embedCachePath(root), "garbage not json\n", { flag: "a" });
     assert.ok(embed(["alpha", "beta"], { root }), "corrupt line tolerated");
 
     // Blow past the cap; the next append rewrites keeping the newest half.
-    writeFileSync(embedCachePath(root), `${"x".repeat(CACHE_MAX_BYTES + 1024)}\n`, { flag: "a" });
+    writeFileSync(embedCachePath(root), `${"x".repeat(cap + 1024)}\n`, { flag: "a" });
     embed(["gamma"], { root });
     const size = readFileSync(embedCachePath(root), "utf8").length;
-    assert.ok(size < CACHE_MAX_BYTES, "cache truncated back under the cap");
+    assert.ok(size < cap, "cache truncated back under the cap");
     assert.ok(embed(["gamma"], { root }), "newest entries survived the truncation");
+  });
+});
+
+// --- the int8 cache ------------------------------------------------------------------------
+
+/** Seeded unit-ish Gaussian vectors with a shared component, like sentence embeddings. */
+const gaussVecs = (n, d, seed) => {
+  const rand = mulberry32(seed);
+  const gauss = () => Math.sqrt(-2 * Math.log(1 - rand())) * Math.cos(2 * Math.PI * rand());
+  const common = Array.from({ length: d }, gauss);
+  return Array.from({ length: n }, () =>
+    common.map((c) => Math.fround((0.7 * c + gauss()) / Math.sqrt(d))),
+  );
+};
+const roundTrip = (v) => cacheVector(JSON.parse(JSON.stringify(cacheEntry("k", v))));
+
+test("quantize: one float32 scale, int8 codes, each component within half a step", () => {
+  for (const v of gaussVecs(50, 384, 7)) {
+    const z = quantize(v);
+    const max = Math.max(...v.map(Math.abs));
+    assert.equal(z.s, Math.fround(max / 127), "s = float32(absmax / 127)");
+    const q = new Int8Array(Buffer.from(z.q, "base64"));
+    assert.equal(q.length, 384);
+    assert.equal(Math.max(...Array.from(q, Math.abs)), 127, "the absmax component maps to ±127");
+    const back = dequantize(z.q, z.s);
+    for (let i = 0; i < v.length; i++)
+      assert.ok(Math.abs(back[i] - v[i]) <= z.s / 2 + 1e-12, `component ${i} within s/2`);
+    assert.deepEqual(quantize(back), z, "re-encoding a decoded vector changes nothing");
+  }
+  // A zero vector is all-zero codes at scale 0, and decodes to zeros (cosine 0, never NaN).
+  const zero = quantize([0, 0, 0]);
+  assert.equal(zero.s, 0);
+  assert.deepEqual(dequantize(zero.q, zero.s), [0, 0, 0]);
+  // A scale float32 cannot hold falls back to the float form (cacheEntry keeps `v`).
+  assert.equal(quantize([1e200, 1]), null);
+  assert.equal(quantize([1e-300, 0]), null);
+  assert.deepEqual(cacheEntry("k", [1e200, 1]), { k: "k", v: [1e200, 1] });
+  for (const [q, s] of [
+    [42, 0.1],
+    ["", 0.1],
+    ["AAE=", -1],
+    ["AAE=", Number.NaN],
+    ["AAE=", Number.POSITIVE_INFINITY],
+    ["AAE=", "0.1"],
+  ])
+    assert.equal(dequantize(q, s), null, `malformed ${JSON.stringify([q, s])}`);
+});
+
+test("quantize: cosine error stays below 1e-2 and the top-10 barely moves (seeded pool)", () => {
+  const pool = gaussVecs(400, 384, 11);
+  const queries = gaussVecs(20, 384, 12);
+  const qPool = pool.map(roundTrip);
+  const qQueries = queries.map(roundTrip);
+  const top = (sims) =>
+    sims
+      .map((s, i) => [s, i])
+      .sort((a, b) => b[0] - a[0] || a[1] - b[1])
+      .slice(0, 10)
+      .map((x) => x[1]);
+  let sum = 0;
+  let max = 0;
+  let agree = 0;
+  let worst = 10;
+  for (let j = 0; j < queries.length; j++) {
+    const exact = pool.map((v) => cosine(queries[j], v));
+    const quant = qPool.map((v) => cosine(qQueries[j], v));
+    for (let i = 0; i < pool.length; i++) {
+      const e = Math.abs(exact[i] - quant[i]);
+      sum += e;
+      max = Math.max(max, e);
+    }
+    const want = new Set(top(exact));
+    const got = top(quant).filter((i) => want.has(i)).length;
+    agree += got;
+    worst = Math.min(worst, got);
+  }
+  const mean = sum / (pool.length * queries.length);
+  assert.ok(mean < 1e-3, `mean |cosine error| ${mean}`);
+  assert.ok(max < 1e-2, `max |cosine error| ${max}`);
+  assert.ok(agree / (10 * queries.length) >= 0.95, `top-10 agreement ${agree}`);
+  assert.ok(worst >= 9, `worst query kept ${worst} of its top-10`);
+});
+
+test("embed cache: new lines are {k, q, s}; cold and warm calls return the same vector", () => {
+  const root = tmp();
+  const log = join(root, "spawns.log");
+  withEnv({ FORGE_EMBED: fakeCmd(), FAKE_EMBED_LOG: log }, () => {
+    const [cold] = embed(["delete a user account"], { root });
+    const lines = readFileSync(embedCachePath(root), "utf8").trim().split("\n");
+    assert.equal(lines.length, 1);
+    const line = JSON.parse(lines[0]);
+    assert.deepEqual(Object.keys(line), ["k", "q", "s"], "no float array on disk");
+    assert.deepEqual(cold, cacheVector(line), "the fresh vector IS the cached one");
+    const [warm] = embed(["delete a user account"], { root });
+    assert.deepEqual(warm, cold);
+    assert.equal(spawnCount(log), 1);
+  });
+});
+
+test("embed cache: an old {k, v} float line is still served, next to new lines", () => {
+  const root = tmp();
+  const log = join(root, "spawns.log");
+  withEnv({ FORGE_EMBED: fakeCmd(), FAKE_EMBED_LOG: log }, () => {
+    embed(["alpha"], { root });
+    const { k } = JSON.parse(readFileSync(embedCachePath(root), "utf8"));
+    const old = Array.from({ length: 32 }, (_, i) => Math.sin(i + 1) / 7);
+    writeFileSync(embedCachePath(root), `${JSON.stringify({ k, v: old })}\n`); // a pre-int8 cache
+    assert.deepEqual(embed(["alpha"], { root }), [old], "read as written, full precision");
+    assert.equal(spawnCount(log), 1, "an old line is a hit");
+
+    const [a, b] = embed(["alpha", "beta"], { root });
+    assert.deepEqual(a, old);
+    const forms = readFileSync(embedCachePath(root), "utf8")
+      .trim()
+      .split("\n")
+      .map((l) => Object.keys(JSON.parse(l)).join(","));
+    assert.deepEqual(forms, ["k,v", "k,q,s"], "only the new vector was written, quantized");
+    assert.deepEqual(embed(["alpha", "beta"], { root }), [old, b]);
+    assert.equal(spawnCount(log), 2, "both forms served from disk");
+  });
+});
+
+test("cacheMaxBytes: FORGE_EMBED_CACHE_MB, default 16 MB, clamped to 256 MB", () => {
+  const MB = 2 ** 20;
+  assert.equal(CACHE_DEFAULT_MB, 16);
+  assert.equal(cacheMaxBytes({}), 16 * MB);
+  assert.equal(cacheMaxBytes({ FORGE_EMBED_CACHE_MB: "4" }), 4 * MB);
+  assert.equal(cacheMaxBytes({ FORGE_EMBED_CACHE_MB: " 64 " }), 64 * MB);
+  assert.equal(cacheMaxBytes({ FORGE_EMBED_CACHE_MB: "0.5" }), MB / 2);
+  for (const bad of ["", "0", "-3", "abc", "Infinity"])
+    assert.equal(cacheMaxBytes({ FORGE_EMBED_CACHE_MB: bad }), 16 * MB, `"${bad}" → default`);
+  assert.equal(cacheMaxBytes({ FORGE_EMBED_CACHE_MB: "100000" }), CACHE_LIMIT_MB * MB);
+  withEnv({ FORGE_EMBED_CACHE_MB: "2" }, () => assert.equal(cacheMaxBytes(), 2 * MB));
+});
+
+test("embed cache: the file never stays above FORGE_EMBED_CACHE_MB; the newest lines survive", () => {
+  const root = tmp();
+  const log = join(root, "spawns.log");
+  withEnv({ FORGE_EMBED: fakeCmd(), FAKE_EMBED_LOG: log, FORGE_EMBED_CACHE_MB: "0.01" }, () => {
+    const cap = cacheMaxBytes();
+    const batch = (b) => Array.from({ length: 20 }, (_, i) => `text ${b}-${i}`);
+    for (let b = 0; b < 8; b++) {
+      embed(batch(b), { root });
+      const size = statSync(embedCachePath(root)).size;
+      assert.ok(size <= cap, `after batch ${b}: ${size} B within the ${cap} B cap`);
+    }
+    const spawns = spawnCount(log);
+    embed(batch(7), { root });
+    assert.equal(spawnCount(log), spawns, "the newest batch is still cached");
+    embed(batch(0), { root });
+    assert.equal(spawnCount(log), spawns + 1, "the oldest was truncated away");
   });
 });
 

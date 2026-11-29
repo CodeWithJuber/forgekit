@@ -14,6 +14,7 @@
 //    logs. That is what makes every file either byte-identical across teammates or
 //    union-mergeable — the join-semilattice property is structural, not aspirational.
 //  - Unreviewed claims decay toward the PRIOR (0.5, uncertainty), not toward false.
+import { RRF_K, rrf } from "./retrieval.js";
 import { hasSecret } from "./secrets.js";
 import { contentHash } from "./util.js";
 
@@ -771,10 +772,13 @@ function scoreParts(query, claim, { nowDay = 0, weights = EQ3_WEIGHTS, sim } = {
  *  cosine only when the provider embedded every candidate, lexical for all otherwise —
  *  dense cosines sit at 0.4–0.6 for unrelated same-domain text while Jaccard sits near 0,
  *  so a partially embedded ledger used to rank every embedded claim above every lexical one.
+ *  A sim carrying embed.js's ANN hints (`ceiling`, `shortlisted` — big pools, every claim
+ *  embedded) is asked only where its answer can still matter: see the branch below.
  *  @param {*} query
  *  @param {any[]} claims
  *  @param {{nowDay?:number, budget?:number, weights?:{a:number,b:number,g:number,s?:number},
- *           sim?:((query:any, claim:any)=>number|null)|null}} [opts]
+ *           sim?:(((query:any, claim:any)=>number|null)
+ *                 & {ceiling?:number, shortlisted?:(claim:any)=>boolean})|null}} [opts]
  *  @returns {{claim:any, score:number, rel:number}[]} */
 export function retrieve(
   query,
@@ -784,6 +788,28 @@ export function retrieve(
   const q = String(query);
   const rq = relQuery(q);
   const live = claims.filter((c) => !c.tombstone && !isDormant(c, nowDay));
+  if (sim?.ceiling !== undefined && live.length) {
+    // A claim off the ANN shortlist has cosine ≤ sim.ceiling — as far as the shortlist IS
+    // the true top-C, which HNSW does not prove (embed.js shortlist()). Score the shortlist
+    // exactly; anyone else is asked for its cosine only if its score AT the ceiling could
+    // still reach the budget-th exact score. Otherwise that upper bound stands in — the claim
+    // stays below the cut either way — so the rows are the exhaustive ones whenever the
+    // shortlist is right, and every row returned carries its exact score.
+    const at = (c, s) => {
+      const p = scoreParts(rq, c, { nowDay, weights, sim: () => s });
+      return { claim: c, score: p.score, rel: p.rel };
+    };
+    const rows = live.map((c) => (sim.shortlisted(c) ? at(c, sim(q, c)) : null));
+    const cut = rows.flatMap((r) => (r ? [r.score] : [])).sort((a, b) => b - a)[budget - 1];
+    for (let i = 0; i < live.length; i++) {
+      if (rows[i]) continue;
+      const upper = at(live[i], sim.ceiling);
+      rows[i] = cut === undefined || upper.score >= cut ? at(live[i], sim(q, live[i])) : upper;
+    }
+    return rows
+      .sort((a, b) => b.score - a.score || (a.claim.id < b.claim.id ? -1 : 1))
+      .slice(0, budget);
+  }
   let boundSim;
   if (sim && live.length) {
     const sims = live.map((c) => sim(q, c));
@@ -799,6 +825,65 @@ export function retrieve(
     })
     .sort((a, b) => b.score - a.score || (a.claim.id < b.claim.id ? -1 : 1))
     .slice(0, budget);
+}
+
+/**
+ * `ledger query --hybrid`: a SEPARATE ranking mode, "rrf(eq3 lexical, eq3 embed)". It fuses
+ * two complete Eq. 3 rankings by reciprocal rank fusion (retrieval.js rrf, k = 60): one where
+ * `rel` is the lexical MinHash/coverage term, one where it is the embedding cosine. Each input
+ * is retrieve() itself over every live claim, so recency, validity and scope weigh in both —
+ * a contradicted claim cannot ride a good cosine past a verified one — and each ranking uses
+ * ONE relevance backend, the same never-mix rule retrieve() keeps. What it is not: an Eq. 3
+ * score. Fusing relevance-only rankings would drop b·rec + g·val + s·scope, and writing an RRF
+ * value into `rel` would make a claim's score depend on the rest of the pool; both break
+ * Eq. 3, so score() and retrieve() are untouched and stay the default.
+ *
+ * The embedding ranking needs a cosine for every live claim (retrieve()'s own rule); when
+ * `sim` is missing or leaves a claim out, only the lexical ranking is fused, which keeps
+ * retrieve()'s order exactly. Rows: {claim, score (the fused one), lexical:{rank, score, rel},
+ * semantic:{rank, score, rel}|null}.
+ * @param {*} query
+ * @param {any[]} claims
+ * @param {{nowDay?:number, budget?:number, weights?:{a:number,b:number,g:number,s?:number},
+ *          sim?:((query:any, claim:any)=>number|null)|null, k?:number}} [opts]
+ * @returns {{mode:string, rows:{claim:any, score:number,
+ *   lexical:{rank:number, score:number, rel:number},
+ *   semantic:{rank:number, score:number, rel:number}|null}[]}}
+ */
+export function retrieveFused(
+  query,
+  claims,
+  { nowDay = 0, budget = 12, weights = EQ3_WEIGHTS, sim, k = RRF_K } = {},
+) {
+  const q = String(query);
+  const all = { nowDay, budget: claims.length, weights };
+  const lexical = retrieve(q, claims, all);
+  let semantic = null;
+  if (sim && lexical.length) {
+    const cosines = new Map(lexical.map(({ claim }) => [claim, sim(q, claim)]));
+    if ([...cosines.values()].every((x) => typeof x === "number" && Number.isFinite(x)))
+      semantic = retrieve(q, claims, { ...all, sim: (_q, c) => cosines.get(c) ?? null });
+  }
+  const at = (list) =>
+    new Map(list.map((r, i) => [r.claim.id, { rank: i + 1, score: r.score, rel: r.rel }]));
+  const lex = at(lexical);
+  const sem = semantic ? at(semantic) : null;
+  const byId = new Map(lexical.map((r) => [r.claim.id, r.claim]));
+  const fused = rrf(
+    semantic
+      ? [lexical, semantic].map((l) => l.map((r) => r.claim.id))
+      : [lexical.map((r) => r.claim.id)],
+    { k },
+  );
+  return {
+    mode: semantic ? "rrf(eq3 lexical, eq3 embed)" : "rrf(eq3 lexical)",
+    rows: fused.slice(0, budget).map(({ id, score }) => ({
+      claim: byId.get(id),
+      score,
+      lexical: /** @type {{rank:number, score:number, rel:number}} */ (lex.get(id)),
+      semantic: sem?.get(id) ?? null,
+    })),
+  };
 }
 
 /**

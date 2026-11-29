@@ -365,10 +365,18 @@ export const COMMANDS = {
     summary:
       "sync scoped project sources privately and search, route live reads or aggregate local tables",
     usage:
-      "forge sources init|status|sync [id] [--full]|update-page <id> <page> --version N --title TITLE --body-file FILE|probe <id>|get <id> [item] [--chunk N]|sql <id> <SELECT>|read <id> <record>|search <query>|route <id> <operation>|aggregate <id> <path> <operation>",
+      "forge sources init|status|sync [id] [--full]|update-page <id> <page> --version N --title TITLE --body-file FILE|probe <id>|get <id> [item] [--chunk N]|sql <id> <SELECT>|read <id> <record>|search <query> [--lexical] [--json]|route <id> <operation>|aggregate <id> <path> <operation>",
     flags: [
       { flag: "--source <id>", desc: "restrict search to one configured source" },
       { flag: "--budget <tokens>", desc: "estimated token budget for search excerpts" },
+      {
+        flag: "--lexical",
+        desc: "search: BM25 only, even with FORGE_EMBED set (otherwise search fuses BM25 and embedding ranks by RRF, diversifies by MMR and cites each hit path:start-end)",
+      },
+      {
+        flag: "--json",
+        desc: "machine-readable report; hybrid hits add lexicalRank, semanticRank, fusedScore and cite",
+      },
       { flag: "--fresh --mcp", desc: "route a live operation through an available MCP server" },
       {
         flag: "--column X --group-by Y --sheet Z",
@@ -642,29 +650,50 @@ export const COMMANDS = {
   },
   squeeze: {
     summary:
-      "compress a command's output for an agent by deterministic rules — ANSI and progress redraws stripped, repeats and template lines folded, errors and failing tests kept with their report, ±2 context and up to 6 stack frames, passing tests folded to a count, JSON pruned but valid; the command's exit status passes through",
+      "compress a command's output for an agent — a filter per command (git, gh, cargo, jest/vitest, pytest, go, tsc, eslint, ruff/mypy, docker, kubectl, terraform, package installs, ls/find/grep, curl, psql, aws …) before the generic rules (ANSI and progress stripped, repeats folded, errors and failing tests kept, JSON pruned); kept only when it cuts 20%, never longer than the raw output, the full output recallable (secrets redacted), savings logged; the exit status passes through",
     usage:
-      "forge squeeze [--budget <tokens>] [--json] -- <command> [args...] | forge squeeze --stdin [--budget <tokens>] [--json]",
+      'forge squeeze [run] [--budget <tokens>] [--json] -- <command> [args...] | forge squeeze --stdin [--cmd "<command line>"] [--budget <tokens>] [--json] | recall <id> | gain [--daily] [--history] | rewrite "<command>" | discover   (every form: [--json])',
     strict: true,
+    subcommands: ["run", "recall", "gain", "rewrite", "discover"],
+    defaultSub: "run",
     flags: [
       {
         flag: "--budget <tokens>",
+        for: ["run"],
         int: { min: 1 },
         desc: "fit the output to this many tokens (ceil(bytes / 4)): errors, then summaries, warnings, head and tail, kept in their original order with [… N lines omitted] in each gap; the last line and the exit-status line are always kept",
       },
-      { flag: "--stdin", desc: "squeeze piped output instead of running a command" },
-      { flag: "--json", desc: "machine-readable {command, exitCode, text, stats}" },
+      { flag: "--stdin", for: ["run"], desc: "squeeze piped output instead of running a command" },
+      {
+        flag: '--cmd "<command line>"',
+        for: ["run"],
+        requires: "--stdin",
+        desc: 'with --stdin: the command that printed the output, so its filter applies (`git diff | forge squeeze --stdin --cmd "git diff"`)',
+      },
+      { flag: "--daily", for: ["gain"], desc: "add the daily table" },
+      { flag: "--history", for: ["gain"], desc: "add the 20 most recent runs" },
+      {
+        flag: "--json",
+        desc: "machine-readable: run {command, exitCode, text, cut, via, recall, stats}; recall {id, text}; gain {totals, commands, daily, window, history}; rewrite {command, rewrite, reason, key}; discover {bashCommands, rewritable, alreadySqueezed, savedTokens, commands, …}",
+      },
+    ],
+    env: [
+      "FORGE_SQUEEZE_HOOK   1 turns on the agent hook that rewrites a plain shell command with a filter to `forge squeeze -- <command>` (Claude Code, Gemini CLI, OpenCode); off by default",
     ],
     exit: [
-      "N  the wrapped command's own exit status (128 + the signal number when a signal ended it)",
-      "0  --stdin output was squeezed",
-      "1  a usage error",
+      "N  run: the wrapped command's own exit status (128 + the signal number when a signal ended it)",
+      "0  --stdin output was squeezed; recall, gain, discover answered; rewrite printed a rewrite",
+      "1  a usage error; recall: no saved output with that id; rewrite: the command is left alone",
       "127  the command could not be started",
     ],
     examples: [
-      "forge squeeze -- npm test",
+      "forge squeeze -- git diff",
       "forge squeeze --budget 800 -- cargo build",
-      "pytest -v 2>&1 | forge squeeze --stdin --json",
+      'git log -50 | forge squeeze --stdin --cmd "git log"',
+      "forge squeeze recall 3f2a1b0c9d8e",
+      "forge squeeze gain --daily",
+      'forge squeeze rewrite "kubectl get pods -n prod"',
+      "forge squeeze discover",
     ],
   },
   guides: {
@@ -759,6 +788,31 @@ export const COMMANDS = {
   },
   brain: "show / rebuild the portable project memory index",
   cost: "real per-day spend via ccusage + measured stage factors (--stages)",
+  cache: {
+    summary:
+      "prompt-cache efficiency from this project's Claude Code logs — hit ratio, $ paid vs uncached, prefill/decode shares, cache-busting turns with their cause — and `prefix`: a stable-prefix check of the instruction files sync writes",
+    usage: "forge cache [report] [--days <n>] [--json] | prefix [--json]",
+    strict: true,
+    subcommands: ["report", "prefix"],
+    defaultSub: "report",
+    flags: [
+      {
+        flag: "--days <n>",
+        for: ["report"],
+        int: { min: 1, max: 365 },
+        desc: "the window: the last n days (default 7)",
+      },
+      {
+        flag: "--json",
+        desc: "report: {window, totals, sessions}; prefix: {files, prefix, changed, changedSegments, advice}",
+      },
+    ],
+    exit: [
+      "0  the report or check was printed",
+      "1  a usage error: unknown form or flag, or --days out of range",
+    ],
+    examples: ["forge cache", "forge cache --days 30 --json", "forge cache prefix"],
+  },
   budget: {
     summary:
       "cost governance — per-day and per-task spend budgets, alert threshold, and an opt-in circuit breaker the cost guard enforces",
@@ -824,7 +878,7 @@ export const COMMANDS = {
     ],
   },
   ledger:
-    "evidence-referenced memory — stats / verify / show / blame / query / compact / at / diff / root / ratify / retract / merge / sync / import",
+    "evidence-referenced memory — stats / verify / show / blame / query [--hybrid] / compact / at / diff / root / ratify / retract / merge / sync / import",
   claim: {
     summary:
       "claim interop — export the ledger's claims as open JSON any tool can read (step 1 toward claims as a standard)",
@@ -1490,6 +1544,7 @@ export const GROUPS = {
     "stack",
     "integrations",
     "cost",
+    "cache",
     "budget",
     "models",
     "taste",

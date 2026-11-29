@@ -1,5 +1,6 @@
 // The only composition point used by the CLI, MCP and queue. Callers choose a
 // transport, never a second executor that can bypass the run policy.
+import { harnessAdvisorConfig } from "./harness_advisor.js";
 import { harnessBudget, loadHarnessConfig, localVerifier } from "./harness_config.js";
 import { loadHarnessExtensions } from "./harness_extensions.js";
 import { normalizeHarnessRequest } from "./harness_gateway.js";
@@ -58,6 +59,19 @@ export async function runProjectHarness(root, raw, options = {}) {
       route,
     );
   }
+  // Advisor-executor: the advisor's calls take the same router (trust pins, spend ledger and
+  // ceilings), pinned to the one route the policy's advisor key names.
+  const advisorConfig = harnessAdvisorConfig(config.policy, config.routing);
+  const advisor = advisorConfig && {
+    ...advisorConfig,
+    model: (args) =>
+      route({
+        ...args,
+        step: "advisor",
+        pin: advisorConfig.route,
+        pinReason: "advisor consultation",
+      }),
+  };
   const releaseExtensions = () => {
     for (const item of extensions.active) extensions.unload(item.name);
   };
@@ -75,6 +89,8 @@ export async function runProjectHarness(root, raw, options = {}) {
       }),
       hooks,
       policyDigest: config.digest,
+      codeMode: config.policy.codeMode === true,
+      advisor,
       releaseExtensions,
       tools: () => (worker ? [] : [...builtin, ...extensions.tools, ...skillTools]),
       skills: { propose: (input) => proposeHarnessSkills(root, input) },

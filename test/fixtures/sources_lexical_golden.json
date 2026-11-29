@@ -1,0 +1,211 @@
+{
+  "api": [
+    {
+      "query": "retry backoff",
+      "options": {},
+      "report": {
+        "hits": [
+          {
+            "sourceId": "docs",
+            "itemId": "docs/retry.md",
+            "chunk": 0,
+            "path": "docs/retry.md",
+            "locator": "lines 1-15",
+            "cachedAt": "<cachedAt>",
+            "text": "# Retry policy\n\nOutbound calls retry with exponential backoff. The first retry waits 200 ms, and each\nlater retry doubles the wait, up to five attempts in total.\n\n## Jitter\n\nEvery wait gets a random jitter of up to 20 percent, so clients that failed together do\nnot retry together. The jitter is drawn per attempt.\n\n## When not to retry\n\nA 4xx answer other than 429 is never retried: the request itself is wrong, and sending it\nagain cannot help.",
+            "score": 3.6713396374860254
+          },
+          {
+            "sourceId": "extra",
+            "itemId": "README.md",
+            "chunk": 0,
+            "path": "README.md",
+            "locator": "lines 1-5",
+            "cachedAt": "<cachedAt>",
+            "text": "# Client library\n\nThe client retries a failed request with backoff. Configure the retry count in the\nsettings file; the default is five.",
+            "score": 3.558896115174904
+          },
+          {
+            "sourceId": "docs",
+            "itemId": "notes.txt",
+            "chunk": 0,
+            "path": "notes.txt",
+            "locator": "lines 1-7",
+            "cachedAt": "<cachedAt>",
+            "text": "k ran twice. A double eviction is harmless but shows that the import retried a batch. The retry itself is logged with the batch number, so the import log tells you which batch failed. Keep the cache size at the default unless the memory graph shows pressure; a larger cache only helps when the working set is larger than the current limit. Measure before changing it.",
+            "score": 0.9202171899543553
+          }
+        ],
+        "warnings": [],
+        "text": "[\"docs\",\"docs/retry.md\",\"lines 1-15\",\"<cachedAt>\"] \"# Retry policy\\n\\nOutbound calls retry with exponential backoff. The first retry waits 200 ms, and each\\nlater retry doubles the wait, up to five attempts in total.\\n\\n## Jitter\\n\\nEvery wait gets a random jitter of up to 20 percent, so clients that failed together do\\nnot retry together. The jitter is drawn per attempt.\\n\\n## When not to retry\\n\\nA 4xx answer other than 429 is never retried: the request itself is wrong, and sending it\\nagain cannot help.\"\n[\"extra\",\"README.md\",\"lines 1-5\",\"<cachedAt>\"] \"# Client library\\n\\nThe client retries a failed request with backoff. Configure the retry count in the\\nsettings file; the default is five.\"\n[\"docs\",\"notes.txt\",\"lines 1-7\",\"<cachedAt>\"] \"k ran twice. A double eviction is harmless but shows that the import retried a batch. The retry itself is logged with the batch number, so the import log tells you which batch failed. Keep the cache size at the default unless the memory graph shows pressure; a larger cache only helps when the working set is larger than the current limit. Measure before changing it.\"",
+        "estimatedTokens": 322
+      }
+    },
+    {
+      "query": "ERR_CFG_4471",
+      "options": {},
+      "report": {
+        "hits": [
+          {
+            "sourceId": "docs",
+            "itemId": "src/config.js",
+            "chunk": 0,
+            "path": "src/config.js",
+            "locator": "lines 1-16",
+            "cachedAt": "<cachedAt>",
+            "text": "// Configuration loader.\n// A missing settings file raises ERR_CFG_4471; a malformed one raises ERR_CFG_4417.\nexport function loadConfig(path) {\n  const text = readSettings(path);\n  if (text === null) throw new Error(\"ERR_CFG_4471: settings file not found\");\n  return parseSettings(text);\n}\n\nexport function parseSettings(text) {\n  try {\n    return JSON.parse(text);\n  } catch {\n    throw new Error(\"ERR_CFG_4417: settings file is not valid JSON\");\n  }\n}",
+            "score": 9.650318794208909
+          }
+        ],
+        "warnings": [],
+        "text": "[\"docs\",\"src/config.js\",\"lines 1-16\",\"<cachedAt>\"] \"// Configuration loader.\\n// A missing settings file raises ERR_CFG_4471; a malformed one raises ERR_CFG_4417.\\nexport function loadConfig(path) {\\n  const text = readSettings(path);\\n  if (text === null) throw new Error(\\\"ERR_CFG_4471: settings file not found\\\");\\n  return parseSettings(text);\\n}\\n\\nexport function parseSettings(text) {\\n  try {\\n    return JSON.parse(text);\\n  } catch {\\n    throw new Error(\\\"ERR_CFG_4417: settings file is not valid JSON\\\");\\n  }\\n}\"",
+        "estimatedTokens": 150
+      }
+    },
+    {
+      "query": "user account removal",
+      "options": {},
+      "report": {
+        "hits": [
+          {
+            "sourceId": "docs",
+            "itemId": "docs/accounts.md",
+            "chunk": 0,
+            "path": "docs/accounts.md",
+            "locator": "lines 1-8",
+            "cachedAt": "<cachedAt>",
+            "text": "# Accounts\n\nTo remove a user account, call the admin API with the account ID. The account is first\ndeactivated and then purged after thirty days.\n\nPurged profiles cannot be restored. Export the data before removal if the customer may\ncome back.",
+            "score": 8.448035474856313
+          }
+        ],
+        "warnings": [],
+        "text": "[\"docs\",\"docs/accounts.md\",\"lines 1-8\",\"<cachedAt>\"] \"# Accounts\\n\\nTo remove a user account, call the admin API with the account ID. The account is first\\ndeactivated and then purged after thirty days.\\n\\nPurged profiles cannot be restored. Export the data before removal if the customer may\\ncome back.\"",
+        "estimatedTokens": 89
+      }
+    },
+    {
+      "query": "cache eviction import",
+      "options": {},
+      "report": {
+        "hits": [
+          {
+            "sourceId": "docs",
+            "itemId": "notes.txt",
+            "chunk": 0,
+            "path": "notes.txt",
+            "locator": "lines 1-7",
+            "cachedAt": "<cachedAt>",
+            "text": "Cache invalidation notes. The read cache keeps entries for ten minutes. A write to a key evicts that key at once. A bulk import evicts the whole cache, because tracking every key it touches costs more than refilling the cache. The eviction runs before the import commits, so a reader never sees a stale entry next to fresh data. Readers that miss the cache load from the primary store and repopulate it. Under heavy write load the hit rate falls, and the team measured a drop from 92 percent to 61 pe",
+            "score": 9.544071413290292
+          }
+        ],
+        "warnings": [],
+        "text": "[\"docs\",\"notes.txt\",\"lines 1-7\",\"<cachedAt>\"] \"Cache invalidation notes. The read cache keeps entries for ten minutes. A write to a key evicts that key at once. A bulk import evicts the whole cache, because tracking every key it touches costs more than refilling the cache. The eviction runs before the import commits, so a reader never sees a stale entry next to fresh data. Readers that miss the cache load from the primary store and repopulate it. Under heavy write load the hit rate falls, and the team measured a drop from 92 percent to 61 pe\"",
+        "estimatedTokens": 157
+      }
+    },
+    {
+      "query": "commission ledger",
+      "options": {
+        "budget": 120
+      },
+      "report": {
+        "hits": [
+          {
+            "sourceId": "docs",
+            "itemId": "docs/ledger.md",
+            "chunk": 0,
+            "path": "docs/ledger.md",
+            "locator": "lines 1-8",
+            "cachedAt": "<cachedAt>",
+            "text": "# Ledger\n\nThe ledger records every commission payment. Commission is rounded to the cent when the\npayment is booked, not when it is reported.\n\nDisputed commission entries stay in the ledger with a dispute flag until accounting\nresolves them.",
+            "score": 7.162282645443717
+          }
+        ],
+        "warnings": [],
+        "text": "[\"docs\",\"docs/ledger.md\",\"lines 1-8\",\"<cachedAt>\"] \"# Ledger\\n\\nThe ledger records every commission payment. Commission is rounded to the cent when the\\npayment is booked, not when it is reported.\\n\\nDisputed commission entries stay in the ledger with a dispute flag until accounting\\nresolves them.\"",
+        "estimatedTokens": 88
+      }
+    },
+    {
+      "query": "rollback plan checklist",
+      "options": {
+        "budget": 300
+      },
+      "report": {
+        "hits": [
+          {
+            "sourceId": "docs",
+            "itemId": "docs/long.md",
+            "chunk": 0,
+            "path": "docs/long.md",
+            "locator": "lines 1-14",
+            "cachedAt": "<cachedAt>",
+            "text": "Line 1: the deployment checklist step 1 confirms the release tag, the changelog entry and the rollback plan.\nLine 2: the deployment checklist step 2 confirms the release tag, the changelog entry and the rollback plan.\nLine 3: the deployment checklist step 3 confirms the release tag, the changelog entry and the rollback plan.\nLine 4: the deployment checklist step 4 confirms the release tag, the changelog entry and the rollback plan.\nLine 5: the deployment checklist step 5 confirms the release tag",
+            "score": 6.076159190919531
+          },
+          {
+            "sourceId": "docs",
+            "itemId": "docs/long.md",
+            "chunk": 1,
+            "path": "docs/long.md",
+            "locator": "lines 15-28",
+            "cachedAt": "<cachedAt>",
+            "text": "Line 15: the deployment checklist step 15 confirms the release tag, the changelog entry and the rollback plan.\nLine 16: the deployment checklist step 16 confirms the release tag, the changelog entry and the rollback plan.\nLine 17: the deployment checklist step 17 confirms the release tag, the changelog entry and the rollback plan.\nLine 18: the deployment checklist step 18 confirms the release tag, the changelog entry and the rollbac",
+            "score": 6.076159190919531
+          }
+        ],
+        "warnings": [],
+        "text": "[\"docs\",\"docs/long.md\",\"lines 1-14\",\"<cachedAt>\"] \"Line 1: the deployment checklist step 1 confirms the release tag, the changelog entry and the rollback plan.\\nLine 2: the deployment checklist step 2 confirms the release tag, the changelog entry and the rollback plan.\\nLine 3: the deployment checklist step 3 confirms the release tag, the changelog entry and the rollback plan.\\nLine 4: the deployment checklist step 4 confirms the release tag, the changelog entry and the rollback plan.\\nLine 5: the deployment checklist step 5 confirms the release tag\"\n[\"docs\",\"docs/long.md\",\"lines 15-28\",\"<cachedAt>\"] \"Line 15: the deployment checklist step 15 confirms the release tag, the changelog entry and the rollback plan.\\nLine 16: the deployment checklist step 16 confirms the release tag, the changelog entry and the rollback plan.\\nLine 17: the deployment checklist step 17 confirms the release tag, the changelog entry and the rollback plan.\\nLine 18: the deployment checklist step 18 confirms the release tag, the changelog entry and the rollbac\"",
+        "estimatedTokens": 300
+      }
+    },
+    {
+      "query": "settings file",
+      "options": {
+        "sourceId": "docs"
+      },
+      "report": {
+        "hits": [
+          {
+            "sourceId": "docs",
+            "itemId": "src/config.js",
+            "chunk": 0,
+            "path": "src/config.js",
+            "locator": "lines 1-16",
+            "cachedAt": "<cachedAt>",
+            "text": "// Configuration loader.\n// A missing settings file raises ERR_CFG_4471; a malformed one raises ERR_CFG_4417.\nexport function loadConfig(path) {\n  const text = readSettings(path);\n  if (text === null) throw new Error(\"ERR_CFG_4471: settings file not found\");\n  return parseSettings(text);\n}\n\nexport function parseSettings(text) {\n  try {\n    return JSON.parse(text);\n  } catch {\n    throw new Error(\"ERR_CFG_4417: settings file is not valid JSON\");\n  }\n}",
+            "score": 6.12174403395946
+          }
+        ],
+        "warnings": [],
+        "text": "[\"docs\",\"src/config.js\",\"lines 1-16\",\"<cachedAt>\"] \"// Configuration loader.\\n// A missing settings file raises ERR_CFG_4471; a malformed one raises ERR_CFG_4417.\\nexport function loadConfig(path) {\\n  const text = readSettings(path);\\n  if (text === null) throw new Error(\\\"ERR_CFG_4471: settings file not found\\\");\\n  return parseSettings(text);\\n}\\n\\nexport function parseSettings(text) {\\n  try {\\n    return JSON.parse(text);\\n  } catch {\\n    throw new Error(\\\"ERR_CFG_4417: settings file is not valid JSON\\\");\\n  }\\n}\"",
+        "estimatedTokens": 150
+      }
+    },
+    {
+      "query": "absentRareWord",
+      "options": {},
+      "report": {
+        "hits": [],
+        "warnings": [],
+        "text": "",
+        "estimatedTokens": 0
+      }
+    }
+  ],
+  "cli": [
+    {
+      "args": ["retry", "backoff"],
+      "stdout": "[\"docs\",\"docs/retry.md\",\"lines 1-15\",\"<cachedAt>\"] \"# Retry policy\\n\\nOutbound calls retry with exponential backoff. The first retry waits 200 ms, and each\\nlater retry doubles the wait, up to five attempts in total.\\n\\n## Jitter\\n\\nEvery wait gets a random jitter of up to 20 percent, so clients that failed together do\\nnot retry together. The jitter is drawn per attempt.\\n\\n## When not to retry\\n\\nA 4xx answer other than 429 is never retried: the request itself is wrong, and sending it\\nagain cannot help.\"\n[\"extra\",\"README.md\",\"lines 1-5\",\"<cachedAt>\"] \"# Client library\\n\\nThe client retries a failed request with backoff. Configure the retry count in the\\nsettings file; the default is five.\"\n[\"docs\",\"notes.txt\",\"lines 1-7\",\"<cachedAt>\"] \"k ran twice. A double eviction is harmless but shows that the import retried a batch. The retry itself is logged with the batch number, so the import log tells you which batch failed. Keep the cache size at the default unless the memory graph shows pressure; a larger cache only helps when the working set is larger than the current limit. Measure before changing it.\"\n"
+    },
+    {
+      "args": ["ERR_CFG_4471", "--json"],
+      "stdout": "{\n  \"hits\": [\n    {\n      \"sourceId\": \"docs\",\n      \"itemId\": \"src/config.js\",\n      \"chunk\": 0,\n      \"path\": \"src/config.js\",\n      \"locator\": \"lines 1-16\",\n      \"cachedAt\": \"<cachedAt>\",\n      \"text\": \"// Configuration loader.\\n// A missing settings file raises ERR_CFG_4471; a malformed one raises ERR_CFG_4417.\\nexport function loadConfig(path) {\\n  const text = readSettings(path);\\n  if (text === null) throw new Error(\\\"ERR_CFG_4471: settings file not found\\\");\\n  return parseSettings(text);\\n}\\n\\nexport function parseSettings(text) {\\n  try {\\n    return JSON.parse(text);\\n  } catch {\\n    throw new Error(\\\"ERR_CFG_4417: settings file is not valid JSON\\\");\\n  }\\n}\",\n      \"score\": 9.650318794208909\n    }\n  ],\n  \"warnings\": [],\n  \"text\": \"[\\\"docs\\\",\\\"src/config.js\\\",\\\"lines 1-16\\\",\\\"<cachedAt>\\\"] \\\"// Configuration loader.\\\\n// A missing settings file raises ERR_CFG_4471; a malformed one raises ERR_CFG_4417.\\\\nexport function loadConfig(path) {\\\\n  const text = readSettings(path);\\\\n  if (text === null) throw new Error(\\\\\\\"ERR_CFG_4471: settings file not found\\\\\\\");\\\\n  return parseSettings(text);\\\\n}\\\\n\\\\nexport function parseSettings(text) {\\\\n  try {\\\\n    return JSON.parse(text);\\\\n  } catch {\\\\n    throw new Error(\\\\\\\"ERR_CFG_4417: settings file is not valid JSON\\\\\\\");\\\\n  }\\\\n}\\\"\",\n  \"estimatedTokens\": 150\n}\n"
+    },
+    {
+      "args": ["cache", "eviction", "--budget", "80"],
+      "stdout": "[\"docs\",\"notes.txt\",\"lines 1-7\",\"<cachedAt>\"] \"Cache invalidation notes. The read cache keeps entries for ten minutes. A write to a key evicts that key at once. A bulk import evicts the whole cache, because tracking every key it touches costs more than refilling the cac\"\n"
+    }
+  ]
+}
