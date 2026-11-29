@@ -2,7 +2,9 @@
 // start a benchmark run (it is main-module guarded), and this file never runs one —
 // the full bench is `npm run bench`, on demand, never in CI's test pass.
 import assert from "node:assert/strict";
-import { rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import {
   coldSketches,
@@ -19,7 +21,7 @@ import {
   resolvedEvidenceRepo,
   timeIt,
 } from "../bench/bench.mjs";
-import { hookChains, runHookBench } from "../bench/hooks.mjs";
+import { hookChains, isolatedEnv, runHookBench } from "../bench/hooks.mjs";
 
 test("median: odd, even, single, empty", () => {
   assert.equal(median([3, 1, 2]), 2);
@@ -114,7 +116,36 @@ test("bench hooks: every manifest event reports p50, p95 and the node floor", as
     assert.ok(t.commands > 0, `${event} has a hook chain`);
     assert.ok(t.p50 > 0 && Number.isFinite(t.p50), `${event} p50`);
     assert.ok(t.p95 > 0 && Number.isFinite(t.p95), `${event} p95`);
+    assert.equal(t.exits.length, t.commands * t.runs, `${event} recorded every exit`);
+    for (const x of t.exits) {
+      assert.equal(x.error, undefined, `${event} failed to spawn: ${x.error}`);
+      // 2 is a guard's deliberate block.
+      assert.ok(x.code === 0 || x.code === 2, `${event} exited ${x.code}`);
+    }
   }
   assert.ok(res.floor.p50 > 0 && res.floor.p95 > 0, "floor measured");
   assert.equal(hookRows(res).length, Object.keys(res.events).length + 1);
+  assert.equal(res.leftover, null, "the temporary root is gone");
+  assert.ok(
+    !existsSync(join(tmpdir(), "forge-count-bench-session")),
+    "no guard counter leaked into the real temp folder",
+  );
+});
+
+test("bench hooks: children get an allow-list environment, not the parent's", () => {
+  const name = ["BENCH", "SECRET", "PROBE"].join("_");
+  process.env[name] = "x";
+  try {
+    const home = mkdtempSync(join(tmpdir(), "forge-bench-env-"));
+    try {
+      const env = isolatedEnv(home);
+      assert.ok(!(name in env), "an unlisted parent variable is not passed on");
+      for (const k of ["HOME", "TMPDIR", "FORGE_HOME", "XDG_STATE_HOME", "CLAUDE_CONFIG_DIR"])
+        assert.ok(env[k].startsWith(home), `${k} sits inside the temporary home`);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  } finally {
+    delete process.env[name];
+  }
 });
