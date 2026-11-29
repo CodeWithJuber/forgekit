@@ -842,7 +842,9 @@ function renderMarkdown(blocks, complex) {
       while (j < blocks.length && blocks[j].cell?.table === b.cell.table) {
         const c = blocks[j];
         if (rows[rows.length - 1]?.row !== c.cell.row) rows.push({ row: c.cell.row, cells: [] });
-        rows[rows.length - 1].cells.push(c.md.replace(/\n/g, " ").replace(/\|/g, "\\|"));
+        // Cell text is already Markdown-escaped (escapeMd doubles every backslash), so only the
+        // pipe still needs escaping; escaping backslashes again would double them.
+        rows[rows.length - 1].cells.push(c.md.replace(/\n/g, " ").split("|").join("\\|"));
         j++;
       }
       const width = Math.max(...rows.map((r) => r.cells.length));

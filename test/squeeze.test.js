@@ -78,7 +78,7 @@ function npmInstallLog() {
     PKGS.forEach((p, k) => {
       const ms = 8 + ((k * 37 + round * 11) % 190);
       L.push(
-        `npm http fetch GET 200 https://registry.npmjs.org/${p.replace("/", "%2f")} ${ms}ms (cache ${k % 3 ? "hit" : "revalidated"})`,
+        `npm http fetch GET 200 https://registry.npmjs.org/${p.replaceAll("/", "%2f")} ${ms}ms (cache ${k % 3 ? "hit" : "revalidated"})`,
       );
       if (k % 4 === 0)
         L.push(

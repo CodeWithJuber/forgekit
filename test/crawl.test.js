@@ -643,6 +643,14 @@ test("extractMain: text density picks the article; Markdown keeps its structure"
   assert.ok(ex.links.some((l) => l.url === "https://example.com/t"));
 });
 
+test("extractMain: a pipe or backslash in a table cell stays text, never a column break", () => {
+  const html = `<h1>Ops</h1><p>${TEXT.guide[0]}</p><table><tr><th>Op</th><th>Means</th></tr><tr><td>a|b</td><td>x\\|y</td></tr></table><p>${TEXT.guide[1]}</p>`;
+  const md = extractMain(html, "https://example.com/ops").markdown;
+  // escapeMd doubled the literal backslash; the table escaped each pipe once, so a GFM table
+  // renders the cells as "a|b" and "x\|y", with two columns.
+  assert.match(md, /\| a\\\|b \| x\\\\\\\|y \|/);
+});
+
 test("extractMain: a link hub has low confidence; meta robots and <base> are honored", () => {
   const hub = `<ul>${Array.from({ length: 30 }, (_, i) => `<li><a href="/p${i}">Article number ${i} in the archive</a></li>`).join("")}</ul><p>Archive of every article.</p>`;
   const ex = extractMain(hub, "https://example.com/archive");

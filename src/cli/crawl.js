@@ -53,7 +53,7 @@ export function frontMatter(page) {
 // own frame and speak outside it.
 const frame = (n, page) =>
   `<untrusted-web-content n="${n}" url=${JSON.stringify(page.finalUrl)}>\n` +
-  `${page.markdown.replace(/<\/?untrusted-web-content/gi, (m) => m.replace("<", "&lt;"))}\n` +
+  `${page.markdown.replace(/<\/?untrusted-web-content/gi, (m) => m.replace(/</g, "&lt;"))}\n` +
   "</untrusted-web-content>";
 
 const flagLine = (page) =>
