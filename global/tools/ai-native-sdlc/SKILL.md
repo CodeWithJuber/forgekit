@@ -66,6 +66,53 @@ This follows Anthropic's "The AI-native SDLC playbook" (claude.com, read 2026-11
 4. Triage the intent like any other. When a fix ships, add an eval or a test for the incident.
    Dismissals retune the band.
 
+## On GitHub, Slack and Vercel: agents draft, people decide
+
+One issue goes from idea to merged code. Each agent drafts, and a person approves each phase.
+
+1. **Refine.** In a Slack thread, the requirements agent writes the intent and the specs. The
+   product owner approves in the thread.
+2. **Design.** The designer agent writes the technical spec and a mockup. The team reviews the
+   PR.
+3. **Build.** The developer agent writes the code and the tests for each criterion. The team
+   reviews the PR.
+4. **Test.** The tester agent writes end-to-end, regression and accessibility tests. QA
+   approves with a label such as `qa-approved`.
+5. **Merge.** Nothing merges without a person's approval: use branch protection with required
+   reviews.
+
+Three checks keep the agents honest in CI:
+- **Fenced agents:** `forge sdlc fence --config fences.json --agent <name> --base origin/main`
+  fails when an agent's PR touches files outside its own folders. `fences.json` maps each agent
+  to its path globs.
+- **Living specs:** `forge sdlc living --config fences.json --base origin/main` fails when code
+  changed and no spec, design note or code map changed in the same PR. Every agent then starts
+  from the current truth.
+- **Usage visible:** after each phase, `forge sdlc usage add --issue 67 --phase build --agent
+  developer --tokens 3940000 --cost 0.98`. Then `forge sdlc usage report --issue 67` gives the
+  tokens and cost per phase for the issue, or the PR comment.
+
+```yaml
+# .github/workflows/agent-fences.yml
+on: pull_request
+jobs:
+  fences:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      # Branch names come from the PR author: pass them as variables, never inline in run.
+      - env:
+          AGENT: ${{ github.head_ref }}
+          BASE: origin/${{ github.base_ref }}
+        run: |
+          npx -y -p @codewithjuber/forgekit forge sdlc fence --config fences.json --agent "$AGENT" --base "$BASE"
+          npx -y -p @codewithjuber/forgekit forge sdlc living --config fences.json --base "$BASE"
+```
+
+Name each agent's branches after the agent, or pass `--agent` however your setup records which
+agent opened the PR.
+
 ## Measures
 
 `forge sdlc status` reads them from git:

@@ -1086,7 +1086,7 @@ HANDLERS.appstore = async (argv) => {
   );
 };
 
-const SDLC_USAGE = `usage: ${BRAND.cli} sdlc intent "<title>" [--source idea|ticket|incident]  |  ${BRAND.cli} sdlc check <file>...  |  ${BRAND.cli} sdlc status  |  ${BRAND.cli} sdlc band --config <bands.json> --data <readings> [--write-intent]  [--json]`;
+const SDLC_USAGE = `usage: ${BRAND.cli} sdlc intent "<title>" [--source idea|ticket|incident]  |  ${BRAND.cli} sdlc check <file>...  |  ${BRAND.cli} sdlc status  |  ${BRAND.cli} sdlc band --config <bands.json> --data <readings> [--write-intent]  |  ${BRAND.cli} sdlc fence --config <fences.json> --agent <name> [--base <ref>]  |  ${BRAND.cli} sdlc living --config <fences.json> [--base <ref>]  |  ${BRAND.cli} sdlc usage add|report  [--json]`;
 
 HANDLERS.sdlc = async (argv) => {
   const S = await import("../sdlc.js");
@@ -1097,7 +1097,19 @@ HANDLERS.sdlc = async (argv) => {
     const x = argv[i];
     const eq = x.indexOf("=");
     const name = x.startsWith("--") && eq > 0 ? x.slice(0, eq) : x;
-    if (["--source", "--config", "--data"].includes(name)) {
+    if (
+      [
+        "--source",
+        "--config",
+        "--data",
+        "--agent",
+        "--base",
+        "--issue",
+        "--phase",
+        "--tokens",
+        "--cost",
+      ].includes(name)
+    ) {
       const v = name !== x ? x.slice(eq + 1) : argv[++i];
       if (v === undefined || v === "") return fail("sdlc", `${name} needs a value`, SDLC_USAGE);
       opt[name.slice(2)] = v;
@@ -1144,6 +1156,65 @@ HANDLERS.sdlc = async (argv) => {
       if (!r.gitRepo) console.log(paint("  not a git repository: stage times need commits", "dim"));
       return;
     }
+    if (sub === "fence" || sub === "living") {
+      if (!opt.config) return fail("sdlc", `${sub} needs --config <fences.json>`, SDLC_USAGE);
+      const fences = S.parseFences(S.readInput(opt.config));
+      const files = S.changedSince(root, opt.base ?? "HEAD~1");
+      if (sub === "fence") {
+        if (!opt.agent) return fail("sdlc", "fence needs --agent <name>", SDLC_USAGE);
+        const r = S.fenceCheck(files, fences, opt.agent);
+        if (!r.ok) process.exitCode = 1;
+        return out(
+          r,
+          r.ok
+            ? `  ✓ ${r.agent} changed ${r.files} file(s), all inside its own folders`
+            : `  ✗ ${r.agent} changed ${r.outside.length} file(s) outside its folders:\n${r.outside.map((f) => `      ${f}`).join("\n")}`,
+        );
+      }
+      const r = S.livingCheck(files, fences);
+      if (!r.ok) process.exitCode = 1;
+      return out(
+        r,
+        r.ok
+          ? `  ✓ living context: ${r.code.length} code file(s), ${r.context.length} spec, design or code-map file(s) changed`
+          : `  ✗ ${r.code.length} code file(s) changed and no spec, design or code-map file changed in the same diff`,
+      );
+    }
+    if (sub === "usage") {
+      const action = pos[0];
+      if (action === "add") {
+        const r = S.usageAdd(root, {
+          issue: opt.issue,
+          phase: opt.phase,
+          agent: opt.agent,
+          tokens: opt.tokens,
+          cost: opt.cost,
+        });
+        return out(r, `  logged: ${r.row}`);
+      }
+      if (action === "report") {
+        const r = S.usageReport(root, { issue: opt.issue });
+        if (opt.json) return console.log(JSON.stringify(r, null, 2));
+        if (!r.rows)
+          return console.log(
+            `  no usage logged yet: ${BRAND.cli} sdlc usage add --issue <n> --phase <p> --agent <a> --tokens <n> --cost <usd>`,
+          );
+        for (const i of r.issues) {
+          console.log(
+            `  issue ${i.issue}: ${i.tokens.toLocaleString("en")} tokens · $${i.costUsd}`,
+          );
+          for (const p of i.phases)
+            console.log(
+              paint(
+                `      ${p.phase.padEnd(12)} ${p.tokens.toLocaleString("en")} tokens · $${p.costUsd}`,
+                "dim",
+              ),
+            );
+        }
+        return;
+      }
+      return fail("sdlc", "usage is add or report", SDLC_USAGE);
+    }
     if (sub === "band") {
       if (!opt.config || !opt.data)
         return fail("sdlc", "band needs --config and --data", SDLC_USAGE);
@@ -1178,7 +1249,7 @@ HANDLERS.sdlc = async (argv) => {
   }
   return fail(
     "sdlc",
-    sub ? `unknown subcommand ${sub}` : "needs intent, check, status or band",
+    sub ? `unknown subcommand ${sub}` : "needs intent, check, status, band, fence, living or usage",
     SDLC_USAGE,
   );
 };

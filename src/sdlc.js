@@ -442,3 +442,142 @@ export function readInput(path) {
   if (!existsSync(path) || !statSync(path).isFile()) throw new Error(`not a file: ${path}`);
   return readFileSync(path, "utf8");
 }
+
+// ── Fenced agents, living context, usage (an AI-SDLC on GitHub) ─────────────
+
+/** A path glob ("src/**", "specs/*.md", "CODEMAP.md") as a regular expression. */
+export function globToRegExp(glob) {
+  let re = "";
+  const g = String(glob).replace(/\\/g, "/").replace(/^\.\//, "");
+  for (let i = 0; i < g.length; i++) {
+    const c = g[i];
+    if (c === "*" && g[i + 1] === "*") {
+      re += ".*";
+      i++;
+      if (g[i + 1] === "/") i++;
+    } else if (c === "*") re += "[^/]*";
+    else if (c === "?") re += "[^/]";
+    else re += c.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+  }
+  return new RegExp(`^${re}$`);
+}
+
+const matchesAny = (file, globs) => globs.some((g) => globToRegExp(g).test(file));
+
+/**
+ * Files changed since `base` (from the merge base, so the base branch's own commits do not
+ * count), including uncommitted and untracked files.
+ * @param {string} root
+ * @param {string} base
+ */
+export function changedSince(root, base) {
+  if (git(root, ["rev-parse", "--verify", "--quiet", `${base}^{commit}`]) === null)
+    throw new Error(`unknown base: ${base}`);
+  const mb = git(root, ["merge-base", base, "HEAD"]) || base;
+  const tracked = git(root, ["diff", "--name-only", mb]) ?? "";
+  const untracked = git(root, ["ls-files", "--others", "--exclude-standard"]) ?? "";
+  return [...new Set(`${tracked}\n${untracked}`.split("\n").filter(Boolean))].sort();
+}
+
+/** Read and validate a fences config: {agents: {name: [globs]}, living?: {code, context}}. */
+export function parseFences(text) {
+  const c = JSON.parse(text);
+  if (!c || typeof c.agents !== "object" || !Object.keys(c.agents).length)
+    throw new Error('the fences config needs "agents": {"<agent>": ["<folder>/**", …]}');
+  for (const [name, globs] of Object.entries(c.agents))
+    if (!Array.isArray(globs) || !globs.length || globs.some((g) => typeof g !== "string"))
+      throw new Error(`agents.${name} is a list of path globs`);
+  return {
+    agents: c.agents,
+    living: {
+      code: c.living?.code ?? ["src/**", "app/**", "lib/**"],
+      context: c.living?.context ?? ["specs/**", "design/**", "CODEMAP.md", "docs/code-map.md"],
+    },
+  };
+}
+
+/** Does the agent's change stay inside its own folders? */
+export function fenceCheck(files, fences, agent) {
+  const own = fences.agents[agent];
+  if (!own)
+    throw new Error(
+      `no fence for agent "${agent}"; known: ${Object.keys(fences.agents).join(", ")}`,
+    );
+  const outside = files.filter((f) => !matchesAny(f, own));
+  return { agent, files: files.length, outside, ok: outside.length === 0 };
+}
+
+/** Living context: code that changed must come with its specs, design or code map in the same diff. */
+export function livingCheck(files, fences) {
+  const code = files.filter((f) => matchesAny(f, fences.living.code));
+  const context = files.filter((f) => matchesAny(f, fences.living.context));
+  return { code, context, ok: code.length === 0 || context.length > 0 };
+}
+
+const USAGE_HEADER = "timestamp,issue,phase,agent,tokens,costUsd";
+const usageFile = (root) => join(root, ".forge", "sdlc", "usage.csv");
+const field = (v, name) => {
+  const s = String(v ?? "");
+  if (!/^[A-Za-z0-9#._-]{1,40}$/.test(s))
+    throw new Error(`--${name} is 1 to 40 letters, digits or . _ - #`);
+  return s;
+};
+
+/** Append one phase's token and cost record to .forge/sdlc/usage.csv. */
+export function usageAdd(root, { issue, phase, agent, tokens, cost, now = Date.now() }) {
+  const t = Number(tokens);
+  const c = Number(cost);
+  if (!Number.isInteger(t) || t < 0) throw new Error("--tokens is a whole number of 0 or more");
+  if (!Number.isFinite(c) || c < 0) throw new Error("--cost is a number of US dollars, 0 or more");
+  const row = [
+    new Date(now).toISOString(),
+    field(issue, "issue"),
+    field(phase, "phase"),
+    field(agent, "agent"),
+    t,
+    c,
+  ].join(",");
+  const file = usageFile(root);
+  mkdirSync(join(file, ".."), { recursive: true });
+  const text = existsSync(file) ? readFileSync(file, "utf8") : `${USAGE_HEADER}\n`;
+  writeFileSync(file, `${text}${text.endsWith("\n") ? "" : "\n"}${row}\n`);
+  return { file, row };
+}
+
+/**
+ * Tokens and cost per issue and phase, from the usage file.
+ * @param {string} root
+ * @param {{issue?: string}} [o]
+ */
+export function usageReport(root, { issue } = {}) {
+  const file = usageFile(root);
+  if (!existsSync(file)) return { file, rows: 0, issues: [] };
+  const rows = readFileSync(file, "utf8")
+    .split(/\r?\n/)
+    .slice(1)
+    .filter(Boolean)
+    .map((l) => l.split(","))
+    .filter((c) => c.length >= 6 && (!issue || c[1] === String(issue)));
+  const byIssue = new Map();
+  for (const [, iss, phase, , tok, cost] of rows) {
+    const i = byIssue.get(iss) ?? { issue: iss, tokens: 0, costUsd: 0, phases: new Map() };
+    const p = i.phases.get(phase) ?? { phase, tokens: 0, costUsd: 0 };
+    p.tokens += Number(tok) || 0;
+    p.costUsd += Number(cost) || 0;
+    i.tokens += Number(tok) || 0;
+    i.costUsd += Number(cost) || 0;
+    i.phases.set(phase, p);
+    byIssue.set(iss, i);
+  }
+  const round = (n) => Math.round(n * 1e4) / 1e4;
+  return {
+    file,
+    rows: rows.length,
+    issues: [...byIssue.values()].map((i) => ({
+      issue: i.issue,
+      tokens: i.tokens,
+      costUsd: round(i.costUsd),
+      phases: [...i.phases.values()].map((p) => ({ ...p, costUsd: round(p.costUsd) })),
+    })),
+  };
+}

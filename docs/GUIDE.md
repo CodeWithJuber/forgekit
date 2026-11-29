@@ -2839,6 +2839,20 @@ propose tier it exits 2, and `--write-intent` writes the breach as the next `int
 open questions. Your CI job then runs Claude with exactly that tier's tools. The `ai-native-sdlc`
 skill maps all six stages to forgekit commands and names who approves each gate.
 
+Three more checks fit an AI-SDLC run on GitHub, where each agent drafts and a person approves
+each phase:
+- `forge sdlc fence --config fences.json --agent <name> --base origin/main` fails when the
+  agent's change touches files outside its own folders. `fences.json` maps each agent to path
+  globs.
+- `forge sdlc living --config fences.json --base origin/main` fails when code changed and no
+  spec, design note or code map changed in the same diff. The defaults are `src/**` for code and
+  `specs/**`, `design/**` and `CODEMAP.md` for context, and you can change them under `living`.
+- `forge sdlc usage add --issue 67 --phase build --agent developer --tokens 3940000 --cost 0.98`
+  logs a phase to `.forge/sdlc/usage.csv`. `forge sdlc usage report [--issue 67]` sums tokens
+  and cost per issue and phase.
+
+Both checks compare from the merge base, including uncommitted and untracked files.
+
 #### `forge aios` — check an AI operating-system guide
 
 ```console
