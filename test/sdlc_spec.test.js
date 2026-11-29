@@ -293,8 +293,10 @@ test("bug records: partial until written up; verified with a recorded red→gree
   );
 });
 
-test("issues: lists without --create; with it files each open task once and records the number", // The stand-in gh is a shell script, which Windows cannot run by name.
-{ skip: process.platform === "win32" && "the fake gh is a shell script" }, () => {
+// The stand-in gh is a shell script, which Windows cannot run by name.
+test("issues: lists without --create; with it files each open task once and records the number", {
+  skip: process.platform === "win32" && "the fake gh is a shell script",
+}, () => {
   const { root, dir } = repo();
   tasks(root, "claims");
   const bin = mkdtempSync(join(tmpdir(), "forge-fake-gh-"));
