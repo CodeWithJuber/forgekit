@@ -34,7 +34,10 @@ State the assumptions you make for anything left unanswered.
 5. **Prompt engineering.** For each agent, write a system prompt ready to copy: the role, the
    inputs, the output format, the rules, and one example.
 6. **Tool layer.** For each agent, list the tools, memory, data sources and automations. Facts
-   live in files or a database, never only in a chat.
+   live in files or a database, never only in a chat. To choose an off-the-shelf agent by job
+   (sales, content, operations, support, research, coding), start from
+   [references/agent-directory.md](references/agent-directory.md). Run its safety check before
+   any agent gets access.
 7. **QA and control.**
    - Add review loops: a checker agent, or `two-model-loop` (a strong model checks a fast one).
    - Set retry limits and escalation to a person.

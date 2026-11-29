@@ -304,7 +304,7 @@ export const COMMANDS = {
     summary:
       "run host-neutral supervised tasks with policy, budgets, verification and replayable evidence",
     usage:
-      "forge harness init|connect|trust|supervise on|off|routes|run|resume|show|steps|replay|stats|audit|drift|approvals|memory|extensions|skills|jobs|council",
+      "forge harness init|connect|trust|supervise on|off|routes|run|resume|show|steps|replay|stats|audit|drift|approvals|memory|extensions|skills|jobs|council|map|controls|pause|sample",
     examples: [
       "forge harness init --hosts claude,codex,kimi,generic --supervised",
       "forge harness supervise off",
@@ -1076,6 +1076,31 @@ export const COMMANDS = {
       'forge meeting import notes.md --title "Release sync" --date 2026-11-28',
     ],
   },
+  standup: {
+    summary:
+      "every local coding-agent session on one board: Claude Code, Codex and Mistral Vibe, with who is working, who waits for you, who is blocked or stalled, each session's sub-agents, and the sessions of past days; it reads the agents' own session files (head and tail only), sends nothing and spends no tokens; statuses are inferred and say why",
+    usage:
+      "forge standup [--since 24h] [--agent claude|codex|vibe] [--json]  |  forge standup history [--days 7] [--json]  |  forge standup watch [--every 5]",
+    strict: false,
+    flags: [
+      { flag: "--since <t>", desc: "sessions active within this window: 90m, 24h (default), 7d" },
+      { flag: "--agent <name>", desc: "only claude, codex or vibe sessions (repeatable)" },
+      { flag: "--days <n>", desc: "history: how many days back (default 7)" },
+      { flag: "--every <s>", desc: "watch: seconds between refreshes (default 5)" },
+      { flag: "--json", desc: "machine-readable result" },
+    ],
+    env: [
+      "CLAUDE_CONFIG_DIR  Claude Code's config folder (default ~/.claude); transcripts are under projects/",
+      "CODEX_HOME  Codex's home folder (default ~/.codex); sessions are under sessions/",
+      "VIBE_HOME  Mistral Vibe's home folder (default ~/.vibe); sessions are under logs/session/",
+    ],
+    exit: ["0  the board was shown", "1  bad input"],
+    examples: [
+      "forge standup",
+      "forge standup --since 2h --json",
+      "forge standup history --days 3",
+    ],
+  },
   vault: {
     summary:
       "the mechanical side of a self-organising second brain in a folder of markdown notes (inbox, notes, people, projects, sources, daily, index.md): set it up, run the monthly clean-up as checks (broken links, missing parts, notes with fewer than 2 links, orphans, duplicates, an index over 200 lines), find the notes that answer a question with quotes and paths, resurface an old note that fits current work, and gather the daily or weekly digest; local and offline",
@@ -1118,7 +1143,7 @@ export const COMMANDS = {
     summary:
       "the AI-native SDLC artifact chain from Anthropic's playbook: start a change as intent/<date>-<slug>/intent.md, hold intent.md, spec.md and plan.md to their required parts, read each change's stage and stage times from git, and run a deterministic control band (rolling mean and σ, Western Electric rules, tiers from bands.json) that writes a breach as the next intent.md; it never calls a model or acts",
     usage:
-      'forge sdlc intent "<title>" [--source idea|ticket|incident]  |  forge sdlc check <file>...  |  forge sdlc status  |  forge sdlc band --config <bands.json> --data <readings.csv|json> [--write-intent]  [--json]',
+      'forge sdlc intent "<title>" [--source idea|ticket|incident]  |  forge sdlc check <file>...  |  forge sdlc status  |  forge sdlc band --config <bands.json> --data <readings.csv|json> [--write-intent]  |  forge sdlc fence --config <fences.json> --agent <name>|--account <login> [--base <ref>]  |  forge sdlc living --config <fences.json> [--base <ref>]  |  forge sdlc usage add --issue <n> --phase <p> --agent <a> --tokens <n> --cost <usd>  |  forge sdlc usage report [--issue <n>]  [--json]',
     strict: false,
     flags: [
       { flag: "--source <s>", desc: "intent: idea (default), ticket or incident" },
@@ -1131,11 +1156,27 @@ export const COMMANDS = {
         flag: "--write-intent",
         desc: "band: at the diagnose or propose tier, write the breach as the next intent.md (never overwrites)",
       },
+      {
+        flag: "--agent <name>",
+        desc: "fence: the agent whose change is checked against its folders in fences.json; usage add: the agent of the phase",
+      },
+      {
+        flag: "--account <login>",
+        desc: 'fence: the account that opened the pull request; fences.json "accounts" maps it to an agent (its author cannot choose it, unlike a branch name)',
+      },
+      {
+        flag: "--base <ref>",
+        desc: "fence, living: compare with this ref's merge base (default HEAD~1; in CI the PR base, e.g. origin/main)",
+      },
+      { flag: "--issue <n>", desc: "usage: the issue or change the tokens belong to" },
+      { flag: "--phase <p>", desc: "usage add: refine, design, build, test, …" },
+      { flag: "--tokens <n>", desc: "usage add: tokens used in the phase" },
+      { flag: "--cost <usd>", desc: "usage add: cost of the phase in US dollars" },
       { flag: "--json", desc: "machine-readable result" },
     ],
     exit: [
-      "0  done; check passed; band within limits or at the log tier",
-      "1  bad input, a file that exists, or a check that failed",
+      "0  done; check, fence and living passed; band within limits or at the log tier",
+      "1  bad input, a file that exists, a check that failed, a change outside the agent's fence, or code changed without its living context",
       "2  band: a breach at the diagnose or propose tier",
     ],
     examples: [
@@ -1524,11 +1565,11 @@ export const COMMANDS = {
   },
   uicheck: {
     summary:
-      "deterministic UI checks — contrast <fg> <bg> · fingerprint <file...> · design <file...> · visual <file-or-url> · interact <file-or-url>",
+      "deterministic UI checks — contrast <fg> <bg> · fingerprint <file...> · design <file...> · visual <file-or-url> · interact <file-or-url> · scroll <file-or-url>",
     usage:
-      "forge uicheck contrast <fg> <bg> [--large] [--json] | fingerprint <file...> [--theme <file>]... [--mint] [--json] | design <file...> [--theme <file>]... [--taste <name>] [--json] | visual <file-or-url> [--taste <name>] [--remote] [--json] | interact <file-or-url> [--record] [--enforce] [--remote] [--json]",
+      "forge uicheck contrast <fg> <bg> [--large] [--json] | fingerprint <file...> [--theme <file>]... [--mint] [--json] | design <file...> [--theme <file>]... [--taste <name>] [--json] | visual <file-or-url> [--taste <name>] [--remote] [--json] | interact <file-or-url> [--record] [--enforce] [--remote] [--json] | scroll <file-or-url> [--at 0,25,50,75,100] [--widths 1280,390] [--remote] [--json]",
     strict: true,
-    subcommands: ["contrast", "fingerprint", "design", "visual", "interact"],
+    subcommands: ["contrast", "fingerprint", "design", "visual", "interact", "scroll"],
     defaultSub: "contrast",
     flags: [
       {
@@ -1554,8 +1595,18 @@ export const COMMANDS = {
       },
       {
         flag: "--remote",
-        for: ["visual", "interact"],
+        for: ["visual", "interact", "scroll"],
         desc: "allow a non-loopback URL. Without it only files and localhost are opened, because fetching an arbitrary URL can leak data",
+      },
+      {
+        flag: "--at <list>",
+        for: ["scroll"],
+        desc: "scroll checkpoints as percentages of the page's scroll range (default 0,25,50,75,100)",
+      },
+      {
+        flag: "--widths <list>",
+        for: ["scroll"],
+        desc: "viewport widths in pixels (default 1280,390: desktop and phone)",
       },
       {
         flag: "--record",
@@ -1574,11 +1625,11 @@ export const COMMANDS = {
     ],
     env: [
       "FORGE_ENFORCE=1      interact: a failing check exits 1, as with --enforce",
-      "FORGE_PLAYWRIGHT     visual/interact: path to an existing playwright-core install",
+      "FORGE_PLAYWRIGHT     visual/interact/scroll: path to an existing playwright-core install",
     ],
     exit: [
-      "0  the check passed; visual or interact found no browser runtime (skipped, reported as such); interact failed without --enforce",
-      "1  contrast below AA; design or visual verdict fail or insufficient-signal; --mint refused; interact failed with --enforce; a named --theme file missing; or a usage error",
+      "0  the check passed; visual, interact or scroll found no browser runtime (skipped, reported as such); interact failed without --enforce; scroll found only warnings",
+      "1  contrast below AA; design or visual verdict fail or insufficient-signal; --mint refused; interact failed with --enforce; scroll found sideways overflow on a phone; a named --theme file missing; or a usage error",
     ],
     examples: [
       'forge uicheck contrast "#777" "#fff"',
@@ -1830,6 +1881,7 @@ export const GROUPS = {
     "sdlc",
     "aios",
     "vault",
+    "standup",
   ],
 };
 

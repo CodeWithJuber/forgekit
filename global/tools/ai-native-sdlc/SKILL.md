@@ -66,6 +66,57 @@ This follows Anthropic's "The AI-native SDLC playbook" (claude.com, read 2026-11
 4. Triage the intent like any other. When a fix ships, add an eval or a test for the incident.
    Dismissals retune the band.
 
+## On GitHub, Slack and Vercel: agents draft, people decide
+
+One issue goes from idea to merged code. Each agent drafts, and a person approves each phase.
+
+1. **Refine.** In a Slack thread, the requirements agent writes the intent and the specs. The
+   product owner approves in the thread.
+2. **Design.** The designer agent writes the technical spec and a mockup. The team reviews the
+   PR.
+3. **Build.** The developer agent writes the code and the tests for each criterion. The team
+   reviews the PR.
+4. **Test.** The tester agent writes end-to-end, regression and accessibility tests. QA
+   approves with a label such as `qa-approved`.
+5. **Merge.** Nothing merges without a person's approval: use branch protection with required
+   reviews.
+
+Three checks keep the agents honest in CI:
+- **Fenced agents:** `forge sdlc fence` fails when an agent's PR touches files outside its own
+  folders, including the old path of a renamed file. `fences.json` maps each agent to path
+  globs, and `accounts` maps the account each agent opens PRs from to that agent.
+- **Living specs:** `forge sdlc living` fails when code changed and no spec, design note or code
+  map changed in the same PR. Every agent then starts from the current truth.
+- **Usage visible:** after each phase, `forge sdlc usage add --issue 67 --phase build --agent
+  developer --tokens 3940000 --cost 0.98`. Then `forge sdlc usage report --issue 67` gives the
+  tokens and cost per phase for the issue, or the PR comment.
+
+Run the checks with rules the PR cannot change:
+- Read `fences.json` from the base branch, not from the PR. Otherwise a PR can widen its own
+  fence.
+- Take the agent from the account that opened the PR, not from a branch name the author picks.
+  Give each agent its own bot account.
+- Pin the forgekit version you tested.
+
+```yaml
+# .github/workflows/agent-fences.yml
+on: pull_request
+jobs:
+  fences:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      # PR-controlled values travel as variables, never inline in run; the rules come from base.
+      - env:
+          ACCOUNT: ${{ github.event.pull_request.user.login }}
+          BASE: origin/${{ github.base_ref }}
+        run: |
+          git show "$BASE:fences.json" > "$RUNNER_TEMP/fences.json"
+          npx -y -p @codewithjuber/forgekit@1.29.0 forge sdlc fence --config "$RUNNER_TEMP/fences.json" --account "$ACCOUNT" --base "$BASE"
+          npx -y -p @codewithjuber/forgekit@1.29.0 forge sdlc living --config "$RUNNER_TEMP/fences.json" --base "$BASE"
+```
+
 ## Measures
 
 `forge sdlc status` reads them from git:

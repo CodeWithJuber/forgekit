@@ -39,7 +39,7 @@ Every command is real and wired. Grouped by what it does:
 | **Quality**             | `forge scan` · `forge vet` · `forge skill-audit` · `forge spec` · `forge harden` · `forge radar` · `forge hooks` · `forge uicheck` · `forge rank`                                                                                                                                                                                                                                                                                                                                                  |
 | **Config**              | `forge prompts` · `forge discover` · `forge brand` · `forge atlas` · `forge stack` · `forge integrations` · `forge cost` · `forge budget` · `forge models` · `forge taste`                                                                                                                                                                                                                                                                                                                         |
 | **Sync**                | `forge cloud` · `forge relay`                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| **Labs (experimental)** | `forge codemode` · `forge ship` · `forge sheet` · `forge data` · `forge board` · `forge meeting` · `forge humanize` · `forge batch` · `forge loop` · `forge appstore` · `forge sdlc` · `forge aios` · `forge vault`                                                                                                                                                                                                                                                                                |
+| **Labs (experimental)** | `forge codemode` · `forge ship` · `forge sheet` · `forge data` · `forge board` · `forge meeting` · `forge humanize` · `forge batch` · `forge loop` · `forge appstore` · `forge sdlc` · `forge aios` · `forge vault` · `forge standup`                                                                                                                                                                                                                                                              |
 <!-- forge:render:command-groups:end -->
 
 The fourteen commands that were once in **Labs** (`taste`, `uicheck`, `imagine`, `lean`,
@@ -291,7 +291,12 @@ budgets, jobs and an extension lockfile. Select only the hosts you use. The `gen
 | `forge harness run "<task>" --accept "<criterion>"` | Execute through the project policy. Supply a verifier appropriate for the task. |
 | `forge harness show RUN_ID` | Inspect status, reason, evidence and billed or estimated usage. |
 | `forge harness replay RUN_ID` | Reconstruct the recorded trace without executing tools. |
+| `forge harness map` | The coding-agent harness diagram as a coverage report: interactive (steering queue, priority gate, streamed events), headless core (compaction, agent loop, providers, memory, skills, sandbox, permissions, MCP and LSP), remote (runtime and CLI, cron and webhook triggers, parallel runs) and evals (benchmarks, regressions, replays, telemetry), each set, host-provided or missing with evidence and what to add first. Read-only. The `agent-harness` skill explains the parts and the order to fill them. |
 | `forge harness approvals list` | Inspect actions awaiting an operator decision. |
+| `forge harness approvals grant ID --by NAME` | Grant an approval. A tool listed in a profile's `dual` list needs two different names before it runs; one denial denies it. |
+| `forge harness controls` | The eight human-in-the-loop controls (approval gate, confidence routing, sampled review, exception queue, escalation path, dual control, audit replay, kill switch) against the risk tiers in `.forge/controls.json`, each ok or a gap with its fix, plus every action whose tier lacks a control. Exits 1 while a gap remains. The `agent-controls` skill covers each control. |
+| `forge harness pause [--reason R]` / `resume [--rehearsal]` | The kill switch: supervised runs stop at their next step as `killed` (resumable). `--rehearsal` records the drill the controls report looks for. |
+| `forge harness sample [--rate 5] [--days 7] [--seed S]` | A reproducible random slice of recent runs for weekly review. |
 
 On an MCP host use `forge_harness_run` and `forge_harness_status`. Worker jobs also enter the same
 loop. An operator can select a pinned container verifier for code edits or use a signed suite
@@ -2446,6 +2451,22 @@ Forge uicheck interact — browser interaction checks
   recorded as behavioral evidence on design claim e7a90b12cd34
 ```
 
+`forge uicheck scroll <file-or-url>` checks scroll-driven pages. It loads the page at each scroll
+checkpoint (default 0, 25, 50, 75 and 100% of the scroll range, `--at`) and at each width
+(default 1280 and 390 px, `--widths`), saves a screenshot per checkpoint to
+`.forge/uicheck/scroll/`, and records the computed transform, opacity and stroke state of every
+animated element. It reports three things:
+- an animated element that looks the same at every checkpoint (a warning);
+- sideways page overflow, an error on a phone and a warning on a desktop;
+- motion that still plays under `prefers-reduced-motion: reduce` (a warning).
+
+It uses the same optional Playwright tier and the same loopback-only URL rule as `visual`, and
+skips cleanly without a browser. The `scroll-story` skill covers building such pages: entry
+reveals, layered parallax, self-drawing SVG paths, pinned horizontal reels, and scenes driven by
+another element. It uses CSS scroll-driven animations with feature detection and reduced-motion
+handling, and ships a complete example page and a full-source handoff prompt for AI site
+builders.
+
 <a id="project-dashboard"></a>
 
 ### `forge dash [--port <n>] [--json]` — the local dashboard
@@ -2818,6 +2839,22 @@ propose tier it exits 2, and `--write-intent` writes the breach as the next `int
 open questions. Your CI job then runs Claude with exactly that tier's tools. The `ai-native-sdlc`
 skill maps all six stages to forgekit commands and names who approves each gate.
 
+Three more checks fit an AI-SDLC run on GitHub, where each agent drafts and a person approves
+each phase:
+- `forge sdlc fence --config fences.json --account <login> --base origin/main` fails when the
+  agent's change touches files outside its own folders, including the old path of a rename.
+  `fences.json` maps each agent to path globs (relative to the repository root), and `accounts`
+  maps each agent's bot account to it. `--agent <name>` names the agent directly. In CI, read
+  `fences.json` from the base branch, so a PR cannot widen its own fence.
+- `forge sdlc living --config fences.json --base origin/main` fails when code changed and no
+  spec, design note or code map changed in the same diff. The defaults are `src/**` for code and
+  `specs/**`, `design/**` and `CODEMAP.md` for context, and you can change them under `living`.
+- `forge sdlc usage add --issue 67 --phase build --agent developer --tokens 3940000 --cost 0.98`
+  logs a phase to `.forge/sdlc/usage.csv`. `forge sdlc usage report [--issue 67]` sums tokens
+  and cost per issue and phase.
+
+Both checks compare from the merge base, including uncommitted and untracked files.
+
 #### `forge aios` — check an AI operating-system guide
 
 ```console
@@ -2876,6 +2913,46 @@ The `second-brain` skill does the filing:
   lines in people and projects), and the strongest pair of notes that do not link each other.
   The weekly digest adds the words that kept coming back and the UNVERIFIED lines to check.
   `--write` saves `daily/<date>.md` or `daily/<date>-weekly.md`, and never overwrites.
+
+#### `forge standup` — every agent session on one board
+
+```console
+$ forge standup                      # sessions active in the last 24 h, most urgent first
+$ forge standup --since 2h --agent codex --json
+$ forge standup history --days 7     # past sessions: start, duration, title, sub-agents
+$ forge standup watch --every 5      # the board, refreshed in the terminal
+```
+
+It reads Claude Code, Codex and Mistral Vibe sessions from their own folders on this machine:
+- Claude Code: `CLAUDE_CONFIG_DIR` or `~/.claude`, under `projects/`, with each session's
+  `subagents/`;
+- Codex: `CODEX_HOME` or `~/.codex`, under `sessions/` and `archived_sessions/`;
+- Mistral Vibe: `VIBE_HOME` or `~/.vibe`, under `logs/session/`.
+
+It reads only the head and tail of each file, sends nothing anywhere, and spends no tokens. The
+formats are internal to each tool and change between releases, so every status is inferred and
+carries its reason:
+- **working:** a tool call is under 2 minutes old, or the model is thinking after a result;
+- **needs you:** the turn ended, a tool call has waited longer (usually a permission prompt), or
+  Codex asked for approval;
+- **blocked:** an API error, or a failed tool with nothing after it;
+- **stalled:** no reply for over 10 minutes after the last input;
+- **idle:** quiet for 6 hours.
+
+Sub-agents are listed under their session. A sub-agent whose metadata says it finished shows as
+done. Vibe sessions show only working or idle, from the file's age, because their format is not
+read. `forge dash` has a Standup page with the same board. It is served only when the dashboard
+listens on loopback, because session titles are your prompts.
+
+For VS Code, add a task that keeps the board open in a terminal panel. In `.vscode/tasks.json`:
+
+```json
+{ "version": "2.0.0",
+  "tasks": [{ "label": "Agent standup", "type": "shell", "command": "forge standup watch",
+              "isBackground": true, "presentation": { "panel": "dedicated" } }] }
+```
+
+`--json` gives the same data to any extension or script.
 
 #### `forge humanize` — measure a draft, audit its claims, rewrite under constraints
 

@@ -7,7 +7,15 @@
 // says what a model may then do.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { basename, join } from "node:path";
 import { cleanText } from "./loop.js";
 
@@ -441,4 +449,175 @@ export function breachIntent(r, cfg, o) {
 export function readInput(path) {
   if (!existsSync(path) || !statSync(path).isFile()) throw new Error(`not a file: ${path}`);
   return readFileSync(path, "utf8");
+}
+
+// ── Fenced agents, living context, usage (an AI-SDLC on GitHub) ─────────────
+
+/** A path glob ("src/**", "specs/*.md", "CODEMAP.md") as a regular expression. */
+export function globToRegExp(glob) {
+  let re = "";
+  const g = String(glob).replace(/\\/g, "/").replace(/^\.\//, "");
+  for (let i = 0; i < g.length; i++) {
+    const c = g[i];
+    if (c === "*" && g[i + 1] === "*") {
+      // "**/" is any number of whole folders (including none); a bare "**" is anything.
+      if (g[i + 2] === "/") {
+        re += "(?:.*/)?";
+        i += 2;
+      } else {
+        re += ".*";
+        i++;
+      }
+    } else if (c === "*") re += "[^/]*";
+    else if (c === "?") re += "[^/]";
+    else re += c.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+  }
+  return new RegExp(`^${re}$`);
+}
+
+const matchesAny = (file, globs) => globs.some((g) => globToRegExp(g).test(file));
+
+/**
+ * Files changed since `base` (from the merge base, so the base branch's own commits do not
+ * count), including uncommitted and untracked files.
+ * @param {string} root
+ * @param {string} base
+ */
+export function changedSince(root, base) {
+  if (git(root, ["rev-parse", "--verify", "--quiet", `${base}^{commit}`]) === null)
+    throw new Error(`unknown base: ${base}`);
+  const mb = git(root, ["merge-base", base, "HEAD"]) || base;
+  // Paths are relative to the repository root, so globs mean the same from any subfolder.
+  // --no-renames lists both sides of a rename (moving a protected file is touching it),
+  // and -z keeps unusual file names unquoted.
+  const top = git(root, ["rev-parse", "--show-toplevel"]) || root;
+  const tracked = git(top, ["diff", "--name-only", "--no-renames", "-z", mb]) ?? "";
+  const untracked = git(top, ["ls-files", "--others", "--exclude-standard", "-z"]) ?? "";
+  return [...new Set(`${tracked}\0${untracked}`.split("\0").filter(Boolean))].sort();
+}
+
+/** Read and validate a fences config: {agents: {name: [globs]}, living?: {code, context}}. */
+export function parseFences(text) {
+  const c = JSON.parse(text);
+  if (!c || typeof c.agents !== "object" || !Object.keys(c.agents).length)
+    throw new Error('the fences config needs "agents": {"<agent>": ["<folder>/**", …]}');
+  for (const [name, globs] of Object.entries(c.agents))
+    if (!Array.isArray(globs) || !globs.length || globs.some((g) => typeof g !== "string"))
+      throw new Error(`agents.${name} is a list of path globs`);
+  if (c.accounts !== undefined) {
+    if (!c.accounts || typeof c.accounts !== "object")
+      throw new Error('"accounts" maps an account login to an agent');
+    for (const [login, agent] of Object.entries(c.accounts))
+      if (!c.agents[String(agent)])
+        throw new Error(`accounts.${login} names an unknown agent "${agent}"`);
+  }
+  return {
+    agents: c.agents,
+    accounts: c.accounts ?? {},
+    living: {
+      code: c.living?.code ?? ["src/**", "app/**", "lib/**"],
+      context: c.living?.context ?? ["specs/**", "design/**", "CODEMAP.md", "docs/code-map.md"],
+    },
+  };
+}
+
+/** Does the agent's change stay inside its own folders? */
+/**
+ * The agent a pull request speaks for, from the account that opened it (which its author
+ * cannot change) through fences.json "accounts"; an explicit agent name is used as given.
+ */
+export function agentFor(fences, { agent, account }) {
+  if (agent) return agent;
+  const a = account ? fences.accounts[account] : undefined;
+  if (!a)
+    throw new Error(
+      `account "${account ?? ""}" is not mapped to an agent in fences.json "accounts"`,
+    );
+  return a;
+}
+
+export function fenceCheck(files, fences, agent) {
+  const own = fences.agents[agent];
+  if (!own)
+    throw new Error(
+      `no fence for agent "${agent}"; known: ${Object.keys(fences.agents).join(", ")}`,
+    );
+  const outside = files.filter((f) => !matchesAny(f, own));
+  return { agent, files: files.length, outside, ok: outside.length === 0 };
+}
+
+/** Living context: code that changed must come with its specs, design or code map in the same diff. */
+export function livingCheck(files, fences) {
+  const code = files.filter((f) => matchesAny(f, fences.living.code));
+  const context = files.filter((f) => matchesAny(f, fences.living.context));
+  return { code, context, ok: code.length === 0 || context.length > 0 };
+}
+
+const USAGE_HEADER = "timestamp,issue,phase,agent,tokens,costUsd";
+const usageFile = (root) => join(root, ".forge", "sdlc", "usage.csv");
+const field = (v, name) => {
+  const s = String(v ?? "");
+  if (!/^[A-Za-z0-9#._-]{1,40}$/.test(s))
+    throw new Error(`--${name} is 1 to 40 letters, digits or . _ - #`);
+  return s;
+};
+
+/** Append one phase's token and cost record to .forge/sdlc/usage.csv. */
+export function usageAdd(root, { issue, phase, agent, tokens, cost, now = Date.now() }) {
+  const t = Number(tokens);
+  const c = Number(cost);
+  if (!Number.isInteger(t) || t < 0) throw new Error("--tokens is a whole number of 0 or more");
+  if (!Number.isFinite(c) || c < 0) throw new Error("--cost is a number of US dollars, 0 or more");
+  const row = [
+    new Date(now).toISOString(),
+    field(issue, "issue"),
+    field(phase, "phase"),
+    field(agent, "agent"),
+    t,
+    c,
+  ].join(",");
+  const file = usageFile(root);
+  mkdirSync(join(file, ".."), { recursive: true });
+  // Append, never rewrite: two phases logging at once must not lose a row.
+  if (!existsSync(file)) writeFileSync(file, `${USAGE_HEADER}\n`, { flag: "a" });
+  appendFileSync(file, `${row}\n`);
+  return { file, row };
+}
+
+/**
+ * Tokens and cost per issue and phase, from the usage file.
+ * @param {string} root
+ * @param {{issue?: string}} [o]
+ */
+export function usageReport(root, { issue } = {}) {
+  const file = usageFile(root);
+  if (!existsSync(file)) return { file, rows: 0, issues: [] };
+  const rows = readFileSync(file, "utf8")
+    .split(/\r?\n/)
+    .slice(1)
+    .filter(Boolean)
+    .map((l) => l.split(","))
+    .filter((c) => c.length >= 6 && (!issue || c[1] === String(issue)));
+  const byIssue = new Map();
+  for (const [, iss, phase, , tok, cost] of rows) {
+    const i = byIssue.get(iss) ?? { issue: iss, tokens: 0, costUsd: 0, phases: new Map() };
+    const p = i.phases.get(phase) ?? { phase, tokens: 0, costUsd: 0 };
+    p.tokens += Number(tok) || 0;
+    p.costUsd += Number(cost) || 0;
+    i.tokens += Number(tok) || 0;
+    i.costUsd += Number(cost) || 0;
+    i.phases.set(phase, p);
+    byIssue.set(iss, i);
+  }
+  const round = (n) => Math.round(n * 1e4) / 1e4;
+  return {
+    file,
+    rows: rows.length,
+    issues: [...byIssue.values()].map((i) => ({
+      issue: i.issue,
+      tokens: i.tokens,
+      costUsd: round(i.costUsd),
+      phases: [...i.phases.values()].map((p) => ({ ...p, costUsd: round(p.costUsd) })),
+    })),
+  };
 }
