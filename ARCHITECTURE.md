@@ -48,6 +48,10 @@ The four layers, brand-named and emitted cross-tool:
   exposing 37 MCP tools in ordinary mode and two entry points in supervised mode. The ordinary registry includes substrate checks (`substrate_check` / `predict_impact` /
   `assumption_gate` / `rank_code` / …), memory reads AND writes (`forge_remember`,
   ledger ratify/retract), and operations and health checks. [Tool reference](docs/GUIDE.md#mcp-tools)
+  The same server offers the shipped and project skills as MCP skills, prompts and resources,
+  runs its long tools as MCP tasks for a client that declares the tasks extension, and asks for
+  confirmation before a durable write when the client can show an elicitation form.
+  [Protocol details](docs/INTEGRATIONS.md#connect-another-coding-host)
 
 Cross-cutting concerns thread through all four: **atlas** (the code graph), **lean**
 (minimalism — shipped as _both_ a tool and a Stop-guard, so it applies whether or not

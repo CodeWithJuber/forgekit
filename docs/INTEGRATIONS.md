@@ -55,7 +55,46 @@ can then list and call the tools. The server speaks MCP revision 2026-07-28, in 
 client sends no handshake and names its revision on every request, and the handshake
 revisions 2025-11-25, 2025-06-18 and 2024-11-05. A client that asks for any other revision
 through `initialize` is answered with 2024-11-05; one that names an unsupported revision on
-a request receives error -32022 with the supported list. For a host that reads project instructions, use the
+a request receives error -32022 with the supported list.
+
+Beside its tools, the server offers skills: the ones the package ships
+(`global/tools/<name>/SKILL.md`) and the project's own `.claude/skills`. They come in three
+forms. The `io.modelcontextprotocol/skills` extension lists them with `skills/list` and
+`skills/get`, each with its frontmatter and a manifest of every file's `skill://<name>/<path>`
+URI, sha256 digest and size; `resources/read` returns a file. `resources/list` lists the same
+files. Each skill is also a prompt: `prompts/get` returns the SKILL.md body, with the optional
+`task` argument appended as the goal. A read never leaves its skill folder: `..` and empty
+segments, absolute paths, and symlinks to files outside the folder are refused with -32602, and
+a skill folder that resolves outside the package or the project is not served. A project skill
+named like a shipped one is not served either, so a checkout cannot replace a shipped skill
+under its URI. A handshake-era client gets the same methods, with the skills extension declared
+under `experimental`.
+
+A client that declares the `io.modelcontextprotocol/tasks` extension on a request gets a task
+instead of a wait from the tools that can run long: `predict_impact`, `substrate_check` and
+`preflight_check` (each builds the atlas when it is missing or stale), `rank_code`,
+`scope_files` and `collide_check` (each walks the project's import graph), `dep_check` (registry
+and OSV lookups), and `forge_evidence` and `forge_develop` when they are given `web` terms. The
+tool runs in a worker thread of the server, two at a time; poll it with `tasks/get` and stop it
+with `tasks/cancel`. A task is kept for 30 minutes from its creation. Its record, without the
+arguments or the result, is written to `.forge/mcp-tasks/` before the task is returned, so a
+restarted server reports an unfinished task as failed rather than unknown. A client that did not
+declare the extension gets the synchronous answer, as before, and error -32021 from `tasks/*`
+(-32601 for a handshake-era client, which is never given a task).
+
+A client that declares form `elicitation` is asked before `forge_remember`,
+`forge_ledger_ratify`, `forge_ledger_retract` or `forge_tool_install` writes durable state. The
+call returns `input_required` with a form that shows exactly what would be written, and a
+`requestState` that is signed for this server process, bound to the tool, the exact arguments
+and the client, valid for ten minutes and usable once. Retrying the call with `accept` and the box
+checked writes it; `decline` or `cancel` writes nothing and returns an `isError` result. A
+`requestState` that is forged, altered, expired, already used, or presented with other arguments
+or by another client is refused with -32602, and nothing is written. Text that looks like a
+credential is never put in a form: `forge_remember` refuses it as it always has, and a retraction
+reason that looks like one is refused. A client that does not declare elicitation, including
+every handshake-era client, writes as before.
+
+For a host that reads project instructions, use the
 shared `AGENTS.md` or export the instructions with `forge prompts show master --profile engineering`.
 Automatic context on every prompt requires a lifecycle callback that can deliver context
 in that host. For projects using other hosts, the CLI also supports explicit retrieval
