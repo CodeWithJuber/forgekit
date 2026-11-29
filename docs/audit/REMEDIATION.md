@@ -36,4 +36,5 @@ The honest source-of-truth values now exist on the returned objects (`skillgate.
 - **Multi-OS runtime certification** — behaviour is exercised on Linux/macOS shells; a
   formal multi-OS (incl. Windows) certification matrix is deferred.
 - **Monorepo package split** — splitting the single package into separately versioned
-  packages is deferred.
+  packages is deferred. Superseded by [ADR 0009](../adr/0009-one-repo-many-plugins.md): one
+  repository and one package, with pieces shipped as plugin entries.
