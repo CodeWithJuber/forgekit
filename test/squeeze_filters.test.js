@@ -273,7 +273,8 @@ test("what forge squeeze prints is never longer than what the command printed", 
 const GUARD = "  if (o + reserve > r) return false;\n";
 
 test("mutation: without the never-worse line, the guarantee test catches the regression", async (t) => {
-  const src = readFileSync(join(ROOT, "src", "squeeze_filters.js"), "utf8");
+  // A Windows checkout may have CRLF line endings (core.autocrlf); the guard is matched on LF.
+  const src = readFileSync(join(ROOT, "src", "squeeze_filters.js"), "utf8").replace(/\r\n/g, "\n");
   assert.ok(src.includes(GUARD), "the guard line the mutation removes is in the source");
   const dir = mkdtempSync(join(tmpdir(), "forge-mutant-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));

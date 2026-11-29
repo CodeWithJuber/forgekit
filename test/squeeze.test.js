@@ -7,6 +7,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import { fileURLToPath } from "node:url";
 import {
   cleanLines,
   collapseRuns,
@@ -836,7 +837,7 @@ test("forge squeeze -- <command> passes the command's exit code through", () => 
 
 test("the dispatcher leaves -h / --help after `--` to the wrapped command", () => {
   // Regression: src/cli.js caught `-h` anywhere in argv and printed squeeze's own help.
-  const CLI = new URL("../src/cli.js", import.meta.url).pathname;
+  const CLI = fileURLToPath(new URL("../src/cli.js", import.meta.url)); // not .pathname: /D:/… on Windows
   const echo = join(PROJECT, "echo-args.mjs");
   writeFileSync(echo, "console.log('ARGS ' + process.argv.slice(2).join(' '));\n");
   for (const flag of ["-h", "--help"]) {
