@@ -3,12 +3,14 @@
 // value, logs and a ledger reach the model. Hermetic: fake provider, no network.
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import {
   codeModePrompt,
   jsdocSignature,
+  runCodeModeScript,
   SCRIPT_CONCURRENCY,
   scriptTokensSaved,
 } from "../src/harness_codemode.js";
@@ -288,6 +290,53 @@ test("the sandbox refuses a write, child_process and the network; the result rec
   const report = reportOf(o, s);
   assert.equal(report.status, "failed");
   assert.match(report.error, /Scripts cannot import modules \(node:fs\)/);
+});
+
+test("the context's own global leads nowhere: no host Function, no process, no socket", async () => {
+  // Regression: the context was once created from a host `{}`, so globalThis.constructor was
+  // the HOST Object and its constructor the host Function, where code generation is allowed:
+  // a script reached `process`, loaded node:net and connected to this test's server.
+  let connected = 0;
+  const server = createServer((s) => {
+    connected++;
+    s.end();
+  });
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const { port } = /** @type {import("node:net").AddressInfo} */ (server.address());
+  const code = `export default async () => {
+    const tried = {};
+    const routes = {
+      globalCtor: () => globalThis.constructor.constructor("return process")(),
+      protoCtor: () => Object.getPrototypeOf(globalThis).constructor.constructor("return process")(),
+      objectCtor: () => ({}).constructor.constructor("return process")(),
+      arrowCtor: () => (() => {}).constructor("return process")(),
+    };
+    for (const [name, route] of Object.entries(routes)) {
+      try {
+        const p = route();
+        const net = p.getBuiltinModule("node:net");
+        await new Promise((res) => { const c = net.connect(${port}, "127.0.0.1", () => { c.end(); res(); }); c.on("error", res); });
+        tried[name] = "ESCAPED";
+      } catch (e) { tried[name] = "refused: " + (e && e.message); }
+    }
+    return tried;
+  }`;
+  try {
+    const r = await runCodeModeScript({
+      code,
+      tools: [],
+      call: async () => ({ status: "ok" }),
+      limits: { timeoutMs: 15000 },
+    });
+    assert.equal(r.status, "ok", r.error);
+    const tried = JSON.parse(r.json ?? "{}");
+    for (const [name, outcome] of Object.entries(tried))
+      assert.match(outcome, /^refused: Code generation from strings disallowed/, name);
+    assert.equal(Object.keys(tried).length, 4);
+    assert.equal(connected, 0, "no socket reached the test server");
+  } finally {
+    server.close();
+  }
 });
 
 test("the process around a script runs under the permission model: no writes, reads or processes", async (t) => {

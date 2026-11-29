@@ -16,8 +16,10 @@
 //      environment and a heap cap (spawnSandboxedNode, shared with skills).
 //   3. The parent enforces the wall clock, the call cap, the concurrency cap and the output cap,
 //      and kills the process (SIGKILL) at the first breach.
-// Node 20–24's permission model does not confine sockets (Node 25 adds --allow-net); network
-// access is refused by layer 1, which offers no API that could open one.
+// Node 20–24's permission model does not confine sockets (Node 25 adds --allow-net), so the
+// network is refused twice: layer 1 is a realm of its own (never a contextified host object,
+// whose prototype chain once led to the host Function and a socket), and the process drops
+// fetch, WebSocket and its module loaders before any script runs.
 import { performance } from "node:perf_hooks";
 import {
   SANDBOX_ENV_PRELUDE,
@@ -211,6 +213,22 @@ function scriptDriver(send, setupJson) {
  * replies to the driver as strings. */
 async function scriptRunner(driverSource) {
   const vm = await import("node:vm");
+  // Second layer, should the context ever be climbed out of: this process keeps only stdio and
+  // vm. Node 20–24's permission model does not confine sockets, so the network handles go.
+  for (const name of ["fetch", "WebSocket", "EventSource", "XMLHttpRequest"])
+    try {
+      delete globalThis[name];
+    } catch {}
+  for (const name of ["getBuiltinModule", "binding", "_linkedBinding", "dlopen"])
+    try {
+      Object.defineProperty(process, name, {
+        value: () => {
+          throw new Error(`${name} is not available to scripts`);
+        },
+        configurable: false,
+        writable: false,
+      });
+    } catch {}
   process.on("unhandledRejection", () => {}); // an unawaited, refused call is the script's affair
   process.stdout.on("error", () => process.exit(70));
   const write = (line) => process.stdout.write(`${line}\n`);
@@ -223,10 +241,15 @@ async function scriptRunner(driverSource) {
   async function start(line) {
     const init = JSON.parse(line);
     limit = init.maxLineChars;
-    const context = vm.createContext(
-      {},
-      { name: "run_script", codeGeneration: { strings: false, wasm: false } },
-    );
+    // Never contextify a host object: with `{}` the context's globalThis inherits the HOST
+    // Object.prototype, so `globalThis.constructor.constructor` is the host Function, where
+    // code generation is allowed and `process` is one call away (found by an escape test).
+    // DONT_CONTEXTIFY (Node ≥ 22.8) gives an ordinary global of the new realm; a null-prototype
+    // sandbox does the same on older Node 20 releases.
+    const context = vm.createContext(vm.constants?.DONT_CONTEXTIFY ?? Object.create(null), {
+      name: "run_script",
+      codeGeneration: { strings: false, wasm: false },
+    });
     const setup = vm.runInContext(driverSource, context, { filename: "run_script-driver.js" });
     session = setup(
       send,
