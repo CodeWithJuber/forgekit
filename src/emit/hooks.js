@@ -30,6 +30,7 @@ export const HOOK_TIMEOUT_S = Object.freeze({
   PreToolUse: 30,
   PostToolUse: 30,
   PostToolUseFailure: 30,
+  PreCompact: 30,
   Stop: 60,
 });
 /** A session start that may install the package first needs longer. */

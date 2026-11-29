@@ -201,6 +201,50 @@ export function writeState(
 // from templates"), losing every later section from the next session's injection.
 const PROVENANCE_RE = /^<!-- written .* -->\s*$/;
 
+// ── the auto snapshot a PreCompact hook writes ─────────────────────────────────────────────
+// Compaction summarizes the conversation and can drop what the session was in the middle
+// of. Before it runs, the hook writes ONE marked section into state.md, which
+// SessionStart(compact) re-injects. Everything outside the markers — a handoff a person or
+// `handoff` wrote — is kept byte for byte; the next `handoff` rewrites the whole file, so a
+// real handoff always supersedes the automatic one.
+export const AUTO_BEGIN = `<!-- ${BRAND.cli}:auto-snapshot -->`;
+export const AUTO_END = `<!-- /${BRAND.cli}:auto-snapshot -->`;
+const escapeRe = (/** @type {string} */ str) => str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const AUTO_RE = new RegExp(`\\n*${escapeRe(AUTO_BEGIN)}[\\s\\S]*?${escapeRe(AUTO_END)}\\n?`, "g");
+/** The auto section's share of the state budget: a handoff's own rows keep the rest. */
+export const AUTO_BUDGET_BYTES = 2048;
+
+/** state.md without its auto section (the hand-written part), or "" for none. */
+export const withoutAutoSnapshot = (text) => String(text ?? "").replace(AUTO_RE, "\n");
+
+/**
+ * The file with `rows` as its one auto section, appended after the hand-written part (so the
+ * handoff a person wrote is read first) and stamped with `t`. Rows are kept in the order
+ * given until the section would pass AUTO_BUDGET_BYTES, then counted. Pure.
+ * @param {string|null} text state.md as it is (null: none) @param {string[]} rows
+ * @param {{t?: number, budget?: number}} [opts]
+ */
+export function mergeAutoSnapshot(text, rows, { t = Date.now(), budget = AUTO_BUDGET_BYTES } = {}) {
+  const hand = text == null ? "" : withoutAutoSnapshot(text).replace(/\n+$/, "");
+  const head = [
+    AUTO_BEGIN,
+    `## Auto snapshot before compaction (${new Date(t).toISOString()})`,
+    `_Written by the ${BRAND.brand} PreCompact hook. \`${BRAND.cli} handoff\` replaces it._`,
+  ];
+  const kept = [];
+  let used = bodyBytes([...head, AUTO_END]);
+  for (const r of rows) {
+    if (used + byteLen(r) + 1 > budget) {
+      kept.push(`- (+${rows.length - kept.length} more rows not kept)`);
+      break;
+    }
+    used += byteLen(r) + 1;
+    kept.push(r);
+  }
+  const section = [...head, ...kept, AUTO_END].join("\n");
+  return `${hand ? hand : "# Session state"}\n\n${section}\n`;
+}
+
 /** The snapshot text minus provenance, or null when none exists. */
 export function readState(root) {
   const p = statePath(root);
@@ -208,7 +252,7 @@ export function readState(root) {
   try {
     const text = readFileSync(p, "utf8")
       .split("\n")
-      .filter((l) => !PROVENANCE_RE.test(l))
+      .filter((l) => !PROVENANCE_RE.test(l) && l !== AUTO_BEGIN && l !== AUTO_END)
       .join("\n")
       .trim();
     return text || null;

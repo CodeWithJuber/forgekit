@@ -176,4 +176,15 @@ case "$fpath" in
   *.sh)   have shfmt   && run shfmt -w "$fpath" ;;
 esac
 
+# Diagnostics for the edited file, AFTER formatting so they describe the file as it now is:
+# ruff check (no --fix), biome lint or a data-config eslint, tsc --noEmit, node --check — the
+# first 40 lines go to the model as PostToolUse context (src/edit_diagnostics.js, ~12 s
+# budget, trusted tools only). FORGE_EDIT_DIAGNOSTICS=0 turns it off. The node entry is found
+# through the real tree (pwd -P), like cortex.sh, so a ~/.forge symlink install reaches it.
+REAL="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+entry="$REAL/../../src/cortex_hook_main.js"
+if [ "${FORGE_EDIT_DIAGNOSTICS:-1}" != "0" ] && [ -f "$entry" ] && have node; then
+  printf '%s' "$INPUT" | node "$entry" diagnostics 2>/dev/null || true
+fi
+
 exit 0

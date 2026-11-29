@@ -1962,6 +1962,8 @@ HANDLERS.handoff = async (argv) => {
   );
   return;
 };
+HANDLERS.steer = async (argv) =>
+  (await import("./steer.js")).steerCommand(argv.slice(1), process.cwd());
 HANDLERS.decide = async (argv) => {
   if (argv[1] === "compare")
     return (await import("./decision_compare.js")).compareCommand(argv.slice(2), process.cwd());

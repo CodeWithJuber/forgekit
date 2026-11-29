@@ -209,8 +209,9 @@ mtime-vs-baseline (the baseline file's mtime _is_ session start).
 injects: an orientation block (`src/orient.js`: the workflow rules, which crew agent to use
 when, the session skills, the MCP tools; under 900 bytes, skipped on resume, injected again after a compaction,
 `FORGE_ORIENT=0` hides it), learned
-lessons, the anchored goal, the handoff snapshot, recent commits, and
-uncommitted changes — a fresh session orients on evidence, not priors.
+lessons, the anchored goal, the handoff snapshot, the local context (stack, directory map,
+tool versions — `src/local_context.js`, in the room left under the byte cap), recent commits,
+and uncommitted changes — a fresh session orients on evidence, not priors.
 
 **The state/decision stores (`src/handoff.js`, `src/decide.js`).** `state.md` is a
 bounded REWRITE (snapshot semantics — loader cost stays O(bound) forever). Writer and
@@ -218,7 +219,9 @@ loader share ONE budget in one unit (`STATE_BUDGET_BYTES`, 8 KB): the writer kee
 priority order (goal, next, decisions, gotchas, in-progress, done) until the body fits, so
 the SessionStart loader never cuts what the handoff wrote;
 `decisions.md` is append-only ADR-lite with a machine-readable `decision` ledger twin
-(log semantics — supersede, never edit). Both refuse secrets at write.
+(log semantics — supersede, never edit). Both refuse secrets at write. The PreCompact hook
+adds one marked, timestamped section to `state.md` (`src/compact_snapshot.js`) and leaves the
+rest byte for byte; the next handoff rewrites the whole file.
 
 **The diff-driven docs sweep (`src/docs_sync.js`).** `docs check` reconciles registries;
 `docs sync` answers the diff-shaped question: changed identifiers (paths + definitions +
@@ -663,6 +666,11 @@ forgekit/
     hnsw.js               # HNSW approximate nearest neighbours (Malkov & Yashunin), pure JS, cosine; claimSim's top-200 shortlist above ANN_MIN_CANDIDATES, persisted per provider at .forge/embed-hnsw-<id>.json, built only by the MCP server or under FORGE_EMBED_ANN=1 (bench/hnsw.mjs, bench/embed_quant.mjs)
     context.js            # budgeted context assembly + completeness gate: R(edit) coverage, compression ladder, computed missing-set
     diagnose.js           # doom-loop diagnosis: normalized failure signatures; 3× = diagnosis claim + one-tier escalation
+    local_context.js      # SessionStart local context: detected stack + verify command, a ~60-entry directory map, tool versions (cached per session); FORGE_LOCAL_CONTEXT=0
+    compact_snapshot.js   # PreCompact: goal, edited files, last failure, decisions, open todos → one marked section of .forge/state.md; a sidecar keeps the gate from counting it
+    edit_diagnostics.js   # after format-on-edit: ruff check / biome lint / data-config eslint / tsc --noEmit / node --check for the edited file, first 40 lines, ~12 s, PATH tools outside the project only
+    session_budget.js     # FORGE_SESSION_MINUTES / FORGE_SESSION_TURNS: one nudge each at 50/75/90 %, exclusive markers so parallel tool calls say it once
+    steer.js              # `forge steer`: a per-project queue in the per-user state dir (never the project tree), screened for secrets and injection on write and read, delivered once by the next tool event, labelled as the person's
     imagine.js            # consequence simulation (Eq. 4): predicted breaks + minimal dry-run suite via greedy set cover
     uifingerprint.js      # deterministic design fingerprint + slop-distance / conformance gate (no LLM, no screenshots)
     taste.js              # taste-profile system: applies design-taste profiles (brutalist, corporate, editorial, minimalist, playful; JSON in global/taste/) to parameterize `uicheck design` gate thresholds via --taste
@@ -673,7 +681,7 @@ forgekit/
     collide.js            # parallel-session conflict radar: noisy-OR risk over recent foreign sessions that touched overlapping files or their import neighbors
     docs_render.js        # machine-owned doc surfaces: registry-derived tables (commands, groups, MCP tools) + tree-derived repo map, auto-normalized mermaid themes
   source/
-    rules.json            # THE canonical rules source (git · testing · security · style)
+    rules.json            # THE canonical rules source (workflow: build and verify · git · security · style)
     substrate.json        # cognitive-substrate defaults (thresholds, routing, llm knobs)
     orchestration.json    # agent-orchestration rule pack (ids, text, rationale, defaults) + unattended routing defaults
     advisor.json          # advisor rule pack (ids, text, rationale) + the main/advisor pairing ranking, verified against the Claude Code docs
@@ -746,12 +754,12 @@ flowchart LR
   global["global<br/>6 files"]
   docs["docs<br/>1 file"]
   examples["examples<br/>1 file"]
-  test -- 650+ --> src
+  test -- 670+ --> src
   bench -- 20+ --> src
   scripts -- 17 --> src
+  src -- 9 --> global
   test -- 9 --> global
   test -- 8 --> bench
-  src -- 7 --> global
   test -- 6 --> scripts
   examples -- 4 --> src
   scripts -- 4 --> test

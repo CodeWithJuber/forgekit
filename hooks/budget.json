@@ -3,6 +3,7 @@
   "default_bytes": 4096,
   "events": {
     "PostToolUse": 4000,
+    "PreCompact": 2000,
     "PreToolUse": 4000,
     "SessionStart": 12000,
     "Stop": 6000,

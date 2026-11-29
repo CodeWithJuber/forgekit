@@ -31,6 +31,11 @@
       "timeout": 30
     },
     {
+      "event": "PreCompact",
+      "command": "node ./src/cli.js hooks run kimi PreCompact",
+      "timeout": 30
+    },
+    {
       "event": "Stop",
       "command": "node ./src/cli.js hooks run kimi Stop",
       "timeout": 60

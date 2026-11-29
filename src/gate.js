@@ -47,15 +47,18 @@ import {
   load as loadAtlas,
 } from "./atlas.js";
 import { BRAND } from "./brand.js";
+import { autoSnapshotOnly } from "./compact_snapshot.js";
 import { readSession, sessionPath } from "./cortex_hook.js";
 import { couplingHazards, renderHazards } from "./coupling.js";
 import { decisionsPath } from "./decide.js";
+import { getGoal } from "./goal.js";
 import { statePath } from "./handoff.js";
 import {
   attributeChanges,
   changedSet,
   readBaseline,
   readDirtySnapshot,
+  readFirstRequest,
   readTrail,
 } from "./session.js";
 import { isTestFile } from "./substrate.js";
@@ -382,6 +385,24 @@ export function obligationsFor(classes = {}) {
   return out;
 }
 
+/**
+ * The spec check a CODE block adds (LangChain's PreCompletionChecklistMiddleware, inside the
+ * one existing block): the request that opened the session and the goal, and the ask to check
+ * the work against them rather than against the code just written. Pure; the caller passes
+ * the already-redacted, bounded request.
+ * @param {{request?: string, goal?: string|null}} [o]
+ * @returns {string[]}
+ */
+export function specCheck({ request = "", goal = null } = {}) {
+  const source = request ? "request" : "task";
+  return [
+    "Check the work against the task before you finish:",
+    ...(request ? [`- The request that opened this session: "${request}"`] : []),
+    ...(goal ? [`- Goal: ${String(goal).replace(/\s+/g, " ").trim().slice(0, 300)}`] : []),
+    `List the requirements in the ${source}, check each against what you actually ran (run the tests and read the full output), fix what falls short, then finish. Compare against the ${source}, not against your own code.`,
+  ];
+}
+
 /** The block reason IS the repair procedure — its consumer is the agent itself, and a
  *  checklist converts a failure into a same-turn fix. Parameterized by the blocked row
  *  so it leads with the MISSING leg (test evidence vs docs vs config docs); the old
@@ -394,11 +415,11 @@ export function obligationsFor(classes = {}) {
  *  A UI-only block cites the UI files and leads with the UI check; its graph walk looks
  *  for docs only (a className tweak owes no co-change sweep). `unattributed` counts the
  *  changed files another live session's trail claims and this one's does not — named, not
- *  weighed.
+ *  weighed. `spec` (specCheck's lines) closes the checklist when code changed.
  *  @param {string} root
  *  @param {{codeFiles?: string[], driftAlarm?: boolean,
  *    classes?: {code?: string[], ui?: string[], config?: string[], test?: string[], docs?: string[]},
- *    row?: string, relations?: readonly string[], unattributed?: number}} [opts] */
+ *    row?: string, relations?: readonly string[], unattributed?: number, spec?: string[]}} [opts] */
 export function repairReason(
   root,
   {
@@ -408,6 +429,7 @@ export function repairReason(
     row = "code-without-docs",
     relations = IMPACT_RELATIONS,
     unattributed = 0,
+    spec = [],
   } = {},
 ) {
   if (row === "suspect-test-coverage")
@@ -519,6 +541,7 @@ export function repairReason(
       : []),
     "Do what applies before finishing:",
     ...steps.map((s, i) => `${i + 1}. ${s}`),
+    ...spec,
     `If genuinely no doc is affected, tell the user why in one line and still run \`${BRAND.cli} handoff\`.`,
     "(Blocks once per session — stopping again proceeds. Kill switch: FORGE_STOPGATE=0.)",
   ];
@@ -554,10 +577,13 @@ export function stopGate(root, sid, hook = {}) {
         startedAt = statSync(sessionPath(root, sid)).birthtimeMs || null;
       } catch {}
     }
+    // The PreCompact hook writes state.md by itself; while the file holds exactly that
+    // automatic snapshot, it is no record the agent made (compact_snapshot.js).
     const stateTouched =
       startedAt != null &&
       [statePath(root), decisionsPath(root)].some((p) => {
         try {
+          if (p === statePath(root) && autoSnapshotOnly(root, sid)) return false;
           return statSync(p).mtimeMs > startedAt;
         } catch {
           return false;
@@ -707,12 +733,22 @@ export function stopGate(root, sid, hook = {}) {
         .filter(Number.isFinite);
       if (scores.length >= 3) driftAlarm = cusum(scores).alarm;
     } catch {}
+    // Code moved: the block also asks for a check against the task itself, quoting the
+    // session's first request and the goal. Artifacts prove that something ran; only this
+    // asks whether it was the right thing. FORGE_SPEC_CHECK=0 drops it.
+    let spec = [];
+    if (decision.classes?.code?.length && process.env.FORGE_SPEC_CHECK !== "0") {
+      try {
+        spec = specCheck({ request: readFirstRequest(root, sid), goal: getGoal(root) });
+      } catch {}
+    }
     const reason = repairReason(root, {
       codeFiles: decision.classes.code,
       driftAlarm,
       classes: decision.classes,
       row: decision.row,
       unattributed,
+      spec,
     });
     return {
       allow: false,
