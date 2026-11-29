@@ -3030,7 +3030,11 @@ $ forge discover-audit track report --weeks 12         # share found per surface
 ```
 
 The audit reads the site's own files. A URL must be on loopback unless `--remote` is given, the
-same rule as `forge uicheck`. Each finding links to its source. It checks:
+same rule as `forge uicheck`. With `--remote`, a public site may not redirect the audit into a
+private, loopback, link-local or multicast address, including an IPv4 address carried inside
+IPv6. The check runs after DNS resolution; a DNS answer that changes between the check and the
+request is not caught. Each page is read up to 2 MB, in one linear pass. Each finding links to
+its source. It checks:
 - **robots.txt for each crawler by its documented token** (RFC 9309 matching: the crawler's own
   group, else `*`; the longest rule wins):
   - search: Googlebot, Bingbot, Applebot;

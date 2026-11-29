@@ -581,7 +581,13 @@ export async function fetchInbox(home, { fetchImpl = fetch, now = Date.now() } =
         log(home, { dir: "duplicate", source, id: env.id });
         return "remove";
       }
-      if (reason === "from an unknown sender" && now - env.ts <= UNKNOWN_KEEP_MS) {
+      // Kept only while its time is plausible: within a week back and not in the future,
+      // so a far-future timestamp cannot keep junk in the box for ever.
+      if (
+        reason === "from an unknown sender" &&
+        now - env.ts <= UNKNOWN_KEEP_MS &&
+        env.ts - now <= MAX_SKEW_MS
+      ) {
         waiting.push({ source, from: env?.from ?? null });
         return "keep";
       }

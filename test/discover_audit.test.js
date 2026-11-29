@@ -12,6 +12,7 @@ import {
   audit,
   CRAWLERS,
   isPrivateAddress,
+  isPrivateHost,
   parseRobots,
   readFolder,
   readPage,
@@ -483,4 +484,27 @@ test("track: an impossible date is refused", () => {
     () => trackAdd(dir(), { surface: "google", query: "q", found: "no", date: "2026-02-31" }),
     /real date/,
   );
+});
+
+test("isPrivateHost catches IPv4 carried inside IPv6, as URL hostnames spell it", async () => {
+  // new URL("http://[::ffff:169.254.169.254]/").hostname is "[::ffff:a9fe:a9fe]".
+  assert.equal(new URL("http://[::ffff:169.254.169.254]/").hostname, "[::ffff:a9fe:a9fe]");
+  for (const h of [
+    "[::ffff:7f00:1]",
+    "[::ffff:a9fe:a9fe]",
+    "[::ffff:c0a8:1]",
+    "[64:ff9b::7f00:1]",
+    "[64:ff9b:1::1]",
+    "[::7f00:1]",
+    "[2002:a9fe:a9fe::1]",
+    "[ff02::1]",
+    "[fe80::1%eth0]",
+    "[::]",
+    "224.0.0.1",
+    "198.18.0.1",
+    "255.255.255.255",
+  ])
+    assert.equal(await isPrivateHost(h), true, h);
+  for (const h of ["8.8.8.8", "[2606:4700::1111]", "[64:ff9b::808:808]", "[2002:808:808::1]"])
+    assert.equal(await isPrivateHost(h), false, h);
 });

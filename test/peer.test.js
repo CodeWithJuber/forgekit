@@ -504,3 +504,22 @@ test("a symlink in the shared folder is never followed", async () => {
   assert.equal(r.rejected.length, 1);
   assert.equal(existsSync(join(shared, B.fp, "zero.json")), false);
 });
+
+test("an unknown sender's far-future timestamp does not keep its envelope for ever", async () => {
+  const { b, shared, B } = pair();
+  const c = tmp();
+  P.init(c, { name: "cara" });
+  const C = P.loadIdentity(c);
+  const peerB = P.parseInvite(P.inviteCode(B));
+  const env = P.seal(C, peerB, {
+    id: "9".repeat(32),
+    kind: "ask",
+    text: "x",
+    ts: Date.now() + 365 * 86400_000,
+  });
+  mkdirSync(join(shared, B.fp), { recursive: true });
+  writeFileSync(join(shared, B.fp, `${env.id}.json`), JSON.stringify(env));
+  const r = await P.fetchInbox(b);
+  assert.equal(r.waiting.length, 0);
+  assert.equal(existsSync(join(shared, B.fp, `${env.id}.json`)), false);
+});
