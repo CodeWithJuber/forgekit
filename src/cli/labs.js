@@ -1,8 +1,9 @@
 // forge CLI — the Labs commands that bring Anthropic's November 2026 Claude features into
 // forgekit: `codemode` (Claude Code's Code Mode switch), `ship` (PR + checks), `sheet`
 // (CSV/TSV export), `data` (certified views),
-// `board` (JSON Canvas / Mermaid), `meeting` (meeting notes into the ledger), `humanize` and
-// `batch` (parallel builds in worktrees). Dispatch and
+// `board` (JSON Canvas / Mermaid), `meeting` (meeting notes into the ledger), `humanize`, `batch`
+// (parallel builds in worktrees), `loop` (a two-model plan/work/check loop) and `appstore`
+// (pre-submission store checks). Dispatch and
 // presentation live here; the logic lives in the matching src/*.js module. cli.js registers
 // these into its dispatch table; nothing runs at import time.
 import { BRAND, paint } from "./shared.js";
@@ -842,6 +843,245 @@ HANDLERS.batch = async (argv) => {
   } catch (err) {
     return fail("batch", String(err?.message ?? err));
   }
+};
+
+const LOOP_USAGE = `usage: ${BRAND.cli} loop "<task>" [--backend gemini|http] [--planner <model>] [--worker <model>] [--max-steps <n>] [--max-fixes <n>] [--json]`;
+
+HANDLERS.loop = async (argv) => {
+  const L = await import("../loop.js");
+  const valued = [
+    "--backend",
+    "--planner",
+    "--worker",
+    "--planner-thinking",
+    "--worker-thinking",
+    "--max-steps",
+    "--max-fixes",
+  ];
+  const opt = {};
+  const pos = [];
+  for (let i = 1; i < argv.length; i++) {
+    const x = argv[i];
+    const eq = x.indexOf("=");
+    const name = x.startsWith("--") && eq > 0 ? x.slice(0, eq) : x;
+    if (valued.includes(name)) {
+      const v = name !== x ? x.slice(eq + 1) : argv[++i];
+      if (v === undefined || v.startsWith("--"))
+        return fail("loop", `${name} needs a value`, LOOP_USAGE);
+      opt[name.slice(2)] = v;
+    } else if (x === "--json") opt.json = true;
+    else if (x.startsWith("--")) return fail("loop", `unknown flag ${x}`, LOOP_USAGE);
+    else pos.push(x);
+  }
+  const task = pos.join(" ").trim();
+  if (!task) return fail("loop", 'needs a "<task>"', LOOP_USAGE);
+  /** @type {[string, number, number][]} */
+  const ranges = [
+    ["max-steps", 1, 50],
+    ["max-fixes", 0, 10],
+  ];
+  for (const [k, min, max] of ranges)
+    if (opt[k] !== undefined && !(/^\d+$/.test(opt[k]) && +opt[k] >= min && +opt[k] <= max))
+      return fail("loop", `--${k} is a whole number from ${min} to ${max}`);
+  for (const k of ["planner-thinking", "worker-thinking"])
+    if (opt[k] && !L.THINKING_LEVELS.includes(opt[k]))
+      return fail("loop", `--${k} is one of ${L.THINKING_LEVELS.join(", ")}`);
+  const backendName = opt.backend ?? (process.env.GOOGLE_CLOUD_PROJECT ? "gemini" : "http");
+  let backend;
+  try {
+    if (backendName === "gemini") {
+      if (!process.env.GOOGLE_CLOUD_PROJECT)
+        return fail(
+          "loop",
+          "the gemini backend needs GOOGLE_CLOUD_PROJECT (a project on the Gemini Enterprise Agent Platform)",
+        );
+      backend = L.geminiBackend({
+        project: process.env.GOOGLE_CLOUD_PROJECT,
+        location: process.env.GOOGLE_CLOUD_LOCATION,
+        getToken: L.gcloudToken,
+        planner: opt.planner,
+        worker: opt.worker,
+        plannerThinking: opt["planner-thinking"],
+        workerThinking: opt["worker-thinking"],
+      });
+    } else if (backendName === "http") {
+      const { buildHttpRunner, httpModelFor, resolveHttpProvider } = await import("../llm.js");
+      const { resolveTierModel } = await import("../model_tiers.js");
+      const provider = resolveHttpProvider();
+      if (!provider)
+        return fail(
+          "loop",
+          "no model provider: set a provider key (see `forge doctor`), or use --backend gemini",
+        );
+      // A named model is used as given; otherwise the opus tier plans and the haiku tier works
+      // (on OpenAI or the Gemini API the provider's default model does both).
+      const pick = (named, tier) => {
+        const model = named ?? resolveTierModel(tier, { root: process.cwd() })?.id;
+        return {
+          model,
+          pin: Boolean(named),
+          id: httpModelFor(provider, { model, pin: Boolean(named) }),
+        };
+      };
+      const p = pick(opt.planner, "opus");
+      const w = pick(opt.worker, "haiku");
+      backend = L.httpBackend({
+        planner: buildHttpRunner({
+          model: p.model,
+          pin: p.pin,
+          timeoutMs: 180000,
+          maxTokens: 4096,
+        }),
+        worker: buildHttpRunner({ model: w.model, pin: w.pin, timeoutMs: 180000, maxTokens: 4096 }),
+        models: { planner: p.id ?? "default", worker: w.id ?? "default" },
+      });
+      if (!opt.json && p.id === w.id)
+        console.log(
+          paint(
+            `  note: ${p.id} both plans and works on this provider; name two models with --planner and --worker`,
+            "dim",
+          ),
+        );
+    } else return fail("loop", "--backend is gemini or http", LOOP_USAGE);
+  } catch (err) {
+    return fail("loop", String(err?.message ?? err));
+  }
+  const maxSteps = opt["max-steps"] !== undefined ? Number(opt["max-steps"]) : undefined;
+  const maxFixes = opt["max-fixes"] !== undefined ? Number(opt["max-fixes"]) : undefined;
+  if (!opt.json)
+    console.log(
+      paint(
+        `  ${backend.name}: ${backend.models.planner} plans and checks, ${backend.models.worker} works; at most ${L.callLimit({ maxSteps: maxSteps ?? L.DEFAULTS.maxSteps, maxFixes: maxFixes ?? L.DEFAULTS.maxFixes })} model calls`,
+        "dim",
+      ),
+    );
+  let r;
+  try {
+    r = await L.runLoop(task, { backend, maxSteps, maxFixes, root: process.cwd() });
+  } catch (err) {
+    return fail("loop", String(err?.message ?? err));
+  }
+  if (r.blocked) process.exitCode = 1;
+  if (opt.json) return console.log(JSON.stringify(r, null, 2));
+  console.log(
+    `  ${BRAND.cli} loop — ${r.done}/${r.steps.length} step(s) approved in ${r.calls} call(s), ${Math.round(r.elapsedMs / 1000)}s`,
+  );
+  for (const s of r.steps) {
+    console.log(
+      `  ${s.status === "done" ? paint("✓", "ok") : paint("✗", "err")} ${s.n}. ${s.text}${s.attempts.length > 1 ? paint(` (${s.attempts.length - 1} fix(es))`, "dim") : ""}`,
+    );
+    if (s.status === "done")
+      console.log(
+        paint(
+          s.result
+            .split("\n")
+            .map((l) => `      ${l}`)
+            .join("\n"),
+          "dim",
+        ),
+      );
+    else console.log(`      blocked: ${s.blocker}`);
+  }
+  if (r.usage)
+    console.log(
+      paint(
+        `  tokens: ${r.usage.input} in (${r.usage.cached} cached), ${r.usage.output} out`,
+        "dim",
+      ),
+    );
+  if (r.file) console.log(paint(`  transcript: ${r.file}`, "dim"));
+  console.log(
+    paint(
+      "  These are proposals: the loop ran no tool, command or edit. Review before you use them.",
+      "dim",
+    ),
+  );
+};
+
+const APPSTORE_USAGE = `usage: ${BRAND.cli} appstore scan [<dir>] [--platform ios|android|all] [--with "<command>"] [--json]  |  ${BRAND.cli} appstore rules [--platform ios|android] [--json]`;
+
+HANDLERS.appstore = async (argv) => {
+  const A = await import("../appstore.js");
+  const sub = argv[1];
+  const opt = {};
+  const pos = [];
+  for (let i = 2; i < argv.length; i++) {
+    const x = argv[i];
+    const eq = x.indexOf("=");
+    const name = x.startsWith("--") && eq > 0 ? x.slice(0, eq) : x;
+    if (name === "--platform" || name === "--with") {
+      const v = name !== x ? x.slice(eq + 1) : argv[++i];
+      if (v === undefined || v === "")
+        return fail("appstore", `${name} needs a value`, APPSTORE_USAGE);
+      opt[name.slice(2)] = v;
+    } else if (x === "--json") opt.json = true;
+    else if (x.startsWith("--")) return fail("appstore", `unknown flag ${x}`, APPSTORE_USAGE);
+    else pos.push(x);
+  }
+  if (opt.platform && !["ios", "android", "all"].includes(opt.platform))
+    return fail("appstore", "--platform is ios, android or all");
+  if (sub === "rules") {
+    const rules = A.RULES.filter(
+      (r) => !opt.platform || opt.platform === "all" || r.platform === opt.platform,
+    );
+    if (opt.json) return console.log(JSON.stringify(rules, null, 2));
+    for (const r of rules)
+      console.log(
+        `  ${paint(r.level.padEnd(5), r.level === "error" ? "err" : r.level === "warn" ? "warn" : "dim")} ${r.id}  ${r.title}\n        ${paint(`${r.source} (checked ${r.checked})`, "dim")}`,
+      );
+    return;
+  }
+  if (sub !== "scan")
+    return fail(
+      "appstore",
+      sub ? `unknown subcommand ${sub}` : "needs scan or rules",
+      APPSTORE_USAGE,
+    );
+  if (pos.length > 1) return fail("appstore", "scan takes one folder", APPSTORE_USAGE);
+  let r;
+  try {
+    r = A.scan(pos[0] ?? process.cwd(), { platform: opt.platform, with: opt.with });
+  } catch (err) {
+    return fail("appstore", String(err?.message ?? err));
+  }
+  if (!r.ok) process.exitCode = 1;
+  if (opt.json) return console.log(JSON.stringify(r, null, 2));
+  const plats = [r.platforms.ios && "iOS", r.platforms.android && "Android"].filter(Boolean);
+  console.log(
+    `  ${BRAND.cli} appstore — ${r.kinds.join(", ") || "no app project found"}; ${plats.join(" + ") || "no store platform"}; ${r.files} file(s)${r.truncated ? " (stopped at the file limit)" : ""}`,
+  );
+  for (const f of r.findings) {
+    const tag =
+      f.level === "error"
+        ? paint("error", "err")
+        : f.level === "warn"
+          ? paint("warn ", "warn")
+          : paint("info ", "dim");
+    console.log(
+      `  ${tag} ${f.rule}  ${f.message}${f.file ? paint(`  ${f.file}${f.line ? `:${f.line}` : ""}`, "dim") : ""}`,
+    );
+    console.log(paint(`        fix: ${f.fix}\n        ${f.source}`, "dim"));
+  }
+  if (r.external) {
+    const ok = r.external.exit === 0;
+    console.log(
+      `  ${ok ? paint("✓", "ok") : paint("✗", "err")} --with: exit ${r.external.exit ?? r.external.error}`,
+    );
+    if (r.external.output)
+      console.log(
+        paint(
+          r.external.output
+            .split("\n")
+            .slice(-40)
+            .map((l) => `      ${l}`)
+            .join("\n"),
+          "dim",
+        ),
+      );
+  }
+  console.log(
+    `  ${r.summary.error} error(s), ${r.summary.warn} warning(s), ${r.summary.info} note(s). A clean scan is not an approval: review the cited guidelines before you submit.`,
+  );
 };
 
 export default HANDLERS;

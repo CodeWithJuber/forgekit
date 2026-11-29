@@ -106,15 +106,28 @@ export function resolveHttpProvider() {
 }
 
 /**
+ * The model a call to `provider` uses: a pinned model, else the env override, else the
+ * provider's default (OpenAI and Gemini, where a Claude tier id would not exist), else `model`.
+ * Null means "resolve the haiku tier".
+ * @param {{model: string|null, defaultModel: string|null}} provider
+ * @param {{model?: string, pin?: boolean}} [o]
+ */
+export function httpModelFor(provider, { model, pin } = {}) {
+  return (pin && model) || provider.model || provider.defaultModel || model || null;
+}
+
+/**
  * Build an HTTP-based LLM runner. Same contract as adjudicate.buildRunner:
  * returns (prompt) => string. Selects the Anthropic or OpenAI-compatible wire format
  * from the resolved provider. With no `model`, the haiku tier is resolved at call time (live
  * catalog, else the shipped snapshot) — there is no model id pinned here.
  * With `advisor` (a model id) and an Anthropic provider, the call carries the advisor tool;
  * a refused pair falls back to a plain call, so the contract stays `(prompt) => string`.
- * @param {{model?: string, timeoutMs?: number, advisor?: string}} [opts]
+ * `pin` makes `model` win over the env override and the provider default: callers set it when
+ * a person named the model, since a tier id is Anthropic-only but a named model is meant as is.
+ * @param {{model?: string, timeoutMs?: number, advisor?: string, maxTokens?: number, pin?: boolean}} [opts]
  */
-export function buildHttpRunner({ model, timeoutMs = 20000, advisor } = {}) {
+export function buildHttpRunner({ model, timeoutMs = 20000, advisor, maxTokens = 1024, pin } = {}) {
   return (prompt) => {
     if (advisor) return callWithAdvisor(prompt, { model, timeoutMs, advisor }).text;
     const provider = resolveHttpProvider();
@@ -124,15 +137,13 @@ export function buildHttpRunner({ model, timeoutMs = 20000, advisor } = {}) {
       );
     const child = provider.format === "openai" ? HTTP_CHILD_OPENAI : HTTP_CHILD_ANTHROPIC;
     const chosenModel =
-      provider.model ||
-      provider.defaultModel ||
-      model ||
+      httpModelFor(provider, { model, pin }) ||
       resolveTierModel("haiku", { root: process.cwd() })?.id;
     const input = JSON.stringify({
       url: `${provider.baseUrl}${provider.path}`,
       model: chosenModel,
       prompt,
-      maxTokens: 1024,
+      maxTokens,
     });
     const r = spawnSync(process.execPath, ["-e", child], {
       input,

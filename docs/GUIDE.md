@@ -39,7 +39,7 @@ Every command is real and wired. Grouped by what it does:
 | **Quality**             | `forge scan` · `forge vet` · `forge skill-audit` · `forge spec` · `forge harden` · `forge radar` · `forge hooks` · `forge uicheck` · `forge rank`                                                                                                                                                                                                                                                                                                                                                  |
 | **Config**              | `forge prompts` · `forge discover` · `forge brand` · `forge atlas` · `forge stack` · `forge integrations` · `forge cost` · `forge budget` · `forge models` · `forge taste`                                                                                                                                                                                                                                                                                                                         |
 | **Sync**                | `forge cloud` · `forge relay`                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| **Labs (experimental)** | `forge codemode` · `forge ship` · `forge sheet` · `forge data` · `forge board` · `forge meeting` · `forge humanize` · `forge batch`                                                                                                                                                                                                                                                                                                                                                                |
+| **Labs (experimental)** | `forge codemode` · `forge ship` · `forge sheet` · `forge data` · `forge board` · `forge meeting` · `forge humanize` · `forge batch` · `forge loop` · `forge appstore`                                                                                                                                                                                                                                                                                                                              |
 <!-- forge:render:command-groups:end -->
 
 The fourteen commands that were once in **Labs** (`taste`, `uicheck`, `imagine`, `lean`,
@@ -2708,6 +2708,79 @@ does not own, and `integrate` merges the branches in dependency order into a thr
 stops at the first conflict and names its files, then runs the combined check. forgekit never
 merges into your branch and never pushes. On Claude Code, `/batch` runs the workers itself; the
 `parallel-build` skill says when to use it and when `forge batch` frames the work instead.
+
+#### `forge loop` — a strong model plans and checks, a fast model does each step
+
+```console
+$ forge loop "Make a 3-step plan to move our REST service to gRPC in Go"   # gemini when GOOGLE_CLOUD_PROJECT is set
+$ forge loop "Write migration notes for the v2 API" --backend http --max-steps 4
+$ forge loop "<task>" --planner-thinking xhigh --worker-thinking low --max-fixes 1 --json
+```
+
+The planner splits the task into at most `--max-steps` steps (default 8). The worker does one
+step at a time, and the planner checks each result and answers DONE or `FIX: <what to change>`.
+A step that gets a FIX goes back to the worker with that feedback, at most `--max-fixes` times
+(default 2). After that it is marked blocked and the loop moves on. Before it starts, the
+command prints the most model calls the run can make, 1 + steps × (1 + fixes) × 2. The
+transcript goes to `.forge/loop/<id>.json`. The command exits 1 when a step is left blocked.
+
+With `--backend gemini`, this is Google's pattern on the Gemini Enterprise Agent Platform.
+`gemini-4-neon` plans and checks (thinking level `high`), and `gemini-4-hydrogen` works
+(`medium`), through the Interactions API in `GOOGLE_CLOUD_PROJECT` at `GOOGLE_CLOUD_LOCATION`
+(default `global`). Every call is stored, and each worker call carries `previous_interaction_id`
+set to the planner's last decision, so the worker continues from what the planner decided. The
+token comes from `gcloud auth print-access-token` and is never stored. Temperature and top_p
+are not sent, because the platform ignores them.
+
+With `--backend http`, the loop uses forgekit's own providers (Claude, OpenAI, or the Gemini
+API). They keep no state, so each prompt carries the plan and the approved results as marked
+data. By default the opus tier plans and the haiku tier works. A model named with `--planner` or
+`--worker` is used as given. On OpenAI or the Gemini API, name both models yourself, or the
+provider's one default model does both.
+
+It is text in, text out. The loop returns proposals and runs no tool, command or edit. Model
+output is stripped of control characters, capped, and passed on only as data. The
+`two-model-loop` skill does the same split inside Claude Code: the main session plans and
+checks, and subagents on a cheaper `model` do the steps.
+
+#### `forge appstore` — App Store and Google Play checks before you submit
+
+```console
+$ forge appstore scan                                  # the app in this folder; exit 1 on an error
+$ forge appstore scan ./mobile --platform ios --json
+$ forge appstore scan --with "<your own checker>"      # also run a checker you installed
+$ forge appstore rules --platform android              # every rule, its official page, the check date
+```
+
+The scan finds the kind of project (Expo, React Native, Flutter, Capacitor, native iOS, native
+Android) and reads only files: Info.plist, `project.pbxproj`, `.xcconfig`, `PrivacyInfo.xcprivacy`, entitlements,
+`AndroidManifest.xml`, Gradle files, `gradle.properties`, `libs.versions.toml`, `app.json`,
+`package.json`, `pubspec.yaml` and app source. Dependencies, build output, test folders and other
+platforms' native code (macOS, Windows, Linux runners) are skipped, and code is matched without
+its comments. It makes no network call and runs no build.
+
+- **iOS.** A protected resource requested in native code with no purpose string (read from
+  Info.plist, Xcode's `INFOPLIST_KEY_*` build settings and app.json), and a warning when code or
+  a known package only may need one; empty or placeholder purpose strings; no
+  privacy manifest when required-reason APIs are used; a required-reason category used but not
+  declared (the ITMS-91053 rejection) or declared without an approved reason, for all five of
+  Apple's categories; App Tracking Transparency and the manifest disagreeing; account creation
+  without in-app deletion (5.1.1(v)); a third-party login without an equivalent option (4.8);
+  placeholder text (2.1); no in-app privacy policy link (5.1.1(i)). Notes: a payment SDK (3.1.1),
+  and App Transport Security turned off.
+- **Android.** `targetSdk` below 36, Google Play's requirement for new apps and updates since
+  2026-08-31 (35 for Wear OS and Automotive, 34 for TV; only the app module counts, and a
+  variable is followed to where it is assigned); QUERY_ALL_PACKAGES, background
+  location, READ_MEDIA_IMAGES/VIDEO and SMS or Call Log permissions, which need a declaration;
+  `android:debuggable` in the main manifest; cleartext traffic; and the sensitive permissions to
+  cover in the Data safety form.
+
+Every finding names its file and line where it has one, a fix, and the Apple or Google page it
+rests on, checked on 2026-11-29. A rule whose current wording could not be confirmed is `info`.
+The rules are forgekit's own text. `--with` runs a checker you installed yourself in the project
+folder (for example your own copy of a compliance toolkit) and adds its exit code and output.
+forgekit includes none of its rules. A clean scan is not an approval: review the cited guidelines,
+the metadata and the running app. The `appstore-review` skill walks the whole submission.
 
 #### `forge humanize` — measure a draft, audit its claims, rewrite under constraints
 
