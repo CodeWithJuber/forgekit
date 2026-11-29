@@ -3,6 +3,7 @@
 // no git, no gh, no filesystem, so every rule here is tested on strings.
 import { BRAND } from "./brand.js";
 import { foldFragments, splitSections } from "./changelog_fragments.js";
+import { stripHtmlComments } from "./squeeze_filters.js";
 import { isTestFile } from "./substrate.js";
 
 // ── pull request ─────────────────────────────────────────────────────────────────────
@@ -36,9 +37,8 @@ export function prTitle(subjects, branch) {
  * @returns {{lead: string, sections: {level: number, title: string, body: string}[]}}
  */
 export function templateSections(text) {
-  const clean = String(text ?? "")
-    .replace(/\r\n/g, "\n")
-    .replace(/<!--[\s\S]*?-->/g, "");
+  // To a fixed point: one pass can splice a new `<!--` together (`<!<!-- x -->--`).
+  const clean = stripHtmlComments(String(text ?? "").replace(/\r\n/g, "\n"));
   /** @type {{level: number, title: string, body: string}[]} */
   const sections = [];
   const lead = [];

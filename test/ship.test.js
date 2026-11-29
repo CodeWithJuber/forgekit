@@ -40,6 +40,7 @@ import {
   inferRepro,
   prTitle,
   stripActionsPrefix,
+  templateSections,
   withAttribution,
 } from "../src/ship_text.js";
 
@@ -979,6 +980,20 @@ test("checks: ship.checks runs without a shell; detection reads package scripts 
     detectChecks(root).map((c) => c.command),
     ["npm run lint", "npm run typecheck", "node src/cli.js docs check", "npm test"],
   );
+});
+
+test("templateSections drops every HTML comment, even one a single pass would splice together", () => {
+  const { lead, sections } = templateSections(
+    "intro <!<!-- x -->-- hidden -->\r\n## What & why\n<!-- describe it -->\nbody\n<!-- unclosed",
+  );
+  const all = [lead, ...sections.map((s) => `${s.title}\n${s.body}`)].join("\n");
+  assert.doesNotMatch(all, /<!--/);
+  assert.doesNotMatch(all, /hidden|describe it/);
+  assert.deepEqual(
+    sections.map((s) => s.title),
+    ["What & why"],
+  );
+  assert.match(sections[0].body, /^body\n/);
 });
 
 test("text: titles, commit messages, attribution, check states and repro inference", () => {
