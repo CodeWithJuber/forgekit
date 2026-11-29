@@ -31,3 +31,9 @@
 
   The `markdown-files` skill says what goes in each file.
 
+
+### Fixed
+
+- Session snapshots kept an edited file under a random-looking folder (a temp or cache folder)
+  masked as a secret, so it could not be shown relative to the repository. A file path in the
+  session log now keeps the key-format rules but not the entropy rule.
