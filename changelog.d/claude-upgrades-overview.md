@@ -42,6 +42,8 @@
 
 ### Changed
 
+- **No default daily budget.** Without `forge budget set --daily N` or `FORGE_COST_CEILING`, there is no daily ceiling and the cost guard never asks. The shipped $10/day was passed by noon on agent-heavy days, so the question came all day and stopped meaning anything. Alerts, per-task budgets and the opt-in breaker are unchanged, and `forge budget clear` now leaves no ceiling.
+
 - **Handshake-era MCP clients also see the additions.** `tools/list` now includes `forge_batch` and annotations on every tool for every client, and hosts other than Claude Code get the `prompts` capability. Tool behaviour for those clients is otherwise unchanged.
 
 - **The spend estimate reads Claude Code's transcripts from `CLAUDE_CONFIG_DIR`** when it is set, as Claude Code does, instead of always `~/.claude`.

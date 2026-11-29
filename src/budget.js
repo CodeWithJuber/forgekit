@@ -16,6 +16,7 @@
 //   session spends at a time — the status output says so.
 // - The circuit breaker (`hard: true`) is strictly opt-in. The default is the historic
 //   behavior: over budget ASKS the human, exactly like FORGE_COST_CEILING always did.
+// - There is no default daily ceiling: nothing asks until someone sets a budget.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -24,8 +25,13 @@ import { readForgeConfig, writeForgeConfig } from "./repo_config.js";
 
 /** Default alert threshold: warn when spend reaches 80 % of a budget. */
 export const DEFAULT_ALERT_AT = 0.8;
-/** Historic daily ceiling (the cost-budget guard's FORGE_COST_CEILING default). */
-export const DEFAULT_DAILY_CEILING = 10;
+/**
+ * No daily ceiling unless someone sets one (`forge budget set --daily N` or
+ * FORGE_COST_CEILING). It used to be $10, which agent-heavy days pass by noon, so the
+ * guard asked all day and the question stopped meaning anything.
+ * @type {number|null}
+ */
+export const DEFAULT_DAILY_CEILING = null;
 /** Session baselines older than this are pruned from the state file. */
 const STATE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const STATE_REL = ".forge/budget-state.json";
@@ -129,9 +135,9 @@ export function readBudget(root = process.cwd()) {
       dailySource = "env";
     }
   }
-  // The historic guard default: without any configuration the ceiling is $10/day.
-  // It only ASKS (soft) — the breaker stays opt-in.
-  if (daily == null) {
+  // A shipped default applies only when there is one (there is none today): without a
+  // configured or env ceiling the daily budget is unlimited and the guard never asks.
+  if (daily == null && DEFAULT_DAILY_CEILING != null) {
     daily = DEFAULT_DAILY_CEILING;
     dailySource = "default";
   }

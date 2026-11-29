@@ -2596,8 +2596,8 @@ A day or task with no measurable spend is reported as unknown and never triggers
 alert or a block.
 
 To remove budgets: `forge budget clear --daily`, `forge budget clear --per-task`, or
-`forge budget clear` for both (clearing everything falls back to the $10/day soft ceiling,
-changeable with `FORGE_COST_CEILING`).
+`forge budget clear` for both (clearing everything leaves no daily ceiling; there is no
+default, and `FORGE_COST_CEILING` sets one from the environment).
 
 **Reading any cost number.** A figure is only comparable when it states: the currency and the
 date of the prices; whether it is actual spend or a counterfactual (tokens repriced at another
@@ -3618,7 +3618,7 @@ code reads but this table misses fails CI on the forge repo):
 | `CLAUDE_CODE_GIT_BASH_PATH`                                    | Claude Code's own Git Bash location — honored by the hook launcher when `FORGE_BASH` is unset                                                                                                                                           |
 | `FORGE_ROOT`                                                   | repo root override for the MCP server                                                                                                                                                                                                   |
 | `FORGE_AUTHOR`                                                 | identity stamped on ledger provenance (defaults to git identity)                                                                                                                                                                        |
-| `FORGE_COST_CEILING`                                           | daily spend (USD) past which the cost-budget guard asks (denies with `forge budget set --hard`) (default 10)                                                                                                                            |
+| `FORGE_COST_CEILING`                                           | daily spend (USD) past which the cost-budget guard asks (denies with `forge budget set --hard`) (no default)                                                                                                                            |
 | `FORGE_DEPGATE`                                                | `0` switches off the dep-gate guard (install commands and manifest edits are no longer vetted against their registries); `forge vet` still answers |
 | `FORGE_HOOKS`                                                  | `0` silences every project-level hook written by `forge hooks on` (`forge hooks run` answers nothing); the user-level Claude Code wiring from `forge init` is not affected |
 | `FORGE_GUARD_STRICT`                                           | `1` escalates secret-redaction failure to exit 2, surfacing the `DEGRADED` warning to Claude as hook feedback. Note: PostToolUse fires after the tool ran, so this is visibility, not blocking — blocking lives in the PreToolUse guard |

@@ -767,7 +767,7 @@ export const COMMANDS = {
     flags: [
       {
         flag: "--daily <n>",
-        desc: "per-day spend budget in USD. FORGE_COST_CEILING overrides it when set; unset, the historic $10/day soft ceiling applies.",
+        desc: "per-day spend budget in USD. FORGE_COST_CEILING overrides it when set; with neither, there is no daily ceiling.",
       },
       {
         flag: "--per-task <n>",

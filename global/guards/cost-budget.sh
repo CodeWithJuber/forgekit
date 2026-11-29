@@ -81,11 +81,12 @@ if [ $((count % 100)) -eq 0 ] && command -v forge > /dev/null 2>&1; then
     ask) emit ask "${reason:-forge budget: over budget}"; exit 0 ;;
     context) [ -n "$reason" ] && add_note "$reason" ;;
   esac
-# Fallback when `forge` isn't on PATH: the historic inline ceiling check, unchanged.
+# Fallback when `forge` isn't on PATH: the inline ceiling check, only when FORGE_COST_CEILING is set.
 elif [ $((count % 100)) -eq 0 ] && command -v ccusage > /dev/null 2>&1; then
   spend="$(ccusage daily --json 2>/dev/null | grep -o '"totalCost":[0-9.]*' | head -1 | cut -d: -f2)"
-  ceil="${FORGE_COST_CEILING:-10}"
-  if [ -n "${spend:-}" ] && awk "BEGIN{exit !($spend > $ceil)}" 2>/dev/null; then
+  # No default ceiling: without FORGE_COST_CEILING the fallback never asks.
+  ceil="${FORGE_COST_CEILING:-}"
+  if [ -n "$ceil" ] && [ -n "${spend:-}" ] && awk "BEGIN{exit !($spend > $ceil)}" 2>/dev/null; then
     emit ask "forge cost: today's spend \$$spend exceeds the \$$ceil ceiling (FORGE_COST_CEILING). Continue, or switch to Haiku (/model), scope the task, or /clear.${notes:+ $notes}"
     exit 0
   fi
