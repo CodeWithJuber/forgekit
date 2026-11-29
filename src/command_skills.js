@@ -41,6 +41,32 @@ const yamlString = (s) => JSON.stringify(String(s).replace(/\s+/g, " ").trim());
 const noInjection = (s) => String(s).replaceAll("!`", "! `");
 
 /**
+ * Registry text made safe to place in a skill body. The loader substitutes `$ARGUMENTS` and
+ * `$<digit>` with what the user typed, so those are escaped; a `${CLAUDE_…}` variable cannot
+ * be escaped, and a newline or a code-fence marker would break out of the block the text sits
+ * in, so those are refused. A refusal fails `docs render` and `docs check` on the edit that
+ * introduced it, which is where it should be caught.
+ * @param {unknown} s
+ * @param {string} where what the text is, for the error message
+ */
+export function registryText(s, where) {
+  const text = String(s ?? "");
+  if (/[\r\n]/.test(text)) throw new Error(`${where}: a line break is not allowed in a skill`);
+  if (text.includes("```")) throw new Error(`${where}: a code-fence marker is not allowed`);
+  if (/\$\{CLAUDE_/.test(text))
+    throw new Error(`${where}: a \${CLAUDE_…} variable would be substituted by the skill loader`);
+  return text.replace(/\$(?=ARGUMENTS\b|\d)/g, "\\$");
+}
+
+const SKILL_NAME = /^[a-z0-9][a-z0-9-]*$/;
+/** A command name becomes a folder and an unquoted YAML value, so it must be a plain slug. */
+export function assertSkillName(name) {
+  if (!SKILL_NAME.test(String(name)))
+    throw new Error(`command name ${JSON.stringify(name)} cannot be a skill folder name`);
+  return name;
+}
+
+/**
  * The `argument-hint` for a command: its declared subcommands, else the arguments of the
  * first form of its usage line, else a generic `[args]`.
  * @param {string} name
@@ -78,6 +104,10 @@ const fence = (lines) => ["```", ...lines, "```"].join("\n");
 export function renderCommandSkill(name) {
   const h = commandHelp(name);
   if (!h) throw new Error(`unknown command: ${name}`);
+  assertSkillName(name);
+  const usage = registryText(h.usage, `${name}: usage`);
+  const subcommands = h.subcommands.map((s) => registryText(s, `${name}: subcommand`));
+  const examples = h.examples.map((e) => registryText(e, `${name}: example`));
   const cmd = `${BRAND.cli} ${name}`;
   const parts = [
     `# ${cmd}`,
@@ -89,10 +119,10 @@ export function renderCommandSkill(name) {
       `- If \`${BRAND.cli}\` is not on PATH, run nothing else and tell the user to install it: \`npm install -g ${npmName()}\`.`,
     ].join("\n"),
   ];
-  if (h.usage) parts.push(`## Usage\n\n${fence([h.usage])}`);
-  if (h.subcommands.length)
-    parts.push(`## Subcommands\n\n${h.subcommands.map((s) => `\`${s}\``).join(", ")}`);
-  if (h.examples.length) parts.push(`## Examples\n\n${fence(h.examples)}`);
+  if (usage) parts.push(`## Usage\n\n${fence([usage])}`);
+  if (subcommands.length)
+    parts.push(`## Subcommands\n\n${subcommands.map((s) => `\`${s}\``).join(", ")}`);
+  if (examples.length) parts.push(`## Examples\n\n${fence(examples)}`);
   return skillFile(name, commandSummary(name), argumentHint(name), parts.join("\n\n"));
 }
 
@@ -106,11 +136,13 @@ export function renderHelpSkill() {
       "",
       `If the user typed a command name after the slash command (here: \`$ARGUMENTS\`), run \`${BRAND.cli} <that command> --help\` once with the Bash tool and show its output instead. Run nothing else.`,
     ].join("\n"),
-    `## Start here\n\n${START_HERE.map(({ name, why }) => `- ${slash(name)} — ${why}`).join("\n")}`,
+    `## Start here\n\n${START_HERE.map(({ name, why }) => `- ${slash(name)} — ${registryText(why, `${name}: why`)}`).join("\n")}`,
   ];
   for (const [group, names] of Object.entries(GROUPS))
     parts.push(
-      `## ${group}\n\n${names.map((n) => `- ${slash(n)} — ${commandSummary(n)}`).join("\n")}`,
+      `## ${registryText(group, "group name")}\n\n${names
+        .map((n) => `- ${slash(n)} — ${registryText(commandSummary(n), `${n}: summary`)}`)
+        .join("\n")}`,
     );
   return skillFile(
     HELP_SKILL,
@@ -125,7 +157,7 @@ export function renderHelpSkill() {
  * @returns {{path: string, content: string}[]}
  */
 export function renderCommandSkills() {
-  const names = Object.keys(COMMANDS).sort();
+  const names = Object.keys(COMMANDS).sort().map(assertSkillName);
   const out = names.map((name) => ({
     path: `${COMMAND_SKILLS_DIR}/${name}/SKILL.md`,
     content: renderCommandSkill(name),

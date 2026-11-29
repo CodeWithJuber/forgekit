@@ -202,6 +202,24 @@ test("the child PATH drops empty, relative and in-project entries", posixOnly, (
   assert.ok(entries.includes(outside));
 });
 
+test("every spelling of PATH in the environment gets the same cleaned value", posixOnly, () => {
+  const root = project();
+  const planted = join(root, "node_modules", ".bin");
+  mkdirSync(planted, { recursive: true });
+  const outside = fakeCli(binDir(), "claude", FIXTURE["claude-code"]);
+  // Two keys that differ only by case: the binary resolves through the first one, and the
+  // second must not reach the child unfiltered.
+  const spec = buildSpec(driver("claude-code"), {
+    prompt: "hello",
+    cwd: root,
+    mode: "subscription-cli",
+    env: { Path: outside, PATH: `${planted}${delimiter}/usr/bin` },
+    projectRoot: root,
+  });
+  assert.equal(spec.env.Path, outside);
+  assert.equal(spec.env.PATH, outside);
+});
+
 test("extra arguments come only from the row's allow-list", posixOnly, () => {
   const root = project();
   const bin = binDir();

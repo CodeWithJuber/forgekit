@@ -38,3 +38,5 @@ and a user-only mode.
 
 - 2026-11-29: Q should the 39 MCP tools get slash commands too → A no; they are model-facing and carry no CLI mapping.
 - 2026-11-29: Q inline commands in `plugin.json` instead of files → A no; the inline form has no user-only field, so every description would load into the model's context.
+- 2026-11-29: Q does Claude Code accept a plugin named like its marketplace → A `claude plugin validate` passes for the repository root and for `global/commands` (one warning each: no icon). An install of `forge@forge` from the marketplace has not been tried yet.
+- 2026-11-29: Q what did the independent review change → A registry text placed in a skill body is escaped where the skill loader would substitute it (`$ARGUMENTS`, `$1`) and refused where it could break out of its block (a line break, a code-fence marker, a `${CLAUDE_…}` variable); a command name must be a plain slug before it becomes a folder.

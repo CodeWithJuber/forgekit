@@ -660,7 +660,7 @@ forgekit/
     learn_consolidate.js  # scripts/learn-consolidate.sh: deterministic consolidation of ~/.claude/skills/learned — merge exact duplicates, propose near-duplicates, drop only lessons whose exact ledger claim is refuted (dormant/retracted/attic); no model call
     reuse.js              # proof-carrying artifact cache: fingerprint (MinHash+LSH), exact→near→adapt→miss ladder, atlas revalidation
     replay/               # replay engine (library, not wired into a command): request + trace generalization, provenance closure, prefix tree, evidence gate (docs/MATH-CORE.md)
-    mathcore/             # decision mathematics (library, not wired): exact and anytime-valid evidence bounds, change detector, canary test, merge batching, flaky-test inference, evidence packing, rival-statement removal, vulnerability order under unknown reachability, clickable area
+    mathcore/             # decision mathematics (library; `stats`, `sequential`, `rivals` and `promotion` have callers, the other ten modules do not yet): exact and anytime-valid evidence bounds, change detector, canary test, merge batching, flaky-test inference, evidence packing, rival-statement removal, vulnerability order under unknown reachability, clickable area
     router/cascade.js     # exact cascade order over attempt sets; returns what router/policy.js `choose` returns
     embed.js              # optional embeddings tier (ADR-0005): FORGE_EMBED=cmd:<cmd>|http:<url>, swaps MinHash/Jaccard for cosine in `reuse query`/`ledger query`, disk-cached int8-quantized at .forge/embed-cache.jsonl (cap FORGE_EMBED_CACHE_MB, default 16), silent fallback to MinHash
     hnsw.js               # HNSW approximate nearest neighbours (Malkov & Yashunin), pure JS, cosine; claimSim's top-200 shortlist above ANN_MIN_CANDIDATES, persisted per provider at .forge/embed-hnsw-<id>.json, built only by the MCP server or under FORGE_EMBED_ANN=1 (bench/hnsw.mjs, bench/embed_quant.mjs)
@@ -679,6 +679,9 @@ forgekit/
     cost_report.js        # per-stage cost factors as pure arithmetic over metrics.jsonl; composes ONLY measured stages
     rank.js               # load-bearing code: weighted PageRank centrality × ledger incident history, Tarjan SCC (circular deps), Hopcroft–Tarjan articulation points (chokepoints)
     collide.js            # parallel-session conflict radar: noisy-OR risk over recent foreign sessions that touched overlapping files or their import neighbors
+    command_skills.js     # one user-invoked slash-command skill per CLI command, generated from the command registry into global/commands/ (a second plugin: /forge:<command>); rendered and checked by docs_render.js
+    repo_profile.js       # the profile test selection classifies with: source, test, cosmetic and high-risk patterns derived from the detected stack (forgekit's own extras live in scripts/smart-test-select.mjs)
+    drivers/              # vendor agent CLIs as data (not wired yet): a row per CLI, a parser per output stream, and a launcher that scrubs key variables, filters PATH and allow-lists extra arguments so a user's own login is used
     docs_render.js        # machine-owned doc surfaces: registry-derived tables (commands, groups, MCP tools) + tree-derived repo map, auto-normalized mermaid themes
   source/
     rules.json            # THE canonical rules source (workflow: build and verify · git · security · style)
@@ -746,21 +749,21 @@ from the tree it describes.
 %%{init: {'theme':'base','themeVariables':{'primaryColor':'#201a15','primaryTextColor':'#f2ede7','primaryBorderColor':'#372c22','lineColor':'#f26430','secondaryColor':'#272019','tertiaryColor':'#171310','edgeLabelBackground':'#201a15','clusterBkg':'#171310','clusterBorder':'#4a3b2e','fontFamily':'ui-sans-serif, system-ui, sans-serif','fontSize':'14px'},'flowchart':{'curve':'basis','padding':10,'nodeSpacing':36,'rankSpacing':44}}}%%
 flowchart LR
   src["src<br/>340+ files"]
-  test["test<br/>300+ files"]
+  test["test<br/>310+ files"]
   landing["landing<br/>60+ files"]
   research["research<br/>30+ files"]
   scripts["scripts<br/>18 files"]
-  bench["bench<br/>10 files"]
+  bench["bench<br/>11 files"]
   global["global<br/>9 files"]
   docs["docs<br/>1 file"]
   examples["examples<br/>1 file"]
-  test -- 710+ --> src
+  test -- 720+ --> src
   bench -- 20+ --> src
-  scripts -- 17 --> src
+  scripts -- 18 --> src
   test -- 11 --> global
   src -- 9 --> global
-  test -- 8 --> bench
-  test -- 6 --> scripts
+  test -- 9 --> bench
+  test -- 7 --> scripts
   examples -- 4 --> src
   scripts -- 4 --> test
   global -- 2 --> src

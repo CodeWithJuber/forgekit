@@ -36,3 +36,4 @@ Later waves (not requirements here): `exports` subpaths for the guards, `global/
 ## Clarifications
 
 - 2026-11-29: no questions were asked.
+- 2026-11-29: Q how many crossings are there today → A 9 files under `global/` reach into `src/` and 9 files under `src/` reach into `global/`. An independent review found the first scan missed the four guards that build the path with `join(here, "..", "..", "src", …)`; the detector now matches both spellings and a test feeds it each one. The lists live in JSON files under `test/ratchets/`.

@@ -24,13 +24,15 @@ const tracked = (...args) =>
   execFileSync("git", ["ls-files", ...args], { cwd: ROOT, encoding: "utf8", stdio: "pipe" })
     .split("\n")
     .filter(Boolean);
-let gitOk = true;
+// Only "this is not a checkout" skips. Any other git failure must fail loudly, or a CI
+// container that refuses the checkout would turn these tests into a silent pass.
+let skip = false;
 try {
   tracked("package.json");
-} catch {
-  gitOk = false;
+} catch (err) {
+  if (!/not a git repository/i.test(String(err?.stderr ?? err?.message ?? ""))) throw err;
+  skip = "not a git repository (no .git); skipped";
 }
-const skip = gitOk ? false : "git ls-files is not available here (no .git); skipped";
 
 // A crossing is spelled either as a literal path ("../src/x.js") or as joined segments
 // (join(here, "..", "..", "src", "x.js")). Both forms are matched.

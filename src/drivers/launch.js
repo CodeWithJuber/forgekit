@@ -169,10 +169,17 @@ export function buildSpec(
   for (const [k, v] of Object.entries(env ?? {}))
     if (typeof v === "string" && !drop.has(k.toUpperCase())) childEnv[k] = v;
 
-  // Windows spells it `Path`; keep whichever key the parent used.
-  const pathKey = Object.keys(childEnv).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
+  // Windows spells it `Path`; keep whichever key the parent used. If an environment carries
+  // more than one spelling, every copy is replaced by the same cleaned value, so the binary and
+  // its interpreter are always looked up on the same, filtered list.
+  const pathKeys = Object.keys(childEnv).filter((k) => k.toUpperCase() === "PATH");
+  const pathKey = pathKeys[0] ?? "PATH";
   const file = resolveBin(row.bin, childEnv[pathKey] ?? "", projectRoot);
-  childEnv[pathKey] = safePath(childEnv[pathKey], projectRoot);
+  const cleaned = safePath(childEnv[pathKey], projectRoot);
+  // An empty PATH is not "no lookup": some libc versions treat it as the current directory.
+  if (!cleaned)
+    throw new Error(`Refusing ${row.id}: no PATH entry outside the project is left for the child`);
+  for (const k of pathKeys.length ? pathKeys : [pathKey]) childEnv[k] = cleaned;
   return { file, args, env: childEnv, cwd };
 }
 

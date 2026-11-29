@@ -28,4 +28,6 @@ reports how many modules were loaded.
 
 ## Clarifications
 
-- 2026-11-29: Q should the benchmark results be written to `reports/benchmarks.md` in this change → A no; that shared file is updated once, when the wave is integrated.
+- 2026-11-29: Q should the benchmark results be written to `reports/benchmarks.md` in this change → A no. Every benchmark run on the build machine happened under heavy load, so the timings are noise; the report gets its hook rows from a later run on CI.
+- 2026-11-29: Q is FR-002 met → A partly. Without a session id the capture mode loads 21 modules (89 before). A real payload carries a session id; then it loads 75 (90 before), because `src/session.js` imports `src/verify.js` at the top and that pulls in the atlas. Moving the two functions it needs out of the verification code is security-sensitive and is left to a later change; the test pins both counts, 25 and 75, and says why.
+- 2026-11-29: Q what did the independent review change → A the benchmark gives its child processes an allow-listed environment and a temporary TMPDIR, removes its scratch folder with retries, and its test fails when a hook cannot start or exits with a code other than 0 or 2.

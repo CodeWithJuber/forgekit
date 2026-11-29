@@ -387,12 +387,8 @@ function renderSlashCommands(root, { write = false } = {}) {
   const out = [];
   const expected = renderCommandSkills();
   for (const { path, content } of expected) {
-    let current = null;
-    try {
-      current = readDoc(join(root, path)).text;
-    } catch {
-      // missing — reported below
-    }
+    // A missing file reads as null and is reported below as a missing slash command.
+    const current = existsSync(join(root, path)) ? readDoc(join(root, path)).text : null;
     if (current === content) continue;
     if (write) {
       mkdirSync(dirname(join(root, path)), { recursive: true });

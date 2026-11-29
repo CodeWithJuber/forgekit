@@ -9,7 +9,8 @@
         "src/fmt.js",
         "src/math.js",
         "src/secrets.js",
-        "src/mathcore/**"
+        "src/mathcore/**",
+        "src/commands.js"
       ]
     },
     {
@@ -31,7 +32,7 @@
     },
     {
       "layer": "cli",
-      "globs": ["src/cli.js", "src/cli/**", "src/commands.js", "src/help.js"]
+      "globs": ["src/cli.js", "src/cli/**", "src/help.js"]
     }
   ],
   "default": "feature"

@@ -36,3 +36,6 @@ Runtime dependencies: none. Dev: Biome, TypeScript, `@types/node`. Python 3 with
 One line per slice as it lands: date, what changed, the test that pins it.
 
 - 2026-11-29 — ratchet and layering tests recorded at today's values (`test/ratchet.test.js`, `test/layering.test.js`). No source change.
+- 2026-11-29 — test selection reads a profile of the repository it runs in; forgekit's own patterns moved to its CI script (`test/test_select.test.js` pins 21 classifications measured on the unchanged code).
+- 2026-11-29 — the cortex hook entry loads each mode's modules lazily (`test/hook_latency.test.js` pins the module counts: 21 without a session id, 75 with one).
+- 2026-11-29 — measured starting values of the ratchets: 15 `readJson` definitions, 31 files that spawn git, 9 directory walkers, 10 token estimators, 236 empty `catch` blocks outside the hook files, 26 strict commands, largest file 2,723 lines; 38 upward imports; 9 + 9 boundary crossings.

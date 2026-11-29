@@ -24,8 +24,11 @@ try {
   })
     .split("\n")
     .filter(Boolean);
-} catch {
-  skip = "git ls-files is not available here (no .git); skipped";
+} catch (err) {
+  // Only "this is not a checkout" skips. Any other git failure must fail loudly, or a CI
+  // container that refuses the checkout would turn every ratchet into a silent pass.
+  if (!/not a git repository/i.test(String(err?.stderr ?? err?.message ?? ""))) throw err;
+  skip = "not a git repository (no .git); skipped";
 }
 const textCache = new Map();
 /** A tracked file deleted locally without `git rm` reads as empty instead of throwing. */
@@ -61,7 +64,7 @@ const measures = {
     // Either an argv-style call whose program is the literal "git", or a shell-style call
     // whose command string starts with "git ". A call through a variable is invisible here.
     const re =
-      /\b(?:spawnSync|execFileSync|execFile|spawn)\s*\(\s*["']git["']|\b(?:execSync|exec)\s*\(\s*["'`]git\s/;
+      /\b(?:spawnSync|execFileSync|execFile|spawn)\s*\(\s*["']git["']|(?<![.\w])(?:execSync|exec)\s*\(\s*["'`]git\s/;
     const files = srcFiles.filter((f) => re.test(text(f)));
     return { value: files.length, files };
   },
@@ -110,8 +113,9 @@ const measures = {
 
   "empty-catches": () => {
     const skip = new Set(["src/cortex_hook_main.js", "src/cortex_hook.js", "src/hosts.js"]);
-    // Empty means nothing but whitespace and comments between the braces.
-    const re = /catch\s*(?:\([^)]*\))?\s*\{(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*)*\}/g;
+    // Empty means nothing but whitespace and comments between the braces. The block-comment
+    // part stops at the FIRST `*/`, so a comment followed by code is never taken for empty.
+    const re = /catch\s*(?:\([^)]*\))?\s*\{(?:\s|\/\*(?:[^*]|\*(?!\/))*\*\/|\/\/[^\n]*)*\}/g;
     const files = [];
     let value = 0;
     for (const f of srcFiles) {
