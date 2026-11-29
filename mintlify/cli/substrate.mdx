@@ -164,6 +164,34 @@ forge squeeze --stdin [--cmd "<command line>"] [--budget <tokens>] [--json]
 forge squeeze recall <id> | gain [--daily] [--history] | rewrite "<command>" | discover
 ```
 
+## `forge ship`
+
+From a working tree to a green pull request in one resumable command: preflight → gate →
+commit → push → pr → review → ci → fix. It never force-pushes and never merges.
+
+```bash
+forge ship --dry-run                                     # what every stage would do; nothing changes
+forge ship --commit "feat(parser): keep quoted commas"   # or --commit-auto
+forge ship --commit-auto --fix                           # hand a CI failure to forge harness run
+forge ship status --json                                 # the saved stages
+```
+
+On the default branch it first creates `ship/<slug>`. The gate runs `ship.checks` (or the
+detected checks) through squeeze and refuses a secret in any commit of the branch. It commits
+only with `--commit` or `--commit-auto`, opens a draft PR (or reuses an open one) whose body
+comes from the changelog.d fragment and PR template, reviews it with `forge verify`, and watches
+CI. A failure is squeezed into `.forge/ship/ci-failure.md`; `--fix` hands it to
+`forge harness run`, and a fix that skips or deletes a test is refused. Each stage's status is
+in `.forge/ship/state.json`, so running `forge ship` again resumes. Exit codes: 0 shipped,
+1 blocked or failed, 2 CI still running at `--timeout`.
+
+<Note>
+  On Claude Code v2.1.330+ the built-in `/ship` does the same. Its watch pushes with git hooks
+  off, so `forge sync` writes `.claude/skills/steward/SKILL.md` asking it to run `forge verify`
+  and `forge precommit` before each push. forgekit's skill is named `forge-ship`, because the
+  built-in `/ship` overrides a custom skill of that name.
+</Note>
+
 ## `forge orchestration`
 
 View and switch the agent-orchestration rule pack and the routing policy, per repo or

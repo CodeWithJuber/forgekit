@@ -4,6 +4,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="forge-dash-token" content="__FORGE_DASH_TOKEN__">
+    <meta name="theme-color" content="#1d1c1a">
+    <link rel="manifest" href="/manifest.webmanifest">
     <title>Overview · ForgeKit</title>
     <style>
     :root {
@@ -946,6 +948,9 @@
         <symbol id="i-tools" viewBox="0 0 24 24">
           <path d="M7 6l-5 6 5 6 M17 6l5 6-5 6 M14 4l-4 16" />
         </symbol>
+        <symbol id="i-data" viewBox="0 0 24 24">
+          <path d="M3 4h18v16H3z M3 9h18 M3 14h18 M9 9v11" />
+        </symbol>
         <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6h6l2 2h10v11H3z" /></symbol>
         <symbol id="i-refresh" viewBox="0 0 24 24">
           <path d="M20 6v5h-5 M4 18v-5h5 M6 8a7 7 0 0 1 12-2l2 3 M18 16a7 7 0 0 1-12 2l-2-3" />
@@ -987,6 +992,9 @@
           <a class="navlink" href="#usage"
             ><svg class="icon" aria-hidden="true"><use href="#i-usage"></use></svg>Usage</a
           >
+          <a class="navlink" href="#data"
+            ><svg class="icon" aria-hidden="true"><use href="#i-data"></use></svg>Data views</a
+          >
           <a class="navlink" href="#tools"
             ><svg class="icon" aria-hidden="true"><use href="#i-tools"></use></svg>Code tools</a
           >
@@ -1009,6 +1017,7 @@
           </div>
           <div class="tools">
             <span id="hdr-meta"></span
+            ><button type="button" id="install-app" class="quiet" hidden>Install app</button
             ><button type="button" id="refresh" class="quiet">
               <svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg>
               Refresh
@@ -1197,6 +1206,17 @@
             <article class="panel" id="history-panel">
               <h2>Activity over time</h2>
               <div id="history-out"></div>
+            </article>
+          </section>
+          <section id="view-data" class="stack" hidden>
+            <article class="panel" id="data-panel">
+              <h2>Data views</h2>
+              <p class="hint">
+                Saved with <code>forge data add</code> and computed live from this repo's records,
+                at most once a minute. A certified view is one someone approved; changing it
+                drops the badge.
+              </p>
+              <div id="data-out" aria-live="polite"></div>
             </article>
           </section>
           <section id="view-tools" class="stack" hidden>
@@ -1577,6 +1597,58 @@
         .join("");
     }
 
+    function renderDataViews(d) {
+      if (d.error) {
+        $("data-out").textContent = "The views file could not be read: " + d.error;
+        return;
+      }
+      if (!d.views.length) {
+        $("data-out").innerHTML =
+          '<div class="empty">No views yet. Add one with <code>forge data add &lt;name&gt; --dataset spend --group model --metric sum:costUsd</code>.</div>';
+        return;
+      }
+      $("data-out").innerHTML = d.views
+        .map((v) => {
+          const badge = v.certified
+            ? '<span class="tag good">certified by ' + esc(v.certifiedBy) + "</span>"
+            : '<span class="tag">not certified</span>';
+          const head =
+            "<h3>" +
+            esc(v.name) +
+            " " +
+            badge +
+            '</h3><p class="hint">' +
+            esc(v.metric) +
+            " of " +
+            esc(v.dataset) +
+            " by " +
+            esc(v.group) +
+            (v.since ? " · last " + esc(v.since) : "") +
+            "</p>";
+          if (v.error) return head + '<div class="empty">' + esc(v.error) + "</div>";
+          if (!v.result.length) return head + '<div class="empty">No rows in this window.</div>';
+          return (
+            head +
+            "<table><thead><tr><th>" +
+            esc(v.group) +
+            "</th><th>value</th></tr></thead><tbody>" +
+            v.result
+              .slice(0, 50)
+              .map(
+                (r) =>
+                  '<tr><td class="mono">' +
+                  esc(r.key) +
+                  "</td><td>" +
+                  (r.value == null ? '<span class="faint">—</span>' : esc(r.value)) +
+                  "</td></tr>",
+              )
+              .join("") +
+            "</tbody></table>"
+          );
+        })
+        .join("");
+    }
+
     function renderRadar(r) {
       const ringN = r.counts || {};
       $("radar-rings").innerHTML = ["adopt", "trial", "assess", "hold"]
@@ -1697,6 +1769,7 @@
       ],
       memory: ["Project memory", "Search saved decisions and review the evidence behind them."],
       usage: ["Usage", "Explore recorded session costs, token savings and activity."],
+      data: ["Data views", "Live views over sessions, spend and checks, with the approved ones marked."],
       tools: ["Code tools", "Trace dependencies and review package recommendations."],
     };
     let currentPage = "overview";
@@ -2164,6 +2237,7 @@
           ]);
         if (currentPage === "tools") await pull("/api/radar", renderRadar, "radar-out");
         if (currentPage === "usage") await pull("/api/history", renderHistory, "history-out");
+        if (currentPage === "data") await pull("/api/data-views", renderDataViews, "data-out");
       } finally {
         refreshing = false;
         if (refreshingAgain) {
@@ -2349,6 +2423,37 @@
     });
     $("refresh").addEventListener("click", () => {
       void refresh();
+    });
+    // Install as a desktop app: the Web Install API where a browser has it, else the captured
+    // beforeinstallprompt. The button stays hidden unless one of them can actually install.
+    const installButton = $("install-app");
+    const supportsWebInstall = typeof Navigator.prototype.install === "function";
+    let deferredInstallPrompt;
+    if (supportsWebInstall) installButton.hidden = false;
+    window.addEventListener("beforeinstallprompt", (event) => {
+      event.preventDefault();
+      deferredInstallPrompt = event;
+      if (!supportsWebInstall) installButton.hidden = false;
+    });
+    installButton.addEventListener("click", async () => {
+      if (installButton.getAttribute("aria-disabled") === "true") return;
+      installButton.setAttribute("aria-disabled", "true");
+      try {
+        if (supportsWebInstall) {
+          await navigator.install();
+          installButton.hidden = true;
+        } else if (deferredInstallPrompt) {
+          const promptEvent = deferredInstallPrompt;
+          deferredInstallPrompt = undefined;
+          await promptEvent.prompt();
+          await promptEvent.userChoice;
+          if (!deferredInstallPrompt) installButton.hidden = true;
+        }
+      } catch (error) {
+        if (error.name !== "AbortError") console.error(error);
+      } finally {
+        installButton.removeAttribute("aria-disabled");
+      }
     });
     $("kind-filter").addEventListener("change", () => DATA && renderLedger(DATA));
     function trace() {

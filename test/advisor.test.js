@@ -98,8 +98,13 @@ const DOCS_TABLE = [
   ["claude-sonnet-5-5", ["fable", "claude-opus-5", "claude-opus-5-5", "claude-sonnet-5-5"]],
   ["claude-opus-5", ["fable", "claude-opus-5", "claude-opus-5-5", "claude-fable-5"]],
   ["claude-opus-5-5", ["fable", "claude-opus-5", "claude-opus-5-5"]],
-  ["claude-fable-5", ["claude-fable-5-1", "claude-fable-5", "fable"]],
-  ["claude-fable-5-1", ["claude-fable-5-1", "fable"]],
+  ["claude-fable-5", ["claude-fable-5-2", "claude-fable-5-1", "claude-fable-5", "fable"]],
+  ["claude-fable-5-1", ["claude-fable-5-2", "claude-fable-5-1", "fable"]],
+  ["claude-fable-5-2", ["claude-fable-5-2", "fable"]],
+  // Haiku 5.5 ranks with Sonnet 5 and can advise (Claude Code advisor docs, 2026-11-28).
+  ["claude-haiku-4-5", ["claude-haiku-5-5"]],
+  ["claude-opus-4-6", ["claude-haiku-5-5"]],
+  ["claude-haiku-5-5", ["claude-haiku-5-5", "claude-sonnet-5", "fable"]],
 ];
 const DOCS_REFUSED = [
   ["claude-opus-4-6", "claude-sonnet-4-6"],
@@ -114,6 +119,8 @@ const DOCS_REFUSED = [
   ["claude-fable-5", "opus"],
   ["claude-fable-5", "claude-opus-5-5"],
   ["claude-fable-5-1", "claude-fable-5"],
+  ["claude-fable-5-2", "claude-fable-5-1"],
+  ["claude-opus-4-7", "claude-haiku-5-5"],
   ["sonnet", "haiku"],
   ["claude-haiku-4-5", "claude-haiku-4-5"],
 ];
@@ -131,11 +138,11 @@ test("pairing table: every documented refusal is refused, with the reason", () =
     const r = checkPairing(main, adv);
     assert.equal(r.ok, false, `${main} ← ${adv} must be refused`);
     assert.ok(["below", "cannot-advise"].includes(r.status), `${main} ← ${adv}: ${r.status}`);
-    assert.match(r.reason, /cannot (advise|act as one)/);
+    assert.match(r.reason, /cannot (advise|act as one)|not an advisor alias/);
   }
 });
 
-test("ranking is a total order consistent with the docs: Fable 5.1 > Fable 5 > Opus 5/5.5 > Sonnet 5.5 > Opus 4.7/4.8 > Sonnet 5 > Opus 4.6 > Sonnet 4.6 > Haiku 4.5", () => {
+test("ranking is a total order consistent with the docs: Fable 5.2 > Fable 5.1 > Fable 5 > Opus 5/5.5 > Sonnet 5.5 > Opus 4.7/4.8 > Sonnet 5 > Opus 4.6 > Sonnet 4.6 > Haiku 4.5", () => {
   const order = [
     "claude-haiku-4-5",
     "claude-sonnet-4-6",
@@ -146,6 +153,7 @@ test("ranking is a total order consistent with the docs: Fable 5.1 > Fable 5 > O
     "claude-opus-5",
     "claude-fable-5",
     "claude-fable-5-1",
+    "claude-fable-5-2",
   ];
   const ranks = order.map((id) => rankModel(id).rank);
   for (let i = 1; i < ranks.length; i++)
@@ -165,13 +173,20 @@ test("ranking is a total order consistent with the docs: Fable 5.1 > Fable 5 > O
     rankModel("claude-fable-5-1").rank,
     "Mythos mirrors Fable",
   );
+  assert.equal(
+    rankModel("claude-haiku-5-5").rank,
+    rankModel("claude-sonnet-5").rank,
+    "Haiku 5.5 and Sonnet 5 are peers",
+  );
 });
 
-test("aliases resolve to the family's newest row; haiku never advises; opusplan reads as Opus", () => {
+test("aliases resolve to the family's newest row; the haiku alias never advises; opusplan reads as Opus", () => {
   assert.equal(rankModel("opus").label, "Opus 5.5 (opus)");
   assert.equal(rankModel("sonnet").label, "Sonnet 5.5 (sonnet)");
-  assert.equal(rankModel("fable").label, "Fable 5.1 (fable)");
-  assert.equal(rankModel("haiku").advises, false);
+  assert.equal(rankModel("fable").label, "Fable 5.2 (fable)");
+  // Claude Code takes only sonnet, opus and fable as advisor aliases; Haiku 5.5 advises by id.
+  assert.equal(checkPairing("haiku", "haiku").ok, false);
+  assert.equal(validateAdvisorModel("haiku").ok, false);
   assert.equal(checkPairing("sonnet", "opus").ok, true);
   assert.equal(checkPairing("opus", "sonnet").ok, false);
   assert.equal(
@@ -233,6 +248,8 @@ test("acceptedAdvisors lists the rows at or above the main model, newest first; 
   assert.deepEqual(
     a.rows.map((r) => r.label),
     [
+      "Fable 5.2",
+      "Mythos 5.2",
       "Fable 5.1",
       "Mythos 5.1",
       "Fable 5",
@@ -247,7 +264,13 @@ test("acceptedAdvisors lists the rows at or above the main model, newest first; 
   assert.deepEqual(a.aliases, ["sonnet", "opus", "fable"]);
   assert.deepEqual(acceptedAdvisors("claude-opus-5-5").aliases, ["opus", "fable"]);
   assert.deepEqual(acceptedAdvisors("claude-fable-5-1").aliases, ["fable"]);
-  assert.ok(!acceptedAdvisors().rows.some((r) => r.family === "haiku"), "haiku is never offered");
+  assert.deepEqual(
+    acceptedAdvisors()
+      .rows.filter((r) => r.family === "haiku")
+      .map((r) => r.label),
+    ["Haiku 5.5"],
+    "of the Haikus only 5.5 advises",
+  );
   assert.equal(suggestAdvisor("claude-haiku-4-5"), "opus");
   assert.equal(suggestAdvisor("sonnet"), "opus");
   assert.equal(suggestAdvisor("claude-opus-5-5"), "opus");
@@ -660,6 +683,9 @@ test("cli: status, set (runs sync), off, reset, rule, pairings, check and --json
   assert.match(r.stdout, /advisor\.before-approach/);
   r = run(["advisor", "set", "haiku"]);
   assert.equal(r.status, 1);
+  assert.match(r.stderr, /accepts only the sonnet, opus and fable aliases/);
+  r = run(["advisor", "set", "claude-haiku-4-5"]);
+  assert.equal(r.status, 1);
   assert.match(r.stderr, /cannot act as one/);
   r = run(["advisor", "set", "opus"]);
   assert.equal(r.status, 0, r.stderr);
@@ -699,7 +725,7 @@ test("cli: status, set (runs sync), off, reset, rule, pairings, check and --json
   const table = JSON.parse(r.stdout);
   assert.equal(
     table.pairings.find((p) => p.main === "Fable 5.1").accepted.join(),
-    "Fable 5.1,Mythos 5.1",
+    "Fable 5.2,Mythos 5.2,Fable 5.1,Mythos 5.1",
   );
   r = run(["advisor", "check", "sonnet", "opus"]);
   assert.equal(r.status, 0);

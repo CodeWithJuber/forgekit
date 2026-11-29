@@ -132,6 +132,7 @@ test("ensureForgePrivateIgnored keeps .forge/sessions out of git (B5)", () => {
     ".forge/trace/failures.jsonl",
     ".forge/provenance.json",
     ".forge/runtime-map.json",
+    ".forge/ship/state.json",
   ])
     assert.equal(ignored(p), true, `${p} is ignored`);
   assert.equal(ignored(".forge/decisions.md"), false, "committable .forge content is not");
@@ -143,6 +144,6 @@ test("ensureForgePrivateIgnored keeps .forge/sessions out of git (B5)", () => {
   ensureForgePrivateIgnored(other);
   assert.equal(
     readFileSync(join(other, ".forge", ".gitignore"), "utf8"),
-    "cache/\nsessions/\ntrace/\natlas.cache.json\nmetrics.jsonl\njev-memory.jsonl\njev-skills.json\nprovenance.json\nruntime-map.json\n",
+    "cache/\nsessions/\ntrace/\natlas.cache.json\nmetrics.jsonl\njev-memory.jsonl\njev-skills.json\nprovenance.json\nruntime-map.json\nship/\n",
   );
 });

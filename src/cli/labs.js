@@ -1,0 +1,527 @@
+// forge CLI — the Labs commands that bring Anthropic's November 2026 Claude features into
+// forgekit: `codemode` (Claude Code's Code Mode switch), `sheet`
+// (CSV/TSV export), `data` (certified views),
+// `board` (JSON Canvas / Mermaid) and `meeting` (meeting notes into the ledger). Dispatch and
+// presentation live here; the logic lives in the matching src/*.js module. cli.js registers
+// these into its dispatch table; nothing runs at import time.
+import { BRAND, paint } from "./shared.js";
+
+/** @type {Record<string, (argv: string[], cmd: string) => unknown>} */
+const HANDLERS = {};
+
+/** Value of `--name value` or `--name=value`, else undefined. */
+export function flagValue(argv, name) {
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === name) return argv[i + 1];
+    if (argv[i].startsWith(`${name}=`)) return argv[i].slice(name.length + 1);
+  }
+  return undefined;
+}
+
+/** Positional arguments after the command name, skipping flags and the values they take. */
+export function positionals(argv, valued = []) {
+  const out = [];
+  for (let i = 1; i < argv.length; i++) {
+    const a = argv[i];
+    if (valued.includes(a)) i++;
+    else if (!a.startsWith("--")) out.push(a);
+  }
+  return out;
+}
+
+const fail = (cmd, msg, usage) => {
+  console.error(`  ${BRAND.cli} ${cmd}: ${msg}`);
+  if (usage) console.error(paint(usage, "dim"));
+  process.exitCode = 1;
+};
+
+const CODEMODE_USAGE = `usage: ${BRAND.cli} codemode [status] [--json]  |  ${BRAND.cli} codemode on|off`;
+
+HANDLERS.codemode = async (argv) => {
+  const { codeModeStatus, setCodeMode, CODE_MODE_ENV } = await import("../codemode.js");
+  const json = argv.includes("--json");
+  const [sub = "status"] = positionals(argv);
+  // Test/plumbing override of the user settings file — the same seam `forge advisor` uses.
+  const settingsPath = process.env.FORGE_SETTINGS_PATH || undefined;
+  if (sub === "on" || sub === "off") {
+    const r = setCodeMode(sub === "on", { settingsPath });
+    if (r.action === "error") return fail("codemode", r.reason);
+    if (json) return console.log(JSON.stringify(r, null, 2));
+    console.log(
+      `  Code Mode ${sub} — ${r.action === "unchanged" ? "already so in" : "written to"} ${r.path} (GLOBAL — every repo)`,
+    );
+    console.log(
+      paint(
+        "  Restart Claude Code to apply it. Code Mode is experimental; a session that ran with it resumes only with it on.",
+        "dim",
+      ),
+    );
+    return;
+  }
+  if (sub !== "status") return fail("codemode", `unknown subcommand: ${sub}`, CODEMODE_USAGE);
+  const s = codeModeStatus({ settingsPath });
+  if (json) return console.log(JSON.stringify(s, null, 2));
+  console.log(
+    `  Code Mode: ${s.enabled ? paint("on", "ok") : "off"} ${paint(`(${CODE_MODE_ENV}: shell ${s.shell ?? "unset"}, settings ${s.settings ?? "unset"})`, "dim")}`,
+  );
+  console.log(`  Claude Code: ${s.version ?? "not found"}`);
+  if (s.settingsError) console.log(`  ${paint("!", "warn")} ${s.settingsError}`);
+  for (const b of s.blockers) console.log(`  ${paint("!", "warn")} ${b}`);
+  if (!s.blockers.length && !s.enabled)
+    console.log(paint(`  \`${BRAND.cli} codemode on\` turns it on for new sessions.`, "dim"));
+  console.log(
+    paint(
+      "  forgekit's hooks already cover it: nested tool calls hit the same guards, REPL output is secret-redacted, and the shell commands in a script are checked before it runs.",
+      "dim",
+    ),
+  );
+};
+
+const SHEET_USAGE = `usage: ${BRAND.cli} sheet export <months|sessions|spend|verify|ledger|decisions> [--format csv|tsv] [--out <file>] [--all-projects]`;
+
+HANDLERS.sheet = async (argv) => {
+  const { datasetRows, DATASETS } = await import("../datasets.js");
+  const { toDelimited } = await import("../sheet.js");
+  const [sub, dataset] = positionals(argv, ["--format", "--out"]);
+  if (sub !== "export" || !dataset) return fail("sheet", "export needs a dataset", SHEET_USAGE);
+  if (!DATASETS.includes(dataset))
+    return fail("sheet", `unknown dataset "${dataset}" — one of ${DATASETS.join(", ")}`);
+  const format = flagValue(argv, "--format") ?? "csv";
+  if (format !== "csv" && format !== "tsv") return fail("sheet", "--format is csv or tsv");
+  const rows = await datasetRows(process.cwd(), dataset, {
+    allProjects: argv.includes("--all-projects"),
+  });
+  const text = toDelimited(rows, { format: /** @type {"csv"|"tsv"} */ (format) });
+  const out = flagValue(argv, "--out");
+  if (!out) return process.stdout.write(text);
+  const { writeFileSync } = await import("node:fs");
+  writeFileSync(out, text);
+  console.error(`  wrote ${rows.length} row(s) to ${out}`);
+};
+
+const DATA_USAGE = [
+  `usage: ${BRAND.cli} data [list] [--json]`,
+  `       ${BRAND.cli} data add <name> --dataset <d> --group <field> [--metric count|sum:<f>|avg:<f>] [--since 30d]`,
+  `       ${BRAND.cli} data run <name> [--json]   |   ${BRAND.cli} data certify <name>   |   ${BRAND.cli} data remove <name>`,
+].join("\n");
+
+HANDLERS.data = async (argv) => {
+  const views = await import("../data_views.js");
+  const root = process.cwd();
+  const json = argv.includes("--json");
+  const valued = ["--dataset", "--group", "--metric", "--since"];
+  const [sub = "list", name] = positionals(argv, valued);
+  const show = (v) => {
+    if (json) return console.log(JSON.stringify(v, null, 2));
+    if (v.error) return console.log(`  ${v.name}: ${paint(v.error, "err")}`);
+    const badge = v.certified ? paint(`certified by ${v.certifiedBy}`, "ok") : "not certified";
+    console.log(
+      `  ${v.name} — ${v.metric} of ${v.dataset} by ${v.group}${v.since ? ` (last ${v.since})` : ""} · ${badge}`,
+    );
+    for (const r of v.result.slice(0, 20))
+      console.log(`    ${String(r.key).padEnd(28)} ${r.value ?? "—"}`);
+    if (!v.result.length) console.log(paint("    (no rows)", "dim"));
+  };
+  try {
+    if (sub === "list") {
+      const all = await views.runAllViews(root);
+      if (json) return console.log(JSON.stringify(all, null, 2));
+      if (all.error) return fail("data", all.error);
+      if (!all.views.length)
+        return console.log(
+          `  no views yet — \`${BRAND.cli} data add <name> --dataset spend --group model --metric sum:costUsd\``,
+        );
+      for (const v of all.views) show(v);
+      return;
+    }
+    if (!name) return fail("data", `${sub} needs a view name`, DATA_USAGE);
+    if (sub === "add") {
+      const r = views.addView(root, name, {
+        dataset: flagValue(argv, "--dataset"),
+        group: flagValue(argv, "--group"),
+        metric: flagValue(argv, "--metric") ?? "count",
+        since: flagValue(argv, "--since") ?? "",
+      });
+      if (json) return console.log(JSON.stringify(r, null, 2));
+      console.log(`  saved view ${name} in ${views.viewsPath(root)}`);
+      if (r.droppedCertification)
+        console.log(
+          `  ${paint("!", "warn")} the spec changed, so its certification was dropped — certify it again`,
+        );
+      return;
+    }
+    if (sub === "run") {
+      const all = views.loadViews(root);
+      if (!Object.hasOwn(all.views, name)) return fail("data", `no view named "${name}"`);
+      return show(await views.runView(root, name, all.views[name]));
+    }
+    if (sub === "certify") {
+      const { gitAuthor } = await import("../util.js");
+      const r = views.certifyView(root, name, { by: gitAuthor() });
+      if (json) return console.log(JSON.stringify(r, null, 2));
+      return console.log(
+        `  certified ${name} as ${r.certified.by} — any change to its spec drops this`,
+      );
+    }
+    if (sub === "remove") {
+      if (!views.removeView(root, name)) return fail("data", `no view named "${name}"`);
+      return console.log(`  removed ${name}`);
+    }
+    return fail("data", `unknown subcommand: ${sub}`, DATA_USAGE);
+  } catch (err) {
+    return fail("data", String(err?.message ?? err));
+  }
+};
+
+HANDLERS.board = async (argv) => {
+  const board = await import("../board.js");
+  const root = process.cwd();
+  const format = flagValue(argv, "--format") ?? "canvas";
+  if (format !== "canvas" && format !== "mermaid")
+    return fail("board", "--format is canvas or mermaid");
+  const target = flagValue(argv, "--impact");
+  let graph;
+  let kind;
+  if (target) {
+    const { impact, load } = await import("../atlas.js");
+    const atlas = load(root);
+    if (!atlas) return fail("board", `no atlas — run \`${BRAND.cli} atlas build\` first`);
+    const r = impact(atlas, target);
+    if (!r.found) return fail("board", `"${target}" is not in the atlas`);
+    graph = board.impactGraph(r);
+    kind = "impact";
+  } else if (argv.includes("--decisions")) {
+    const { listDecisions } = await import("../decide.js");
+    graph = board.decisionsGraph(listDecisions(root, { limit: 40 }));
+    kind = "decisions";
+  } else return fail("board", "pick --impact <symbol|file> or --decisions");
+  const text =
+    format === "mermaid"
+      ? board.toMermaid(graph)
+      : `${JSON.stringify(board.toCanvas(graph), null, 2)}\n`;
+  const { writeFileSync, mkdirSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const out =
+    flagValue(argv, "--out") ??
+    (format === "canvas" ? join(root, ".forge", `board-${kind}.canvas`) : undefined);
+  if (!out) return process.stdout.write(text);
+  if (!flagValue(argv, "--out")) mkdirSync(join(root, ".forge"), { recursive: true });
+  writeFileSync(out, text);
+  console.log(`  wrote ${graph.nodes.length} node(s), ${graph.edges.length} edge(s) to ${out}`);
+};
+
+const MEETING_USAGE = `usage: ${BRAND.cli} meeting import <file.vtt|.srt|.md|.txt> [--title <text>] [--date YYYY-MM-DD] [--dry-run] [--json]`;
+
+HANDLERS.meeting = async (argv) => {
+  const { existsSync } = await import("node:fs");
+  const { importMeeting } = await import("../meeting.js");
+  const [sub, file] = positionals(argv, ["--title", "--date"]);
+  if (sub !== "import" || !file) return fail("meeting", "import needs a file", MEETING_USAGE);
+  if (!existsSync(file)) return fail("meeting", `no such file: ${file}`);
+  const date = flagValue(argv, "--date");
+  if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) return fail("meeting", "--date is YYYY-MM-DD");
+  const r = importMeeting(process.cwd(), file, {
+    title: flagValue(argv, "--title"),
+    date,
+    dryRun: argv.includes("--dry-run"),
+  });
+  if (argv.includes("--json")) return console.log(JSON.stringify(r, null, 2));
+  console.log(
+    `  ${r.meeting} (${r.date}): ${r.found} item(s) found${r.dryRun ? " — dry run, nothing written" : ""}`,
+  );
+  for (const i of r.recorded)
+    console.log(
+      `  ${i.kind === "decision" ? "decision" : "action  "}  ${i.id ? `${i.id.slice(0, 8)}  ` : ""}${i.text} ${paint(`(line ${i.line}${i.speaker ? `, ${i.speaker}` : ""})`, "dim")}`,
+    );
+  if (r.refused)
+    console.log(
+      `  ${paint("!", "warn")} ${r.refused} item(s) looked like a secret and were left out`,
+    );
+  if (!r.dryRun && r.recorded.length)
+    console.log(
+      paint(
+        `  recorded as unratified ledger claims — ratify the ones you confirm with \`${BRAND.cli} ledger ratify <id>\``,
+        "dim",
+      ),
+    );
+};
+
+const HUMANIZE_USAGE = `usage: ${BRAND.cli} humanize score <file> [--facts <file>] [--reader <file>] [--json] [--author <files…>]
+       ${BRAND.cli} humanize audit <file> --facts <file> [--llm] [--json]
+       ${BRAND.cli} humanize calibrate --author <files…>
+       ${BRAND.cli} humanize rewrite <file> --facts <file> [--reader <file>] [--out <file>] [--json] [--author <files…>]`;
+
+/** humanize's flags: `--author` takes every following non-flag argument, so list it last. */
+function humanizeArgs(argv) {
+  const a = { pos: [], author: [], facts: null, reader: null, out: null, json: false, llm: false };
+  for (let i = 1; i < argv.length; i++) {
+    const x = argv[i];
+    const eq = x.indexOf("=");
+    const name = x.startsWith("--") && eq > 0 ? x.slice(0, eq) : x;
+    const inline = name !== x ? x.slice(eq + 1) : undefined;
+    if (name === "--author") {
+      if (inline !== undefined) a.author.push(...inline.split(",").filter(Boolean));
+      else while (argv[i + 1] && !argv[i + 1].startsWith("--")) a.author.push(argv[++i]);
+    } else if (name === "--facts" || name === "--reader" || name === "--out") {
+      const v = inline ?? argv[++i];
+      if (!v || v.startsWith("--")) return { error: `${name} needs a file` };
+      a[name.slice(2)] = v;
+    } else if (x === "--json") a.json = true;
+    else if (x === "--llm") a.llm = true;
+    else if (x.startsWith("--")) return { error: `unknown flag ${x}` };
+    else a.pos.push(x);
+  }
+  return a;
+}
+
+const r2 = (x) => (x == null ? "n/a" : x.toFixed(2));
+
+function printScore(file, s, voiceSource) {
+  const n = s.sentences.length;
+  const idle = s.load.flatMap((p, i) => (p.idle ? [i] : []));
+  const backed = s.claims.filter((c) => c.backed).length;
+  console.log(`  ${BRAND.cli} humanize score — ${file} (${n} sentence(s), ${s.words} words)`);
+  console.log(`  D decoration  ${r2(s.D)}  ${paint(`${s.decorations.length} flagged`, "dim")}`);
+  console.log(
+    `  U idle        ${r2(s.U)}  ${paint(`${idle.length} of ${n} sentence(s); load by ${s.loadBackend}`, "dim")}`,
+  );
+  console.log(
+    `  B backing     ${r2(s.B)}  ${paint(s.B == null ? "not measured (no --facts)" : `${backed} of ${s.claims.length} claim(s) backed, ${s.backingTest} test`, "dim")}`,
+  );
+  console.log(
+    `  R reader fit  ${r2(s.R)}  ${paint(s.R == null ? "not measured (no --reader)" : "share of content words not in the reader's text", "dim")}`,
+  );
+  console.log(
+    `  V voice       ${r2(s.V)}  ${paint(s.V == null ? `not measured (no --author and no ${BRAND.cli} humanize calibrate profile)` : `against ${voiceSource}`, "dim")}`,
+  );
+  console.log(`  J             ${r2(s.J)}  ${paint("D + U + V + R, lower is better", "dim")}`);
+  const bySentence = new Map();
+  for (const d of s.decorations)
+    bySentence.set(d.sentence, [...(bySentence.get(d.sentence) ?? []), `${d.kind} "${d.match}"`]);
+  for (const i of idle)
+    bySentence.set(i, [
+      ...(bySentence.get(i) ?? []),
+      `idle, repeats s${(s.load[i].near ?? 0) + 1}`,
+    ]);
+  if (bySentence.size) {
+    console.log("  flagged:");
+    for (const [i, what] of [...bySentence].sort((x, y) => x[0] - y[0]))
+      console.log(`    s${i + 1}  ${what.join("; ")}`);
+  }
+  if (s.B != null && s.claims.length) {
+    console.log("  claims:");
+    for (const c of s.claims)
+      console.log(
+        `    ${c.backed ? paint("✓", "ok") : paint("✗", "err")} s${c.sentence + 1} ${c.kind} "${c.text}" ${paint(`— ${c.reason}`, "dim")}`,
+      );
+  }
+  if (s.voiceTop.length)
+    console.log(
+      `  largest voice gaps: ${s.voiceTop
+        .slice(0, 3)
+        .map((z) => `${z.feature} (z ${z.z.toFixed(1)})`)
+        .join("; ")}`,
+    );
+  if (s.readerUnknown.length)
+    console.log(`  words not in the reader's text: ${s.readerUnknown.join(", ")}`);
+}
+
+HANDLERS.humanize = async (argv) => {
+  const h = await import("../humanize.js");
+  const { existsSync, readFileSync, statSync, writeFileSync } = await import("node:fs");
+  const a = humanizeArgs(argv);
+  if ("error" in a) return fail("humanize", a.error, HUMANIZE_USAGE);
+  const [sub, file] = a.pos;
+  const read = (p) => {
+    if (!existsSync(p) || !statSync(p).isFile()) throw new Error(`no such file: ${p}`);
+    if (statSync(p).size > 1024 * 1024) throw new Error(`${p} is over 1 MB`);
+    return readFileSync(p, "utf8");
+  };
+  const root = process.cwd();
+  const limits = paint(
+    "  Scores are evidence for an edit, not proof that a text is human, and not a way past AI detectors. The author approves the final text.",
+    "dim",
+  );
+  try {
+    if (sub === "calibrate") {
+      if (!a.author.length)
+        return fail("humanize", "calibrate needs --author <files…>", HUMANIZE_USAGE);
+      const prof = h.buildProfile(a.author.map(read), { root });
+      const path = h.writeProfile(root, prof);
+      if (a.json) return console.log(JSON.stringify({ path, ...prof }, null, 2));
+      console.log(
+        `  wrote ${path}: ${Object.keys(prof.features).length} style features from ${prof.samples} sample(s), ${prof.sentences} sentences`,
+      );
+      console.log(
+        paint(
+          `  load threshold ${prof.loadThreshold ?? "n/a"} (lowest tenth of the author's own sentences); score and rewrite use this profile when --author is not given`,
+          "dim",
+        ),
+      );
+      return;
+    }
+    if (!["score", "audit", "rewrite"].includes(sub) || !file)
+      return fail("humanize", "needs a subcommand and a file", HUMANIZE_USAGE);
+    const text = read(file);
+    const facts = a.facts ? read(a.facts) : null;
+    const readerText = a.reader ? read(a.reader) : null;
+    const profile = a.author.length
+      ? h.buildProfile(a.author.map(read), { root })
+      : h.readProfile(root);
+    const voiceSource = a.author.length
+      ? `${a.author.length} author sample(s)`
+      : ".forge/voice-profile.json";
+    if (sub !== "score" && !facts)
+      return fail("humanize", `${sub} needs --facts <file>`, HUMANIZE_USAGE);
+    const needsModel = sub === "rewrite" || a.llm;
+    let runner;
+    if (needsModel) {
+      const { buildHttpRunner, resolveHttpProvider } = await import("../llm.js");
+      if (!resolveHttpProvider())
+        return fail(
+          "humanize",
+          `${sub === "rewrite" ? "rewrite" : "--llm"} needs a language model: set ANTHROPIC_API_KEY, OPENAI_API_KEY or GEMINI_API_KEY`,
+        );
+      runner = buildHttpRunner({ timeoutMs: 60000 });
+    }
+    const entail = a.llm ? h.llmEntail(runner) : undefined;
+
+    if (sub === "score") {
+      const s = h.score(text, { facts, profile, readerText, root, entail });
+      if (a.json)
+        return console.log(
+          JSON.stringify(
+            {
+              file,
+              ...h.summary(s),
+              voiceSource: s.V == null ? null : voiceSource,
+              decorations: s.decorations,
+              idle: s.load.flatMap((p, i) =>
+                p.idle ? [{ sentence: i + 1, repeats: p.near + 1 }] : [],
+              ),
+              claims: s.claims.map(({ kind, text: t, sentence, backed, reason }) => ({
+                kind,
+                text: t,
+                sentence: sentence + 1,
+                backed,
+                reason,
+              })),
+              voiceGaps: s.voiceTop,
+              readerUnknown: s.readerUnknown,
+            },
+            null,
+            2,
+          ),
+        );
+      printScore(file, s, voiceSource);
+      console.log(limits);
+      return;
+    }
+
+    if (sub === "audit") {
+      const claims = h.auditClaims(text, facts, { entail });
+      const questions = claims.filter((c) => !c.backed).map(h.questionFor);
+      if (a.json)
+        return console.log(
+          JSON.stringify(
+            {
+              file,
+              test: entail ? "language model" : "lexical",
+              claims: claims.map(({ kind, text: t, sentence, backed, reason }) => ({
+                kind,
+                text: t,
+                sentence: sentence + 1,
+                backed,
+                reason,
+              })),
+              questions,
+            },
+            null,
+            2,
+          ),
+        );
+      console.log(
+        `  ${BRAND.cli} humanize audit — ${file}: ${claims.filter((c) => c.backed).length} of ${claims.length} claim(s) backed (${entail ? "language-model" : "lexical"} test)`,
+      );
+      for (const c of claims)
+        console.log(
+          `    ${c.backed ? paint("✓", "ok") : paint("✗", "err")} s${c.sentence + 1} ${c.kind} "${c.text}" ${paint(`— ${c.reason}`, "dim")}`,
+        );
+      if (questions.length) {
+        console.log("  questions for the author:");
+        for (const q of questions) console.log(`    - ${q}`);
+      }
+      if (!entail)
+        console.log(
+          paint("  The lexical test misses paraphrases; --llm asks a model instead.", "dim"),
+        );
+      return;
+    }
+
+    const r = h.rewrite(text, { facts, profile, readerText, root, runner, entail });
+    if (a.out) writeFileSync(a.out, `${r.text}\n`);
+    if (a.json)
+      return console.log(
+        JSON.stringify(
+          {
+            file,
+            out: a.out,
+            text: r.text,
+            before: h.summary(r.before),
+            after: h.summary(r.after),
+            accepted: r.accepted,
+            rejected: r.rejected,
+            passes: r.passes,
+            stopReason: r.stopReason,
+            restoredMainPoint: r.restored,
+            grewOnRestore: r.grewOnRestore,
+            removedClaims: r.removed,
+            questions: r.questions,
+            backingComplete: r.backingComplete,
+          },
+          null,
+          2,
+        ),
+      );
+    const b = h.summary(r.before);
+    const f = h.summary(r.after);
+    console.log(`  ${BRAND.cli} humanize rewrite — ${file}`);
+    console.log(
+      `  before  D ${r2(b.D)}  U ${r2(b.U)}  B ${r2(b.B)}  R ${r2(b.R)}  V ${r2(b.V)}  J ${r2(b.J)}  (${b.words} words)`,
+    );
+    console.log(
+      `  after   D ${r2(f.D)}  U ${r2(f.U)}  B ${r2(f.B)}  R ${r2(f.R)}  V ${r2(f.V)}  J ${r2(f.J)}  (${f.words} words)`,
+    );
+    console.log(
+      `  ${r.accepted.length} edit(s) accepted, ${r.rejected.length} rejected; stopped: ${r.stopReason}`,
+    );
+    for (const e of r.accepted)
+      console.log(`    ${paint("+", "ok")} ${e.op} s${e.sentence}: ${e.reason}`);
+    for (const e of r.rejected)
+      console.log(`    ${paint("-", "dim")} ${e.op} s${e.sentence}: ${e.reason}`);
+    if (r.restored)
+      console.log(
+        `  main point restored from the draft: "${r.restored}"${r.grewOnRestore ? " (this made the text longer than the draft)" : ""}`,
+      );
+    if (r.removed.length) {
+      console.log("  claims no longer stated:");
+      for (const c of r.removed)
+        console.log(`    - s${c.sentence} ${c.kind} "${c.text}" (${c.why})`);
+    }
+    if (r.questions.length) {
+      console.log("  questions for the author:");
+      for (const q of r.questions) console.log(`    - ${q}`);
+    }
+    if (!r.backingComplete)
+      console.log(
+        `  ${paint("!", "warn")} some claims are still unbacked; answer the questions or cut them`,
+      );
+    if (a.out) console.log(`  wrote ${a.out}`);
+    else console.log(`\n${r.text}\n`);
+    console.log(limits);
+  } catch (err) {
+    return fail("humanize", String(err?.message ?? err));
+  }
+};
+
+export default HANDLERS;

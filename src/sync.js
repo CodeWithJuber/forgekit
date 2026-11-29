@@ -10,6 +10,7 @@ import * as shared from "./emit/_shared.js";
 import aider from "./emit/aider.js";
 import claude from "./emit/claude.js";
 import claudeSettings from "./emit/claude_settings.js";
+import claudeSteward from "./emit/claude_steward.js";
 import codex from "./emit/codex.js";
 import continueTool from "./emit/continue.js";
 import copilot from "./emit/copilot.js";
@@ -46,6 +47,7 @@ const MODULES = [
   zed,
   claude,
   claudeSettings,
+  claudeSteward,
   gemini,
   aider,
   continueTool,
@@ -56,7 +58,7 @@ const MODULES = [
   pi,
 ];
 
-/** The tools that get a native config file, one name each (Claude Code has two emitters). */
+/** The tools that get a native config file, one name each (Claude Code has three emitters). */
 export const NATIVE_CONFIG_TOOLS = Object.freeze([...new Set(MODULES.map((m) => m.tool))]);
 
 // Soft budget: Codex hard-truncates at 32 KiB, Windsurf caps ~12k chars. Warn early.

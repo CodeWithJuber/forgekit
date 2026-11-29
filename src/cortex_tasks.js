@@ -46,6 +46,9 @@ export const TASK_TOOLS = {
   scope_files: () => true,
   collide_check: () => true,
   dep_check: () => true,
+  // A supervised run can take minutes; it runs in-process (cortex_mcp.js taskRunner) so that a
+  // cancel stops it at its next checkpoint instead of orphaning the processes it started.
+  forge_harness_run: () => true,
   forge_evidence: (args) => typeof args?.web === "string" && args.web.trim() !== "",
   forge_develop: (args) => typeof args?.web === "string" && args.web.trim() !== "",
 };

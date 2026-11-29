@@ -998,9 +998,9 @@ export const COMMANDS = {
   },
   advisor: {
     summary:
-      "Claude Code's advisor tool — a stronger second model consulted at decision points: set the advisor per repo (emitted into .claude/settings.json by sync, with an Advisor rule section in AGENTS.md) or --global, check a main/advisor pairing before Claude Code refuses it, list accepted pairings",
+      "Claude Code's advisor tool — a stronger second model consulted at decision points: set the advisor per repo (emitted into .claude/settings.json by sync, with an Advisor rule section in AGENTS.md) or --global, check a main/advisor pairing before Claude Code refuses it, list accepted pairings, or make one live API call with the pair (test)",
     usage:
-      "forge advisor [status] [--json]   |   forge advisor set <model|off> [--global]   |   forge advisor off | reset [--global]   |   forge advisor rule on|off <rule-id|all> [--global]   |   forge advisor pairings [<main-model>]   |   forge advisor check <main-model> <advisor-model>",
+      "forge advisor [status] [--json]   |   forge advisor set <model|off> [--global]   |   forge advisor off | reset [--global]   |   forge advisor rule on|off <rule-id|all> [--global]   |   forge advisor pairings [<main-model>]   |   forge advisor check <main-model> <advisor-model>   |   forge advisor test",
     flags: [
       {
         flag: "--global",
@@ -1018,9 +1018,192 @@ export const COMMANDS = {
       "forge advisor set opus",
       "forge advisor set fable --global",
       "forge advisor check sonnet opus",
+      "forge advisor test",
       "forge advisor pairings claude-opus-5-5",
       "forge advisor rule off advisor.before-done",
       "forge advisor off",
+    ],
+  },
+  codemode: {
+    summary:
+      "Claude Code's experimental Code Mode (one script, many tool calls): check whether it would start here and switch it on or off in ~/.claude/settings.json",
+    usage: "forge codemode [status] [--json]   |   forge codemode on|off",
+    strict: false,
+    flags: [{ flag: "--json", desc: "machine-readable status or write result" }],
+    env: [
+      "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE  1 turns Code Mode on in Claude Code v2.1.323+; a 0 anywhere keeps it off; Claude Code ignores it in a project's settings",
+      "FORGE_SETTINGS_PATH  use this settings file instead of ~/.claude/settings.json",
+    ],
+    examples: ["forge codemode", "forge codemode on", "forge codemode off"],
+  },
+  ship: {
+    summary:
+      "from a working tree to a green pull request: gate, commit, push, open the PR, review it, watch CI and fix failures — resumable",
+    usage:
+      'forge ship [run] [--branch <name>] [--base <branch>] [--commit "<message>" | --commit-auto] [--ready] [--fix [--max-fixes <n>]] [--interval <seconds>] [--timeout <minutes>] [--dry-run] [--json] | status [--json]',
+    strict: true,
+    subcommands: ["run", "status"],
+    defaultSub: "run",
+    flags: [
+      {
+        flag: "--branch <name>",
+        for: ["run"],
+        desc: "branch to create when on the default branch (default ship/<slug>)",
+      },
+      {
+        flag: "--base <branch>",
+        for: ["run"],
+        desc: "the PR's target (default: origin's default branch)",
+      },
+      {
+        flag: '--commit "<message>"',
+        for: ["run"],
+        desc: "commit uncommitted changes with this message",
+      },
+      {
+        flag: "--commit-auto",
+        for: ["run"],
+        desc: "commit with a conventional subject from the fragment and paths",
+      },
+      { flag: "--ready", for: ["run"], desc: "open the PR ready, not draft" },
+      { flag: "--fix", for: ["run"], desc: "hand a CI failure to forge harness run" },
+      {
+        flag: "--max-fixes <n>",
+        for: ["run"],
+        int: { min: 0, max: 10 },
+        requires: "--fix",
+        desc: "fix attempts (default 2)",
+      },
+      {
+        flag: "--interval <seconds>",
+        for: ["run"],
+        int: { min: 1, max: 3600 },
+        desc: "CI poll interval (default 30)",
+      },
+      {
+        flag: "--timeout <minutes>",
+        for: ["run"],
+        int: { min: 1, max: 1440 },
+        desc: "CI watch limit (default 30)",
+      },
+      { flag: "--dry-run", for: ["run"], desc: "print what each stage would do; change nothing" },
+      { flag: "--json", desc: "print the state (or the dry-run plan) as JSON" },
+    ],
+    env: ["FORGE_LLM   1 makes the review stage run verify --deep"],
+    exit: [
+      "0  shipped (every stage done or skipped), or a dry run that would proceed",
+      "1  a stage blocked, failed or needs-fix; status with no ship; usage error",
+      "2  waiting: CI still running at --timeout",
+    ],
+    examples: [
+      "forge ship --dry-run",
+      'forge ship --commit "feat(parser): keep quoted commas"',
+      "forge ship --commit-auto --fix",
+      "forge ship status --json",
+    ],
+  },
+  sheet: {
+    summary:
+      "export a forgekit dataset (months, sessions, spend, verify, ledger, decisions) as CSV or TSV for Claude Sheets, Google Sheets or Excel, with formula-looking text cells neutralized",
+    usage:
+      "forge sheet export <months|sessions|spend|verify|ledger|decisions> [--format csv|tsv] [--out <file>] [--all-projects]",
+    strict: false,
+    flags: [
+      { flag: "--format csv|tsv", desc: "CSV (RFC 4180, the default) or tab-separated" },
+      { flag: "--out <file>", desc: "write to a file instead of standard output" },
+      {
+        flag: "--all-projects",
+        desc: "transcript datasets cover every project, not only this repo",
+      },
+    ],
+    examples: [
+      "forge sheet export spend --out spend.csv",
+      "forge sheet export verify --format tsv",
+    ],
+  },
+  data: {
+    summary:
+      "saved, named views over forgekit's datasets (count, sum or average per group over a recent window), computed live in the CLI and in forge dash; certify a view to mark it approved, and any later change to it drops the badge",
+    usage:
+      "forge data [list] [--json]   |   forge data add <name> --dataset <d> --group <field> [--metric count|sum:<f>|avg:<f>] [--since 30d]   |   forge data run|certify|remove <name>",
+    strict: false,
+    flags: [
+      { flag: "--dataset <d>", desc: "months, sessions, spend, verify, ledger or decisions" },
+      { flag: "--group <field>", desc: "the field to group rows by" },
+      { flag: "--metric <m>", desc: "count (default), sum:<field> or avg:<field>" },
+      { flag: "--since <n>d|w|m", desc: "keep only rows from the last n days, weeks or months" },
+      { flag: "--json", desc: "machine-readable views and results" },
+    ],
+    examples: [
+      "forge data add cost-by-model --dataset spend --group model --metric sum:costUsd --since 30d",
+      "forge data certify cost-by-model",
+      "forge data",
+    ],
+  },
+  board: {
+    summary:
+      "turn the impact graph of a symbol or file, or the decision log, into a board: JSON Canvas 1.0 (.forge/board-*.canvas, opens in Obsidian and other canvas tools) or a Mermaid flowchart to paste into Claude",
+    usage:
+      "forge board --impact <symbol|file> | --decisions [--format canvas|mermaid] [--out <file>]",
+    strict: false,
+    flags: [
+      {
+        flag: "--impact <symbol|file>",
+        desc: "the blast radius from the atlas (run forge atlas build first)",
+      },
+      { flag: "--decisions", desc: "the decision log, oldest first" },
+      {
+        flag: "--format canvas|mermaid",
+        desc: "JSON Canvas (default, written to .forge/) or Mermaid (printed)",
+      },
+      { flag: "--out <file>", desc: "write to this file instead" },
+    ],
+    examples: ["forge board --impact src/llm.js", "forge board --decisions --format mermaid"],
+  },
+  meeting: {
+    summary:
+      "bring a meeting's decisions and action items into the ledger: read a .vtt, .srt, .md or .txt transcript or notes file (e.g. a Claude Meetings export) and record each item as an unratified claim citing its file, line and speaker",
+    usage: "forge meeting import <file> [--title <text>] [--date YYYY-MM-DD] [--dry-run] [--json]",
+    strict: false,
+    flags: [
+      { flag: "--title <text>", desc: "the meeting's name (default: the file name)" },
+      { flag: "--date YYYY-MM-DD", desc: "the meeting's date (default: today)" },
+      { flag: "--dry-run", desc: "list what would be recorded; write nothing" },
+      { flag: "--json", desc: "machine-readable result" },
+    ],
+    examples: [
+      "forge meeting import standup.vtt --dry-run",
+      'forge meeting import notes.md --title "Release sync" --date 2026-11-28',
+    ],
+  },
+  humanize: {
+    summary:
+      "measure a draft against the humanizer method — decoration, idle sentences, claim backing, reader fit and distance from the author's own voice — audit its claims against a facts file, store an author's voice profile, and run a rewrite loop where a language model only proposes edits and code accepts the ones that keep every backed claim and add none",
+    usage:
+      "forge humanize score <file> [--facts <file>] [--reader <file>] [--json] [--author <files…>] | forge humanize audit <file> --facts <file> [--llm] [--json] | forge humanize calibrate --author <files…> | forge humanize rewrite <file> --facts <file> [--reader <file>] [--out <file>] [--json] [--author <files…>]",
+    strict: false,
+    flags: [
+      {
+        flag: "--facts <file>",
+        desc: "the facts the author stands behind, one per line; claims are checked against it",
+      },
+      {
+        flag: "--reader <file>",
+        desc: "text the reader wrote; its words are the reader's vocabulary",
+      },
+      {
+        flag: "--author <files…>",
+        desc: "the author's own writing samples (list them last); default: .forge/voice-profile.json",
+      },
+      { flag: "--llm", desc: "check claims with a language model instead of the lexical test" },
+      { flag: "--out <file>", desc: "rewrite: write the new text here" },
+      { flag: "--json", desc: "machine-readable result" },
+    ],
+    examples: [
+      "forge humanize score draft.md --facts facts.md --reader replies.md",
+      "forge humanize audit draft.md --facts facts.md",
+      "forge humanize calibrate --author post1.md post2.md post3.md",
+      "forge humanize rewrite draft.md --facts facts.md --out draft.new.md",
     ],
   },
   impact: {
@@ -1514,6 +1697,7 @@ export const GROUPS = {
     "demo",
     "precommit",
     "test-select",
+    "ship",
     "imagine",
     "lean",
     "anchor",
@@ -1552,6 +1736,8 @@ export const GROUPS = {
   Sync: ["cloud", "relay"],
   // Every Labs command met the production bar on 2026-11-27. A new experimental command
   // goes back into a "Labs (experimental)" group here until it meets the bar too.
+  // These bring Anthropic's November 2026 Claude features into forgekit.
+  "Labs (experimental)": ["codemode", "sheet", "data", "board", "meeting", "humanize"],
 };
 
 /**

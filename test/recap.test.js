@@ -414,12 +414,15 @@ test("estimateSpendFromLogs: until bounds the window; activeSessions counts sess
   assert.equal(Math.round(est.totalCost * 100) / 100, 9);
 });
 
-/** Every file under the given folders, with its size and mtime. */
+/** Every file under the given folders, with its size and mtime. `.git` is left out: git writes
+ *  its own housekeeping there on its own schedule (macOS runners' background maintenance
+ *  creates and removes `objects/maintenance.lock` mid-walk), and the recap never writes to it. */
 function snapshot(...dirs) {
   const out = {};
   const walk = (d) => {
     for (const e of readdirSync(d, { withFileTypes: true })) {
       const p = join(d, e.name);
+      if (e.isDirectory() && e.name === ".git") continue;
       if (e.isDirectory()) walk(p);
       else {
         const s = statSync(p);
