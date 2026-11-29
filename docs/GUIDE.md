@@ -39,7 +39,7 @@ Every command is real and wired. Grouped by what it does:
 | **Quality**             | `forge scan` · `forge vet` · `forge spec` · `forge harden` · `forge radar` · `forge hooks` · `forge uicheck` · `forge rank`                                                                                                                                                                                                                                                                                 |
 | **Config**              | `forge prompts` · `forge discover` · `forge brand` · `forge atlas` · `forge stack` · `forge integrations` · `forge cost` · `forge budget` · `forge models` · `forge taste`                                                                                                                                                                                                                                  |
 | **Sync**                | `forge cloud` · `forge relay`                                                                                                                                                                                                                                                                                                                                                                               |
-| **Labs (experimental)** | `forge codemode` · `forge ship` · `forge recap` · `forge sheet` · `forge data` · `forge board` · `forge meeting`                                                                                                                                                                                                                                                                                            |
+| **Labs (experimental)** | `forge codemode` · `forge ship` · `forge recap` · `forge sheet` · `forge data` · `forge board` · `forge meeting` · `forge humanize`                                                                                                                                                                                                                                                                         |
 <!-- forge:render:command-groups:end -->
 
 The fourteen commands that were once in **Labs** (`taste`, `uicheck`, `imagine`, `lean`,
@@ -478,7 +478,7 @@ steps tagged with their principle, a checklist, failure modes and an example:
 
 | Pack | Methods |
 | --- | --- |
-| `writing-voice` | humanizer and voice, its measurable design, messages and talks, replies for limited attention |
+| `writing-voice` | humanizer and voice, its measurable design (`forge humanize`), messages and talks, replies for limited attention |
 | `work-method` | clarify before building, handover, spec-plan-build, reverse engineering from evidence, verify before relying, debugging, technical debt, changing requirements, documentation, scope creep, process sizing |
 | `change-safety` | security issues (with a scanners table), impact analysis, breaking changes in stages |
 | `ai-limits` | hallucination, memory, tokens, context |
@@ -2429,6 +2429,42 @@ left out. Ratifying stays a person's job, with `forge ledger ratify <id>`. Meeti
 untrusted input: it is stored as quoted claims and never followed as instructions. The
 `meeting-ledger` skill does the same through the Claude Meetings connector when a session has
 it. forgekit does not join meetings or record audio.
+
+#### `forge humanize` — measure a draft, audit its claims, rewrite under constraints
+
+```console
+$ forge humanize score draft.md --facts facts.md --reader replies.md   # D, U, B, R, V, J + what was flagged
+$ forge humanize audit draft.md --facts facts.md                       # each claim backed or not, and questions for the author
+$ forge humanize calibrate --author post1.md post2.md post3.md         # the author's voice → .forge/voice-profile.json
+$ forge humanize rewrite draft.md --facts facts.md --out draft.new.md  # the rewrite loop (needs a model key)
+```
+
+It implements the measurable design in the `writing-voice` skill pack
+(`references/humanizer-maths.md`):
+
+- **D, decoration:** weighted hits per sentence for intensifiers, hype words, "not just X but
+  Y", announcing openers, restating closers and uncounted groups of three.
+- **U, idle sentences:** the share of sentences that repeat another and add almost nothing.
+  Load is measured with the `FORGE_EMBED` provider when one is set, else term-frequency cosine;
+  the output names which.
+- **B, backing:** the share of claims (numbers, names, promises, feelings) the facts file
+  supports. The default test is lexical and misses paraphrases; `--llm` asks a model yes or no
+  instead.
+- **R, reader fit:** the share of content words the reader's own text never uses.
+- **V, voice:** the mean |z| of about 45 style features against the author's samples or the
+  calibrated profile.
+
+J = D + U + V + R; a part with no input is reported as not measured.
+
+`rewrite` asks a model for typed edits once per pass (at most three passes). Code accepts an
+edit only if the text does not grow, at least 90% of the draft's backed claims are kept, no
+claim is added that neither the draft nor the facts support, and no claim is left less
+backed. It then needs either fewer unbacked claims or a lower J. If the draft's main point was
+lost, it is restored. The report lists each accepted edit with its measured reason, each
+rejected one with why, the claims removed, and the questions left for the author.
+
+No score proves a text is human, and this is not a way past AI detectors; the author approves
+the final text.
 
 ### The rest
 

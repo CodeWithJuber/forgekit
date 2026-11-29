@@ -23,7 +23,7 @@ L_i = 1 - \cos\big(E(T),\, E(T \setminus s_i)\big), \qquad \rho_i = \max_{j \neq
 
 A stricter version counts propositions: the load of a sentence is the number of statements it makes that no other sentence already implies. U is the share of sentences that fail the load test.
 
-*In forgekit:* E is the configured embedding provider (`FORGE_EMBED`) when one is set, otherwise a term-frequency vector with cosine. The output names the backend that served.
+*In forgekit:* E is the configured embedding provider (`FORGE_EMBED`) when one is set, otherwise a term-frequency vector with cosine, with decoration words left out. The output names the backend that served. A sentence counts as idle when it is close to another sentence (cosine at least 0.5 on term frequencies, 0.8 on embeddings) and either its load is under half that of a sentence sharing nothing with the rest, or under a quarter of its words appear nowhere else. The second test exists because a short sentence changes the whole little even when it says something new. `calibrate` replaces the half with the lowest tenth of the author's own sentences.
 
 **2. Decoration ratio.** Count each flagged pattern k (intensifiers, hype words, "not just X but Y", adjective triads, announcing openers, restating closers), weight it, and divide by the number of sentences. A device that is literally true and loses meaning when made plain is not counted.
 
@@ -39,7 +39,7 @@ D = \frac{1}{n} \sum_k w_k \, c_k(T)
 B = \frac{\big|\{\, c \in C(T) : \max_{f \in F} p(f \Rightarrow c) \ge \theta \,\}\big|}{|C(T)|}
 ```
 
-*In forgekit:* the default test is lexical. A number or a name must appear in F; a promise or a feeling needs a fact sharing at least half its content words. `--llm` asks a model a yes/no entailment question instead. The output says which test ran, and the lexical test misses paraphrases.
+*In forgekit:* the default test is lexical. A number (digits or words: "forty" matches "40") or a name must appear in F; a promise needs a fact sharing at least half its content words; a feeling needs such a fact that also names the feeling. `--llm` asks a model a yes/no entailment question instead. The output says which test ran, and the lexical test misses paraphrases.
 
 **4. Meaning kept and claims added,** between a draft T and a rewrite T'. M is the share of audited claims the rewrite still states. N is the number of claims in the rewrite that neither the draft nor the facts support. N must be zero.
 
@@ -112,6 +112,8 @@ function rewrite(T, A, F, V_R):
 ```
 
 The language model only proposes edits. The scoring and the conditions are ordinary code, so every accepted change has a measured reason.
+
+*In forgekit:* one model call per pass returns typed edits as JSON (delete, replace, merge with the next sentence, move to the front). An edit is accepted when it passes the conditions and either leaves fewer claims unbacked or lowers J by more than ε, so unbacked claims are worked off first and B = 1 is reached where the facts allow. When it is not, the report says so and lists the questions for the author.
 
 ## Commands
 

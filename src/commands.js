@@ -856,6 +856,36 @@ export const COMMANDS = {
       'forge meeting import notes.md --title "Release sync" --date 2026-11-28',
     ],
   },
+  humanize: {
+    summary:
+      "measure a draft against the humanizer method — decoration, idle sentences, claim backing, reader fit and distance from the author's own voice — audit its claims against a facts file, store an author's voice profile, and run a rewrite loop where a language model only proposes edits and code accepts the ones that keep every backed claim and add none",
+    usage:
+      "forge humanize score <file> [--facts <file>] [--reader <file>] [--json] [--author <files…>] | forge humanize audit <file> --facts <file> [--llm] [--json] | forge humanize calibrate --author <files…> | forge humanize rewrite <file> --facts <file> [--reader <file>] [--out <file>] [--json] [--author <files…>]",
+    strict: false,
+    flags: [
+      {
+        flag: "--facts <file>",
+        desc: "the facts the author stands behind, one per line; claims are checked against it",
+      },
+      {
+        flag: "--reader <file>",
+        desc: "text the reader wrote; its words are the reader's vocabulary",
+      },
+      {
+        flag: "--author <files…>",
+        desc: "the author's own writing samples (list them last); default: .forge/voice-profile.json",
+      },
+      { flag: "--llm", desc: "check claims with a language model instead of the lexical test" },
+      { flag: "--out <file>", desc: "rewrite: write the new text here" },
+      { flag: "--json", desc: "machine-readable result" },
+    ],
+    examples: [
+      "forge humanize score draft.md --facts facts.md --reader replies.md",
+      "forge humanize audit draft.md --facts facts.md",
+      "forge humanize calibrate --author post1.md post2.md post3.md",
+      "forge humanize rewrite draft.md --facts facts.md --out draft.new.md",
+    ],
+  },
   impact: {
     summary:
       "hazard-aware blast radius — SCC-aware propagation + data-driven threshold from PageRank centrality and ledger incident history",
@@ -1342,7 +1372,16 @@ export const GROUPS = {
   // Every Labs command met the production bar on 2026-11-27. A new experimental command
   // goes back into a "Labs (experimental)" group here until it meets the bar too.
   // These bring Anthropic's November 2026 Claude features into forgekit.
-  "Labs (experimental)": ["codemode", "ship", "recap", "sheet", "data", "board", "meeting"],
+  "Labs (experimental)": [
+    "codemode",
+    "ship",
+    "recap",
+    "sheet",
+    "data",
+    "board",
+    "meeting",
+    "humanize",
+  ],
 };
 
 /**
