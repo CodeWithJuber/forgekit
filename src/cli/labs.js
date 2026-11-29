@@ -3,7 +3,8 @@
 // (CSV/TSV export), `data` (certified views),
 // `board` (JSON Canvas / Mermaid), `meeting` (meeting notes into the ledger), `humanize`, `batch`
 // (parallel builds in worktrees), `loop` (a two-model plan/work/check loop), `appstore`
-// (pre-submission store checks) and `sdlc` (the AI-native SDLC artifact chain). Dispatch and
+// (pre-submission store checks), `sdlc` (the AI-native SDLC artifact chain) and `aios` (checks
+// on an AI operating-system guide). Dispatch and
 // presentation live here; the logic lives in the matching src/*.js module. cli.js registers
 // these into its dispatch table; nothing runs at import time.
 import { BRAND, paint } from "./shared.js";
@@ -1179,6 +1180,33 @@ HANDLERS.sdlc = async (argv) => {
     sub ? `unknown subcommand ${sub}` : "needs intent, check, status or band",
     SDLC_USAGE,
   );
+};
+
+const AIOS_USAGE = `usage: ${BRAND.cli} aios check <guide.md> [--json]`;
+
+HANDLERS.aios = async (argv) => {
+  const A = await import("../aios.js");
+  const json = argv.includes("--json");
+  const rest = argv.slice(2).filter((x) => x !== "--json");
+  const bad = rest.find((x) => x.startsWith("--"));
+  if (bad) return fail("aios", `unknown flag ${bad}`, AIOS_USAGE);
+  if (argv[1] !== "check")
+    return fail("aios", argv[1] ? `unknown subcommand ${argv[1]}` : "needs check", AIOS_USAGE);
+  if (rest.length !== 1) return fail("aios", "check takes one guide file", AIOS_USAGE);
+  let r;
+  try {
+    r = A.checkGuide(rest[0]);
+  } catch (err) {
+    return fail("aios", String(err?.message ?? err));
+  }
+  if (!r.ok) process.exitCode = 1;
+  if (json) return console.log(JSON.stringify(r, null, 2));
+  console.log(
+    `  ${r.ok ? paint("✓", "ok") : paint("✗", "err")} ${r.file}: ${r.sections.length}/9 sections, ${r.agents.length} agent(s)`,
+  );
+  for (const p of r.problems) console.log(`      ${p}`);
+  for (const p of r.placeholders.slice(0, 10))
+    console.log(paint(`      line ${p.line}: ${p.text}`, "dim"));
 };
 
 export default HANDLERS;

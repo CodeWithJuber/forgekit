@@ -1076,6 +1076,15 @@ export const COMMANDS = {
       'forge meeting import notes.md --title "Release sync" --date 2026-11-28',
     ],
   },
+  aios: {
+    summary:
+      "the final checks of an AI operating-system guide (from the ai-os-designer skill), run by code: the nine sections, three to five agent blueprints each with purpose, system prompt, responsibilities, inputs, outputs, tools, success criteria and guardrails, every agent in the workflow, a named human approval point, a 7-day plan covering every day, and no placeholder text",
+    usage: "forge aios check <guide.md> [--json]",
+    strict: false,
+    flags: [{ flag: "--json", desc: "machine-readable result" }],
+    exit: ["0  the guide passes every check", "1  a check failed, or bad input"],
+    examples: ["forge aios check docs/ai-os/support-desk.md"],
+  },
   sdlc: {
     summary:
       "the AI-native SDLC artifact chain from Anthropic's playbook: start a change as intent/<date>-<slug>/intent.md, hold intent.md, spec.md and plan.md to their required parts, read each change's stage and stage times from git, and run a deterministic control band (rolling mean and σ, Western Electric rules, tiers from bands.json) that writes a breach as the next intent.md; it never calls a model or acts",
@@ -1790,6 +1799,7 @@ export const GROUPS = {
     "loop",
     "appstore",
     "sdlc",
+    "aios",
   ],
 };
 

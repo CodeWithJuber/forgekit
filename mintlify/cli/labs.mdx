@@ -1,6 +1,6 @@
 ---
 title: "Labs commands"
-description: "Experimental commands for Anthropic's November 2026 Claude features: codemode, ship, sheet, data, board, meeting, humanize, batch, loop, appstore, sdlc."
+description: "Experimental commands for Anthropic's November 2026 Claude features: codemode, ship, sheet, data, board, meeting, humanize, batch, loop, appstore, sdlc, aios."
 ---
 
 The Labs group brings the November 2026 Claude upgrades into forgekit where a CLI can do
@@ -169,3 +169,20 @@ forge sdlc band --config bands.json --data ci_failures.csv --write-intent
 deterministic control band: rolling mean and σ, Western Electric rules, and tiers from
 `bands.json`. It exits 2 on a breach at the diagnose or propose tier, and can write the breach
 as the next `intent.md`. It never calls a model. The `ai-native-sdlc` skill maps the six stages.
+
+## `forge aios`
+
+```bash
+forge aios check docs/ai-os/support-desk.md
+```
+
+It checks the guide written by the `ai-os-designer` skill (one goal, a team of 3 to 5 agents, a
+7-day plan) in code:
+- all nine sections are present;
+- each agent's eight parts are filled;
+- every agent appears in the workflow;
+- a human approval point is named;
+- days 1 to 7 are covered;
+- no placeholders are left.
+
+It exits 1 and lists each gap.

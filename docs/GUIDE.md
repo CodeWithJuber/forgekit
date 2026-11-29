@@ -39,7 +39,7 @@ Every command is real and wired. Grouped by what it does:
 | **Quality**             | `forge scan` · `forge vet` · `forge skill-audit` · `forge spec` · `forge harden` · `forge radar` · `forge hooks` · `forge uicheck` · `forge rank`                                                                                                                                                                                                                                                                                                                                                  |
 | **Config**              | `forge prompts` · `forge discover` · `forge brand` · `forge atlas` · `forge stack` · `forge integrations` · `forge cost` · `forge budget` · `forge models` · `forge taste`                                                                                                                                                                                                                                                                                                                         |
 | **Sync**                | `forge cloud` · `forge relay`                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| **Labs (experimental)** | `forge codemode` · `forge ship` · `forge sheet` · `forge data` · `forge board` · `forge meeting` · `forge humanize` · `forge batch` · `forge loop` · `forge appstore` · `forge sdlc`                                                                                                                                                                                                                                                                                                               |
+| **Labs (experimental)** | `forge codemode` · `forge ship` · `forge sheet` · `forge data` · `forge board` · `forge meeting` · `forge humanize` · `forge batch` · `forge loop` · `forge appstore` · `forge sdlc` · `forge aios`                                                                                                                                                                                                                                                                                                |
 <!-- forge:render:command-groups:end -->
 
 The fourteen commands that were once in **Labs** (`taste`, `uicheck`, `imagine`, `lean`,
@@ -2810,6 +2810,29 @@ propose tier it exits 2, and `--write-intent` writes the breach as the next `int
 (`source: incident`) with the evidence table, the band to return to, the affected systems and
 open questions. Your CI job then runs Claude with exactly that tier's tools. The `ai-native-sdlc`
 skill maps all six stages to forgekit commands and names who approves each gate.
+
+#### `forge aios` — check an AI operating-system guide
+
+```console
+$ forge aios check docs/ai-os/support-desk.md   # exit 1 with each gap listed
+```
+
+The `ai-os-designer` skill turns one business goal into a lean team of 3 to 5 agents. It works
+through eight steps: the goal, the workflow map, which jobs stay human, the team, prompts, tools,
+QA and control, and launch. It writes a 9-section guide from its template: executive summary, the
+system, agent blueprints, workflow, prompt templates, tools and stack, a 7-day plan, common
+mistakes, and recommendations. `forge aios check` runs the guide's final checks in code, not in
+the model that wrote it:
+- every section is present;
+- there are 3 to 5 agents, each with a purpose, system prompt, responsibilities, inputs,
+  outputs, tools, success criteria and guardrails;
+- every agent appears in the workflow;
+- a human approval point is named;
+- the plan covers days 1 to 7;
+- no placeholder is left.
+
+The questions code cannot answer (is each agent necessary, where can hallucinations happen) stay
+with the skill.
 
 #### `forge humanize` — measure a draft, audit its claims, rewrite under constraints
 
