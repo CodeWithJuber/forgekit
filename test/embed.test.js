@@ -136,6 +136,27 @@ test("embed: fake provider returns aligned vectors; cache hit avoids re-spawning
   });
 });
 
+test("embed cache memo: own appends are seen without a re-read; another writer's change is too", () => {
+  const root = tmp();
+  const log = join(root, "spawns.log");
+  withEnv({ FORGE_EMBED: fakeCmd(), FAKE_EMBED_LOG: log }, () => {
+    const a = embed(["alpha text one"], { root });
+    // This process appended "beta"; the in-process memo must serve it with no new spawn.
+    const b = embed(["beta text two"], { root });
+    assert.equal(spawnCount(log), 2);
+    assert.deepEqual(embed(["alpha text one", "beta text two"], { root }), [a[0], b[0]]);
+    assert.equal(spawnCount(log), 2, "both served from the memo/cache");
+
+    // Another process rewrites the file (drops beta): size and mtime change, the memo is
+    // dropped, and beta is a miss again (one more spawn), never a stale hit.
+    const path = embedCachePath(root);
+    const lines = readFileSync(path, "utf8").split("\n").filter(Boolean);
+    writeFileSync(path, `${lines[0]}\n`);
+    embed(["beta text two"], { root });
+    assert.equal(spawnCount(log), 3, "an outside rewrite invalidated the memo");
+  });
+});
+
 test("embed cache: corrupt lines are skipped, oversized file truncates oldest-first", () => {
   const root = tmp();
   withEnv({ FORGE_EMBED: fakeCmd(), FORGE_EMBED_CACHE_MB: "0.05" }, () => {

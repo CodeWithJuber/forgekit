@@ -35,7 +35,6 @@ import { Buffer } from "node:buffer";
 import { spawnSync } from "node:child_process";
 import {
   appendFileSync,
-  existsSync,
   mkdirSync,
   readFileSync,
   renameSync,
@@ -235,22 +234,40 @@ export function cacheVector(e) {
  *  skipped, never fatal). Lines are parsed here but decoded only when asked for
  *  (cacheVector): a query needs a few thousand of the file's vectors at most, and decoding
  *  is most of a line's cost. A line that parses but does not decode is a miss — the text
- *  is embedded again. @returns {Map<string, any>} key → parsed line */
+ *  is embedded again.
+ *  A long-lived process (the MCP server) queries many times, and reading a 16 MB cache costs
+ *  ~50 ms each time — more than the HNSW shortlist saves. So the parsed map is kept per process
+ *  and reused while the file's size and mtime are unchanged; this process's own appends update
+ *  it in place (appendCache). Callers only read the map. @returns {Map<string, any>} */
 function readCache(root) {
-  const out = new Map();
   const path = embedCachePath(root);
-  if (!existsSync(path)) return out;
+  let st;
   try {
-    for (const line of readFileSync(path, "utf8").split("\n")) {
-      if (!line.trim()) continue;
-      try {
-        const e = JSON.parse(line);
-        if (typeof e?.k === "string" && (typeof e.q === "string" || Array.isArray(e.v)))
-          out.set(e.k, e);
-      } catch {}
-    }
+    st = statSync(path);
+  } catch {
+    return new Map();
+  }
+  const memo = cacheMemo.get(path);
+  if (memo && memo.size === st.size && memo.mtimeMs === st.mtimeMs) return memo.map;
+  const out = new Map();
+  try {
+    for (const line of readFileSync(path, "utf8").split("\n")) addCacheLine(out, line);
   } catch {}
+  cacheMemo.set(path, { size: st.size, mtimeMs: st.mtimeMs, map: out });
   return out;
+}
+
+/** path → {size, mtimeMs, map}: the parsed cache this process last saw. */
+const cacheMemo = new Map();
+
+/** Parse one cache line into `map` (a bad line is skipped). */
+function addCacheLine(map, line) {
+  if (!line.trim()) return;
+  try {
+    const e = JSON.parse(line);
+    if (typeof e?.k === "string" && (typeof e.q === "string" || Array.isArray(e.v)))
+      map.set(e.k, e);
+  } catch {}
 }
 
 /** Append new vectors; when the file outgrows cacheMaxBytes(), rewrite it keeping the
@@ -263,8 +280,22 @@ function appendCache(root, entries) {
   const cap = cacheMaxBytes();
   try {
     mkdirSync(join(root, ".forge"), { recursive: true });
-    appendFileSync(path, `${entries.map((e) => JSON.stringify(e)).join("\n")}\n`);
-    if (statSync(path).size > cap) {
+    const text = `${entries.map((e) => JSON.stringify(e)).join("\n")}\n`;
+    const memo = cacheMemo.get(path);
+    let before = -1;
+    try {
+      before = statSync(path).size;
+    } catch {}
+    appendFileSync(path, text);
+    const st = statSync(path);
+    // Keep the memo only when it was current and nothing else wrote in between.
+    if (memo && memo.size === before && st.size === before + Buffer.byteLength(text)) {
+      for (const line of text.split("\n")) addCacheLine(memo.map, line);
+      memo.size = st.size;
+      memo.mtimeMs = st.mtimeMs;
+    } else cacheMemo.delete(path);
+    if (st.size > cap) {
+      cacheMemo.delete(path);
       const lines = readFileSync(path, "utf8").split("\n").filter(Boolean);
       let from = lines.length;
       let bytes = 0;
