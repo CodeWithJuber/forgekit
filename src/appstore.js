@@ -14,6 +14,7 @@ import {
   APPLE_LOGIN,
   IOS_PERMISSIONS,
   PAYMENT_SDKS,
+  PLAY_MIN_BY_DEVICE,
   PLAY_MIN_TARGET_SDK,
   REQUIRED_REASON,
   RULE,
@@ -47,6 +48,10 @@ const MAX_FILES = 20000;
 const MAX_BYTES = 1024 * 1024;
 const NATIVE_IOS = /\.(swift|m|mm|c|cc|cpp)$/;
 const APP_SOURCE = /\.(swift|m|mm|kt|java|dart|js|jsx|ts|tsx|vue|svelte|html)$/;
+// Folders of other platforms in Flutter, React Native and monorepo layouts: their native code is
+// not iOS code. C and C++ count only under an ios/ folder or in a native iOS project.
+const NON_IOS_DIR = /(^|[\\/])(android|macos|linux|windows|web)[\\/]/;
+const IOS_DIR = /(^|[\\/])ios[\\/]/;
 const TEST_PATH =
   /(^|[\\/])(tests?|__tests__|[^\\/]*Tests|[^\\/]*UITests|androidTest|test-fixtures?|e2e)([\\/]|$)/i;
 
@@ -83,6 +88,19 @@ function read(p) {
 }
 
 const lineOf = (text, index) => text.slice(0, index).split("\n").length;
+
+/** Comments blanked out with line numbers kept, so an API only named in a comment is not "used". */
+export function stripComments(text) {
+  return text.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (m) => m.replace(/[^\n]/g, " "));
+}
+
+/** Info.plist keys set as build settings (Xcode's generated Info.plist): INFOPLIST_KEY_<key>. */
+export function buildSettingKeys(text) {
+  const out = new Map();
+  for (const m of text.matchAll(/\bINFOPLIST_KEY_(\w+)\s*=\s*(?:"((?:[^"\\\n]|\\.)*)"|([^;\n]*))/g))
+    if (!out.has(m[1])) out.set(m[1], (m[2] ?? m[3] ?? "").replace(/\\"/g, '"').trim());
+  return out;
+}
 
 /** Keys of an XML property list with their string or boolean values (nested keys included). */
 export function plistValues(xml) {
@@ -215,10 +233,10 @@ function finding(id, message, where = {}) {
   };
 }
 
-/** First match of `re` across `files`: {file, line} or null. */
-function firstHit(files, re, root) {
+/** First match of `re` across `files`: {file, line} or null. Code is matched without comments. */
+function firstHit(files, re, root, code = false) {
   for (const f of files) {
-    const text = read(f);
+    const text = code ? stripComments(read(f)) : read(f);
     const m = re.exec(text);
     if (m) return { file: relative(root, f), line: lineOf(text, m.index) };
   }
@@ -230,30 +248,54 @@ function iosFindings(ctx, root) {
   const { files, deps, expo, plists } = ctx;
   const rel = (f) => relative(root, f);
   const appFiles = files.filter((f) => !TEST_PATH.test(rel(f)));
-  const native = appFiles.filter((f) => NATIVE_IOS.test(f) && !rel(f).startsWith(`android${sep}`));
+  const nativeIos = ctx.kinds.includes("native-ios");
+  const native = appFiles.filter(
+    (f) =>
+      NATIVE_IOS.test(f) &&
+      !NON_IOS_DIR.test(rel(f)) &&
+      (/\.(swift|m|mm)$/.test(f) || nativeIos || IOS_DIR.test(rel(f))),
+  );
+  const hit = (re) => firstHit(native, re, root, true);
   const source = appFiles.filter((f) => APP_SOURCE.test(f));
 
   // Purpose strings: from every app Info.plist, plus Expo's ios.infoPlist.
   const keys = new Map();
   for (const p of plists)
     for (const [k, v] of plistValues(read(p))) if (!keys.has(k)) keys.set(k, { v, file: rel(p) });
+  // Xcode 13+ projects keep them as INFOPLIST_KEY_* build settings instead of an Info.plist.
+  const settings = appFiles.filter(
+    (f) => basename(f) === "project.pbxproj" || f.endsWith(".xcconfig"),
+  );
+  for (const f of settings)
+    for (const [k, v] of buildSettingKeys(read(f)))
+      if (!keys.has(k)) keys.set(k, { v, file: rel(f) });
   for (const [k, v] of Object.entries(expo?.ios?.infoPlist ?? {}))
     if (!keys.has(k)) keys.set(k, { v: typeof v === "string" ? v : true, file: "app.json" });
   // Packages only count where a native iOS project is checked in: without one, Expo config
   // plugins write their own default strings at prebuild.
-  const nativeProject = plists.length > 0;
+  const nativeProject = plists.length > 0 || settings.length > 0;
   for (const perm of IOS_PERMISSIONS) {
-    const byCode = firstHit(native, perm.code, root);
-    const dep = nativeProject ? perm.deps.find((d) => deps.has(d)) : undefined;
-    if (!byCode && !dep) continue;
-    const present = perm.keys.find((k) => keys.has(k));
-    const why = byCode ? `used in ${byCode.file}:${byCode.line}` : `the ${dep} package asks for it`;
-    if (!present)
+    if (perm.keys.some((k) => keys.has(k))) continue;
+    const need = `no ${perm.keys.join(" or ")}`;
+    const sure = hit(perm.code);
+    if (sure) {
       out.push(
         finding(
           "ios.purpose-string",
-          `${perm.what}: ${why}, but no ${perm.keys.join(" or ")}`,
-          byCode ?? {},
+          `${perm.what}: used in ${sure.file}:${sure.line}, but ${need}`,
+          sure,
+        ),
+      );
+      continue;
+    }
+    const maybe = perm.maybe ? hit(perm.maybe) : null;
+    const dep = nativeProject ? perm.deps.find((d) => deps.has(d)) : undefined;
+    if (maybe || dep)
+      out.push(
+        finding(
+          "ios.purpose-string-likely",
+          `${perm.what}: ${maybe ? `${maybe.file}:${maybe.line} may ask for it` : `the ${dep} package may ask for it`}, and there is ${need}`,
+          maybe ?? {},
         ),
       );
   }
@@ -286,9 +328,7 @@ function iosFindings(ctx, root) {
       });
   if (typeof expo?.ios?.privacyManifests?.NSPrivacyTracking === "boolean")
     tracking = expo.ios.privacyManifests.NSPrivacyTracking;
-  const used = REQUIRED_REASON.map((c) => ({ c, hit: firstHit(native, c.code, root) })).filter(
-    (u) => u.hit,
-  );
+  const used = REQUIRED_REASON.map((c) => ({ c, hit: hit(c.code) })).filter((u) => u.hit);
   const hasManifest = manifestFiles.length > 0 || Boolean(expo?.ios?.privacyManifests);
   if (used.length && !hasManifest)
     out.push(
@@ -325,7 +365,7 @@ function iosFindings(ctx, root) {
 
   // Tracking: asking for permission, reading the advertising identifier, and the manifest.
   const att =
-    firstHit(native, /\bATTrackingManager\b/, root) ??
+    hit(/\bATTrackingManager\b/) ??
     ([
       "expo-tracking-transparency",
       "react-native-tracking-transparency",
@@ -333,7 +373,7 @@ function iosFindings(ctx, root) {
     ].some((d) => deps.has(d))
       ? {}
       : null);
-  const idfa = firstHit(native, /\badvertisingIdentifier\b/, root);
+  const idfa = hit(/\badvertisingIdentifier\b/);
   if (idfa && !att)
     out.push(
       finding(
@@ -376,9 +416,7 @@ function iosFindings(ctx, root) {
         signup,
       ),
     );
-  const thirdParty =
-    firstHit(native, THIRD_PARTY_LOGIN.code, root) ??
-    THIRD_PARTY_LOGIN.deps.find((d) => deps.has(d));
+  const thirdParty = hit(THIRD_PARTY_LOGIN.code) ?? THIRD_PARTY_LOGIN.deps.find((d) => deps.has(d));
   const apple =
     firstHit(
       appFiles.filter((f) => NATIVE_IOS.test(f) || /\.entitlements$/.test(f)),
@@ -395,8 +433,7 @@ function iosFindings(ctx, root) {
         typeof thirdParty === "string" ? {} : thirdParty,
       ),
     );
-  const pay =
-    firstHit(native, PAYMENT_SDKS.code, root) ?? PAYMENT_SDKS.deps.find((d) => deps.has(d));
+  const pay = hit(PAYMENT_SDKS.code) ?? PAYMENT_SDKS.deps.find((d) => deps.has(d));
   if (pay)
     out.push(
       finding(
@@ -419,7 +456,33 @@ function iosFindings(ctx, root) {
   return out;
 }
 
-/** The targetSdk the app module declares: a number, "unknown", or null when there is none. */
+const APP_MODULE = /com\.android\.application|plugins\.android\.application/;
+const LIB_MODULE = /com\.android\.library|plugins\.android\.library/;
+// Names in a targetSdk expression that are not the variable itself.
+const NOT_A_NAME = new Set([
+  "rootProject",
+  "project",
+  "ext",
+  "extra",
+  "libs",
+  "versions",
+  "findProperty",
+  "property",
+  "get",
+  "toInt",
+  "toInteger",
+  "Integer",
+  "parseInt",
+  "as",
+  "Int",
+]);
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * The targetSdk of the app module: a literal, or a variable followed to where it is assigned
+ * (the root Gradle file, gradle.properties, the version catalog). Library modules never count.
+ * @returns {{value: number|"unknown", file?: string, line?: number}|null}
+ */
 function targetSdk(ctx, root) {
   const { gradle, files, expo } = ctx;
   for (const p of expo ? (expo.plugins ?? []) : []) {
@@ -428,21 +491,40 @@ function targetSdk(ctx, root) {
       if (Number.isFinite(v)) return { value: v, file: "app.json" };
     }
   }
-  const props = files.filter((f) => basename(f) === "gradle.properties");
-  const literal = /\btargetSdk(?:Version)?\s*(?:=|\s)\s*(\d+)\b/;
-  const assigned = /\btargetSdk(?:Version)?\s*=\s*(\d+)\b/;
-  const app = gradle.filter((g) => /com\.android\.application/.test(read(g)));
+  const code = (f) => stripComments(read(f));
+  const app = gradle.filter((g) => APP_MODULE.test(code(g)));
+  const at = (f, text, m, value) => ({
+    value,
+    file: relative(root, f),
+    line: lineOf(text, m.index),
+  });
   for (const g of app) {
-    const text = read(g);
-    const m = literal.exec(text);
-    if (m) return { value: Number(m[1]), file: relative(root, g), line: lineOf(text, m.index) };
-  }
-  // A variable (rootProject.ext.targetSdkVersion, flutter.targetSdkVersion): look for where it
-  // is assigned in the other Gradle files and gradle.properties.
-  for (const g of [...gradle, ...props]) {
-    const text = read(g);
-    const m = assigned.exec(text) ?? /android\.targetSdkVersion\s*=\s*(\d+)/.exec(text);
-    if (m) return { value: Number(m[1]), file: relative(root, g), line: lineOf(text, m.index) };
+    const text = code(g);
+    const m = /\btargetSdk(?:Version)?\b\s*(?:=\s*)?([^\n]+)/.exec(text);
+    if (!m) continue;
+    const expr = m[1].trim();
+    const num = /^\(?\s*(\d+)\b/.exec(expr);
+    if (num) return at(g, text, m, Number(num[1]));
+    if (/\bflutter\./.test(expr)) return { value: "unknown" };
+    const name = (expr.match(/[A-Za-z_][\w-]*/g) ?? []).filter((n) => !NOT_A_NAME.has(n)).pop();
+    if (!name) continue;
+    const n = escapeRe(name);
+    const places = [
+      ...gradle
+        .filter((f) => !app.includes(f) && !LIB_MODULE.test(code(f)))
+        .map((f) => [f, new RegExp(`\\b${n}\\s*=\\s*(\\d+)`)]),
+      ...files
+        .filter((f) => basename(f) === "gradle.properties")
+        .map((f) => [f, new RegExp(`(?:^|\\.)${n}\\s*=\\s*(\\d+)`, "m")]),
+      ...files
+        .filter((f) => basename(f) === "libs.versions.toml")
+        .map((f) => [f, new RegExp(`^\\s*${n}\\s*=\\s*"?(\\d+)`, "m")]),
+    ];
+    for (const [f, re] of places) {
+      const t = f.endsWith(".properties") || f.endsWith(".toml") ? read(f) : code(f);
+      const v = re.exec(t);
+      if (v) return at(f, t, v, Number(v[1]));
+    }
   }
   return app.length || expo ? { value: "unknown" } : null;
 }
@@ -451,11 +533,15 @@ function androidFindings(ctx, root) {
   const out = [];
   const rel = (f) => relative(root, f);
   const sdk = targetSdk(ctx, root);
-  if (sdk && typeof sdk.value === "number" && sdk.value < PLAY_MIN_TARGET_SDK)
+  // Wear OS, Automotive and TV apps have lower minimums; the manifest's uses-feature says which.
+  const features = ctx.manifests.map((m) => read(m)).join("\n");
+  const device = PLAY_MIN_BY_DEVICE.find((d) => features.includes(`"${d.feature}"`));
+  const min = device?.min ?? PLAY_MIN_TARGET_SDK;
+  if (sdk && typeof sdk.value === "number" && sdk.value < min)
     out.push(
       finding(
         "android.target-sdk",
-        `targetSdk ${sdk.value}; Google Play needs ${PLAY_MIN_TARGET_SDK} for new apps and updates`,
+        `targetSdk ${sdk.value}; Google Play needs ${min} for new ${device ? `${device.name} ` : ""}apps and updates`,
         {
           file: sdk.file,
           line: sdk.line,
@@ -531,7 +617,9 @@ function androidFindings(ctx, root) {
  * folder. Its output is cleaned and capped; a non-zero exit is reported as its own finding.
  */
 export function runExternal(command, root, { timeoutMs = 300000 } = {}) {
-  const r = spawnSync("sh", ["-c", command], {
+  // The platform shell (cmd.exe on Windows, /bin/sh elsewhere) runs the command as typed.
+  const r = spawnSync(command, {
+    shell: true,
     cwd: root,
     encoding: "utf8",
     timeout: timeoutMs,

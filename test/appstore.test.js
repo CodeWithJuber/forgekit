@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { parsePrivacyManifest, plistValues, RULES, scan } from "../src/appstore.js";
@@ -47,7 +47,7 @@ const IOS_BROKEN = {
       "  <key>NSAppTransportSecurity</key>\n  <dict>\n    <key>NSAllowsArbitraryLoads</key>\n    <true/>\n  </dict>",
     ].join("\n"),
   ),
-  "App/Camera.swift": "import AVFoundation\nlet device = AVCaptureDevice.default(for: .video)\n",
+  "App/Camera.swift": "import AVFoundation\nlet session = AVCaptureSession()\n",
   "App/Store.swift":
     "let d = UserDefaults.standard\nlet up = ProcessInfo.processInfo.systemUptime\n",
   "App/Login.swift":
@@ -231,11 +231,17 @@ test("Expo: app.json settings are read, and config-plugin defaults are not flagg
 
 test("--with runs the user's own checker in the project folder and reports its exit code", () => {
   const root = project({ "app/src/main/AndroidManifest.xml": "<manifest />" });
-  const ok = scan(root, { with: "pwd; echo checked" });
+  // Node itself as the checker, so the command runs the same under cmd.exe and /bin/sh.
+  const node = `"${process.execPath}"`;
+  const ok = scan(root, {
+    with: `${node} -e "console.log(process.cwd()); console.log('checked')"`,
+  });
   assert.equal(ok.external?.exit, 0);
   assert.match(ok.external?.output ?? "", /checked/);
-  assert.ok(ok.external?.output.includes(root.split("/").pop() ?? "?"));
-  const bad = scan(root, { with: "printf '\\033[31mfailed\\033[0m'; exit 3" });
+  assert.ok(ok.external?.output.includes(basename(root)));
+  const bad = scan(root, {
+    with: `${node} -e "process.stdout.write(String.fromCharCode(27)+'[31mfailed'+String.fromCharCode(27)+'[0m'); process.exit(3)"`,
+  });
   assert.equal(bad.external?.exit, 3);
   assert.equal(bad.external?.output, "failed", "terminal colour codes are stripped");
   assert.equal(bad.ok, false);
@@ -298,4 +304,82 @@ test("forge appstore through the CLI: exit 1 on an error, 0 when clean, refusals
     assert.equal(r.status, 1, args.join(" "));
     assert.match(r.stderr, want);
   }
+});
+
+test("iOS: build-setting keys, other platforms' native code, comments and maybe-APIs (review fixes)", () => {
+  // Xcode's generated Info.plist: purpose strings live in project.pbxproj as INFOPLIST_KEY_*.
+  const generated = scan(
+    project({
+      "App.xcodeproj/project.pbxproj":
+        'GENERATE_INFOPLIST_FILE = YES;\nINFOPLIST_KEY_NSCameraUsageDescription = "We scan the receipts you attach";\n',
+      "App/V.swift": 'let s = AVCaptureSession()\nlet policy = "https://example.com/privacy"\n',
+    }),
+  );
+  assert.deepEqual(rules(generated), []);
+  // A Flutter app: macos/ and windows/ runners are not iOS code; a comment is not a use.
+  const flutter = scan(
+    project({
+      "pubspec.yaml": "name: demo\ndependencies:\n  flutter:\n    sdk: flutter\n",
+      "ios/Runner/Info.plist": plist(str("CFBundleName", "Runner")),
+      "ios/Runner/AppDelegate.swift":
+        "// UserDefaults and systemUptime are not used here\nimport Flutter\n",
+      "macos/Runner/AppDelegate.swift": "let d = UserDefaults.standard\n",
+      "windows/runner/main.cpp": "struct stat st; stat(path, &st);\n",
+      "lib/main.dart": "const policy = 'https://example.com/privacy';\n",
+    }),
+  );
+  assert.deepEqual(flutter.kinds, ["flutter"]);
+  assert.deepEqual(rules(flutter), []);
+  // LAContext without biometrics, or a package that may ask: a warning, not an error.
+  const maybe = scan(
+    project({
+      "package.json": JSON.stringify({
+        dependencies: { "react-native": "0.80.0", "react-native-image-picker": "8.0.0" },
+      }),
+      "ios/App/Info.plist": plist(str("CFBundleName", "App")),
+      "ios/App/Auth.swift":
+        "let ctx = LAContext()\nctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: r) { _, _ in }\n",
+      "App.tsx": "export const policy = 'https://example.com/privacy';\n",
+    }),
+  );
+  assert.deepEqual(rules(maybe), ["ios.purpose-string-likely"]);
+  assert.equal(maybe.summary.error, 0);
+  assert.ok(
+    find(maybe, "ios.purpose-string-likely").some((f) =>
+      /Face ID: ios\/App\/Auth\.swift:1 may ask/.test(f.message),
+    ),
+  );
+});
+
+test("Android: Wear OS minimum, library modules and commented-out targetSdk (review fixes)", () => {
+  const wear = scan(
+    project({
+      "app/build.gradle":
+        "plugins { id 'com.android.application' }\nandroid { defaultConfig { targetSdk 35 } }\n",
+      "app/src/main/AndroidManifest.xml":
+        '<manifest><uses-feature android:name="android.hardware.type.watch" /></manifest>',
+    }),
+  );
+  assert.deepEqual(wear.findings, []);
+  const modules = scan(
+    project({
+      "build.gradle": "ext {\n  targetSdkVersion = 36\n}\n",
+      "lib/build.gradle":
+        "plugins { id 'com.android.library' }\nandroid { defaultConfig { targetSdkVersion = 30 } }\n",
+      "app/build.gradle":
+        "plugins { alias(libs.plugins.android.application) }\nandroid { defaultConfig {\n  // targetSdkVersion 34\n  targetSdkVersion rootProject.ext.targetSdkVersion\n} }\n",
+      "app/src/main/AndroidManifest.xml": "<manifest />",
+    }),
+  );
+  assert.deepEqual(modules.findings, []);
+  const catalog = scan(
+    project({
+      "gradle/libs.versions.toml": '[versions]\ntargetSdk = "35"\n',
+      "app/build.gradle.kts":
+        'plugins { id("com.android.application") }\nandroid { defaultConfig { targetSdk = libs.versions.targetSdk.get().toInt() } }\n',
+      "app/src/main/AndroidManifest.xml": "<manifest />",
+    }),
+  );
+  assert.deepEqual(rules(catalog), ["android.target-sdk"]);
+  assert.equal(catalog.findings[0].file, join("gradle", "libs.versions.toml"));
 });

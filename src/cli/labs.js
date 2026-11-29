@@ -898,7 +898,7 @@ HANDLERS.loop = async (argv) => {
       backend = L.geminiBackend({
         project: process.env.GOOGLE_CLOUD_PROJECT,
         location: process.env.GOOGLE_CLOUD_LOCATION,
-        token: L.gcloudToken(),
+        getToken: L.gcloudToken,
         planner: opt.planner,
         worker: opt.worker,
         plannerThinking: opt["planner-thinking"],

@@ -22,6 +22,15 @@ export const RULES = /** @type {Rule[]} */ (
       source: "https://developer.apple.com/documentation/bundleresources/protected-resources",
     },
     {
+      id: "ios.purpose-string-likely",
+      platform: "ios",
+      level: "warn",
+      title:
+        "code or a package that often needs a purpose string is present, and the string is missing",
+      fix: "check whether the app asks for this permission; if it does, add the NS…UsageDescription key",
+      source: "https://developer.apple.com/documentation/bundleresources/protected-resources",
+    },
+    {
       id: "ios.purpose-string-empty",
       platform: "ios",
       level: "error",
@@ -237,14 +246,17 @@ export const REQUIRED_REASON = [
 ];
 
 /**
- * Protected resources: the purpose-string keys (any one satisfies), the native APIs that need
- * them, and well-known packages (npm, pub) whose native code asks for them.
+ * Protected resources: the purpose-string keys (any one satisfies), the native APIs that always
+ * need them (`code`, an error), APIs that need them only in some uses (`maybe`, a warning: the
+ * camera device for the torch, passcode-only authentication, EventKitUI sheets), and well-known
+ * packages (npm, pub) whose native code may ask for them (a warning).
  */
 export const IOS_PERMISSIONS = [
   {
     what: "camera",
     keys: ["NSCameraUsageDescription"],
-    code: /\bAVCaptureDevice\b/,
+    code: /\bAVCaptureDeviceInput\b|\bAVCaptureSession\b|\bAVCaptureDevice\.requestAccess\b|sourceType\s*=\s*\.camera\b/,
+    maybe: /\bAVCaptureDevice\b/,
     deps: [
       "expo-camera",
       "react-native-vision-camera",
@@ -315,7 +327,8 @@ export const IOS_PERMISSIONS = [
   {
     what: "Face ID",
     keys: ["NSFaceIDUsageDescription"],
-    code: /\bLAContext\b/,
+    code: /deviceOwnerAuthenticationWithBiometrics/,
+    maybe: /\bLAContext\b/,
     deps: [
       "expo-local-authentication",
       "react-native-biometrics",
@@ -348,7 +361,8 @@ export const IOS_PERMISSIONS = [
       "NSRemindersFullAccessUsageDescription",
       "NSRemindersUsageDescription",
     ],
-    code: /\bEKEventStore\b/,
+    code: /requestFullAccessTo(?:Events|Reminders)|requestWriteOnlyAccessToEvents|requestAccess\s*\(\s*to:\s*\.(?:event|reminder)\b|requestAccessToEntityType/,
+    maybe: /\bEKEventStore\b/,
     deps: ["expo-calendar", "react-native-calendar-events", "device_calendar"],
   },
   {
@@ -444,3 +458,9 @@ export const ANDROID_SENSITIVE = [
 
 /** Google Play's minimum targetSdk for new apps and updates on phones and tablets. */
 export const PLAY_MIN_TARGET_SDK = 36;
+/** Lower minimums Google Play sets for other device types (same page). */
+export const PLAY_MIN_BY_DEVICE = [
+  { feature: "android.hardware.type.watch", name: "Wear OS", min: 35 },
+  { feature: "android.hardware.type.automotive", name: "Android Automotive OS", min: 35 },
+  { feature: "android.software.leanback", name: "Android TV", min: 34 },
+];

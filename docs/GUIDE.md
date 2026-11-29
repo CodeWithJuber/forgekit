@@ -2753,13 +2753,15 @@ $ forge appstore rules --platform android              # every rule, its officia
 ```
 
 The scan finds the kind of project (Expo, React Native, Flutter, Capacitor, native iOS, native
-Android) and reads only files: Info.plist, `PrivacyInfo.xcprivacy`, entitlements,
-`AndroidManifest.xml`, Gradle files, `gradle.properties`, `app.json`, `package.json`,
-`pubspec.yaml` and app source. Dependencies, build output and test folders are skipped. It makes
-no network call and runs no build.
+Android) and reads only files: Info.plist, `project.pbxproj`, `.xcconfig`, `PrivacyInfo.xcprivacy`, entitlements,
+`AndroidManifest.xml`, Gradle files, `gradle.properties`, `libs.versions.toml`, `app.json`,
+`package.json`, `pubspec.yaml` and app source. Dependencies, build output, test folders and other
+platforms' native code (macOS, Windows, Linux runners) are skipped, and code is matched without
+its comments. It makes no network call and runs no build.
 
-- **iOS.** A protected resource used in native code (or asked for by a known package in a
-  checked-in native project) with no purpose string; empty or placeholder purpose strings; no
+- **iOS.** A protected resource requested in native code with no purpose string (read from
+  Info.plist, Xcode's `INFOPLIST_KEY_*` build settings and app.json), and a warning when code or
+  a known package only may need one; empty or placeholder purpose strings; no
   privacy manifest when required-reason APIs are used; a required-reason category used but not
   declared (the ITMS-91053 rejection) or declared without an approved reason, for all five of
   Apple's categories; App Tracking Transparency and the manifest disagreeing; account creation
@@ -2767,7 +2769,8 @@ no network call and runs no build.
   placeholder text (2.1); no in-app privacy policy link (5.1.1(i)). Notes: a payment SDK (3.1.1),
   and App Transport Security turned off.
 - **Android.** `targetSdk` below 36, Google Play's requirement for new apps and updates since
-  2026-08-31 (the variable is followed to where it is assigned); QUERY_ALL_PACKAGES, background
+  2026-08-31 (35 for Wear OS and Automotive, 34 for TV; only the app module counts, and a
+  variable is followed to where it is assigned); QUERY_ALL_PACKAGES, background
   location, READ_MEDIA_IMAGES/VIDEO and SMS or Call Log permissions, which need a declaration;
   `android:debuggable` in the main manifest; cleartext traffic; and the sensitive permissions to
   cover in the Data safety form.
