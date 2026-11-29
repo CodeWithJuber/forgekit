@@ -346,6 +346,23 @@ test("applyBump updates every version field in a fixture tree", () => {
   }
 });
 
+test("the slash-commands plugin manifest is a versioned file and is bumped (FR-005)", async () => {
+  const { JSON_VERSION_FILES } = await import("../scripts/bump.mjs");
+  const rel = "global/commands/.claude-plugin/plugin.json";
+  assert.ok(JSON_VERSION_FILES.includes(rel));
+  assert.ok(Object.hasOwn(collectVersions(BRAND.root), rel), "the real tree has the manifest");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bump-commands-"));
+  try {
+    fs.writeFileSync(path.join(dir, "package.json"), '{\n  "version": "1.0.0"\n}\n');
+    fs.mkdirSync(path.join(dir, path.dirname(rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), '{\n  "name": "x",\n  "version": "1.0.0"\n}\n');
+    assert.deepEqual(applyBump(dir, "1.0.0", "1.0.1", "2026-11-29").sort(), [rel, "package.json"]);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dir, rel), "utf8")).version, "1.0.1");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("applyBump skips files a fixture does not have", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bump-partial-"));
   try {
