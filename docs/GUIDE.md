@@ -39,7 +39,7 @@ Every command is real and wired. Grouped by what it does:
 | **Quality**             | `forge scan` · `forge vet` · `forge skill-audit` · `forge skills` · `forge spec` · `forge harden` · `forge radar` · `forge hooks` · `forge uicheck` · `forge rank`                                                                                                                                                                                                                                                                                                                                                                |
 | **Config**              | `forge prompts` · `forge discover` · `forge brand` · `forge atlas` · `forge stack` · `forge integrations` · `forge cost` · `forge cache` · `forge budget` · `forge models` · `forge taste`                                                                                                                                                                                                                                                                                                                                        |
 | **Sync**                | `forge cloud` · `forge relay`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| **Labs (experimental)** | `forge codemode` · `forge sheet` · `forge data` · `forge board` · `forge meeting` · `forge humanize` · `forge batch` · `forge loop` · `forge appstore` · `forge sdlc` · `forge aios` · `forge vault` · `forge standup` · `forge brief` · `forge gantt` · `forge discover-audit` · `forge peer` · `forge release-check` · `forge skill` · `forge gemini`                                                                                                                                                                           |
+| **Labs (experimental)** | `forge codemode` · `forge sheet` · `forge data` · `forge board` · `forge meeting` · `forge humanize` · `forge batch` · `forge loop` · `forge appstore` · `forge sdlc` · `forge aios` · `forge vault` · `forge standup` · `forge brief` · `forge gantt` · `forge discover-audit` · `forge peer` · `forge release-check` · `forge skill` · `forge gemini` · `forge quota` · `forge md`                                                                                                                                              |
 <!-- forge:render:command-groups:end -->
 
 The fourteen commands that were once in **Labs** (`taste`, `uicheck`, `imagine`, `lean`,
@@ -3604,6 +3604,95 @@ the estimate and ask before adding `--yes`.
 
 The command set follows google-gemini/gemini-api-cli (Apache-2.0); the code is forgekit's own.
 
+#### `forge md` — the Markdown files an agent works from, as one chain
+
+```console
+$ forge md          # AGENTS.md -> CLAUDE.md -> SKILL.md -> spec.md -> plan.md -> tasks.md
+$ forge md --json   # exit 1 on an error, or on a file this repository needs that is missing
+```
+
+Each file is marked present, needed or optional for this repository, since not every project
+needs all six:
+- **`AGENTS.md`:** the rules every agent reads. Agents run the build and test commands it names,
+  so a named `npm`, `pnpm`, `yarn`, `bun` or `make` command must exist. It is needed when another
+  agent works here (forge's tools list, `.codex/`, `GEMINI.md`, Cursor or Copilot files), or when
+  there is no `CLAUDE.md` either.
+- **`CLAUDE.md`:** stays short (Claude Code's docs suggest under about 200 lines). Next to an
+  `AGENTS.md`, it imports it with `@AGENTS.md`. A copied paragraph is an error, since the two
+  files then drift.
+- **`SKILL.md`:** each skill has a `name` that matches its folder, and a description.
+- **`spec.md`, `plan.md`, `tasks.md`:** checked for each change in flight under `intent/`, with
+  `forge sdlc analyze`'s CRITICAL gaps.
+
+The `markdown-files` skill says what goes in each file, and walks the chain from intent to tasks.
+
+#### `forge quota` — every agent's usage limits, and a plan that finishes before them
+
+```console
+$ forge quota                                   # every window: how full, when it resets, when it runs out
+$ forge quota queue add "Fix the login loop" --value 5 --size S --approve
+$ forge quota plan                              # each task: which agent and model, now or after a reset
+$ forge quota next                              # the most important approved task that fits now
+$ forge quota claim q001 && forge quota release q001 --done
+$ forge quota note gemini day 62 --resets +5h   # a value read off Gemini's /stats or Kimi's /usage
+$ forge quota autopilot                         # dry run: what it would run, where, with which command
+$ forge quota autopilot --go --max-minutes 60
+```
+
+**Where the numbers come from.** Each window says its source, and whether it is exact:
+- **Claude Code** gives its status line `rate_limits.five_hour` and `seven_day` (`used_percentage`,
+  `resets_at`; Claude Code 2.1.80+, Pro, Max and Ultra). forge's status line shows them
+  (`5h 87% 7d 41%`, ember from 70%, red from 85%) and saves each change under
+  `$XDG_STATE_HOME/forgekit/usage/`. With your own status line, pipe its input to
+  `forge quota record`. A limit Claude Code hits also lands in the transcript as a 429 with the
+  window and its reset time; that window counts as full until then.
+- **Claude Fable 5.2** has no field of its own. On Max and Ultra it draws from the weekly limit
+  faster than other models, up to half of it, then usage credits. Its share is estimated from this
+  week's transcripts, weighted by each model's price, and shown as an estimate against that cap.
+- **Codex** writes `rate_limits.primary` and `secondary` (`used_percent`, `window_minutes`,
+  `resets_at`) into its session rollouts; the newest is read.
+- **Gemini CLI and Kimi** fetch their quota over the network only (`/stats`, `/usage`), so a value
+  read there is recorded with `forge quota note` and shown as reported.
+
+Nothing is fetched, and no private endpoint is called. With two readings in the last hour, each
+window also shows its burn rate, when it runs out, and how much would be left at the reset.
+
+**The plan.** It is deterministic, and each line says why:
+- a task starts only if its cost, with a 30% margin, fits under 85% of every window of the agent.
+  Otherwise it takes a lighter capable model, an agent with room, or waits for the reset;
+- the lightest model that is strong enough wins: small tasks get light models, tasks marked
+  `--hard` get strong ones, and Fable only hard tasks of value 4 or 5, within its weekly share;
+- room that a reset would throw away is called out, so small tasks use it;
+- at 85% the advice is to finish what is open, commit and `forge handoff`; at 95%, to stop
+  starting work;
+- higher-value work goes first, and later tasks only get the room that is left;
+- a task another session has claimed (a three-hour lease) is left alone. A claim is held by
+  `--by <name>`, or by default by the user on this machine, so several sessions on one machine
+  each pass their own name;
+- a task's cost starts as a size guess (S, M, L), and becomes the median of what finished tasks
+  of that size really used, once three are on record.
+
+**The note in each session.** The `quota-watch` guard runs on each prompt and after each Bash,
+edit or Task call. A shell check reads only the last snapshot, so it costs almost nothing below
+70%. From 70% it adds one factual note per band (70, 85, 95, 100%) per session: how full, when it
+resets, and what the plan does at that level. It repeats every 30 minutes from 85%, and never
+blocks. `FORGE_QUOTA_WATCH=0` turns it off.
+
+**The autopilot.** Left alone, `forge quota autopilot` takes the most important approved task
+that fits, and runs it on the agent and model the plan chose:
+- only tasks a person approved run;
+- it is a dry run unless `--go`;
+- the run happens in its own git worktree (`.forge/autopilot/<id>`, branch `autopilot/<id>`), in
+  the agent's normal permission mode: `claude -p`, `codex exec --sandbox workspace-write` or
+  `gemini -p`. Kimi, or any other agent, runs from a command template you configure;
+- the task is claimed first. Afterwards it is marked for review, or partly done (a partly done
+  task comes first next time);
+- what the run used of each window is recorded, so the plan's estimates improve;
+- it never pushes, merges or deploys.
+
+To run it on a schedule, use cron or a scheduled task; it exits when nothing fits. The
+`usage-windows` skill tells the agent the same rules.
+
 #### `forge humanize` — measure a draft, audit its claims, rewrite under constraints
 
 ```console
@@ -4345,6 +4434,7 @@ code reads but this table misses fails CI on the forge repo):
 | `FORGE_ROOT`                                                   | repo root override for the MCP server                                                                                                                                                                                                   |
 | `FORGE_AUTHOR`                                                 | identity stamped on ledger provenance (defaults to git identity)                                                                                                                                                                        |
 | `FORGE_PEER_TOKEN`                                             | the token for a `forge peer serve` mailbox (or another variable whose name starts with FORGE\_PEER\_, named with `forge peer add --token-env`); issued once by `serve --add-token`                                                                                                  |
+| `FORGE_QUOTA_WATCH`                                            | `0` turns off the `quota-watch` guard's note about filling usage windows                                                                                                                                                                                                          |
 | `FORGE_GEMINI_BASE_URL`                                        | the Gemini API base for `forge gemini` (default `https://generativelanguage.googleapis.com/v1beta`); a proxy or a test server                                                                                                                                                       |
 | `FORGE_COST_CEILING`                                           | daily spend (USD) past which the cost-budget guard asks (denies with `forge budget set --hard`) (no default)                                                                                                                            |
 | `FORGE_DEPGATE`                                                | `0` switches off the dep-gate guard (install commands and manifest edits are no longer vetted against their registries); `forge vet` still answers |

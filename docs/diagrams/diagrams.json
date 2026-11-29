@@ -142,10 +142,10 @@
       ],
       "title": "One Claude Code session with forgekit's hooks",
       "receipt": {
-        "specSha256": "174d050c3ee08fd84213893e96988c9b698114f7a360554ea010b7fc685b9b9c",
-        "svgSha256": "61264f3fd0abbfbadc3797f1100d2ef717eb09248a2c18216e6148ba1fec925b",
-        "artifactSha256": "4d74b10c25471b8a86509335061b5700e0d8e6f785e61e15e73b08532a332c21",
-        "artifactBytes": 813274,
+        "specSha256": "46753895c8ee40c45ae50be936598ba38bd9a9d1ed77ed05091155c6da57f2ba",
+        "svgSha256": "7b2239ad6231386e9813fb32a46b8d63b2ef13df0f2504ebf9b8a148a29c4620",
+        "artifactSha256": "2bb938da26813f63b3c8b2d61f248c20afc03e4827c1a2c096776c56ed30e18a",
+        "artifactBytes": 813360,
         "checks": "9/9 showcase"
       }
     },

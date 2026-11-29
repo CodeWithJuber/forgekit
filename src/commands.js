@@ -1259,6 +1259,54 @@ export const COMMANDS = {
       'forge meeting import notes.md --title "Release sync" --date 2026-11-28',
     ],
   },
+  md: {
+    summary:
+      "the Markdown files an agent works from, as one chain: AGENTS.md (project instructions every agent reads; the build and test commands it names must exist), CLAUDE.md (short, and importing AGENTS.md with @AGENTS.md instead of copying it), SKILL.md (a name that matches its folder and a description), and spec.md, plan.md and tasks.md for each change in flight (with forge sdlc analyze's CRITICAL gaps); each marked needed or optional for this repository, since not every project needs all six",
+    usage: "forge md [check] [--json]",
+    strict: false,
+    flags: [{ flag: "--json", desc: "machine-readable result" }],
+    exit: ["0  the chain holds", "1  an error, or a file this repository needs is missing"],
+    examples: ["forge md", "forge md --json"],
+  },
+  quota: {
+    summary:
+      "every coding agent's usage limits in one place, and what to do before they run out: Claude Code's 5-hour and weekly windows from its status line (and limit hits from transcripts), Claude Fable 5.2's estimated share of the weekly limit, Codex's windows from its rollouts, and Gemini or Kimi values you record; a plan that gives each queued task the lightest capable model or agent that finishes before a limit (wrap up at 85%, use room a reset would waste, Fable only for hard tasks), claims so sessions never take the same task, a hook note as windows fill, and an autopilot that runs the most important approved task in its own worktree, dry run unless --go, never pushing or merging",
+    usage:
+      'forge quota [status] | plan [--approved] | next | queue add "<task>" [--value 1-5] [--size S|M|L] [--hard] [--approve] [--agent <a>] | queue list|approve <id>|done <id>|import <change> | claim <id> | release <id> [--done] | note <agent> <window> <percent> [--resets <time>] | record | autopilot [--go] [--max-minutes N]  [--json]',
+    strict: false,
+    flags: [
+      { flag: "--approved", desc: "plan: only tasks a person approved (what the autopilot sees)" },
+      {
+        flag: "--value <1-5>, --size S|M|L, --hard",
+        desc: "queue add: how much the task matters, how big it is, and whether it needs a strong model",
+      },
+      { flag: "--approve", desc: "queue add: approve it for the autopilot at once" },
+      {
+        flag: "--agent <name>",
+        desc: "queue add: pin the task to one agent (claude, codex, gemini, kimi)",
+      },
+      { flag: "--by <name>", desc: "claim/release: who holds the task (default this session)" },
+      { flag: "--done", desc: "release: the task is finished" },
+      {
+        flag: "--resets <time>",
+        desc: "note: when the window resets (an ISO time, or +90m / +2h)",
+      },
+      { flag: "--go", desc: "autopilot: actually run the task (otherwise a dry run)" },
+      { flag: "--max-minutes <n>", desc: "autopilot: stop the run after n minutes (default 90)" },
+      { flag: "--json", desc: "machine-readable output" },
+    ],
+    exit: [
+      "0  done (a dry run, or nothing to do, is not an error)",
+      "1  bad input, a claim held by someone else, or an autopilot run that stopped unfinished",
+    ],
+    examples: [
+      "forge quota",
+      'forge quota queue add "Fix the login redirect loop" --value 5 --size S --approve',
+      "forge quota plan",
+      "forge quota note gemini day 62 --resets +5h",
+      "forge quota autopilot --go --max-minutes 60",
+    ],
+  },
   gemini: {
     summary:
       "the Gemini API's media and research tools without leaving the terminal: images, speech, music, video, questions about files, transcripts and background Deep Research, through the Interactions API with Node's own fetch; every paid call shows a dated estimate and sends nothing until --yes, --max-usd caps it and a spent daily forge budget refuses it; outputs are written inside the repository, never over a file, each with a JSON sidecar, and background jobs are kept in .forge/gemini/jobs.jsonl so they resume after a restart",
@@ -2340,6 +2388,8 @@ export const GROUPS = {
     "release-check",
     "skill",
     "gemini",
+    "quota",
+    "md",
   ],
 };
 

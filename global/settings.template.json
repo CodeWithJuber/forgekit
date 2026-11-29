@@ -114,6 +114,16 @@
               "~/.forge/guards/cortex.sh",
               "preflight"
             ]
+          },
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "~/.forge/guards/run.mjs",
+              "--event",
+              "UserPromptSubmit",
+              "~/.forge/guards/quota-watch.sh"
+            ]
           }
         ]
       }
@@ -283,6 +293,21 @@
               "--event",
               "PostToolUse",
               "~/.forge/guards/injection-watch.sh"
+            ]
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit|Task",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "~/.forge/guards/run.mjs",
+              "--event",
+              "PostToolUse",
+              "~/.forge/guards/quota-watch.sh"
             ]
           }
         ]

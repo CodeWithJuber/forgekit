@@ -52,6 +52,16 @@
               "${CLAUDE_PLUGIN_ROOT}/global/guards/cortex.sh",
               "preflight"
             ]
+          },
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/global/guards/run.mjs",
+              "--event",
+              "UserPromptSubmit",
+              "${CLAUDE_PLUGIN_ROOT}/global/guards/quota-watch.sh"
+            ]
           }
         ]
       }
@@ -193,6 +203,21 @@
               "--event",
               "PostToolUse",
               "${CLAUDE_PLUGIN_ROOT}/global/guards/injection-watch.sh"
+            ]
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit|Task",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/global/guards/run.mjs",
+              "--event",
+              "PostToolUse",
+              "${CLAUDE_PLUGIN_ROOT}/global/guards/quota-watch.sh"
             ]
           }
         ]

@@ -1,6 +1,6 @@
 ---
 title: "Labs commands"
-description: "Experimental commands for Anthropic's November 2026 Claude features: codemode, sheet, data, board, meeting, humanize, batch, loop, appstore, sdlc, aios, vault, standup, brief, gantt, discover-audit, peer, release-check, skill, gemini."
+description: "Experimental commands for Anthropic's November 2026 Claude features: codemode, sheet, data, board, meeting, humanize, batch, loop, appstore, sdlc, aios, vault, standup, brief, gantt, discover-audit, peer, release-check, skill, gemini, quota, md."
 ---
 
 The Labs group brings the November 2026 Claude upgrades into forgekit where a CLI can do
@@ -329,3 +329,36 @@ through the Gemini Interactions API. It needs `GEMINI_API_KEY`.
 Every call shows a dated estimate first. Nothing is sent without `--yes`. `--max-usd` and the
 daily `forge budget` can refuse it. Outputs are written inside the repository, never over a file,
 each with a `.json` sidecar. Background jobs resume with `forge gemini result <id>`.
+
+## `forge quota`
+
+```bash
+forge quota
+forge quota queue add "Fix the login loop" --value 5 --size S --approve
+forge quota plan
+forge quota autopilot --go
+```
+
+It shows every agent's usage windows:
+- Claude Code's 5-hour and weekly windows, from its status line;
+- Fable 5.2's estimated share of the weekly limit;
+- Codex's windows, from its rollouts;
+- the Gemini and Kimi values you record.
+
+The plan gives each queued task the lightest capable model or agent that finishes before a limit.
+A hook note tells the session when to wrap up. The autopilot runs the most important approved
+task in its own worktree; it never pushes or merges.
+
+## `forge md`
+
+```bash
+forge md
+```
+
+The Markdown files an agent works from, as one chain:
+- `AGENTS.md`: the commands it names must exist;
+- `CLAUDE.md`: short, and importing `@AGENTS.md`;
+- `SKILL.md`: a name that matches its folder, and a description;
+- `spec.md`, `plan.md` and `tasks.md` for each change in flight.
+
+Each is marked needed or optional for this repository.

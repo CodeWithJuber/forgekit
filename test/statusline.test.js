@@ -60,3 +60,23 @@ test("statusline degrades gracefully on minimal input", () => {
   assert.match(out, /Haiku/);
   assert.doesNotMatch(out, /null/, "no literal null leaks into the line");
 });
+
+test("statusline shows the usage windows, ember from 70% and red from 85%", () => {
+  const strip = (s) => s.replace(new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g"), "");
+  const at = Math.floor(Date.now() / 1000) + 3600;
+  const withLimits = JSON.stringify({
+    workspace: { current_dir: "/tmp/project" },
+    model: { display_name: "Opus" },
+    rate_limits: {
+      five_hour: { used_percentage: 87.4, resets_at: at },
+      seven_day: { used_percentage: 72, resets_at: at + 86400 },
+    },
+  });
+  // FORGE_HOME points the background snapshot write at a throwaway folder.
+  const home = execFileSync("mktemp", ["-d"], { encoding: "utf8" }).trim();
+  const out = run(withLimits, { COLORTERM: "truecolor", FORGE_HOME: home });
+  assert.match(strip(out), /5h 87% 7d 72%/);
+  assert.ok(out.includes(`${String.fromCharCode(27)}[38;2;224;96;90m5h 87%`), "red at 85% or more");
+  assert.ok(out.includes(`${String.fromCharCode(27)}[38;2;242;100;48m7d 72%`), "ember from 70%");
+  assert.doesNotMatch(strip(run(SAMPLE)), /5h |7d /, "no windows, no segment");
+});
