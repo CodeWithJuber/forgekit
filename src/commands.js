@@ -467,6 +467,77 @@ export const COMMANDS = {
       "forge skill-audit --json",
     ],
   },
+  skills: {
+    summary:
+      "skill packs — install Agent Skills from a git repository pinned to one commit (`add gemini` is Google's Gemini API pack), each file scanned by the skill-gate first, copied into every wired agent's project skills folder (.claude/skills, .agents/skills) with the upstream LICENSE and a SOURCE.md, every file's SHA-256 recorded in .forge/skills.lock.json; `list` reports drift, `update` shows what changed before it re-installs, `remove` deletes only what the lock says it installed",
+    usage:
+      "forge skills [list] [--json] | add <owner/repo@<commit|branch>> | gemini [--skill <name>]… [--host <host>]… [--accept-risk <skill>]… [--allow-host <host>]… [--json] | update [<skill>|gemini] [--to <commit|branch>] [--dry-run] [--accept-risk <skill>]… [--json] | remove <skill> [--force] [--json]",
+    strict: true,
+    subcommands: ["list", "add", "update", "remove", "help"],
+    defaultSub: "list",
+    flags: [
+      {
+        flag: "[<source>]",
+        desc: "add: owner/repo@<40-character commit> (a branch or tag after @ is resolved to its commit, and that commit is recorded), host/owner/repo@… with --allow-host, or a curated pack: gemini",
+      },
+      {
+        flag: "--skill <name>",
+        for: ["add"],
+        multiple: true,
+        desc: "install only this skill of the pack (repeatable; default: every skill)",
+      },
+      {
+        flag: "--host <host>",
+        for: ["add"],
+        multiple: true,
+        desc: "install for this agent only (repeatable or comma-separated): claude, codex, gemini, cursor, copilot, opencode, pi, kimi, hermes; default: every agent this repo is wired for",
+      },
+      {
+        flag: "--accept-risk <skill>",
+        for: ["add", "update"],
+        multiple: true,
+        desc: "install this skill although it pipes a remote script into a shell (curl … | bash), once you have read it; recorded in the lock. Every other critical finding still blocks",
+      },
+      {
+        flag: "--allow-host <host>",
+        for: ["add", "update"],
+        multiple: true,
+        desc: "fetch from this https host as well as github.com",
+      },
+      {
+        flag: "--to <commit|branch>",
+        for: ["update"],
+        desc: "the new pin (default: the curated pin for a pack, the same branch for a skill added from one)",
+      },
+      {
+        flag: "--dry-run",
+        for: ["update"],
+        desc: "fetch, diff and scan, but write nothing",
+      },
+      {
+        flag: "--force",
+        for: ["remove"],
+        desc: "remove the folders even though their files changed since the install",
+      },
+      { flag: "--json", desc: "print the report as JSON" },
+    ],
+    env: [
+      "FORGE_SKILLGATE_NOEXTERNAL   1 skips the external scanners on each SKILL.md (heuristic only)",
+    ],
+    exit: [
+      "0  done: every requested skill installed or already current; list: no drift",
+      "1  a skill was blocked, needs --accept-risk, failed validation or would overwrite a folder the lock does not own; the fetch failed; list: drift; or a usage error",
+    ],
+    examples: [
+      "forge skills add gemini",
+      "forge skills add gemini --skill gemini-api-dev --host claude",
+      "forge skills add gemini --accept-risk gemini-api-cli",
+      "forge skills add google-gemini/gemini-skills@c4d0c62c1240e08a90546186bf320600ab6a039a",
+      "forge skills list",
+      "forge skills update gemini --dry-run",
+      "forge skills remove gemini-api-dev",
+    ],
+  },
   hooks: {
     summary:
       "run the guards by themselves in every agent — project-level hook files for Claude Code, Codex, Gemini CLI, Cursor, Copilot and OpenCode (cloud agents and CI included)",
@@ -1719,7 +1790,18 @@ export const GROUPS = {
     "deja",
     "reuse",
   ],
-  Quality: ["scan", "vet", "skill-audit", "spec", "harden", "radar", "hooks", "uicheck", "rank"],
+  Quality: [
+    "scan",
+    "vet",
+    "skill-audit",
+    "skills",
+    "spec",
+    "harden",
+    "radar",
+    "hooks",
+    "uicheck",
+    "rank",
+  ],
   Config: [
     "prompts",
     "discover",

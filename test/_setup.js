@@ -40,7 +40,12 @@ const SCRUB_EXACT = [
   "CHROME_BIN",
 ];
 
+// The one opt-in that survives the scrub: FORGE_NET_TESTS=1 runs the few tests that reach a
+// real network host (test/skill_packs.test.js fetches the real Gemini pack). A test cannot set
+// it for itself, and without it every such test is skipped.
+const netTests = process.env.FORGE_NET_TESTS === "1";
 for (const key of Object.keys(process.env)) if (SCRUB.test(key)) delete process.env[key];
+if (netTests) process.env.FORGE_NET_TESTS = "1";
 for (const key of SCRUB_EXACT) delete process.env[key];
 
 // An empty home, not a missing one. os.homedir() honours $HOME (POSIX) / $USERPROFILE

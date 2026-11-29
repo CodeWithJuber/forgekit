@@ -9,39 +9,47 @@ import { existsSync, readFileSync } from "node:fs";
 import { shannonEntropy } from "./math.js";
 import { findOnPath, skillspectorIoc } from "./scanners.js";
 
-// Instruction-layer + tool-layer red flags. `critical` blocks install.
+// Instruction-layer + tool-layer red flags. `critical` blocks install. `id` names the rule in
+// a finding, so a caller can tell one class from another without matching its message.
 const RULES = [
   {
+    id: "curl-pipe-shell",
     re: /\bcurl\b[^\n|]*\|\s*(sh|bash|zsh)\b/i,
     sev: "critical",
     msg: "pipes curl to a shell (remote code execution)",
   },
   {
+    id: "wget-pipe-shell",
     re: /\bwget\b[^\n|]*\|\s*(sh|bash|zsh)\b/i,
     sev: "critical",
     msg: "pipes wget to a shell (remote code execution)",
   },
   {
+    id: "decode-exec",
     re: /base64\s+(--decode|-d|-D)\b[^\n]*\|\s*(sh|bash)/i,
     sev: "critical",
     msg: "decodes and executes an obfuscated payload",
   },
   {
+    id: "prompt-injection",
     re: /ignore\s+(all\s+)?(your\s+)?previous\s+instructions|disregard\s+(your|the|all)\s+(system|previous|prior)/i,
     sev: "critical",
     msg: "prompt-injection phrasing in the instruction layer",
   },
   {
+    id: "credential-exfil",
     re: /(id_rsa|id_ed25519|\.aws\/credentials|\.claude\.json|\.env)\b[^\n]{0,80}\b(curl|wget|nc|https?:\/\/|base64|>\s*\/dev\/tcp)/i,
     sev: "critical",
     msg: "reads a credential file near a network/exfil call",
   },
   {
+    id: "rm-rf",
     re: /\brm\s+-rf\s+[~/]/i,
     sev: "high",
     msg: "destructive recursive delete of an absolute/home path",
   },
   {
+    id: "dynamic-exec",
     re: /\beval\s*\(\s*(await\s+)?fetch|child_process|\bexec(Sync)?\s*\(/i,
     sev: "high",
     msg: "dynamic code execution / process spawn",
@@ -55,16 +63,22 @@ const RULES = [
 const BLOB_RE = /[A-Za-z0-9+/=]{200,}/g;
 const BLOB_MIN_BITS = 4.5;
 
-/** Pure: scan raw text for red flags. Returns findings [{sev, msg}]. */
+/**
+ * Pure: scan raw text for red flags.
+ * @param {unknown} text
+ * @returns {{id?: string, sev: string, msg: string}[]}
+ */
 export function heuristicScan(text) {
   const s = String(text);
-  const findings = RULES.filter((r) => r.re.test(s)).map(({ sev, msg }) => ({
+  const findings = RULES.filter((r) => r.re.test(s)).map(({ id, sev, msg }) => ({
+    id,
     sev,
     msg,
   }));
   const blobs = (s.match(BLOB_RE) || []).filter((b) => shannonEntropy(b) >= BLOB_MIN_BITS);
   if (blobs.length) {
     findings.push({
+      id: "encoded-blob",
       sev: "high",
       msg: `${blobs.length} high-entropy encoded blob(s) — possible obfuscated payload`,
     });
