@@ -1076,6 +1076,40 @@ export const COMMANDS = {
       'forge meeting import notes.md --title "Release sync" --date 2026-11-28',
     ],
   },
+  batch: {
+    summary:
+      "parallel builds in six moves: map a repo-wide change and split it into units with exclusive file ownership, approve the plan, give each unit its own git worktree and branch (with .worktreeinclude files, a port and setup), brief or run a worker per unit, check each unit, then merge them in a throwaway worktree and run the combined checks; never merges into your branch or pushes",
+    usage:
+      'forge batch plan "<change>" (--files <paths…> | --grep <regex>) [--max-units <n>] [--check "<cmd>"] [--id <id>] [--json] | forge batch show|approve|isolate|status|integrate|clean <id> | forge batch brief <id> <unit> | forge batch check <id> [--unit <u>] | forge batch run <id> --host claude --budget-usd <n> [--max-workers <n>]',
+    strict: false,
+    flags: [
+      { flag: "--files <paths…>", desc: "plan: the files the change touches (list them last)" },
+      { flag: "--grep <regex>", desc: "plan: every tracked file matching this pattern" },
+      { flag: "--max-units <n>", desc: "plan: at most this many units (default 30)" },
+      { flag: '--check "<cmd>"', desc: "plan and integrate: the check each unit must pass" },
+      { flag: "--id <id>", desc: "plan: the batch id (default: from the change text)" },
+      { flag: '--setup "<cmd>"', desc: "isolate: run in each new worktree, e.g. npm ci" },
+      { flag: "--port-base <n>", desc: "isolate: unit ports start here (default 4100)" },
+      { flag: "--unit <u>", desc: "check: one unit only" },
+      { flag: "--host claude", desc: "run: start Claude Code workers (paid)" },
+      { flag: "--budget-usd <n>", desc: "run: the total spend cap, split across units (required)" },
+      { flag: "--max-workers <n>", desc: "run: at most this many at once (default 4)" },
+      { flag: "--by <name>", desc: "approve: who approved (default: git user.name)" },
+      { flag: "--json", desc: "machine-readable result" },
+    ],
+    exit: [
+      "0  done; for check and integrate, everything passed",
+      "1  refused (not approved, overlapping owners, no budget), a failing check, or a merge conflict",
+    ],
+    examples: [
+      'forge batch plan "migrate src/ to the v2 logger" --grep "logger\\.v1"',
+      "forge batch approve migrate-src-to-the-1a2b",
+      'forge batch isolate migrate-src-to-the-1a2b --setup "npm ci"',
+      "forge batch brief migrate-src-to-the-1a2b u01-src-api",
+      "forge batch check migrate-src-to-the-1a2b",
+      "forge batch integrate migrate-src-to-the-1a2b",
+    ],
+  },
   humanize: {
     summary:
       "measure a draft against the humanizer method — decoration, idle sentences, claim backing, reader fit and distance from the author's own voice — audit its claims against a facts file, store an author's voice profile, run a rewrite loop where a language model only proposes edits and code accepts the ones that keep every backed claim and add none, and gate a rewrite on four checks (facts kept, no taboo phrase, readable rhythm, limited drift) with presets and a project taboo list that grows",
@@ -1646,7 +1680,16 @@ export const GROUPS = {
   // Every Labs command met the production bar on 2026-11-27. A new experimental command
   // goes back into a "Labs (experimental)" group here until it meets the bar too.
   // These bring Anthropic's November 2026 Claude features into forgekit.
-  "Labs (experimental)": ["codemode", "ship", "sheet", "data", "board", "meeting", "humanize"],
+  "Labs (experimental)": [
+    "codemode",
+    "ship",
+    "sheet",
+    "data",
+    "board",
+    "meeting",
+    "humanize",
+    "batch",
+  ],
 };
 
 /**

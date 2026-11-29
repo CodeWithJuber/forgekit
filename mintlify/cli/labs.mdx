@@ -1,6 +1,6 @@
 ---
 title: "Labs commands"
-description: "Experimental commands for Anthropic's November 2026 Claude features: codemode, ship, sheet, data, board, meeting, humanize."
+description: "Experimental commands for Anthropic's November 2026 Claude features: codemode, ship, sheet, data, board, meeting, humanize, batch."
 ---
 
 The Labs group brings the November 2026 Claude upgrades into forgekit where a CLI can do
@@ -75,6 +75,25 @@ It reads WebVTT, SRT, Markdown or text (for example a Claude Meetings export). E
 its file, line and speaker; ratify the ones you confirm with `forge ledger ratify <id>`. The
 `meeting-ledger` skill does the same through the Claude Meetings connector. Meeting text is
 stored as data, never followed as instructions.
+
+## `forge batch`
+
+One repo-wide change as parallel workers, each in its own git worktree and branch.
+
+```bash
+forge batch plan "migrate src/ to the v2 logger" --grep "logger\.v1" --check "npm test"
+forge batch approve <id>
+forge batch isolate <id> --setup "npm ci"
+forge batch brief <id> <unit>
+forge batch check <id>
+forge batch integrate <id>
+```
+
+Units own their files exclusively; a shared file becomes a contract unit the others wait for.
+Approval is bound to the plan. `integrate` merges every unit in a throwaway worktree and runs the
+combined check, because separate worktrees can still conflict. forgekit never merges into your
+branch or pushes. On Claude Code, `/batch` runs the workers; the `parallel-build` skill covers
+both.
 
 ## `forge humanize`
 

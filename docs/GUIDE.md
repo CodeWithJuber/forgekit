@@ -39,7 +39,7 @@ Every command is real and wired. Grouped by what it does:
 | **Quality**             | `forge scan` · `forge vet` · `forge skill-audit` · `forge spec` · `forge harden` · `forge radar` · `forge hooks` · `forge uicheck` · `forge rank`                                                                                                                                                                                                                                                                                                                                                  |
 | **Config**              | `forge prompts` · `forge discover` · `forge brand` · `forge atlas` · `forge stack` · `forge integrations` · `forge cost` · `forge budget` · `forge models` · `forge taste`                                                                                                                                                                                                                                                                                                                         |
 | **Sync**                | `forge cloud` · `forge relay`                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| **Labs (experimental)** | `forge codemode` · `forge ship` · `forge sheet` · `forge data` · `forge board` · `forge meeting` · `forge humanize`                                                                                                                                                                                                                                                                                                                                                                                |
+| **Labs (experimental)** | `forge codemode` · `forge ship` · `forge sheet` · `forge data` · `forge board` · `forge meeting` · `forge humanize` · `forge batch`                                                                                                                                                                                                                                                                                                                                                                |
 <!-- forge:render:command-groups:end -->
 
 The fourteen commands that were once in **Labs** (`taste`, `uicheck`, `imagine`, `lean`,
@@ -2682,6 +2682,31 @@ left out. Ratifying stays a person's job, with `forge ledger ratify <id>`. Meeti
 untrusted input: it is stored as quoted claims and never followed as instructions. The
 `meeting-ledger` skill does the same through the Claude Meetings connector when a session has
 it. forgekit does not join meetings or record audio.
+
+#### `forge batch` — one change, parallel workers in worktrees
+
+```console
+$ forge batch plan "migrate src/ to the v2 logger" --grep "logger\.v1" --check "npm test"
+$ forge batch approve <id>                     # refused while a file has two owners; a plan change drops it
+$ forge batch isolate <id> --setup "npm ci"    # a worktree + branch per unit, .worktreeinclude files, a PORT each
+$ forge batch brief <id> <unit>                # the worker brief for any agent
+$ forge batch run <id> --host claude --budget-usd 5   # optional: Claude Code workers, the budget split per unit
+$ forge batch check <id>                       # per unit: files outside its ownership, and its checks
+$ forge batch integrate <id>                   # merge every unit in a throwaway worktree; conflicts, combined check
+$ forge batch clean <id>                       # remove clean worktrees; branches are kept
+```
+
+The six moves of Anthropic's parallel-build guide, for any host. `plan` maps the files the
+change touches and their imports: a file two or more others import is a shared interface and
+gets a first contract unit that the units importing it wait for; the rest are grouped so files
+that import each other stay together, up to 30 units. Each unit owns its files exclusively and
+has a done check (from `test-select`'s mapping, or `--check`). `approve` records a hash of the
+plan, so nothing runs on a plan that changed since it was read. `isolate` makes one git worktree
+and branch per unit from the plan's base commit. `check` fails a unit that changed a file it
+does not own, and `integrate` merges the branches in dependency order into a throwaway worktree,
+stops at the first conflict and names its files, then runs the combined check. forgekit never
+merges into your branch and never pushes. On Claude Code, `/batch` runs the workers itself; the
+`parallel-build` skill says when to use it and when `forge batch` frames the work instead.
 
 #### `forge humanize` — measure a draft, audit its claims, rewrite under constraints
 

@@ -1,7 +1,8 @@
 // forge CLI — the Labs commands that bring Anthropic's November 2026 Claude features into
 // forgekit: `codemode` (Claude Code's Code Mode switch), `ship` (PR + checks), `sheet`
 // (CSV/TSV export), `data` (certified views),
-// `board` (JSON Canvas / Mermaid) and `meeting` (meeting notes into the ledger). Dispatch and
+// `board` (JSON Canvas / Mermaid), `meeting` (meeting notes into the ledger), `humanize` and
+// `batch` (parallel builds in worktrees). Dispatch and
 // presentation live here; the logic lives in the matching src/*.js module. cli.js registers
 // these into its dispatch table; nothing runs at import time.
 import { BRAND, paint } from "./shared.js";
@@ -678,6 +679,168 @@ HANDLERS.humanize = async (argv) => {
     console.log(limits);
   } catch (err) {
     return fail("humanize", String(err?.message ?? err));
+  }
+};
+
+const BATCH_USAGE = `usage: ${BRAND.cli} batch plan "<change>" (--files <paths…> | --grep <regex>) [--max-units <n>] [--check "<cmd>"] [--id <id>]
+       ${BRAND.cli} batch show|approve|isolate|status|integrate|clean <id>   ${BRAND.cli} batch brief <id> <unit>
+       ${BRAND.cli} batch check <id> [--unit <u>]   ${BRAND.cli} batch run <id> --host claude --budget-usd <n>`;
+
+/** batch's flags: `--files` takes every following non-flag argument, so list it last. */
+function batchArgs(argv) {
+  const valued = [
+    "--grep",
+    "--max-units",
+    "--check",
+    "--id",
+    "--setup",
+    "--port-base",
+    "--unit",
+    "--host",
+    "--budget-usd",
+    "--max-workers",
+    "--by",
+  ];
+  const a = { pos: [], files: [], json: false };
+  for (let i = 1; i < argv.length; i++) {
+    const x = argv[i];
+    const eq = x.indexOf("=");
+    const name = x.startsWith("--") && eq > 0 ? x.slice(0, eq) : x;
+    const inline = name !== x ? x.slice(eq + 1) : undefined;
+    if (name === "--files") {
+      if (inline !== undefined) a.files.push(...inline.split(",").filter(Boolean));
+      else while (argv[i + 1] && !argv[i + 1].startsWith("--")) a.files.push(argv[++i]);
+    } else if (valued.includes(name)) {
+      const v = inline ?? argv[++i];
+      if (v === undefined || v.startsWith("--")) return { error: `${name} needs a value` };
+      a[name.slice(2).replace(/-(\w)/g, (_, c) => c.toUpperCase())] = v;
+    } else if (x === "--json") a.json = true;
+    else if (x.startsWith("--")) return { error: `unknown flag ${x}` };
+    else a.pos.push(x);
+  }
+  return a;
+}
+
+HANDLERS.batch = async (argv) => {
+  const b = await import("../batch.js");
+  const a = batchArgs(argv);
+  if ("error" in a) return fail("batch", a.error, BATCH_USAGE);
+  const [sub, arg1, arg2] = a.pos;
+  const root = process.cwd();
+  const out = (v, text) => (a.json ? console.log(JSON.stringify(v, null, 2)) : console.log(text));
+  try {
+    if (sub === "plan") {
+      if (!arg1) return fail("batch", 'plan needs "<change>"', BATCH_USAGE);
+      const p = b.plan(root, arg1, {
+        files: a.files.length ? a.files : undefined,
+        grep: a.grep,
+        maxUnits: a.maxUnits ? Number(a.maxUnits) : undefined,
+        check: a.check,
+        id: a.id,
+      });
+      const dup = b.overlaps(p);
+      out(
+        { ...p, overlaps: dup },
+        `${b.renderPlan(p).trimEnd()}\n\n  ${p.units.length} unit(s); plan saved to ${b.batchDir(root, p.id)}/plan.md\n  Review the scope and ownership, then: ${BRAND.cli} batch approve ${p.id}`,
+      );
+      return;
+    }
+    if (!arg1) return fail("batch", `${sub ?? "a subcommand"} needs a batch id`, BATCH_USAGE);
+    if (sub === "show") {
+      const p = b.loadPlan(root, arg1);
+      return out(
+        { ...p, approved: b.isApproved(root, arg1) },
+        `${b.renderPlan(p).trimEnd()}\n\n  approved: ${b.isApproved(root, arg1) ? "yes" : "no"}`,
+      );
+    }
+    if (sub === "approve") {
+      const r = b.approve(root, arg1, { by: a.by });
+      return out(
+        r,
+        `  approved by ${r.by}; any change to the plan drops this approval. Next: ${BRAND.cli} batch isolate ${arg1}`,
+      );
+    }
+    if (sub === "isolate") {
+      const st = b.isolate(root, arg1, {
+        setup: a.setup,
+        portBase: a.portBase ? Number(a.portBase) : undefined,
+      });
+      const rows = Object.entries(st.units).map(
+        ([u, s]) =>
+          `  ${u.padEnd(24)} ${s.branch}  port ${s.port}${s.setup ? `  setup exit ${s.setup.exit}` : ""}\n    ${s.path}`,
+      );
+      return out(
+        st,
+        `${rows.join("\n")}\n  Hand each unit its brief: ${BRAND.cli} batch brief ${arg1} <unit>`,
+      );
+    }
+    if (sub === "brief") {
+      if (!arg2) return fail("batch", "brief needs <id> <unit>", BATCH_USAGE);
+      return console.log(b.brief(root, arg1, arg2));
+    }
+    if (sub === "run") {
+      const r = await b.run(root, arg1, {
+        host: a.host,
+        budgetUsd: a.budgetUsd === undefined ? undefined : Number(a.budgetUsd),
+        maxWorkers: a.maxWorkers ? Number(a.maxWorkers) : undefined,
+      });
+      const bad = Object.values(r).some((x) => x.error || x.violations.length);
+      if (bad) process.exitCode = 1;
+      return out(
+        r,
+        Object.entries(r)
+          .map(
+            ([u, x]) =>
+              `  ${u.padEnd(24)} ${x.error ? `error: ${x.error}` : x.violations.length ? `touched files it does not own: ${x.violations.join(", ")}` : x.committed ? `committed ${x.changed.length} file(s)` : "no change"}`,
+          )
+          .join("\n"),
+      );
+    }
+    if (sub === "check") {
+      const r = b.checkUnits(root, arg1, { unit: a.unit });
+      if (Object.values(r).some((x) => !x.pass)) process.exitCode = 1;
+      return out(
+        r,
+        Object.entries(r)
+          .map(
+            ([u, x]) =>
+              `  ${x.pass ? paint("✓", "ok") : paint("✗", "err")} ${u.padEnd(24)} ${x.pass ? `${x.changed.length} file(s) changed, checks pass` : x.blocker}`,
+          )
+          .join("\n"),
+      );
+    }
+    if (sub === "status") {
+      const s = b.status(root, arg1);
+      const rows = s.units.map(
+        (u) =>
+          `  ${u.unit.padEnd(24)} ${String(u.files).padStart(3)} file(s)  ${String(u.commits ?? "-").padStart(3)} commit(s)  check ${u.check}${u.blocker ? `  — ${u.blocker}` : ""}`,
+      );
+      const integ = s.integration
+        ? `\n  integration: ${s.integration.pass ? "pass" : s.integration.conflict ? `conflict in ${s.integration.conflict.unit}` : "checks failed"}`
+        : "";
+      return out(
+        s,
+        `  batch ${s.id} — ${s.change}\n  approved: ${s.approved ? "yes" : "no"}\n${rows.join("\n")}${integ}`,
+      );
+    }
+    if (sub === "integrate") {
+      const r = b.integrate(root, arg1, { check: a.check });
+      if (!r.pass) process.exitCode = 1;
+      const text = r.conflict
+        ? `  merged ${r.merged.length} unit(s); conflict merging ${r.conflict.unit}: ${r.conflict.files.join(", ")}\n  Resolve it in that unit (or re-plan the shared file), then integrate again.`
+        : `  merged ${r.merged.join(", ")} into ${r.path}\n  combined check: ${r.combined ? `${r.combined.cmd} → exit ${r.combined.exit}` : "none"}\n  ${r.pass ? "Inspect the diffs, then merge with approval; forgekit never merges into your branch." : "The combined result fails; fix before merging."}`;
+      return out(r, text);
+    }
+    if (sub === "clean") {
+      const r = b.clean(root, arg1);
+      return out(
+        r,
+        `  removed: ${r.removed.join(", ") || "none"}${r.kept.length ? `\n  kept: ${r.kept.map((k) => `${k.unit} (${k.reason})`).join(", ")}` : ""}\n  Branches are kept.`,
+      );
+    }
+    return fail("batch", `unknown subcommand ${sub}`, BATCH_USAGE);
+  } catch (err) {
+    return fail("batch", String(err?.message ?? err));
   }
 };
 
