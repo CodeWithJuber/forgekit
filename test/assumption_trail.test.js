@@ -136,3 +136,17 @@ test("preflight (C10): with no goal set, the prompt is not treated as one", () =
   const ctx = JSON.parse(r.stdout || "{}").hookSpecificOutput?.additionalContext ?? "";
   assert.doesNotMatch(ctx, /Goal drift/, "no stated goal → no drift claim");
 });
+
+test("Code Mode output delivered as a poll_event prompt gets no advisory and no event", () => {
+  const { root } = gitFixture();
+  const prompt = "refactor src/tax.js keeping behavior, verify with the test suite";
+  const pre = feed("preflight", { session_id: "t9", cwd: root, prompt, source: "poll_event" });
+  assert.equal(pre.status, 0);
+  assert.equal(pre.stdout.trim(), "", "no additionalContext for tool output");
+  feed("prompt", { session_id: "t9", cwd: root, prompt, source: "poll_event" });
+  let logged = [];
+  try {
+    logged = events(root, "t9");
+  } catch {}
+  assert.equal(logged.length, 0, "nothing recorded as a user utterance");
+});

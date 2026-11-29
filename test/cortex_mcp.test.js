@@ -373,7 +373,15 @@ test("server/discover answers a modern client without a handshake", async () => 
   assert.equal(r.result.resultType, "complete");
   assert.deepEqual(r.result.supportedVersions, SUPPORTED_VERSIONS);
   assert.equal(r.result.supportedVersions[0], "2026-07-28", "the modern revision leads");
-  assert.deepEqual(r.result.capabilities, { tools: {} });
+  assert.deepEqual(r.result.capabilities, {
+    tools: {},
+    prompts: {},
+    resources: {},
+    extensions: {
+      "io.modelcontextprotocol/tasks": {},
+      "io.modelcontextprotocol/skills": { directoryRead: false },
+    },
+  });
   assert.equal(r.result._meta["io.modelcontextprotocol/serverInfo"].name, "forge-cortex");
   assert.equal(typeof r.result.instructions, "string");
   // Every discovery result must carry cache hints; this server can only promise "stale".

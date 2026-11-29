@@ -55,7 +55,32 @@ can then list and call the tools. The server speaks MCP revision 2026-07-28, in 
 client sends no handshake and names its revision on every request, and the handshake
 revisions 2025-11-25, 2025-06-18 and 2024-11-05. A client that asks for any other revision
 through `initialize` is answered with 2024-11-05; one that names an unsupported revision on
-a request receives error -32022 with the supported list. For a host that reads project instructions, use the
+a request receives error -32022 with the supported list.
+
+What a 2026-07-28 client gets on top of the tools:
+
+- **Tool annotations.** Every tool has a `title` and `readOnlyHint`, `destructiveHint`,
+  `idempotentHint` and `openWorldHint`, so a host can run read-only calls in parallel.
+- **A check-in before a changing tool.** `forge_tool_install`, `forge_ledger_ratify`,
+  `forge_ledger_retract` and `forge_harness_run` answer a client that declares `elicitation`
+  with `resultType: "input_required"` and a yes/no form. The tool runs only when the retry
+  carries an accepted answer and the signed `requestState`, which is bound to the same
+  arguments and expires after five minutes. Clients without forms keep their own
+  permission prompt.
+- **Tasks** (`io.modelcontextprotocol/tasks`). A client that opts in on the request gets
+  `forge_harness_run` back as a task at once and polls `tasks/get`; `tasks/cancel` stops
+  the run at its next checkpoint. Tasks live in the server process for an hour.
+- **Skills** (`io.modelcontextprotocol/skills`, SEP-2640). `skills/list`, `skills/get` and
+  `resources/read` serve the plugin's skills as `skill://<name>/<file>`, read-only.
+  Handshake-era hosts other than Claude Code, which loads them from the plugin already,
+  get the same skills through `prompts/list` and `prompts/get`.
+- **`forge_batch`** runs up to ten read-only tools in one call, for hosts without Claude
+  Code's Code Mode.
+
+MCP file uploads are not supported: they have no specification yet, only an experimental
+extension.
+
+For a host that reads project instructions, use the
 shared `AGENTS.md` or export the instructions with `forge prompts show master --profile engineering`.
 Automatic context on every prompt requires a lifecycle callback that can deliver context
 in that host. For projects using other hosts, the CLI also supports explicit retrieval

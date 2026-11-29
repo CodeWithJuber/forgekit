@@ -15,6 +15,36 @@ const HTTP_CHILD_ANTHROPIC = `let raw="";process.stdin.on("data",(d)=>{raw+=d;})
 // OpenAI-compatible chat/completions — POST {baseUrl}/chat/completions, bearer auth.
 const HTTP_CHILD_OPENAI = `let raw="";process.stdin.on("data",(d)=>{raw+=d;});process.stdin.on("end",async()=>{try{const{url,model,prompt,maxTokens}=JSON.parse(raw);const key=process.env._FORGE_LLM_KEY||"";const headers={"content-type":"application/json"};if(key)headers.authorization=key.startsWith("Bearer ")?key:"Bearer "+key;const body=JSON.stringify({model,max_tokens:maxTokens||1024,messages:[{role:"user",content:prompt}]});const res=await fetch(url,{method:"POST",headers,body});if(!res.ok){process.stderr.write("llm: http "+res.status);process.exit(1);}const data=await res.json();const c=data.choices&&data.choices[0]&&data.choices[0].message&&data.choices[0].message.content;const text=Array.isArray(c)?c.map(p=>typeof p==="string"?p:p.text||"").join(""):(c||"");process.stdout.write(text);}catch(e){process.stderr.write("llm: "+(e.message||e));process.exit(1);}});`;
 
+// Anthropic Messages API with the server-side advisor tool (beta): the executor model may
+// consult a stronger advisor mid-answer. A `pause_turn` stop means an advisor call is still
+// pending; the turn resumes by sending the same conversation back with the tool still defined.
+// A 400 on the first request (an advisor/executor pair the API refuses, or no beta access)
+// exits 3, and the caller retries without the advisor. Prints {text, advisorCalls} as JSON.
+const HTTP_CHILD_ANTHROPIC_ADVISOR = `let raw="";process.stdin.on("data",(d)=>{raw+=d;});process.stdin.on("end",async()=>{try{
+const{url,model,prompt,limit,advisor,beta,version}=JSON.parse(raw);
+const key=process.env._FORGE_LLM_KEY||"";
+const headers=new Headers({"content-type":"application/json","anthropic-version":version,"anthropic-beta":beta});
+if(key)headers.set(key.startsWith("Bearer ")?"authorization":"x-api-key",key);
+const tools=[{type:"advisor_20260301",name:"advisor",model:advisor,max_uses:2}];
+const messages=[{role:"user",content:prompt}];
+let text="";let advisorCalls=0;
+for(let turn=0;turn<4;turn++){
+const res=await fetch(url,{method:"POST",headers,body:JSON.stringify({model,max_tokens:limit||1024,tools,messages})});
+if(res.status===400&&turn===0){process.stderr.write("llm: advisor refused (http 400)");process.exit(3);}
+if(!res.ok){process.stderr.write("llm: http "+res.status);process.exit(1);}
+const data=await res.json();const content=data.content||[];
+advisorCalls+=content.filter((b)=>b.type==="advisor_tool_result").length;
+text+=content.filter((b)=>b.type==="text").map((b)=>b.text).join("");
+if(data.stop_reason!=="pause_turn")break;
+messages.push({role:"assistant",content});
+}
+process.stdout.write(JSON.stringify({text,advisorCalls}));
+}catch(e){process.stderr.write("llm: "+(e.message||e));process.exit(1);}});`;
+
+/** The advisor tool's beta header and the API version its documentation uses. */
+export const ADVISOR_BETA = "advisor-tool-2026-03-01";
+const ADVISOR_API_VERSION = "2026-10-21";
+
 const GEMINI_OPENAI_URL = "https://generativelanguage.googleapis.com/v1beta/openai";
 
 /**
@@ -80,10 +110,13 @@ export function resolveHttpProvider() {
  * returns (prompt) => string. Selects the Anthropic or OpenAI-compatible wire format
  * from the resolved provider. With no `model`, the haiku tier is resolved at call time (live
  * catalog, else the shipped snapshot) — there is no model id pinned here.
- * @param {{model?: string, timeoutMs?: number}} [opts]
+ * With `advisor` (a model id) and an Anthropic provider, the call carries the advisor tool;
+ * a refused pair falls back to a plain call, so the contract stays `(prompt) => string`.
+ * @param {{model?: string, timeoutMs?: number, advisor?: string}} [opts]
  */
-export function buildHttpRunner({ model, timeoutMs = 20000 } = {}) {
+export function buildHttpRunner({ model, timeoutMs = 20000, advisor } = {}) {
   return (prompt) => {
+    if (advisor) return callWithAdvisor(prompt, { model, timeoutMs, advisor }).text;
     const provider = resolveHttpProvider();
     if (!provider)
       throw new Error(
@@ -113,5 +146,53 @@ export function buildHttpRunner({ model, timeoutMs = 20000 } = {}) {
       throw new Error(r.stderr?.trim() || r.error?.message || "llm call failed");
     }
     return r.stdout;
+  };
+}
+
+/**
+ * One Anthropic Messages call with the advisor tool. Returns the executor's text, how many
+ * advisor results came back, and whether the API refused the pair so a plain call answered.
+ * Throws when no Anthropic-format provider is configured (the advisor is an Anthropic tool).
+ * @param {string} prompt
+ * @param {{model?: string, timeoutMs?: number, advisor: string}} opts
+ * @returns {{text: string, advisorCalls: number, fellBack: boolean, model: string}}
+ */
+export function callWithAdvisor(prompt, { model, timeoutMs = 60000, advisor }) {
+  const provider = resolveHttpProvider();
+  if (provider?.format !== "anthropic")
+    throw new Error(
+      "the advisor tool needs the Anthropic Messages API — set ANTHROPIC_API_KEY (or ANTHROPIC_AUTH_TOKEN)",
+    );
+  const chosenModel =
+    provider.model || model || resolveTierModel("haiku", { root: process.cwd() })?.id;
+  const input = JSON.stringify({
+    url: `${provider.baseUrl}${provider.path}`,
+    model: chosenModel,
+    prompt,
+    limit: 1024,
+    advisor,
+    beta: ADVISOR_BETA,
+    version: ADVISOR_API_VERSION,
+  });
+  const r = spawnSync(process.execPath, ["-e", HTTP_CHILD_ANTHROPIC_ADVISOR], {
+    input,
+    encoding: "utf8",
+    timeout: timeoutMs,
+    maxBuffer: 4 * 1024 * 1024,
+    env: { ...process.env, _FORGE_LLM_KEY: provider.key },
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  if (r.status === 3) {
+    const text = buildHttpRunner({ model: chosenModel, timeoutMs })(prompt);
+    return { text, advisorCalls: 0, fellBack: true, model: chosenModel };
+  }
+  if (r.error || r.status !== 0 || !r.stdout)
+    throw new Error(r.stderr?.trim() || r.error?.message || "llm call failed");
+  const out = JSON.parse(r.stdout);
+  return {
+    text: String(out.text ?? ""),
+    advisorCalls: Number(out.advisorCalls) || 0,
+    fellBack: false,
+    model: chosenModel,
   };
 }

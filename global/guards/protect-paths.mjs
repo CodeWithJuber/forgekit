@@ -1523,6 +1523,44 @@ export function protectPathsDecision(
   return { block: false };
 }
 
+/**
+ * The shell commands a Claude Code Code Mode script spells out as `` $`…` `` templates, with
+ * each `${…}` interpolation replaced by a placeholder word (its value only exists at run
+ * time). Defense in depth: Claude Code also sends every nested Bash call through this hook
+ * under its own name, but a script that never reaches its Bash call is refused up front.
+ * @param {string} code
+ * @returns {string[]}
+ */
+export function replShellCommands(code) {
+  const src = String(code ?? "");
+  const out = [];
+  for (let i = src.indexOf("$`"); i !== -1; i = src.indexOf("$`", i + 1)) {
+    let j = i + 2;
+    let cmd = "";
+    while (j < src.length && src[j] !== "`") {
+      if (src[j] === "\\" && j + 1 < src.length) {
+        cmd += src[j + 1];
+        j += 2;
+      } else if (src[j] === "$" && src[j + 1] === "{") {
+        let depth = 1;
+        j += 2;
+        while (j < src.length && depth > 0) {
+          if (src[j] === "{") depth++;
+          else if (src[j] === "}") depth--;
+          j++;
+        }
+        cmd += "__expr__";
+      } else {
+        cmd += src[j];
+        j++;
+      }
+    }
+    if (cmd.trim()) out.push(cmd);
+    i = j;
+  }
+  return out;
+}
+
 /** @param {string} reason */
 function deny(reason) {
   // Structured decision for current Claude Code; exit-2 + stderr is the version-agnostic
@@ -1560,6 +1598,14 @@ async function main() {
     const reason = nativeHarnessDenial({ host: "claude", event: "PreToolUse", payload: data });
     if (reason) deny(reason);
   }
+  const cwd = typeof data.cwd === "string" && data.cwd ? data.cwd : process.cwd();
+  if (data.tool_name === "REPL") {
+    for (const command of replShellCommands(data.tool_input?.code ?? "")) {
+      const d = protectPathsDecision({ toolName: "Bash", command, cwd });
+      if (d.block) deny(`in a Code Mode script: ${d.reason}`);
+    }
+    return;
+  }
   // The wildcard subscribes the supervisory gate to every native tool. Apply the
   // legacy path grammar only to its original tools; arbitrary third-party tool
   // arguments named "path" or "command" have no local filesystem semantics.
@@ -1586,7 +1632,7 @@ async function main() {
     // The Grep tool's `glob`/`type` filters select the files it reads; Glob only lists names.
     glob: data.tool_name === "Grep" ? (inp.glob ?? "") : "",
     type: data.tool_name === "Grep" ? (inp.type ?? "") : "",
-    cwd: typeof data.cwd === "string" && data.cwd ? data.cwd : process.cwd(),
+    cwd,
   });
   if (d.block) deny(String(d.reason));
 }

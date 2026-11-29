@@ -1,7 +1,7 @@
 ---
 name: scout
 description: Fast, cheap read-only codebase explorer. Delegate "how does X work", "where is Y", "which files touch Z" investigations here so they don't fill the main context. Returns a tight summary with file:line references, not file dumps.
-tools: Read, Grep, Glob, Bash
+tools: Read, Grep, Glob, Bash, REPL
 model: haiku
 ---
 

@@ -65,6 +65,17 @@ async function main() {
     pathToFileURL(join(here, "..", "..", "src", "secrets.js")).href
   );
   const red = redactValue(val, redactSecrets);
+  // Code Mode's REPL tool: when its output is redacted, also drop `uncutOutputNote`. That
+  // note gives the model a path to the untruncated output, which still holds the secret.
+  if (
+    data.tool_name === "REPL" &&
+    red &&
+    typeof red === "object" &&
+    !Array.isArray(red) &&
+    "uncutOutputNote" in red &&
+    JSON.stringify(red) !== JSON.stringify(val)
+  )
+    delete red.uncutOutputNote;
   // Emit a rewrite only when something actually changed. Compare canonically so an
   // untouched structured response produces no output at all (the common case).
   const changed =

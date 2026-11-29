@@ -6,12 +6,11 @@
 // or backfilled from a target. The ~90 % figure in the plan stays a TARGET everywhere in this
 // module's output. The white paper's 62 % routing saving (§9) is cited only as REFUTED: the
 // held-out replication (research/empirical-refutation) measured −20.2 % on total spend.
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { read, record } from "./metrics.js";
 import { fetchPriceCatalog } from "./model_catalog.js";
 import { MODELS, resolveModelPrice } from "./model_tiers.js";
+import { claudeProjectsDir, forEachTranscriptLine } from "./transcripts.js";
 import { contentHash } from "./util.js";
 
 /** Saving weight per cache-hit tier — must stay consistent with reuse.js savedEstimate
@@ -260,7 +259,7 @@ export function lastRouteEscalation(root, task) {
 export const CACHE_PRICE_RATIO = Object.freeze({ write5m: 1.25, write1h: 2, read: 0.1 });
 
 /** Token counts of one `usage` object, cache writes split by TTL. Missing → 0. */
-function usageTokens(usage) {
+export function usageTokens(usage) {
   const n = (x) => (Number.isFinite(Number(x)) && Number(x) > 0 ? Number(x) : 0);
   const w1h = n(usage.cache_creation?.ephemeral_1h_input_tokens);
   const w5m = n(usage.cache_creation?.ephemeral_5m_input_tokens);
@@ -280,7 +279,7 @@ export const claudeLogFolder = (project) => String(project).replace(/[^a-zA-Z0-9
 
 /**
  * Fallback spend estimation from Claude's native JSONL session logs when ccusage
- * is unavailable. Scans ~/.claude/projects/ for session files and computes cost
+ * is unavailable. Scans Claude Code's projects folder (CLAUDE_CONFIG_DIR, else ~/.claude) and computes cost
  * from token counts x each logged model's price — uncached input and output at the model's
  * rates, cache writes and reads at CACHE_PRICE_RATIO of its input rate. A model is priced by
  * model_tiers.resolveModelPrice: OpenRouter's live catalog for that exact id, else the shipped
@@ -307,59 +306,42 @@ export function estimateSpendFromLogs({
   home,
 } = {}) {
   try {
-    const projectsDir = join(home ?? homedir(), ".claude", "projects");
-    if (!existsSync(projectsDir)) return null;
-    const only = project ? claudeLogFolder(project) : null;
+    // An explicit `home` is a test seam and wins; otherwise Claude Code's own folder, which
+    // honours CLAUDE_CONFIG_DIR.
+    const dir = home !== undefined ? join(home, ".claude", "projects") : claudeProjectsDir();
+    const only = project ? claudeLogFolder(project) : undefined;
     const byModel = {};
     const seen = new Set();
     const active = new Set();
-    let sessions = 0;
-    for (const name of readdirSync(projectsDir)) {
-      if (only && name !== only) continue;
-      const pDir = join(projectsDir, name);
-      let files;
-      try {
-        files = readdirSync(pDir);
-      } catch {
-        continue;
-      }
-      for (const f of files) {
-        if (!f.endsWith(".jsonl")) continue;
-        sessions++;
-        try {
-          const lines = readFileSync(join(pDir, f), "utf8").split("\n");
-          for (const line of lines) {
-            if (!line.includes('"usage"')) continue;
-            try {
-              const entry = JSON.parse(line);
-              const usage = entry.usage || entry.message?.usage;
-              const model = entry.model || entry.message?.model || "";
-              if (!usage) continue;
-              if (since !== undefined || until !== undefined) {
-                const at = Date.parse(entry.timestamp ?? "");
-                // Undated, or outside the window: not counted.
-                if (!(at >= (since ?? -Infinity) && at < (until ?? Infinity))) continue;
-              }
-              const id = entry.message?.id ?? entry.requestId ?? null;
-              if (id) {
-                if (seen.has(id)) continue; // the same response, logged again
-                seen.add(id);
-              }
-              active.add(entry.sessionId ?? join(name, f));
-              const t = usageTokens(usage);
-              const acc = (byModel[model] ??= {
-                inTokens: 0,
-                outTokens: 0,
-                cacheWrite5mTokens: 0,
-                cacheWrite1hTokens: 0,
-                cacheReadTokens: 0,
-              });
-              for (const k of Object.keys(acc)) acc[k] += t[k];
-            } catch {}
-          }
-        } catch {}
-      }
-    }
+    const { sessions, found } = forEachTranscriptLine(
+      (entry, where) => {
+        const usage = entry.usage || entry.message?.usage;
+        const model = entry.model || entry.message?.model || "";
+        if (!usage) return;
+        if (since !== undefined || until !== undefined) {
+          const at = Date.parse(entry.timestamp ?? "");
+          // Undated, or outside the window: not counted.
+          if (!(at >= (since ?? -Infinity) && at < (until ?? Infinity))) return;
+        }
+        const id = entry.message?.id ?? entry.requestId ?? null;
+        if (id) {
+          if (seen.has(id)) return; // the same response, logged again
+          seen.add(id);
+        }
+        active.add(entry.sessionId ?? join(where.project, where.file));
+        const t = usageTokens(usage);
+        const acc = (byModel[model] ??= {
+          inTokens: 0,
+          outTokens: 0,
+          cacheWrite5mTokens: 0,
+          cacheWrite1hTokens: 0,
+          cacheReadTokens: 0,
+        });
+        for (const k of Object.keys(acc)) acc[k] += t[k];
+      },
+      { dir, project: only, contains: '"usage"' },
+    );
+    if (!found) return null;
     let totalCost = 0;
     const modelBreakdown = [];
     const unpriced = [];

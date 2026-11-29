@@ -50,7 +50,8 @@ import { IGNORE_DIRS } from "./util.js";
  * @param {string} text
  * @param {{entropy?: boolean}} [opts]
  */
-const lineBlockSecret = (text, opts) => hasSecret(text, opts) && redactSecrets(text, opts) !== text;
+export const lineBlockSecret = (text, opts) =>
+  hasSecret(text, opts) && redactSecrets(text, opts) !== text;
 
 // Exact bytes, no trim — same discipline as gate.js's gitRaw. `gitStrict` THROWS on a git
 // error or an over-large output (ENOBUFS) — the secret scan turns that into an unscanned

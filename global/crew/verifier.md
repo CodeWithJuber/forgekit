@@ -1,7 +1,7 @@
 ---
 name: verifier
 description: Independent reviewer for non-trivial diffs. Use after implementing a change to catch correctness bugs, edge cases, and spec gaps in a fresh context. Reviews the diff on its own terms, not the reasoning that produced it.
-tools: Read, Grep, Glob, Bash
+tools: Read, Grep, Glob, Bash, REPL
 model: sonnet
 ---
 

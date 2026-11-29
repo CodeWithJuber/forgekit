@@ -45,7 +45,7 @@ export const ADVISOR_SETTINGS_KEY = "advisorModel";
 export const DISABLE_ADVISOR_ENV = "CLAUDE_CODE_DISABLE_ADVISOR_TOOL";
 /** Variables that turn Claude Code's feature-flag fetching off; the advisor needs it, so it stays off. */
 export const FLAG_FETCH_OFF_ENV = ["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "DISABLE_TELEMETRY"];
-/** The family aliases Claude Code accepts for `advisorModel` (haiku can never advise). */
+/** The family aliases Claude Code accepts for `advisorModel` (no haiku alias: Haiku 5.5 advises by full id). */
 export const ADVISOR_ALIASES = ["sonnet", "opus", "fable"];
 
 let packCache = null;
@@ -183,6 +183,20 @@ export function rankModel(raw) {
 }
 
 /**
+ * On some plans Fable bills to usage credits, and until the account has accepted that, Claude
+ * Code saves nothing from `/advisor fable` and sends requests without a Fable advisor. Say so
+ * when Forge writes a Fable advisor, since nothing else would.
+ * @param {string|null|undefined} model
+ */
+export function fableConsentNote(model) {
+  if (!model || rankModel(model).family !== "fable") return null;
+  return "Fable can bill to usage credits on some plans: run `/model fable` once in Claude Code and accept, or Claude Code runs without the Fable advisor";
+}
+
+/** A family alias Claude Code does not take for `advisorModel` (today: `haiku`, `mythos`). */
+const aliasNotAccepted = (r) => r.status === "alias" && !ADVISOR_ALIASES.includes(r.family);
+
+/**
  * May `advisor` advise a session whose main model is `main`? Pure. `ok` is `true`/`false` when the
  * table decides, `null` when it cannot (no main model set, or a model newer than the table).
  * @param {unknown} main the session's main model (alias or id); empty = the account default
@@ -204,6 +218,12 @@ export function checkPairing(main, advisor) {
     );
   if (a.status === "older")
     return out(false, "unknown-advisor", a.note ?? `${a.label} cannot act as an advisor`);
+  if (aliasNotAccepted(a))
+    return out(
+      false,
+      "cannot-advise",
+      `${a.raw} is not an advisor alias Claude Code accepts (sonnet, opus, fable) — name the model by its full id`,
+    );
   if (!a.advises)
     return out(false, "cannot-advise", `${a.label} can call the advisor but cannot act as one`);
   if (!m)
@@ -531,6 +551,11 @@ export function validateAdvisorModel(raw) {
     };
   if (r.status === "older")
     return { ok: false, reason: r.note ?? `${r.label} cannot act as an advisor` };
+  if (aliasNotAccepted(r))
+    return {
+      ok: false,
+      reason: `Claude Code accepts only the sonnet, opus and fable aliases for the advisor — use the full id (e.g. claude-haiku-5-5)`,
+    };
   if (!r.advises)
     return {
       ok: false,
@@ -622,21 +647,9 @@ export function setAdvisorRule(root, id, on, { global = false } = {}) {
  * @returns {{action:"written"|"unchanged"|"created"|"removed", path:string}|{action:"error", path:string, reason:string}}
  */
 export function writeAdvisorSetting(path, model) {
-  const raw = existsSync(path) ? readFileSync(path, "utf8") : null;
-  let data = {};
-  if (raw !== null) {
-    try {
-      data = JSON.parse(raw);
-    } catch {
-      data = null;
-    }
-    if (!isObj(data))
-      return {
-        action: "error",
-        path,
-        reason: `${path} is not valid JSON — refusing to overwrite (fix or remove it)`,
-      };
-  }
+  const read = readClaudeSettings(path);
+  if ("reason" in read) return { action: "error", path, reason: read.reason };
+  const { raw, data } = read;
   const current =
     typeof data[ADVISOR_SETTINGS_KEY] === "string" ? data[ADVISOR_SETTINGS_KEY] : null;
   if (model === null) {
@@ -646,11 +659,40 @@ export function writeAdvisorSetting(path, model) {
     if (current === model) return { action: "unchanged", path };
     data[ADVISOR_SETTINGS_KEY] = model;
   }
+  saveClaudeSettings(path, data, raw);
+  return { action: raw === null ? "created" : model === null ? "removed" : "written", path };
+}
+
+/**
+ * Read a Claude Code settings file as an object. A missing file reads as `{}` with `raw: null`;
+ * a file that is not a JSON object is refused, so no caller ever overwrites it.
+ * @param {string} path
+ * @returns {{raw: string|null, data: Record<string, any>} | {reason: string}}
+ */
+export function readClaudeSettings(path) {
+  const raw = existsSync(path) ? readFileSync(path, "utf8") : null;
+  if (raw === null) return { raw, data: {} };
+  let data = null;
+  try {
+    data = JSON.parse(raw);
+  } catch {}
+  return isObj(data)
+    ? { raw, data }
+    : { reason: `${path} is not valid JSON — refusing to overwrite (fix or remove it)` };
+}
+
+/**
+ * Write a settings object atomically (temp file + rename), with a timestamped backup of the
+ * file it replaces. `raw` is what readClaudeSettings read (null: there was no file).
+ * @param {string} path
+ * @param {Record<string, any>} data
+ * @param {string|null} raw
+ */
+export function saveClaudeSettings(path, data, raw) {
   mkdirSync(join(path, ".."), { recursive: true });
   if (raw !== null)
     copyFileSync(path, `${path}.forge-bak-${new Date().toISOString().replace(/[:.]/g, "-")}`);
   const tmp = `${path}.forge-tmp-${process.pid}`;
   writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`);
   renameSync(tmp, path);
-  return { action: raw === null ? "created" : model === null ? "removed" : "written", path };
 }
