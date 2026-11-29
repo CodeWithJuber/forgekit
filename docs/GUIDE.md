@@ -471,6 +471,23 @@ means, classify the problem and use its tool, the three thinking traps, five lay
 and four moves for hard moments. When the same test failure repeats three times, the doom-loop
 advisory now points at `debug-method` too.
 
+Five **method packs** hold 32 longer methods as plugin skills. Each pack's `SKILL.md` is a
+routing table (situation → method file → one-line essence → the forge command that does the
+mechanical part); each method in `references/` has an essence, principles, limits, numbered
+steps tagged with their principle, a checklist, failure modes and an example:
+
+| Pack | Methods |
+| --- | --- |
+| `writing-voice` | humanizer and voice, its measurable design, messages and talks, replies for limited attention |
+| `work-method` | clarify before building, handover, spec-plan-build, reverse engineering from evidence, verify before relying, debugging, technical debt, changing requirements, documentation, scope creep, process sizing |
+| `change-safety` | security issues (with a scanners table), impact analysis, breaking changes in stages |
+| `ai-limits` | hallucination, memory, tokens, context |
+| `founder-methods` | role fit, context switching, tool sprawl, burnout, the solo-founder bottleneck, customer acquisition, validation, platform dependence, finding a pain point, subscription fairness, choosing where to build |
+
+The existing skills keep their ground: where a method overlaps `debug-method`, `handoff`,
+`lean` or `cost-guard`, its row names that skill. `test/method_packs.test.js` checks every
+method is linked from its pack and has its steps and limits.
+
 ### `forge advisor` — a stronger second model at decision points
 
 Claude Code's [advisor tool](https://code.claude.com/docs/en/advisor) pairs the session's main
