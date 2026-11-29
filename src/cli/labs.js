@@ -1598,4 +1598,131 @@ HANDLERS.gantt = async (argv) => {
   }
 };
 
+const DA_USAGE = `usage: ${BRAND.cli} discover-audit <site-folder|url> [--remote] [--pages N] [--json]  |  ${BRAND.cli} discover-audit track add --surface <name> --query "<q>" --found yes|no [--where <text>] [--note <text>] [--date YYYY-MM-DD]  |  ${BRAND.cli} discover-audit track report [--weeks N] [--json]`;
+
+HANDLERS["discover-audit"] = async (argv) => {
+  const D = await import("../discover_audit.js");
+  const VALUE = [
+    "--pages",
+    "--surface",
+    "--query",
+    "--found",
+    "--where",
+    "--note",
+    "--date",
+    "--weeks",
+  ];
+  const opt = {};
+  const pos = [];
+  for (let i = 1; i < argv.length; i++) {
+    const x = argv[i];
+    const eq = x.indexOf("=");
+    const name = x.startsWith("--") && eq > 0 ? x.slice(0, eq) : x;
+    if (VALUE.includes(name)) {
+      const v = name !== x ? x.slice(eq + 1) : argv[++i];
+      if (v === undefined || v === "")
+        return fail("discover-audit", `${name} needs a value`, DA_USAGE);
+      opt[name.slice(2)] = v;
+    } else if (x === "--json" || x === "--remote") opt[x.slice(2)] = true;
+    else if (x.startsWith("--")) return fail("discover-audit", `unknown flag ${x}`, DA_USAGE);
+    else pos.push(x);
+  }
+  const count = (v, label) => {
+    if (v === undefined) return undefined;
+    const n = Number(v);
+    if (!Number.isInteger(n) || n < 1 || n > 500)
+      throw new Error(`${label} is a whole number from 1 to 500`);
+    return n;
+  };
+  try {
+    if (pos[0] === "track") {
+      const root = process.cwd();
+      if (pos[1] === "add") {
+        const r = D.trackAdd(root, opt);
+        console.log(
+          `  recorded: ${r.row.date} ${r.row.surface} "${r.row.query}" — ${r.row.found ? "found" : "not found"}${r.row.where ? ` (${r.row.where})` : ""}`,
+        );
+        if (!r.known)
+          console.log(
+            paint(
+              `  note: "${r.row.surface}" is not one of ${D.SURFACES.join(", ")}; it is kept as given`,
+              "dim",
+            ),
+          );
+        return;
+      }
+      if (pos[1] === "report") {
+        const r = D.trackReport(root, { weeks: count(opt.weeks, "--weeks") });
+        if (opt.json) return console.log(JSON.stringify(r, null, 2));
+        if (!r.surfaces.length)
+          return console.log(
+            `  nothing recorded since ${r.from}: ${BRAND.cli} discover-audit track add --surface <name> --query "<q>" --found yes|no`,
+          );
+        console.log(
+          `  visibility ${r.from} → ${r.to} (${r.rows} checks${r.skipped ? `, ${r.skipped} unreadable lines skipped` : ""})`,
+        );
+        const arrow = { up: "↑", down: "↓", flat: "→", new: "·" };
+        for (const s of r.surfaces) {
+          const weeks = s.weeks.map((w) => `${w.found}/${w.checks}`).join("  ");
+          console.log(
+            `  ${s.surface.padEnd(14)} ${String(s.share).padStart(3)}%  ${arrow[s.trend]}  ${paint(weeks, "dim")}`,
+          );
+          if (s.neverFound.length)
+            console.log(paint(`      never found: ${s.neverFound.slice(0, 5).join("; ")}`, "dim"));
+        }
+        return;
+      }
+      return fail("discover-audit", "track takes add or report", DA_USAGE);
+    }
+    if (pos.length !== 1) return fail("discover-audit", "needs one site folder or URL", DA_USAGE);
+    const { existsSync, statSync } = await import("node:fs");
+    const target = pos[0];
+    let site;
+    if (/^https?:\/\//i.test(target)) {
+      const { resolveTarget } = await import("../uivisual.js");
+      const t = resolveTarget(target, { remote: Boolean(opt.remote) });
+      if (!t.ok) return fail("discover-audit", "reason" in t ? t.reason : "refused");
+      const allowHost = (host) =>
+        resolveTarget(`http://${host}/`, { remote: Boolean(opt.remote) }).ok;
+      site = await D.readUrl(t.url, { pages: count(opt.pages, "--pages") ?? 20, allowHost });
+    } else if (existsSync(target) && statSync(target).isDirectory())
+      site = D.readFolder(target, { pages: count(opt.pages, "--pages") ?? 50 });
+    else return fail("discover-audit", `${target} is not a folder or an http(s) URL`, DA_USAGE);
+    const r = D.audit(site);
+    if (r.counts.error) process.exitCode = 1;
+    if (opt.json) return console.log(JSON.stringify(r, null, 2));
+    console.log(
+      `  ${target}: ${r.pages} page${r.pages === 1 ? "" : "s"} read${r.totalPages > r.pages ? ` of ${r.totalPages}` : ""}, ${r.sitemapUrls} in the sitemap (rules checked ${r.checked})`,
+    );
+    console.log("\n  crawlers (robots.txt, for /):");
+    for (const c of r.crawlers) {
+      const mark =
+        c.status === "blocked"
+          ? paint("blocked", c.kind === "search" ? "err" : "warn")
+          : paint(c.status, "ok");
+      console.log(
+        `    ${c.token.padEnd(18)} ${c.kind.padEnd(9)} ${mark}${paint(`  ${c.what}`, "dim")}`,
+      );
+    }
+    console.log("");
+    const icon = { error: paint("✗", "err"), warn: paint("!", "warn"), info: paint("·", "dim") };
+    for (const f of r.findings) {
+      console.log(`  ${icon[f.level]} ${f.check}: ${f.message}`);
+      if (f.where)
+        console.log(
+          paint(
+            `      ${f.where.slice(0, 8).join(", ")}${f.where.length > 8 ? ` and ${f.where.length - 8} more` : ""}`,
+            "dim",
+          ),
+        );
+      console.log(paint(`      ${f.source}`, "dim"));
+    }
+    console.log(
+      `\n  ${r.counts.error} error, ${r.counts.warn} warning, ${r.counts.info} note. A clean audit means the site can be found and read; it does not mean it will rank or be cited.`,
+    );
+  } catch (err) {
+    return fail("discover-audit", String(err?.message ?? err));
+  }
+};
+
 export default HANDLERS;

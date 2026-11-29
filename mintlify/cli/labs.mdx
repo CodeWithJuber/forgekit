@@ -1,6 +1,6 @@
 ---
 title: "Labs commands"
-description: "Experimental commands for Anthropic's November 2026 Claude features: codemode, ship, sheet, data, board, meeting, humanize, batch, loop, appstore, sdlc, aios, vault, standup, brief, gantt."
+description: "Experimental commands for Anthropic's November 2026 Claude features: codemode, ship, sheet, data, board, meeting, humanize, batch, loop, appstore, sdlc, aios, vault, standup, brief, gantt, discover-audit."
 ---
 
 The Labs group brings the November 2026 Claude upgrades into forgekit where a CLI can do
@@ -250,3 +250,25 @@ path. The page is a single HTML file that makes no network requests:
 - drag or resize the bars, or move them with the keyboard;
 - dependent tasks reschedule as you edit;
 - undo, and export the edited plan as JSON.
+
+## `forge discover-audit`
+
+```bash
+forge discover-audit ./public
+forge discover-audit https://example.com --remote
+forge discover-audit track add --surface perplexity --query "web hosting dubai" --found yes
+forge discover-audit track report
+```
+
+It checks whether search engines and AI answer engines can find, read and cite a site:
+- robots.txt for each crawler, by the token its vendor documents (search, AI search, training
+  and user fetches);
+- the sitemap, and llms.txt (labelled a proposal);
+- titles, descriptions, canonicals, noindex and Open Graph;
+- the structured data;
+- whether the name, address and phone match across pages;
+- answer-ready content.
+
+Each finding links to its source. `track` logs where the brand appeared, query by query and
+surface by surface, and reports the weekly trend. The `discovery-visibility` skill covers the
+rest of the loop.

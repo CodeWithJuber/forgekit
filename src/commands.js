@@ -1076,6 +1076,36 @@ export const COMMANDS = {
       'forge meeting import notes.md --title "Release sync" --date 2026-11-28',
     ],
   },
+  "discover-audit": {
+    summary:
+      "can search engines and AI answer engines find, read and cite a site: robots.txt per crawler by its vendor-documented token (search, AI search, training, user fetches), the sitemap, llms.txt (a proposal), titles, descriptions, canonicals, noindex and Open Graph, structured data (Organization/LocalBusiness, Article with author and dates, FAQPage), name/address/phone consistency and answer-ready content, each finding with its source; plus a dated log of where the brand appeared per surface, with a weekly trend",
+    usage:
+      'forge discover-audit <site-folder|url> [--remote] [--pages N] [--json]  |  forge discover-audit track add --surface <name> --query "<q>" --found yes|no [--where <rank|url>] [--note <text>] [--date YYYY-MM-DD]  |  forge discover-audit track report [--weeks N] [--json]',
+    strict: false,
+    flags: [
+      { flag: "--remote", desc: "allow a non-loopback URL (off by default, like uicheck)" },
+      { flag: "--pages <n>", desc: "pages to read (default 50 in a folder, 20 by URL)" },
+      { flag: "--json", desc: "machine-readable result" },
+      {
+        flag: "--surface <name>",
+        desc: "track add: where you looked (google, chatgpt, claude, perplexity, reddit, google-play…)",
+      },
+      { flag: "--query <q>", desc: "track add: the search or question" },
+      { flag: "--found yes|no", desc: "track add: whether the brand appeared" },
+      { flag: "--where <text>", desc: "track add: the rank, or the URL that was cited" },
+      { flag: "--weeks <n>", desc: "track report: weeks to show (default 8)" },
+    ],
+    exit: [
+      "0  no error-level finding, or recorded/reported",
+      "1  an error-level finding (a search crawler blocked, home page noindex, broken JSON-LD…) or bad input",
+    ],
+    examples: [
+      "forge discover-audit ./public",
+      "forge discover-audit https://example.com --remote --pages 10",
+      'forge discover-audit track add --surface chatgpt --query "best web hosting in dubai" --found yes --where "cited, 2nd source"',
+      "forge discover-audit track report --weeks 12",
+    ],
+  },
   gantt: {
     summary:
       "a JSON plan to an interactive Gantt chart: the schedule computed in code (working days with holidays, dependencies, the critical path by CPM with each task's slack), written as one self-contained HTML page with no network where bars drag to move and resize, arrow keys move them, successors reschedule, and the edited plan exports as JSON; also from a forge batch plan or the intent/ changes",
@@ -1942,6 +1972,7 @@ export const GROUPS = {
     "standup",
     "brief",
     "gantt",
+    "discover-audit",
   ],
 };
 

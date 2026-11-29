@@ -39,7 +39,7 @@ Every command is real and wired. Grouped by what it does:
 | **Quality**             | `forge scan` · `forge vet` · `forge skill-audit` · `forge spec` · `forge harden` · `forge radar` · `forge hooks` · `forge uicheck` · `forge rank`                                                                                                                                                                                                                                                                                                                                                  |
 | **Config**              | `forge prompts` · `forge discover` · `forge brand` · `forge atlas` · `forge stack` · `forge integrations` · `forge cost` · `forge budget` · `forge models` · `forge taste`                                                                                                                                                                                                                                                                                                                         |
 | **Sync**                | `forge cloud` · `forge relay`                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| **Labs (experimental)** | `forge codemode` · `forge ship` · `forge sheet` · `forge data` · `forge board` · `forge meeting` · `forge humanize` · `forge batch` · `forge loop` · `forge appstore` · `forge sdlc` · `forge aios` · `forge vault` · `forge standup` · `forge brief` · `forge gantt`                                                                                                                                                                                                                              |
+| **Labs (experimental)** | `forge codemode` · `forge ship` · `forge sheet` · `forge data` · `forge board` · `forge meeting` · `forge humanize` · `forge batch` · `forge loop` · `forge appstore` · `forge sdlc` · `forge aios` · `forge vault` · `forge standup` · `forge brief` · `forge gantt` · `forge discover-audit`                                                                                                                                                                                                     |
 <!-- forge:render:command-groups:end -->
 
 The fourteen commands that were once in **Labs** (`taste`, `uicheck`, `imagine`, `lean`,
@@ -3019,6 +3019,44 @@ cannot be moved before its dependencies finish. The page also has dependency arr
 path in a second colour and marked in the task list, a today line, day and week zoom, group
 rows, progress fill, undo (Ctrl+Z), Export JSON, light and dark themes, and no motion under
 reduced motion. `--out` replaces only a page that `forge gantt` wrote.
+
+#### `forge discover-audit` — can search engines and AI answer engines find and cite a site
+
+```console
+$ forge discover-audit ./public                        # a built site folder
+$ forge discover-audit http://localhost:3000           # a local server; --remote for a live site
+$ forge discover-audit track add --surface chatgpt --query "web hosting dubai" --found yes --where "cited"
+$ forge discover-audit track report --weeks 12         # share found per surface and week
+```
+
+The audit reads the site's own files. A URL must be on loopback unless `--remote` is given, the
+same rule as `forge uicheck`. Each finding links to its source. It checks:
+- **robots.txt for each crawler by its documented token** (RFC 9309 matching: the crawler's own
+  group, else `*`; the longest rule wins):
+  - search: Googlebot, Bingbot, Applebot;
+  - AI search: OAI-SearchBot, Claude-SearchBot, PerplexityBot;
+  - training: GPTBot, ClaudeBot, Google-Extended, Applebot-Extended, CCBot;
+  - user fetches: ChatGPT-User, Claude-User, Perplexity-User.
+
+  A blocked search crawler is an error, and a blocked AI search crawler a warning. A blocked
+  training token is a note, because it does not remove the site from answers. The tokens were
+  checked on each vendor's page on the date the output shows.
+- **the sitemap:** found, valid, named in robots.txt, and carrying `<lastmod>`;
+- **llms.txt:** labelled as a proposal, not a standard;
+- **each page:** the title (missing, long or repeated), the meta description, the canonical,
+  noindex (an error on the home page), Open Graph, `<html lang>` and one `<h1>`;
+- **structured data:** JSON-LD that does not parse (an error); no Organization, LocalBusiness or
+  Person; an entity without name, url, logo, or a local business without address or telephone;
+  `sameAs`; an Article without author and dates; a FAQPage with empty answers;
+- **name, address and phone:** consistent across pages, with phones compared by their digits;
+- **answer-ready content:** question headings followed by a first sentence of 40 words or fewer,
+  and articles with a visible date.
+
+It exits 1 on an error-level finding. `track` keeps `.forge/discovery.jsonl`, a dated record of
+whether the brand appeared for a query on a surface, and where. forgekit sends no queries itself:
+you, or an agent you allow, look and record. `track report` shows the share found per surface
+and week, the trend, and the queries never found. The `discovery-visibility` skill covers the
+whole loop: search and AI, platforms, communities, social proof and the weekly review.
 
 #### `forge humanize` — measure a draft, audit its claims, rewrite under constraints
 
