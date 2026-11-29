@@ -738,17 +738,17 @@ flowchart LR
   landing["landing<br/>60+ files"]
   research["research<br/>30+ files"]
   scripts["scripts<br/>18 files"]
-  bench["bench<br/>7 files"]
+  bench["bench<br/>8 files"]
   global["global<br/>6 files"]
   docs["docs<br/>1 file"]
   test -- 560+ --> src
+  bench -- 17 --> src
   scripts -- 17 --> src
-  bench -- 14 --> src
   test -- 9 --> global
   src -- 6 --> global
   test -- 6 --> scripts
   scripts -- 4 --> test
-  test -- 2 --> bench
+  test -- 3 --> bench
   global --> src
 ```
 <!-- forge:render:repo-map:end -->
