@@ -3,11 +3,11 @@
 <!-- what changes, and the problem it solves -->
 
 ## Checklist
-- [ ] `npm test` passes (Node 18/20/22)
+- [ ] `npm test` passes (Node 20/22)
 - [ ] `npm run check` passes (Biome lint + format)
 - [ ] New public functions have a test
 - [ ] Conventional commit message (`feat:`/`fix:`/`docs:` …)
-- [ ] `CHANGELOG.md` updated under `## [Unreleased]`
+- [ ] Changelog entry added as a new file in `changelog.d/` (never under `[Unreleased]` in `CHANGELOG.md`)
 - [ ] No new runtime dependency (dev deps ok)
 - [ ] Substrate/docs updated if this changes `forge substrate`, `forge impact`, router/gate, or MCP substrate tools
 
