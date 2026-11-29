@@ -30,8 +30,11 @@ import { buildRecap, recapWindow, renderRecap } from "../src/recap.js";
 import { checkoutId, verifyEventMac } from "../src/verify.js";
 
 // Real paths throughout: harness records refuse a state dir reached through a symlink, and
-// Claude Code names a project's log folder after the real working directory.
-const home = realpathSync(mkdtempSync(join(tmpdir(), "forge-recap-home-")));
+// Claude Code names a project's log folder after the real working directory. `.native`, because
+// Windows hands out tmpdir as an 8.3 short name (C:\Users\RUNNER~1\…) that the JS realpath keeps
+// while process.cwd() reports the long one, so the log folder names would differ.
+const real = (p) => realpathSync.native(p);
+const home = real(mkdtempSync(join(tmpdir(), "forge-recap-home-")));
 process.env.HOME = home;
 after(() => rmSync(home, { recursive: true, force: true }));
 
@@ -58,7 +61,7 @@ const at = (month, day, hour = 12, year = 2026) =>
 const sec = (iso) => Math.floor(Date.parse(iso) / 1000);
 
 function fixture(t) {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "forge-recap-")));
+  const root = real(mkdtempSync(join(tmpdir(), "forge-recap-")));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const forge = join(root, ".forge");
   mkdirSync(forge, { recursive: true });
@@ -325,7 +328,7 @@ test("recap: a month with records in only some sources omits the rest", (t) => {
 });
 
 test("recap: absent sources are listed, never counted as zero", (t) => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "forge-recap-bare-")));
+  const root = real(mkdtempSync(join(tmpdir(), "forge-recap-bare-")));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const r = buildRecap({ root, home, window: OCTOBER });
   assert.deepEqual(r.metrics, {});
