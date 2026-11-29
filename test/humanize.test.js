@@ -399,7 +399,7 @@ test("every built-in taboo word is listed in references/taboo-phrases.md", () =>
     for (const w of "words" in cat ? cat.words : [])
       assert.match(
         ref,
-        new RegExp(`(^|[^a-z-])${w.replace(/-/g, "\\-")}([^a-z-]|$)`),
+        new RegExp(`(^|[^a-z-])${w.replace(/[.*+?^${}()|[\]\\-]/g, "\\$&")}([^a-z-]|$)`),
         `${kind}: ${w}`,
       );
 });

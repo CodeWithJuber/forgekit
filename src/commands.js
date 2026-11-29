@@ -393,8 +393,8 @@ export const COMMANDS = {
   catalog: "Start Here — list every tool, crew, and guard with a one-line why",
   scan: {
     summary:
-      "vet a skill/MCP for injection/RCE/exfil before install (skill-gate), or audit the agent's own config with --config",
-    usage: "forge scan <SKILL.md | .mcp.json | path> | --config [--json]",
+      "vet a skill/MCP for injection/RCE/exfil before install (skill-gate), or audit the agent's own config with --config: settings, hooks, MCP servers, literal secrets, and the instruction files (CLAUDE.md, AGENTS.md, agents, commands, skills) for injection, forged turn markers, hidden characters and risky commands, graded A–F",
+    usage: "forge scan <SKILL.md | .mcp.json | path> | --config [--json | --format sarif|md]",
     strict: true,
     flags: [
       {
@@ -408,7 +408,12 @@ export const COMMANDS = {
       {
         flag: "--json",
         requires: "--config",
-        desc: "print files, findings, counts and verdict as JSON",
+        desc: "print files, findings, counts, verdict and grade as JSON",
+      },
+      {
+        flag: "--format <sarif|md>",
+        requires: "--config",
+        desc: "print the audit as SARIF 2.1.0 (for code scanning) or a Markdown report",
       },
     ],
     env: ["FORGE_SKILLGATE_NOEXTERNAL   1 skips the external scanner (path form; heuristic only)"],
@@ -422,6 +427,7 @@ export const COMMANDS = {
       "forge scan .mcp.json",
       "forge scan --config",
       "forge scan --config --json",
+      "forge scan --config --format sarif > agent-config.sarif",
     ],
   },
   vet: {
@@ -1176,6 +1182,82 @@ export const COMMANDS = {
       'forge meeting import notes.md --title "Release sync" --date 2026-11-28',
     ],
   },
+  gemini: {
+    summary:
+      "the Gemini API's media and research tools without leaving the terminal: images, speech, music, video, questions about files, transcripts and background Deep Research, through the Interactions API with Node's own fetch; every paid call shows a dated estimate and sends nothing until --yes, --max-usd caps it and a spent daily forge budget refuses it; outputs are written inside the repository, never over a file, each with a JSON sidecar, and background jobs are kept in .forge/gemini/jobs.jsonl so they resume after a restart",
+    usage:
+      'forge gemini image|tts|music|video|research "<prompt>" [--out <file>] [--model <id>] [--voice <name>] [--yes] [--max-usd <n>] [--dry-run] [--force] [--json]  |  forge gemini analyze -i <file>... "<question>"  |  forge gemini transcribe <file> [--format md|srt|json|text]  |  forge gemini result <id> [--wait] | cancel <id> | jobs | models  [--json]',
+    strict: false,
+    flags: [
+      {
+        flag: "--out <file>",
+        desc: "where to save the output, inside the repository (default a dated gemini-<kind>-… name)",
+      },
+      {
+        flag: "--model <id>",
+        desc: "use another model than the default (forge gemini models lists them)",
+      },
+      {
+        flag: "-i, --input <file>",
+        desc: "analyze: a file to send (repeatable): PDF, image, audio, video or text",
+      },
+      { flag: "--voice <name>", desc: "tts: a prebuilt voice name" },
+      { flag: "--format md|srt|json|text", desc: "transcribe: the transcript format (default md)" },
+      { flag: "--yes", desc: "spend the shown estimate; without it nothing is sent" },
+      { flag: "--max-usd <n>", desc: "refuse when the estimate's worst case is above n dollars" },
+      { flag: "--dry-run", desc: "print the request body and the estimate; send nothing" },
+      { flag: "--force", desc: "replace an existing output file" },
+      { flag: "--wait", desc: "result: poll until the job finishes, then save its output" },
+      { flag: "--json", desc: "machine-readable result" },
+    ],
+    exit: [
+      "0  done, or the estimate was shown (nothing sent without --yes)",
+      "1  refused by --max-usd or the daily budget, an API error, a failed job, or bad input",
+    ],
+    examples: [
+      'forge gemini image "a lighthouse at dawn, flat illustration" --out media/lighthouse.png',
+      'forge gemini analyze -i invoice.pdf "List the line items and the total" --yes',
+      "forge gemini transcribe standup.m4a --format srt --yes",
+      'forge gemini research "How do EU AI Act obligations apply to a hosting provider?" --yes',
+      "forge gemini result <id> --wait",
+    ],
+  },
+  skill: {
+    summary:
+      "draft a skill from what this repository has actually learned: admitted guides, active lessons and fix or revert commits, filtered by a topic, each rule naming where it came from; the draft is scanned with the skill-gate rules and only written (to .claude/skills/<name>/SKILL.md) with --write, never over a critical finding",
+    usage:
+      'forge skill mint "<name>" [--topic "<words>"] [--from guides,lessons,git] [--write] [--json]',
+    strict: false,
+    flags: [
+      { flag: '--topic "<words>"', desc: "only rules and failures that mention these words" },
+      { flag: "--from <list>", desc: "sources: guides, lessons, git (default all three)" },
+      {
+        flag: "--write",
+        desc: "save the draft as .claude/skills/<name>/SKILL.md (never overwrites)",
+      },
+      { flag: "--json", desc: "machine-readable result" },
+    ],
+    exit: [
+      "0  drafted (and written with --write)",
+      "1  nothing to mint, a critical scan finding with --write, or bad input",
+    ],
+    examples: [
+      'forge skill mint "Harness hardening" --topic "harness approval"',
+      'forge skill mint "Release rules" --from guides,lessons --write',
+    ],
+  },
+  "release-check": {
+    summary:
+      "what a build or publish folder would hand to everyone who downloads it: source maps that carry the original source (sourcesContent, also inlined), sourceMappingURL lines, environment files, private keys and key stores, registry tokens, debug symbols, a .git folder, and credential-shaped strings; read-only and offline, it reports paths and counts and never prints a secret",
+    usage: "forge release-check <dir> [--json]",
+    strict: false,
+    flags: [{ flag: "--json", desc: "machine-readable result" }],
+    exit: [
+      "0  nothing at error level",
+      "1  an error-level finding (original source in a map, a key, an environment file, a token) or bad input",
+    ],
+    examples: ["forge release-check dist", "forge release-check build --json"],
+  },
   peer: {
     summary:
       "ask a teammate's agent a question, with a person approving every message that leaves: X25519 + HKDF + AES-256-GCM sealing per recipient, an Ed25519 signature on every envelope, replay protection, and a safety number to compare by voice; envelopes travel through a shared folder or a small mailbox server that stores ciphertext only; approve refuses without an interactive terminal, and received text is shown as data, not instructions",
@@ -1336,9 +1418,9 @@ export const COMMANDS = {
   },
   vault: {
     summary:
-      "the mechanical side of a self-organising second brain in a folder of markdown notes (inbox, notes, people, projects, sources, daily, index.md): set it up, run the monthly clean-up as checks (broken links, missing parts, notes with fewer than 2 links, orphans, duplicates, an index over 200 lines), find the notes that answer a question with quotes and paths, resurface an old note that fits current work, and gather the daily or weekly digest; local and offline",
+      "the mechanical side of a self-organising second brain in a folder of markdown notes (inbox, notes, people, projects, sources, daily, index.md): set it up, run the monthly clean-up as checks (broken links, missing parts, notes with fewer than 2 links, orphans, duplicates, an index over 200 lines), find the notes that answer a question with quotes and paths, resurface an old note that fits current work, gather the daily or weekly digest, and show word by word what an agent changed in the notes (since a snapshot, or a git revision); an Obsidian vault (.obsidian/) is read as one: YAML tags and aliases, links through aliases, template folder skipped, and the forge layout rules only where the vault uses forge's folders; local and offline",
     usage:
-      'forge vault init [<dir>]  |  forge vault check [<dir>]  |  forge vault ask "<question>" [<dir>]  |  forge vault resurface [<dir>] [--topic "<words>"]  |  forge vault digest daily|weekly [<dir>] [--date YYYY-MM-DD] [--write]  [--json]',
+      'forge vault init [<dir>]  |  forge vault check [<dir>]  |  forge vault ask "<question>" [<dir>]  |  forge vault resurface [<dir>] [--topic "<words>"]  |  forge vault digest daily|weekly [<dir>] [--date YYYY-MM-DD] [--write]  |  forge vault diff [<dir>] [--snapshot | --since <rev>]  [--json]',
     strict: false,
     flags: [
       {
@@ -1350,6 +1432,11 @@ export const COMMANDS = {
         flag: "--write",
         desc: "digest: save daily/<date>.md or daily/<date>-weekly.md (never overwrites)",
       },
+      {
+        flag: "--snapshot",
+        desc: "diff: save the notes as they are now, to compare against later",
+      },
+      { flag: "--since <rev>", desc: "diff: compare with a git revision instead of the snapshot" },
       { flag: "--json", desc: "machine-readable result" },
     ],
     exit: [
@@ -1361,6 +1448,8 @@ export const COMMANDS = {
       "forge vault check ~/brain",
       'forge vault ask "what did we decide about pricing" ~/brain',
       "forge vault digest daily ~/brain --write",
+      "forge vault diff --snapshot ~/brain",
+      "forge vault diff ~/brain",
     ],
   },
   aios: {
@@ -1374,9 +1463,9 @@ export const COMMANDS = {
   },
   sdlc: {
     summary:
-      "the AI-native SDLC artifact chain from Anthropic's playbook: start a change as intent/<date>-<slug>/intent.md, hold intent.md, spec.md and plan.md to their required parts, read each change's stage and stage times from git, and run a deterministic control band (rolling mean and σ, Western Electric rules, tiers from bands.json) that writes a breach as the next intent.md; it never calls a model or acts",
+      "the AI-native SDLC artifact chain from Anthropic's playbook: start a change as intent/<date>-<slug>/intent.md, hold intent.md, spec.md and plan.md to their required parts, read each change's stage and stage times from git, run a deterministic control band (rolling mean and σ, Western Electric rules, tiers from bands.json) that writes a breach as the next intent.md, and the spec-driven steps: a constitution of MUST/SHOULD rules, spec.md and plan.md scaffolded from the intent, clarify (what is still vague), tasks.md from the plan with [P] for tasks that share no file, analyze (every requirement has a task and a test, every constitution rule answered), converge (the diff against the task list), bug records whose verdict needs a test that failed before and passes now, and GitHub issues from the tasks; it never calls a model",
     usage:
-      'forge sdlc intent "<title>" [--source idea|ticket|incident]  |  forge sdlc check <file>...  |  forge sdlc status  |  forge sdlc band --config <bands.json> --data <readings.csv|json> [--write-intent]  |  forge sdlc fence --config <fences.json> --agent <name>|--account <login> [--base <ref>]  |  forge sdlc living --config <fences.json> [--base <ref>]  |  forge sdlc usage add --issue <n> --phase <p> --agent <a> --tokens <n> --cost <usd>  |  forge sdlc usage report [--issue <n>]  [--json]',
+      'forge sdlc intent "<title>" [--source idea|ticket|incident]  |  forge sdlc check <file>...  |  forge sdlc status  |  forge sdlc band --config <bands.json> --data <readings.csv|json> [--write-intent]  |  forge sdlc fence --config <fences.json> --agent <name>|--account <login> [--base <ref>]  |  forge sdlc living --config <fences.json> [--base <ref>]  |  forge sdlc usage add --issue <n> --phase <p> --agent <a> --tokens <n> --cost <usd>  |  forge sdlc usage report [--issue <n>]  |  forge sdlc constitution  |  forge sdlc spec|plan|clarify|tasks|analyze <change>  |  forge sdlc converge <change> [--base <ref>] [--dry-run]  |  forge sdlc bug "<symptom>"  |  forge sdlc bug check <bug.md> [--run "<test command>"]  |  forge sdlc issues <change> [--create]  [--json]',
     strict: false,
     flags: [
       { flag: "--source <s>", desc: "intent: idea (default), ticket or incident" },
@@ -1405,17 +1494,29 @@ export const COMMANDS = {
       { flag: "--phase <p>", desc: "usage add: refine, design, build, test, …" },
       { flag: "--tokens <n>", desc: "usage add: tokens used in the phase" },
       { flag: "--cost <usd>", desc: "usage add: cost of the phase in US dollars" },
+      { flag: "--dry-run", desc: "converge: report without adding tasks to tasks.md" },
+      {
+        flag: '--run "<cmd>"',
+        desc: "bug check: run the test now (no shell; the command and its arguments)",
+      },
+      {
+        flag: "--create",
+        desc: "issues: file the open tasks with gh and write each issue number onto its task",
+      },
       { flag: "--json", desc: "machine-readable result" },
     ],
     exit: [
       "0  done; check, fence and living passed; band within limits or at the log tier",
-      "1  bad input, a file that exists, a check that failed, a change outside the agent's fence, or code changed without its living context",
+      "1  bad input, a file that exists, a check that failed, a change outside the agent's fence, code changed without its living context, analyze found a CRITICAL gap, or a bug is not verified",
       "2  band: a breach at the diagnose or propose tier",
     ],
     examples: [
       'forge sdlc intent "Claims status self-service"',
       "forge sdlc check intent/2026-11-29-claims-status-self-service/intent.md",
       "forge sdlc band --config bands.json --data ci_failure_rate.csv --write-intent",
+      "forge sdlc spec claims-status && forge sdlc plan claims-status && forge sdlc tasks claims-status",
+      "forge sdlc analyze claims-status",
+      'forge sdlc bug check intent/bugs/2026-11-29-pager-skips-page-2/bug.md --run "node --test test/orders.test.js"',
     ],
   },
   appstore: {
@@ -2120,6 +2221,9 @@ export const GROUPS = {
     "gantt",
     "discover-audit",
     "peer",
+    "release-check",
+    "skill",
+    "gemini",
   ],
 };
 

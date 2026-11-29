@@ -1017,9 +1017,150 @@ HANDLERS.appstore = async (argv) => {
   );
 };
 
-const SDLC_USAGE = `usage: ${BRAND.cli} sdlc intent "<title>" [--source idea|ticket|incident]  |  ${BRAND.cli} sdlc check <file>...  |  ${BRAND.cli} sdlc status  |  ${BRAND.cli} sdlc band --config <bands.json> --data <readings> [--write-intent]  |  ${BRAND.cli} sdlc fence --config <fences.json> --agent <name>|--account <login> [--base <ref>]  |  ${BRAND.cli} sdlc living --config <fences.json> [--base <ref>]  |  ${BRAND.cli} sdlc usage add|report  [--json]`;
+const SDLC_USAGE = `usage: ${BRAND.cli} sdlc intent "<title>" [--source idea|ticket|incident]  |  ${BRAND.cli} sdlc check <file>...  |  ${BRAND.cli} sdlc status  |  ${BRAND.cli} sdlc band --config <bands.json> --data <readings> [--write-intent]  |  ${BRAND.cli} sdlc fence --config <fences.json> --agent <name>|--account <login> [--base <ref>]  |  ${BRAND.cli} sdlc living --config <fences.json> [--base <ref>]  |  ${BRAND.cli} sdlc usage add|report  |  ${BRAND.cli} sdlc constitution | spec|plan|clarify|tasks|analyze <change> | converge <change> [--base <ref>] [--dry-run] | bug "<symptom>" | bug check <bug.md> [--run "<cmd>"] | issues <change> [--create]  [--json]`;
+
+const SPEC_STEPS = [
+  "constitution",
+  "spec",
+  "plan",
+  "clarify",
+  "tasks",
+  "analyze",
+  "converge",
+  "bug",
+  "issues",
+];
+
+/** The spec-driven steps of forge sdlc (src/sdlc_spec.js). */
+async function sdlcSpec(argv) {
+  const P = await import("../sdlc_spec.js");
+  const sub = argv[1];
+  const opt = {};
+  const pos = [];
+  for (let i = 2; i < argv.length; i++) {
+    const x = argv[i];
+    const eq = x.indexOf("=");
+    const name = x.startsWith("--") && eq > 0 ? x.slice(0, eq) : x;
+    if (name === "--base" || name === "--run") {
+      const v = name !== x ? x.slice(eq + 1) : argv[++i];
+      if (v === undefined || v === "") return fail("sdlc", `${name} needs a value`, SDLC_USAGE);
+      opt[name.slice(2)] = v;
+    } else if (["--json", "--create", "--dry-run"].includes(x)) opt[x.slice(2)] = true;
+    else if (x.startsWith("--")) return fail("sdlc", `unknown flag ${x}`, SDLC_USAGE);
+    else pos.push(x);
+  }
+  const root = process.cwd();
+  const json = (o) => console.log(JSON.stringify(o, null, 2));
+  const wrote = (file, next) => console.log(`  wrote ${file}${next ? `\n  ${next}` : ""}`);
+  try {
+    switch (sub) {
+      case "constitution": {
+        const file = P.newConstitution(root);
+        return opt.json
+          ? json({ file })
+          : wrote(file, "Write your MUST and SHOULD rules; every plan answers them.");
+      }
+      case "spec":
+      case "plan": {
+        const file = (sub === "spec" ? P.newSpec : P.newPlan)(root, pos[0]);
+        return opt.json
+          ? json({ file })
+          : wrote(
+              file,
+              `Fill it in, then: ${BRAND.cli} sdlc check ${file}${sub === "spec" ? `  and  ${BRAND.cli} sdlc clarify ${pos[0]}` : `  and  ${BRAND.cli} sdlc tasks ${pos[0]}`}`,
+            );
+      }
+      case "clarify": {
+        const r = P.clarify(root, pos[0]);
+        if (opt.json) return json(r);
+        if (!r.items.length)
+          return console.log(`  ${paint("✓", "ok")} ${r.change}: nothing left to clarify`);
+        console.log(
+          `  ${r.change}: ${r.items.length} item(s) to clarify (ask at most five questions, then record the answers under "## Clarifications")`,
+        );
+        for (const it of r.items)
+          console.log(`  ${paint("?", "warn")} ${it.file}:${it.line} ${it.kind}: ${it.text}`);
+        return;
+      }
+      case "tasks": {
+        const r = P.tasks(root, pos[0]);
+        return opt.json
+          ? json(r)
+          : wrote(r.file, `${r.tasks} task(s). Then: ${BRAND.cli} sdlc analyze ${pos[0]}`);
+      }
+      case "analyze": {
+        const r = P.analyze(root, pos[0]);
+        if (!r.ok) process.exitCode = 1;
+        if (opt.json) return json(r);
+        console.log(
+          `  ${r.ok ? paint("✓", "ok") : paint("✗", "err")} ${r.change}: ${r.requirements} requirement(s), ${r.tasks} task(s), ${r.coverage}% of requirements have a task, ${r.rules} constitution rule(s)`,
+        );
+        for (const f of r.findings)
+          console.log(`  ${f.severity.padEnd(8)} ${f.kind.padEnd(19)} ${f.where}: ${f.message}`);
+        return;
+      }
+      case "converge": {
+        const r = P.converge(root, pos[0], { base: opt.base, write: !opt["dry-run"] });
+        if (opt.json) return json(r);
+        console.log(`  ${r.change}: ${r.changed} file(s) changed since ${r.base}`);
+        if (r.notStarted.length)
+          console.log(`  open tasks whose files are untouched: ${r.notStarted.join(", ")}`);
+        if (r.untracked.length) console.log(`  changed but in no task: ${r.untracked.join(", ")}`);
+        if (r.uncovered.length)
+          console.log(`  requirements no task serves: ${r.uncovered.join(", ")}`);
+        if (r.unchecked.length)
+          console.log(`  unchecked spec items no task mentions: ${r.unchecked.length}`);
+        for (const c of r.contradicted)
+          console.log(`  ${c.id} names ${c.file}, which this change deletes`);
+        if (r.added) console.log(`  added ${r.added} task(s) to tasks.md`);
+        const gaps =
+          r.untracked.length + r.uncovered.length + r.unchecked.length + r.contradicted.length;
+        if (!r.notStarted.length && !gaps)
+          console.log(`  ${paint("✓", "ok")} the spec, the tasks and the diff agree`);
+        return;
+      }
+      case "bug": {
+        if (pos[0] === "check") {
+          if (!pos[1]) return fail("sdlc", "bug check needs the bug.md file", SDLC_USAGE);
+          const r = P.bugVerdict(pos[1], { run: opt.run, cwd: root });
+          if (r.verdict !== "verified") process.exitCode = 1;
+          if (opt.json) return json(r);
+          console.log(
+            `  ${r.verdict === "verified" ? paint("verified", "ok") : paint(r.verdict, r.verdict === "failed" ? "err" : "warn")} ${r.file}${r.now ? ` (the test ${r.now === "pass" ? "passes" : "fails"} now)` : ""}`,
+          );
+          if (r.missing.length) console.log(`      missing: ${r.missing.join(", ")}`);
+          return;
+        }
+        const file = P.newBug(root, pos.join(" "));
+        return opt.json
+          ? json({ file })
+          : wrote(
+              file,
+              `Reproduce it, record the failing test, fix the cause, then: ${BRAND.cli} sdlc bug check ${file} --run "<test command>"`,
+            );
+      }
+      case "issues": {
+        const r = P.issues(root, pos[0], { create: Boolean(opt.create) });
+        if (opt.json) return json(r);
+        if (!r.planned.length) return console.log(`  ${r.change}: no open task without an issue`);
+        for (const p of r.planned) {
+          const made = r.created.find((c) => c.id === p.id);
+          console.log(
+            `  ${made ? paint(`#${made.issue}`, "ok") : paint("would file", "dim")} ${p.title}`,
+          );
+        }
+        if (!opt.create)
+          console.log(paint(`  nothing filed; add --create to file these with gh`, "dim"));
+        return;
+      }
+    }
+  } catch (err) {
+    return fail("sdlc", String(err?.message ?? err));
+  }
+}
 
 HANDLERS.sdlc = async (argv) => {
+  if (SPEC_STEPS.includes(argv[1])) return sdlcSpec(argv);
   const S = await import("../sdlc.js");
   const sub = argv[1];
   const opt = {};
@@ -1218,7 +1359,7 @@ HANDLERS.aios = async (argv) => {
     console.log(paint(`      line ${p.line}: ${p.text}`, "dim"));
 };
 
-const VAULT_USAGE = `usage: ${BRAND.cli} vault init|check|resurface [<dir>]  |  ${BRAND.cli} vault ask "<question>" [<dir>]  |  ${BRAND.cli} vault digest daily|weekly [<dir>] [--date YYYY-MM-DD] [--write]  [--json]`;
+const VAULT_USAGE = `usage: ${BRAND.cli} vault init|check|resurface [<dir>]  |  ${BRAND.cli} vault ask "<question>" [<dir>]  |  ${BRAND.cli} vault digest daily|weekly [<dir>] [--date YYYY-MM-DD] [--write]  |  ${BRAND.cli} vault diff [<dir>] [--snapshot | --since <rev>]  [--json]`;
 
 HANDLERS.vault = async (argv) => {
   const V = await import("../vault.js");
@@ -1229,11 +1370,11 @@ HANDLERS.vault = async (argv) => {
     const x = argv[i];
     const eq = x.indexOf("=");
     const name = x.startsWith("--") && eq > 0 ? x.slice(0, eq) : x;
-    if (name === "--topic" || name === "--date") {
+    if (name === "--topic" || name === "--date" || name === "--since") {
       const v = name !== x ? x.slice(eq + 1) : argv[++i];
       if (v === undefined || v === "") return fail("vault", `${name} needs a value`, VAULT_USAGE);
       opt[name.slice(2)] = v;
-    } else if (x === "--json" || x === "--write") opt[x.slice(2)] = true;
+    } else if (x === "--json" || x === "--write" || x === "--snapshot") opt[x.slice(2)] = true;
     else if (x.startsWith("--")) return fail("vault", `unknown flag ${x}`, VAULT_USAGE);
     else pos.push(x);
   }
@@ -1313,12 +1454,36 @@ HANDLERS.vault = async (argv) => {
         console.log(r.written ? `  wrote ${r.file}` : `  ${r.file} exists; left as it is`);
       return;
     }
+    if (sub === "diff") {
+      const dir = pos[0] ?? process.cwd();
+      if (opt.snapshot) {
+        if (opt.since)
+          return fail("vault", "--snapshot and --since do not go together", VAULT_USAGE);
+        const r = V.snapshot(dir);
+        if (opt.json) return json(r);
+        return console.log(
+          `  saved ${r.notes} note(s) as they are now; ${BRAND.cli} vault diff shows what changes next`,
+        );
+      }
+      const r = V.diff(dir, { since: opt.since });
+      if (opt.json) return json(r);
+      console.log(
+        `  ${r.changed.length} note(s) changed since ${r.mode === "git" ? r.since : `the snapshot of ${r.since}`}`,
+      );
+      for (const c of r.changed) {
+        console.log(`  ${paint(c.status, c.status === "removed" ? "err" : "ok")} ${c.file}`);
+        const body =
+          c.words ?? (c.hunks ?? []).map((h) => `@ line ${h.line}\n${h.words}`).join("\n");
+        for (const line of String(body).split("\n").slice(0, 40)) console.log(`    ${line}`);
+      }
+      return;
+    }
   } catch (err) {
     return fail("vault", String(err?.message ?? err));
   }
   return fail(
     "vault",
-    sub ? `unknown subcommand ${sub}` : "needs init, check, ask, resurface or digest",
+    sub ? `unknown subcommand ${sub}` : "needs init, check, ask, resurface, digest or diff",
     VAULT_USAGE,
   );
 };
@@ -1895,5 +2060,367 @@ HANDLERS.peer = async (argv) => {
     return fail("peer", String(err?.message ?? err));
   }
 };
+
+HANDLERS["release-check"] = async (argv) => {
+  const usage = `usage: ${BRAND.cli} release-check <dir> [--json]`;
+  const args = argv.slice(1);
+  const json = args.includes("--json");
+  const unknown = args.find((a) => a.startsWith("--") && a !== "--json");
+  if (unknown) return fail("release-check", `unknown flag ${unknown}`, usage);
+  const pos = args.filter((a) => !a.startsWith("--"));
+  if (pos.length !== 1) return fail("release-check", "needs one folder", usage);
+  const { existsSync, statSync } = await import("node:fs");
+  if (!existsSync(pos[0]) || !statSync(pos[0]).isDirectory())
+    return fail("release-check", `${pos[0]} is not a folder`, usage);
+  const { releaseCheck } = await import("../release_check.js");
+  const r = releaseCheck(pos[0]);
+  if (r.counts.error) process.exitCode = 1;
+  if (json) return console.log(JSON.stringify(r, null, 2));
+  console.log(
+    `  ${pos[0]}: ${r.files} file${r.files === 1 ? "" : "s"} checked${r.truncated ? " (stopped at the file limit)" : ""}`,
+  );
+  for (const f of r.findings)
+    console.log(
+      `  ${f.level === "error" ? paint("✗", "err") : paint("!", "warn")} ${f.kind}: ${f.path} — ${f.detail}`,
+    );
+  console.log(
+    `  ${r.counts.error} error, ${r.counts.warn} warning${r.findings.length ? "" : ": nothing found"}`,
+  );
+};
+
+HANDLERS.skill = async (argv) => {
+  const usage = `usage: ${BRAND.cli} skill mint "<name>" [--topic "<words>"] [--from guides,lessons,git] [--write] [--json]`;
+  if (argv[1] !== "mint")
+    return fail("skill", argv[1] ? `unknown subcommand ${argv[1]}` : "needs mint", usage);
+  const opt = {};
+  const pos = [];
+  for (let i = 2; i < argv.length; i++) {
+    const x = argv[i];
+    const eq = x.indexOf("=");
+    const name = x.startsWith("--") && eq > 0 ? x.slice(0, eq) : x;
+    if (name === "--topic" || name === "--from") {
+      const v = name !== x ? x.slice(eq + 1) : argv[++i];
+      if (v === undefined || v === "") return fail("skill", `${name} needs a value`, usage);
+      opt[name.slice(2)] = v;
+    } else if (x === "--write" || x === "--json") opt[x.slice(2)] = true;
+    else if (x.startsWith("--")) return fail("skill", `unknown flag ${x}`, usage);
+    else pos.push(x);
+  }
+  if (!pos.length) return fail("skill", "mint needs a name", usage);
+  try {
+    const M = await import("../skill_mint.js");
+    const m = M.mintSkill(process.cwd(), pos.join(" "), {
+      topic: opt.topic,
+      from: opt.from
+        ? opt.from
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean)
+        : undefined,
+    });
+    const file = opt.write ? M.writeSkill(process.cwd(), m) : null;
+    if (opt.json) return console.log(JSON.stringify({ ...m, file }, null, 2));
+    console.log(m.text);
+    console.log(paint(`  scan: ${m.scan.verdict}`, m.scan.critical ? "err" : "dim"));
+    for (const f of m.scan.findings) console.log(paint(`    ${f.sev}: ${f.msg}`, "warn"));
+    console.log(
+      file
+        ? `  wrote ${file}`
+        : paint(
+            `  nothing written; review it, then add --write to save .claude/skills/${m.slug}/SKILL.md`,
+            "dim",
+          ),
+    );
+  } catch (err) {
+    return fail("skill", String(err?.message ?? err));
+  }
+};
+
+const GEMINI_USAGE = `usage: ${BRAND.cli} gemini image|tts|music|video|research "<prompt>" [--out <file>] [--model <id>] [--voice <name>] [--size 1K|2K|4K] [--aspect 16:9] [--resolution 360p|720p] [--yes] [--max-usd <n>] [--dry-run] [--force] [--json]
+       ${BRAND.cli} gemini analyze -i <file> [-i <file>…] "<question>" [--out <file>]
+       ${BRAND.cli} gemini transcribe <file> [--format md|srt|json|text] [--out <file>]
+       ${BRAND.cli} gemini result <id> [--wait] [--timeout <minutes>] | cancel <id> | jobs | models  [--json]`;
+
+const GEMINI_SEND = ["image", "tts", "music", "video", "analyze", "transcribe", "research"];
+
+HANDLERS.gemini = async (argv) => {
+  const sub = argv[1];
+  const VALUE = [
+    "--out",
+    "--model",
+    "--voice",
+    "--format",
+    "--max-usd",
+    "--size",
+    "--aspect",
+    "--resolution",
+    "--timeout",
+  ];
+  const BOOL = ["--yes", "--dry-run", "--force", "--wait", "--json"];
+  /** @type {Record<string, any>} */
+  const opt = { input: [] };
+  const pos = [];
+  for (let i = 2; i < argv.length; i++) {
+    const x = argv[i];
+    const eq = x.indexOf("=");
+    const name = x.startsWith("--") && eq > 0 ? x.slice(0, eq) : x;
+    if (name === "-i" || name === "--input") {
+      const v = name !== x ? x.slice(eq + 1) : argv[++i];
+      if (!v) return fail("gemini", `${name} needs a file`, GEMINI_USAGE);
+      opt.input.push(v);
+    } else if (VALUE.includes(name)) {
+      const v = name !== x ? x.slice(eq + 1) : argv[++i];
+      if (v === undefined || v === "") return fail("gemini", `${name} needs a value`, GEMINI_USAGE);
+      opt[name.slice(2)] = v;
+    } else if (BOOL.includes(x)) opt[x.slice(2)] = true;
+    else if (x.startsWith("-")) return fail("gemini", `unknown flag ${x}`, GEMINI_USAGE);
+    else pos.push(x);
+  }
+  const G = await import("../gemini.js");
+  const St = await import("../gemini_store.js");
+  const root = process.cwd();
+  const out = (o) => console.log(JSON.stringify(o, null, 2));
+  try {
+    if (sub === "models") {
+      const rows = Object.entries(G.KINDS).map(([kind, k]) => ({
+        kind,
+        model: k.model ?? k.agent,
+        background: k.background,
+        // A sample per command: a short prompt, a one-page PDF, a minute of audio.
+        price: G.estimate(/** @type {any} */ (kind), {
+          prompt: "a short example prompt of about ten words for the estimate",
+          inputs:
+            kind === "analyze"
+              ? [{ mime: "application/pdf", bytes: 1, pages: 1 }]
+              : kind === "transcribe"
+                ? [{ mime: "audio/mpeg", bytes: 120000 }]
+                : [],
+        }).basis,
+      }));
+      if (opt.json)
+        return out({ checked: G.PRICES_CHECKED, source: G.PRICES_SOURCE, models: rows });
+      for (const r of rows)
+        console.log(`  ${r.kind.padEnd(10)} ${r.model.padEnd(32)} ${paint(r.price, "dim")}`);
+      console.log(paint(`  prices checked ${G.PRICES_CHECKED} against ${G.PRICES_SOURCE}`, "dim"));
+      return;
+    }
+    if (sub === "jobs") {
+      const jobs = St.readJobs(root);
+      if (opt.json) return out(jobs);
+      if (!jobs.length) return console.log("  no jobs yet");
+      for (const j of jobs)
+        console.log(
+          `  ${j.id}  ${String(j.kind ?? "").padEnd(10)} ${String(j.status ?? "").padEnd(12)} ${j.created ?? ""}${j.files?.length ? `  ${j.files.join(", ")}` : ""}`,
+        );
+      return;
+    }
+    if (sub === "cancel" || sub === "result") {
+      const id = pos[0];
+      if (!id || !/^[\w.:-]{1,200}$/.test(id))
+        return fail("gemini", `${sub} needs a job id`, GEMINI_USAGE);
+      const key = G.apiKey();
+      if (sub === "cancel") {
+        const j = await G.call({
+          method: "POST",
+          path: `/interactions/${encodeURIComponent(id)}/cancel`,
+          key,
+        });
+        St.logJob(root, { id, status: j.status ?? "cancelled" });
+        return opt.json
+          ? out({ id, status: j.status ?? "cancelled" })
+          : console.log(`  ${id}: ${j.status ?? "cancelled"}`);
+      }
+      const timeout = opt.timeout === undefined ? 15 : Number(opt.timeout);
+      if (!Number.isFinite(timeout) || timeout <= 0 || timeout > 120)
+        return fail("gemini", "--timeout is minutes, 1-120", GEMINI_USAGE);
+      // --out on result replaces the name given at the start (say it was taken meanwhile).
+      if (opt.out) St.checkOutput(root, opt.out, { force: opt.force });
+      const found = St.readJobs(root).find((j) => j.id === id) ?? { id };
+      const job = opt.out ? { ...found, out: opt.out } : found;
+      const j = opt.wait
+        ? await G.waitFor(id, {
+            key,
+            timeoutMs: timeout * 60000,
+            onTick: (x) => {
+              if (!opt.json)
+                process.stderr.write(paint(`  ${id}: ${G.clean(String(x.status), 40)}\n`, "dim"));
+            },
+          })
+        : await G.call({ method: "GET", path: `/interactions/${encodeURIComponent(id)}`, key });
+      return geminiFinish(G, St, root, j, job, opt);
+    }
+    if (!GEMINI_SEND.includes(sub))
+      return fail("gemini", sub ? `unknown subcommand ${sub}` : "needs a subcommand", GEMINI_USAGE);
+    const kind = /** @type {keyof typeof G.KINDS} */ (sub);
+    const files = kind === "transcribe" ? pos.splice(0, 1) : opt.input;
+    if (kind === "analyze" && !files.length)
+      return fail("gemini", "analyze needs at least one -i <file>", GEMINI_USAGE);
+    if (kind === "transcribe" && !files.length)
+      return fail("gemini", "transcribe needs the recording", GEMINI_USAGE);
+    if (kind !== "analyze" && kind !== "transcribe" && opt.input.length)
+      return fail("gemini", `${kind} takes no -i files`, GEMINI_USAGE);
+    const format = opt.format ?? "md";
+    if (!["md", "srt", "json", "text"].includes(format))
+      return fail("gemini", "--format is md, srt, json or text", GEMINI_USAGE);
+    const prompt = pos.join(" ").trim();
+    if (!prompt && kind !== "transcribe")
+      return fail("gemini", `${kind} needs a prompt`, GEMINI_USAGE);
+    const maxUsd = opt["max-usd"] === undefined ? null : Number(opt["max-usd"]);
+    if (maxUsd !== null && !(Number.isFinite(maxUsd) && maxUsd > 0))
+      return fail("gemini", "--max-usd is a positive number of dollars", GEMINI_USAGE);
+    const flagProblem = G.badFlag({
+      size: opt.size,
+      resolution: opt.resolution,
+      format: opt.format,
+      aspect: opt.aspect,
+    });
+    if (flagProblem) return fail("gemini", flagProblem, GEMINI_USAGE);
+    // Where the output goes is checked before anything is spent, not after.
+    if (opt.out) St.checkOutput(root, opt.out, { force: opt.force });
+    const inputs = files.map((f) => G.inputBlock(f));
+    const params = {
+      prompt,
+      model: opt.model,
+      voice: opt.voice,
+      size: opt.size,
+      aspect: opt.aspect,
+      resolution: opt.resolution,
+      inputs,
+    };
+    const body = G.buildRequest(kind, params);
+    const est = G.estimate(kind, params);
+    const model = body.model ?? body.agent;
+    const shown =
+      est.usd != null
+        ? `${G.usd(est.usd)}${est.high != null && est.high !== est.usd ? ` (up to ${G.usd(est.high)})` : ""}`
+        : est.high != null
+          ? `up to about ${G.usd(est.high)}`
+          : "unknown";
+    if (opt["dry-run"]) {
+      if (opt.json) return out({ model, estimate: est, body: G.redactBody(body) });
+      console.log(`  ${model}: estimated ${shown}. ${paint(est.basis, "dim")}`);
+      console.log(JSON.stringify(G.redactBody(body), null, 2));
+      return console.log(paint("  dry run: nothing sent", "dim"));
+    }
+    const { readBudget, readSpend } = await import("../budget.js");
+    const budget = readBudget(root);
+    const spent =
+      budget.daily != null ? (readSpend({ root }).amount ?? 0) + St.spentToday(root) : null;
+    const ok = G.consent({ estimate: est, yes: opt.yes, maxUsd, daily: budget.daily, spent });
+    if (!ok.ok) {
+      if (opt.json) return out({ sent: false, model, estimate: est, reason: ok.reason });
+      console.log(`  ${model}: estimated ${shown}. ${paint(est.basis, "dim")}`);
+      if (ok.needsYes) return console.log(paint(`  ${ok.reason}`, "warn"));
+      return fail("gemini", ok.reason);
+    }
+    if (!opt.json) console.log(paint(`  ${model}: sending (estimated ${shown})`, "dim"));
+    const j = await G.call({ method: "POST", path: "/interactions", body, key: G.apiKey() });
+    if (typeof j.id !== "string" || !G.JOB_ID.test(j.id))
+      throw new Error("the Gemini API returned no usable interaction id");
+    const job = {
+      id: j.id,
+      kind,
+      model,
+      status: G.clean(String(j.status ?? ""), 40),
+      estimateUsd: est.high ?? est.usd ?? null,
+      basis: est.basis,
+      out: opt.out,
+      format,
+    };
+    St.logJob(root, job);
+    if (G.KINDS[kind].background && !G.TERMINAL.has(j.status)) {
+      if (opt.json) return out({ id: j.id, status: job.status });
+      console.log(`  started ${j.id} (${job.status}); it runs in the background`);
+      return console.log(`  fetch it with: ${BRAND.cli} gemini result ${j.id} --wait`);
+    }
+    return geminiFinish(G, St, root, j, job, opt);
+  } catch (err) {
+    return fail("gemini", String(err?.message ?? err));
+  }
+};
+
+/** Save or print what a finished interaction produced, and record it with its job. */
+function geminiFinish(G, St, root, j, job, opt) {
+  const status = G.clean(String(j.status ?? ""), 40);
+  if (typeof j.id !== "string" || !G.JOB_ID.test(j.id))
+    return fail("gemini", "the Gemini API returned no usable interaction id");
+  // A job already saved is not written again (a second `result` would collide with its own
+  // files); --force writes it again.
+  if (status === "completed" && job.status === "completed" && job.files?.length && !opt.force) {
+    if (opt.json)
+      return console.log(JSON.stringify({ id: j.id, status, files: job.files }, null, 2));
+    for (const f of job.files) console.log(`  already saved: ${f}`);
+    return;
+  }
+  if (status !== "completed") {
+    if (opt.json) return console.log(JSON.stringify({ id: j.id, status }, null, 2));
+    if (G.TERMINAL.has(status)) {
+      St.logJob(root, { id: j.id, status });
+      return fail("gemini", `${j.id} ended as ${status}`);
+    }
+    if (G.NEEDS_PERSON.has(status))
+      return console.log(
+        `  ${j.id} is ${status}: it waits on you; open it in AI Studio to continue`,
+      );
+    return console.log(`  ${j.id} is ${status}; add --wait to poll until it finishes`);
+  }
+  const o = G.outputs(j);
+  const kind = job.kind ?? (o.media[0]?.type || "text");
+  const meta = {
+    tool: `${BRAND.cli} gemini`,
+    kind,
+    model: j.model ?? job.model,
+    id: j.id,
+    estimateUsd: job.estimateUsd,
+    basis: job.basis,
+    usage: j.usage ?? null,
+    saved: new Date().toISOString(),
+  };
+  const files = [];
+  o.media.forEach((m, i) => {
+    const data = m.type === "audio" ? G.toWav(m.data, m.mime) : m.data;
+    const ext = m.type === "audio" && data !== m.data ? "wav" : G.extFor(m.mime, m.type);
+    const name = job.out && i === 0 ? job.out : St.defaultName(root, kind, ext);
+    files.push(St.writeOutput(root, name, data, { ...meta, mime: m.mime }, { force: opt.force }));
+  });
+  let text = o.text;
+  let format = job.format ?? "md";
+  if (kind === "transcribe" && text)
+    try {
+      text = G.renderTranscript(G.parseSegments(text), format);
+    } catch (err) {
+      // The reply is paid for: keep it as plain text rather than lose it.
+      process.exitCode = 1;
+      console.error(
+        paint(`  the transcript was not timed segments (${err.message}); saved as text`, "warn"),
+      );
+      format = "text";
+      if (job.out) job = { ...job, out: `${job.out}.txt` };
+    }
+  const saveText = text && (job.out || kind === "research" || kind === "transcribe");
+  if (saveText && !o.media.length) {
+    const ext =
+      kind === "transcribe" ? { md: "md", srt: "srt", json: "json", text: "txt" }[format] : "md";
+    files.push(
+      St.writeOutput(root, job.out ?? St.defaultName(root, kind, ext), text, meta, {
+        force: opt.force,
+      }),
+    );
+  }
+  St.logJob(root, { id: j.id, status, files });
+  if (opt.json)
+    return console.log(
+      JSON.stringify(
+        { id: j.id, status, files, text: saveText ? undefined : text, uris: o.uris },
+        null,
+        2,
+      ),
+    );
+  if (text && !saveText) console.log(text);
+  for (const f of files) console.log(`  wrote ${f} (and ${f}.json)`);
+  for (const u of o.uris) console.log(`  the output is at ${G.clean(u, 300)} (not downloaded)`);
+  if (!files.length && !text && !o.uris.length)
+    console.log("  the interaction finished with no output");
+}
 
 export default HANDLERS;

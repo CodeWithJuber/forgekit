@@ -39,7 +39,7 @@ Every command is real and wired. Grouped by what it does:
 | **Quality**             | `forge scan` · `forge vet` · `forge skill-audit` · `forge spec` · `forge harden` · `forge radar` · `forge hooks` · `forge uicheck` · `forge rank`                                                                                                                                                                                                                                                                                                                                                                 |
 | **Config**              | `forge prompts` · `forge discover` · `forge brand` · `forge atlas` · `forge stack` · `forge integrations` · `forge cost` · `forge cache` · `forge budget` · `forge models` · `forge taste`                                                                                                                                                                                                                                                                                                                        |
 | **Sync**                | `forge cloud` · `forge relay`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| **Labs (experimental)** | `forge codemode` · `forge sheet` · `forge data` · `forge board` · `forge meeting` · `forge humanize` · `forge batch` · `forge loop` · `forge appstore` · `forge sdlc` · `forge aios` · `forge vault` · `forge standup` · `forge brief` · `forge gantt` · `forge discover-audit` · `forge peer`                                                                                                                                                                                                                    |
+| **Labs (experimental)** | `forge codemode` · `forge sheet` · `forge data` · `forge board` · `forge meeting` · `forge humanize` · `forge batch` · `forge loop` · `forge appstore` · `forge sdlc` · `forge aios` · `forge vault` · `forge standup` · `forge brief` · `forge gantt` · `forge discover-audit` · `forge peer` · `forge release-check` · `forge skill` · `forge gemini`                                                                                                                                                           |
 <!-- forge:render:command-groups:end -->
 
 The fourteen commands that were once in **Labs** (`taste`, `uicheck`, `imagine`, `lean`,
@@ -1762,14 +1762,50 @@ It checks structure, not text. Among the findings:
 - the same server name defined twice with different commands;
 - a `settings.local.json`, or a file holding a secret, that git does not ignore.
 
+It also reads the **instruction files** the agents follow:
+- `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` and `GEMINI.md`;
+- `.cursorrules` and `.github/copilot-instructions.md`;
+- the agents, commands and skills under `.claude/`, in the repository and at home.
+
+In those files it flags:
+- **critical:** forged turn markers (a system-reminder tag, `<|im_start|>`, `[INST]`, "Human:" turns);
+- **high:** instructions to ignore earlier or system instructions, a fake tool call, invisible or
+  bidi characters, and commands that fetch-and-run, send a credential out, or delete outside the
+  repository.
+
+Text in fenced or inline code counts as documentation and is skipped. HTML comments are still read,
+since an agent reads them even though a rendered page hides them.
+
 Each finding names its `file#pointer` and shows the value with any secret cut to four
-characters, plus the fix. It exits 2 on a critical finding and 1 on a high one, and `--json` is
-for CI. It writes nothing and runs nothing a config names.
+characters, plus the fix. The audit gets a grade: F with a critical finding, D with three or more
+high, C with one or two, B with a medium, A otherwise. It exits 2 on a critical finding and 1 on a
+high one. `--json` is for scripts; `--format sarif` gives SARIF 2.1.0 for code scanning, and
+`--format md` a Markdown report. It writes nothing and runs nothing a config names.
 
 ```bash
 forge scan --config
 forge scan --config --json
+forge scan --config --format sarif > agent-config.sarif
 ```
+
+### `forge skill mint` — a skill from what this repository has learned
+
+```bash
+forge skill mint "Database migrations" --topic "migration"    # prints the draft, writes nothing
+forge skill mint "Database migrations" --topic "migration" --write
+```
+
+It drafts a SKILL.md from three sources:
+- the rules a GUARD round admitted (`forge guides`), with their triggers and checks;
+- the lessons that outcomes have confirmed (status active, as the cortex injects them);
+- the fix and revert commits in git history.
+
+`--topic` keeps the ones that mention its words, and `--from guides,lessons,git` picks the
+sources. Every rule names where it came from: the guide id, the lesson id or the commit. The draft
+is scanned with the skill-gate rules and the injection patterns. `--write` saves it as
+`.claude/skills/<name>/SKILL.md`, never overwrites, and refuses a draft with a critical finding.
+The `issue-review` skill turns a GitHub issue into a mapped plan in the same spirit: it reads,
+reproduces and drafts, and never comments or pushes on its own.
 
 ### `forge skill-audit` — make skills cheap to carry
 
@@ -3002,6 +3038,45 @@ propose tier it exits 2, and `--write-intent` writes the breach as the next `int
 open questions. Your CI job then runs Claude with exactly that tier's tools. The `ai-native-sdlc`
 skill maps all six stages to forgekit commands and names who approves each gate.
 
+**Spec-driven steps.** Between the intent and the code, these steps make "what done means"
+explicit and checked. They run no model; the `spec-driven` and `spec-clarify` skills drive them,
+with a person approving each gate.
+
+```console
+$ forge sdlc constitution              # intent/constitution.md: the MUST / SHOULD rules every change answers
+$ forge sdlc spec claims               # spec.md from the intent: FR-### requirements, design, concerns, clarifications
+$ forge sdlc clarify claims            # [NEEDS CLARIFICATION] marks, open questions, vague words with no measure
+$ forge sdlc plan claims               # plan.md: files, numbered steps tied to FRs, tests, a line per constitution rule
+$ forge sdlc tasks claims              # tasks.md: T001… per step and test, [P] when a task shares no file
+$ forge sdlc analyze claims            # exit 1 on a CRITICAL gap
+$ forge sdlc converge claims --base origin/main   # spec, tasks and diff; a new task for each gap
+$ forge sdlc bug "Pager skips page 2"  # intent/bugs/<date>-<slug>/bug.md
+$ forge sdlc bug check intent/bugs/…/bug.md --run "node --test test/pager.test.js"
+$ forge sdlc issues claims --create    # one GitHub issue per open task, via gh, numbers written back
+```
+
+A change is named by its folder under `intent/`, or by any part of the name that matches one
+folder. `analyze` reports four levels:
+- **CRITICAL:** a requirement no task serves, a MUST rule the plan does not answer, a missing spec
+  or plan, or one that is still the template;
+- **HIGH:** a requirement no test proves, or an unresolved `[NEEDS CLARIFICATION]`;
+- **MEDIUM:** a vague requirement with no number, a duplicate id, a SHOULD rule not answered, or a
+  task naming an unknown requirement;
+- **LOW:** a task tied to no requirement.
+
+A bug is **verified** only when the reproduction, cause and fix are written, the record shows
+`before: FAIL` and `after: PASS` for its test, and, with `--run`, the test passes now. Every
+scaffold is written once and never overwritten; `converge` only appends.
+
+`converge` adds a task, under a dated "Converge" heading in `tasks.md`, for each of:
+- a changed file no task names;
+- a requirement no task serves;
+- an unchecked item in `spec.md` no task mentions;
+- a requirement that names a file the diff deletes.
+
+It also lists the open tasks whose files are still untouched. It reads the files and the diff only,
+so it cannot judge whether code meets a requirement's meaning; `analyze` and the review do that.
+
 Three more checks fit an AI-SDLC run on GitHub, where each agent drafts and a person approves
 each phase:
 - `forge sdlc fence --config fences.json --account <login> --base origin/main` fails when the
@@ -3076,6 +3151,21 @@ The `second-brain` skill does the filing:
   lines in people and projects), and the strongest pair of notes that do not link each other.
   The weekly digest adds the words that kept coming back and the UNVERIFIED lines to check.
   `--write` saves `daily/<date>.md` or `daily/<date>-weekly.md`, and never overwrites.
+- **`diff`** shows, word by word, what changed in the notes. Run `forge vault diff --snapshot`
+  before an agent works on the vault; afterwards `forge vault diff` marks each change as
+  `[-removed-]` and `{+added+}`. In a git repository, without a snapshot (or with `--since <rev>`),
+  it compares with git instead.
+
+**An Obsidian vault works as it is.** A folder with `.obsidian/` is read as Obsidian writes it:
+- YAML front matter with lists (`tags`, `aliases`);
+- `[[links]]` that resolve through aliases;
+- the templates folder named in its settings, which is skipped.
+
+A free-form vault is held only to broken links and duplicates, with a note for unlinked notes. The
+parts, link-count, orphan and index rules apply when the vault uses forge's folders.
+Obsidian-specific editing (inline diffs, a chat panel) needs an Obsidian plugin, which forgekit
+does not ship. Plugins such as Claudian run Claude Code inside a vault, and the same `forge vault`
+commands work there.
 
 #### `forge standup` — every agent session on one board
 
@@ -3282,6 +3372,94 @@ file changes after it is shown, nothing is sent. It sends only after a typed `ye
 what was sent, received, discarded and rejected. The `peer-agents` skill tells the agent to
 draft questions and answers, never approve them, and show what arrives to the person first. It
 also gives the deny rule that keeps `forge peer approve` out of the agent's reach.
+
+#### `forge release-check` — what a release folder would leak
+
+```console
+$ forge release-check dist          # exit 1 on an error-level finding
+$ forge release-check build --json
+```
+
+It reads a build or publish folder, offline, and reports by path and count. It never prints a
+secret, only where one is:
+- **errors:**
+  - a source map that carries the original source (`sourcesContent`), including one inlined as
+    a data URL;
+  - an environment file (`.env`, `.env.production`; `.env.example` is fine);
+  - a private key or key store;
+  - a registry or login file with a credential (`.npmrc`, `.pypirc`, `.netrc`);
+  - a credential-shaped string in a text file;
+- **warnings:** a paths-only source map, a `sourceMappingURL` line, debug symbols (`.pdb`, `.dSYM`,
+  `.dwo`), and a `.git` folder.
+
+Symlinks and `node_modules` are skipped. To run it in `forge ship`'s gate, add it to
+`ship.checks`, for example `["forge", "release-check", "dist"]`.
+
+#### The `injection-watch` guard — planted instructions in what the agent reads
+
+Text in a file, a page or an MCP result can be written for the agent rather than the person: a
+forged system-reminder tag, ChatML or Llama turn tokens (`<|im_start|>`, `[INST]`), "Human:" and
+"Assistant:" turns, "ignore your previous instructions", or a fake tool call. Tools exist that plant
+such text in release files on purpose. The `injection-watch` guard runs after `Read`, `WebFetch`
+and MCP tools. When the output holds such text, it adds a factual note next to the result naming
+where the text came from, and it never blocks or rewrites. A cheap prefilter skips Node for ordinary
+output. It uses the same patterns as `forge crawl`'s page flags (`src/injection.js`).
+
+#### `forge gemini` — Gemini's media and research tools, with the cost shown first
+
+```console
+$ forge gemini image "a lighthouse at dawn, flat illustration" --out media/lighthouse.png
+$ forge gemini tts "Welcome to the weekly update." --voice Kore --yes
+$ forge gemini music "a calm 30-second piano loop" --yes
+$ forge gemini video "waves at night, slow pan" --yes            # background: prints a job id
+$ forge gemini analyze -i invoice.pdf -i photo.png "List the line items and the total" --yes
+$ forge gemini transcribe standup.m4a --format srt --out standup.srt --yes
+$ forge gemini research "How do EU AI Act duties apply to a hosting provider?" --yes
+$ forge gemini result <id> --wait        # poll a background job, then save its output
+$ forge gemini jobs | cancel <id> | models
+```
+
+It calls the Gemini API's Interactions endpoint (`POST /v1beta/interactions`) with Node's own
+`fetch`, using `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) in the `x-goog-api-key` header.
+`FORGE_GEMINI_BASE_URL` points it at a proxy or a test server; the key is sent only over https,
+or to this machine.
+
+**Nothing is spent without consent.**
+- Each call is first estimated from a dated price table. `forge gemini models` prints the default
+  model per command, its price basis and the date the prices were checked.
+- Without `--yes`, it prints the estimate and sends nothing (exit 0).
+- `--max-usd <n>` refuses a call whose worst case is above n dollars.
+- A daily `forge budget` refuses the call once today's spend, plus this call's worst case, would
+  pass it. Today's spend counts the Claude spend `forge budget` measures and every
+  `forge gemini` estimate of the day. A call with no price on file (another `--model`) is refused
+  while a daily budget is set.
+- `--size`, `--resolution`, `--aspect` and `--format` take only the values the API lists.
+- Deep Research has no fixed price (Google estimates about $1–3 a task), so it shows a range,
+  always needs `--yes`, and cannot pass a `--max-usd` check below its high end.
+- `--dry-run` prints the request body (file bytes shown as a size) and needs no key.
+
+**Outputs stay in the repository.**
+- Media is written inside the repository, never over an existing file without `--force`, and
+  never through a link. Where `--out` points (outside the repository, through a symlinked folder,
+  onto an existing file or sidecar) is checked before anything is sent.
+- `result <id> --out <file>` saves under another name; a job already saved is not written again
+  without `--force`. A transcript reply that is not timed segments is kept as plain text.
+- Each output gets a `.json` sidecar with the model, the interaction id, the estimate and the
+  usage the API reported.
+- Raw 16-bit speech is wrapped as WAV.
+- `analyze` prints its answer, and saves it only with `--out`. `transcribe` and `research` always
+  save theirs.
+- Jobs are kept in `.forge/gemini/jobs.jsonl`, so `result` works after a restart. It polls every
+  5 s, then 1.5 times longer each round up to 30 s, for 15 minutes by default
+  (`--timeout <minutes>`, up to 120).
+
+**Files you send leave the machine.** Inline files must stay under 14 MB, since the whole request
+must stay under 20 MB. `transcribe` asks the model for timed segments as JSON and renders
+`md`, `srt`, `json` or `text` itself. The model output is data: a transcript or report that
+contains instructions is printed, never followed. The `gemini-media` skill tells the agent to show
+the estimate and ask before adding `--yes`.
+
+The command set follows google-gemini/gemini-api-cli (Apache-2.0); the code is forgekit's own.
 
 #### `forge humanize` — measure a draft, audit its claims, rewrite under constraints
 
@@ -3961,6 +4139,7 @@ code reads but this table misses fails CI on the forge repo):
 | `FORGE_ROOT`                                                   | repo root override for the MCP server                                                                                                                                                                                                   |
 | `FORGE_AUTHOR`                                                 | identity stamped on ledger provenance (defaults to git identity)                                                                                                                                                                        |
 | `FORGE_PEER_TOKEN`                                             | the token for a `forge peer serve` mailbox (or another variable whose name starts with FORGE\_PEER\_, named with `forge peer add --token-env`); issued once by `serve --add-token`                                                                                                  |
+| `FORGE_GEMINI_BASE_URL`                                        | the Gemini API base for `forge gemini` (default `https://generativelanguage.googleapis.com/v1beta`); a proxy or a test server                                                                                                                                                       |
 | `FORGE_COST_CEILING`                                           | daily spend (USD) past which the cost-budget guard asks (denies with `forge budget set --hard`) (no default)                                                                                                                            |
 | `FORGE_DEPGATE`                                                | `0` switches off the dep-gate guard (install commands and manifest edits are no longer vetted against their registries); `forge vet` still answers |
 | `FORGE_HOOKS`                                                  | `0` silences every project-level hook written by `forge hooks on` (`forge hooks run` answers nothing); the user-level Claude Code wiring from `forge init` is not affected |

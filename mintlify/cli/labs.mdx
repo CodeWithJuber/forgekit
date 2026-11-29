@@ -1,6 +1,6 @@
 ---
 title: "Labs commands"
-description: "Experimental commands for Anthropic's November 2026 Claude features: codemode, sheet, data, board, meeting, humanize, batch, loop, appstore, sdlc, aios, vault, standup, brief, gantt, discover-audit, peer."
+description: "Experimental commands for Anthropic's November 2026 Claude features: codemode, sheet, data, board, meeting, humanize, batch, loop, appstore, sdlc, aios, vault, standup, brief, gantt, discover-audit, peer, release-check, skill, gemini."
 ---
 
 The Labs group brings the November 2026 Claude upgrades into forgekit where a CLI can do
@@ -150,6 +150,18 @@ deterministic control band: rolling mean and σ, Western Electric rules, and tie
 `bands.json`. It exits 2 on a breach at the diagnose or propose tier, and can write the breach
 as the next `intent.md`. It never calls a model. The `ai-native-sdlc` skill maps the six stages.
 
+Spec-driven steps, with no model involved:
+- `constitution`: the MUST / SHOULD rules;
+- `spec`, `plan` and `tasks`, scaffolded from the intent, with `[P]` marking parallel tasks;
+- `clarify`: what is still vague;
+- `analyze`: every requirement has a task and a test, and every rule is answered. It exits 1 on a
+  CRITICAL gap;
+- `converge`: the spec, the tasks and the diff against each other, adding a task for each gap;
+- `bug`: verified only with a recorded red-to-green test;
+- `issues`: one GitHub issue per task.
+
+The `spec-driven` and `spec-clarify` skills drive them.
+
 ## `forge aios`
 
 ```bash
@@ -181,6 +193,10 @@ forge vault digest daily ~/brain --write
 
 - `check` runs the monthly clean-up: broken links, missing parts, fewer than two links,
   orphans, duplicates, and an index over 200 lines.
+- `diff --snapshot`, then `diff`, shows word by word what an agent changed in the notes (or, in a
+  git repository, compares with a revision).
+- An Obsidian vault (`.obsidian/`) is read as one: YAML tags and aliases, links through aliases,
+  the templates folder skipped. The layout rules apply only where the vault uses forge's folders.
 - `ask` returns quoted lines with their paths.
 - `resurface` brings back one old note that fits current work.
 - `digest` gathers what was filed, open promises and one unlinked connection.
@@ -270,3 +286,46 @@ Agent-to-agent questions between teammates, with a person approving every messag
 - the transport is a shared folder, or a `forge peer serve` mailbox that stores only ciphertext;
 - `approve` refuses without an interactive terminal;
 - received text is shown as data, not instructions.
+
+## `forge release-check`
+
+```bash
+forge release-check dist
+```
+
+It reads a build or publish folder and reports what would leak to everyone who downloads it:
+- source maps that carry the original source;
+- environment files, private keys and registry tokens;
+- debug symbols and a `.git` folder;
+- credential-shaped strings.
+
+It works offline, reports paths only, and exits 1 on an error. Add it to `ship.checks` to run it
+in `forge ship`.
+
+## `forge skill`
+
+```bash
+forge skill mint "Database migrations" --topic "migration"
+```
+
+It drafts a skill from what the repository has learned:
+- admitted guides;
+- lessons that outcomes have confirmed;
+- fix and revert commits.
+
+Every rule names its source. The draft is scanned, and it is saved only with `--write`.
+
+## `forge gemini`
+
+```bash
+forge gemini image "a lighthouse at dawn" --out media/lighthouse.png
+forge gemini analyze -i invoice.pdf "List the line items" --yes
+forge gemini video "waves at night" --yes && forge gemini result <id> --wait
+```
+
+Images, speech, music, video, questions about files, transcripts and background Deep Research
+through the Gemini Interactions API. It needs `GEMINI_API_KEY`.
+
+Every call shows a dated estimate first. Nothing is sent without `--yes`. `--max-usd` and the
+daily `forge budget` can refuse it. Outputs are written inside the repository, never over a file,
+each with a `.json` sidecar. Background jobs resume with `forge gemini result <id>`.
