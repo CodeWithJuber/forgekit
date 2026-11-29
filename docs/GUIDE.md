@@ -39,7 +39,7 @@ Every command is real and wired. Grouped by what it does:
 | **Quality**             | `forge scan` · `forge vet` · `forge skill-audit` · `forge spec` · `forge harden` · `forge radar` · `forge hooks` · `forge uicheck` · `forge rank`                                                                                                                                                                                                                                                                                                                                                  |
 | **Config**              | `forge prompts` · `forge discover` · `forge brand` · `forge atlas` · `forge stack` · `forge integrations` · `forge cost` · `forge budget` · `forge models` · `forge taste`                                                                                                                                                                                                                                                                                                                         |
 | **Sync**                | `forge cloud` · `forge relay`                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| **Labs (experimental)** | `forge codemode` · `forge ship` · `forge sheet` · `forge data` · `forge board` · `forge meeting` · `forge humanize` · `forge batch` · `forge loop` · `forge appstore`                                                                                                                                                                                                                                                                                                                              |
+| **Labs (experimental)** | `forge codemode` · `forge ship` · `forge sheet` · `forge data` · `forge board` · `forge meeting` · `forge humanize` · `forge batch` · `forge loop` · `forge appstore` · `forge sdlc`                                                                                                                                                                                                                                                                                                               |
 <!-- forge:render:command-groups:end -->
 
 The fourteen commands that were once in **Labs** (`taste`, `uicheck`, `imagine`, `lean`,
@@ -2781,6 +2781,35 @@ The rules are forgekit's own text. `--with` runs a checker you installed yoursel
 folder (for example your own copy of a compliance toolkit) and adds its exit code and output.
 forgekit includes none of its rules. A clean scan is not an approval: review the cited guidelines,
 the metadata and the running app. The `appstore-review` skill walks the whole submission.
+
+#### `forge sdlc` — the AI-native SDLC artifact chain and control bands
+
+```console
+$ forge sdlc intent "Claims status self-service" --source ticket   # intent/<date>-<slug>/intent.md
+$ forge sdlc check intent/2026-11-29-claims-status-self-service/intent.md   # or spec.md / plan.md
+$ forge sdlc status                                                # each change's stage and stage times, from git
+$ forge sdlc band --config bands.json --data ci_failures.csv --write-intent   # exit 2 on a breach
+```
+
+Anthropic's AI-native SDLC playbook ends each stage by committing one file that the next stage
+reads: `intent.md`, then `spec.md` and `plan.md` beside it in `intent/<date>-<slug>/`, then code,
+the PR and, in production, the next `intent.md`. `intent` writes the template: Problem, Proposed
+outcome, Affected users and systems, Constraints, Open questions. It never overwrites a file, and
+the author is left to the commit. `check` fails a file that lacks a required part (spec.md:
+requirements, design, areas of concern; plan.md: the files that change, the order of the work, the
+tests that prove it), leaves one empty, or holds placeholder text. `status` reads git for when
+each artifact was first committed. It reports the stage, intent→spec and spec→plan hours, and the
+intent edits made after spec.md.
+
+`band` is deterministic and calls no model. It takes the mean and σ of the readings in the
+rolling window before the latest ones (`baseline: rolling_30d`; CSV `timestamp,value` or JSON),
+applies Western Electric rules (one point beyond 3σ; two of three beyond 2σ on one side; four of
+five beyond 1σ; eight in a row on one side), and reports the tier from `bands.json` with the tools
+and routes it allows. The file has the playbook's `bands.yaml` fields, in JSON. At the diagnose or
+propose tier it exits 2, and `--write-intent` writes the breach as the next `intent.md`
+(`source: incident`) with the evidence table, the band to return to, the affected systems and
+open questions. Your CI job then runs Claude with exactly that tier's tools. The `ai-native-sdlc`
+skill maps all six stages to forgekit commands and names who approves each gate.
 
 #### `forge humanize` — measure a draft, audit its claims, rewrite under constraints
 

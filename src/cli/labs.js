@@ -2,8 +2,8 @@
 // forgekit: `codemode` (Claude Code's Code Mode switch), `ship` (PR + checks), `sheet`
 // (CSV/TSV export), `data` (certified views),
 // `board` (JSON Canvas / Mermaid), `meeting` (meeting notes into the ledger), `humanize`, `batch`
-// (parallel builds in worktrees), `loop` (a two-model plan/work/check loop) and `appstore`
-// (pre-submission store checks). Dispatch and
+// (parallel builds in worktrees), `loop` (a two-model plan/work/check loop), `appstore`
+// (pre-submission store checks) and `sdlc` (the AI-native SDLC artifact chain). Dispatch and
 // presentation live here; the logic lives in the matching src/*.js module. cli.js registers
 // these into its dispatch table; nothing runs at import time.
 import { BRAND, paint } from "./shared.js";
@@ -1081,6 +1081,103 @@ HANDLERS.appstore = async (argv) => {
   }
   console.log(
     `  ${r.summary.error} error(s), ${r.summary.warn} warning(s), ${r.summary.info} note(s). A clean scan is not an approval: review the cited guidelines before you submit.`,
+  );
+};
+
+const SDLC_USAGE = `usage: ${BRAND.cli} sdlc intent "<title>" [--source idea|ticket|incident]  |  ${BRAND.cli} sdlc check <file>...  |  ${BRAND.cli} sdlc status  |  ${BRAND.cli} sdlc band --config <bands.json> --data <readings> [--write-intent]  [--json]`;
+
+HANDLERS.sdlc = async (argv) => {
+  const S = await import("../sdlc.js");
+  const sub = argv[1];
+  const opt = {};
+  const pos = [];
+  for (let i = 2; i < argv.length; i++) {
+    const x = argv[i];
+    const eq = x.indexOf("=");
+    const name = x.startsWith("--") && eq > 0 ? x.slice(0, eq) : x;
+    if (["--source", "--config", "--data"].includes(name)) {
+      const v = name !== x ? x.slice(eq + 1) : argv[++i];
+      if (v === undefined || v === "") return fail("sdlc", `${name} needs a value`, SDLC_USAGE);
+      opt[name.slice(2)] = v;
+    } else if (x === "--json" || x === "--write-intent") opt[x.slice(2)] = true;
+    else if (x.startsWith("--")) return fail("sdlc", `unknown flag ${x}`, SDLC_USAGE);
+    else pos.push(x);
+  }
+  const root = process.cwd();
+  const out = (obj, text) => console.log(opt.json ? JSON.stringify(obj, null, 2) : text);
+  try {
+    if (sub === "intent") {
+      const r = S.newIntent(pos.join(" "), { root, source: opt.source });
+      return out(
+        r,
+        `  wrote ${r.file}\n  Fill in each section, then: ${BRAND.cli} sdlc check ${r.file}`,
+      );
+    }
+    if (sub === "check") {
+      if (!pos.length) return fail("sdlc", "check needs a file", SDLC_USAGE);
+      const results = pos.map((f) => S.checkArtifact(f));
+      if (results.some((r) => !r.ok)) process.exitCode = 1;
+      if (opt.json) return console.log(JSON.stringify(results, null, 2));
+      for (const r of results) {
+        console.log(`  ${r.ok ? paint("✓", "ok") : paint("✗", "err")} ${r.file} (${r.kind})`);
+        if (r.missing.length) console.log(`      missing: ${r.missing.join(", ")}`);
+        if (r.empty.length) console.log(`      empty: ${r.empty.join(", ")}`);
+        for (const p of r.placeholders)
+          console.log(`      placeholder at line ${p.line}: ${p.text}`);
+      }
+      return;
+    }
+    if (sub === "status") {
+      const r = S.status(root);
+      if (opt.json) return console.log(JSON.stringify(r, null, 2));
+      if (!r.changes.length)
+        return console.log(
+          `  no changes under ${S.INTENT_DIR}/ yet: ${BRAND.cli} sdlc intent "<title>"`,
+        );
+      const h = (n) => (n === null ? "-" : `${n}h`);
+      for (const c of r.changes)
+        console.log(
+          `  ${c.change}  ${paint(c.stage, "ok")}  intent→spec ${h(c.intentToSpecHours)}  spec→plan ${h(c.specToPlanHours)}  intent edits after spec ${c.intentEditsAfterSpec}${c.uncommitted.length ? paint(`  not committed: ${c.uncommitted.join(", ")}`, "warn") : ""}`,
+        );
+      if (!r.gitRepo) console.log(paint("  not a git repository: stage times need commits", "dim"));
+      return;
+    }
+    if (sub === "band") {
+      if (!opt.config || !opt.data)
+        return fail("sdlc", "band needs --config and --data", SDLC_USAGE);
+      const cfg = S.parseBandConfig(S.readInput(opt.config));
+      const r = S.judge(S.parseReadings(S.readInput(opt.data), opt.data), cfg);
+      const written = r.breach && opt["write-intent"] ? S.breachIntent(r, cfg, { root }) : null;
+      if (r.breach) process.exitCode = 2;
+      const f = (n) => Math.round(n * 1000) / 1000;
+      return out(
+        { ...r, intent: written },
+        [
+          `  ${r.metric}: mean ${f(r.mean)}, σ ${f(r.sd)} over ${r.windowDays} days (${r.baselineCount} readings)`,
+          ...r.rules.map(
+            (x) =>
+              `  rule ${x.rule}: ${x.detail} (${new Date(x.at.t).toISOString()}, value ${f(x.at.v)})`,
+          ),
+          r.tier
+            ? `  tier ${r.tier.name}: ${r.tier.action}${r.tier.tools ? `; tools ${r.tier.tools}` : ""}${Array.isArray(r.tier.routes) ? `; routes ${r.tier.routes.join(", ")}` : ""}`
+            : "  within the band",
+          written
+            ? written.written
+              ? `  wrote ${written.file}`
+              : `  ${written.file} exists; left as it is`
+            : "",
+        ]
+          .filter(Boolean)
+          .join("\n"),
+      );
+    }
+  } catch (err) {
+    return fail("sdlc", String(err?.message ?? err));
+  }
+  return fail(
+    "sdlc",
+    sub ? `unknown subcommand ${sub}` : "needs intent, check, status or band",
+    SDLC_USAGE,
   );
 };
 

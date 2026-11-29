@@ -1076,6 +1076,36 @@ export const COMMANDS = {
       'forge meeting import notes.md --title "Release sync" --date 2026-11-28',
     ],
   },
+  sdlc: {
+    summary:
+      "the AI-native SDLC artifact chain from Anthropic's playbook: start a change as intent/<date>-<slug>/intent.md, hold intent.md, spec.md and plan.md to their required parts, read each change's stage and stage times from git, and run a deterministic control band (rolling mean and σ, Western Electric rules, tiers from bands.json) that writes a breach as the next intent.md; it never calls a model or acts",
+    usage:
+      'forge sdlc intent "<title>" [--source idea|ticket|incident]  |  forge sdlc check <file>...  |  forge sdlc status  |  forge sdlc band --config <bands.json> --data <readings.csv|json> [--write-intent]  [--json]',
+    strict: false,
+    flags: [
+      { flag: "--source <s>", desc: "intent: idea (default), ticket or incident" },
+      {
+        flag: "--config <file>",
+        desc: "band: the band config (metric, baseline rolling_<days>d, rules, tiers with action/tools/routes, systems)",
+      },
+      { flag: "--data <file>", desc: "band: readings as CSV (timestamp,value) or JSON" },
+      {
+        flag: "--write-intent",
+        desc: "band: at the diagnose or propose tier, write the breach as the next intent.md (never overwrites)",
+      },
+      { flag: "--json", desc: "machine-readable result" },
+    ],
+    exit: [
+      "0  done; check passed; band within limits or at the log tier",
+      "1  bad input, a file that exists, or a check that failed",
+      "2  band: a breach at the diagnose or propose tier",
+    ],
+    examples: [
+      'forge sdlc intent "Claims status self-service"',
+      "forge sdlc check intent/2026-11-29-claims-status-self-service/intent.md",
+      "forge sdlc band --config bands.json --data ci_failure_rate.csv --write-intent",
+    ],
+  },
   appstore: {
     summary:
       "pre-submission checks for the App Store and Google Play: purpose strings, the privacy manifest and required-reason APIs (ITMS-91053), tracking, account deletion, login options, Play's target API level and restricted permissions, cleartext and debuggable builds; each finding cites Apple's or Google's own page; reads files only, and a clean scan is not an approval",
@@ -1759,6 +1789,7 @@ export const GROUPS = {
     "batch",
     "loop",
     "appstore",
+    "sdlc",
   ],
 };
 
