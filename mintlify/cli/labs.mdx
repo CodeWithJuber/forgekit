@@ -1,6 +1,6 @@
 ---
 title: "Labs commands"
-description: "Experimental commands for Anthropic's November 2026 Claude features: codemode, ship, sheet, data, board, meeting, humanize, batch."
+description: "Experimental commands for Anthropic's November 2026 Claude features: codemode, ship, sheet, data, board, meeting, humanize, batch, loop."
 ---
 
 The Labs group brings the November 2026 Claude upgrades into forgekit where a CLI can do
@@ -94,6 +94,24 @@ Approval is bound to the plan. `integrate` merges every unit in a throwaway work
 combined check, because separate worktrees can still conflict. forgekit never merges into your
 branch or pushes. On Claude Code, `/batch` runs the workers; the `parallel-build` skill covers
 both.
+
+## `forge loop`
+
+A two-model loop: a strong model plans the task and checks each step, and a fast model does each
+step.
+
+```bash
+forge loop "Make a 3-step plan to move our REST service to gRPC in Go"
+forge loop "Write migration notes for the v2 API" --backend http --max-steps 4
+```
+
+The planner answers each result with DONE or `FIX: <what to change>`. A step that is still not
+approved after `--max-fixes` rounds is marked blocked, and the command exits 1. On the Gemini
+Enterprise Agent Platform (`GOOGLE_CLOUD_PROJECT` set), `gemini-4-neon` plans and
+`gemini-4-hydrogen` works through the Interactions API, with each worker call chained to the
+planner's last decision by `previous_interaction_id`. Elsewhere, forgekit's own providers are
+used: the opus tier plans and the haiku tier works. It is text in, text out, and it runs no tool,
+command or edit. The `two-model-loop` skill does the same split with Claude Code subagents.
 
 ## `forge humanize`
 

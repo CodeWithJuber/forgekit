@@ -39,7 +39,7 @@ Every command is real and wired. Grouped by what it does:
 | **Quality**             | `forge scan` · `forge vet` · `forge skill-audit` · `forge spec` · `forge harden` · `forge radar` · `forge hooks` · `forge uicheck` · `forge rank`                                                                                                                                                                                                                                                                                                                                                  |
 | **Config**              | `forge prompts` · `forge discover` · `forge brand` · `forge atlas` · `forge stack` · `forge integrations` · `forge cost` · `forge budget` · `forge models` · `forge taste`                                                                                                                                                                                                                                                                                                                         |
 | **Sync**                | `forge cloud` · `forge relay`                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| **Labs (experimental)** | `forge codemode` · `forge ship` · `forge sheet` · `forge data` · `forge board` · `forge meeting` · `forge humanize` · `forge batch`                                                                                                                                                                                                                                                                                                                                                                |
+| **Labs (experimental)** | `forge codemode` · `forge ship` · `forge sheet` · `forge data` · `forge board` · `forge meeting` · `forge humanize` · `forge batch` · `forge loop`                                                                                                                                                                                                                                                                                                                                                 |
 <!-- forge:render:command-groups:end -->
 
 The fourteen commands that were once in **Labs** (`taste`, `uicheck`, `imagine`, `lean`,
@@ -2708,6 +2708,40 @@ does not own, and `integrate` merges the branches in dependency order into a thr
 stops at the first conflict and names its files, then runs the combined check. forgekit never
 merges into your branch and never pushes. On Claude Code, `/batch` runs the workers itself; the
 `parallel-build` skill says when to use it and when `forge batch` frames the work instead.
+
+#### `forge loop` — a strong model plans and checks, a fast model does each step
+
+```console
+$ forge loop "Make a 3-step plan to move our REST service to gRPC in Go"   # gemini when GOOGLE_CLOUD_PROJECT is set
+$ forge loop "Write migration notes for the v2 API" --backend http --max-steps 4
+$ forge loop "<task>" --planner-thinking xhigh --worker-thinking low --max-fixes 1 --json
+```
+
+The planner splits the task into at most `--max-steps` steps (default 8). The worker does one
+step at a time, and the planner checks each result and answers DONE or `FIX: <what to change>`.
+A step that gets a FIX goes back to the worker with that feedback, at most `--max-fixes` times
+(default 2). After that it is marked blocked and the loop moves on. Before it starts, the
+command prints the most model calls the run can make, 1 + steps × (1 + fixes) × 2. The
+transcript goes to `.forge/loop/<id>.json`. The command exits 1 when a step is left blocked.
+
+With `--backend gemini`, this is Google's pattern on the Gemini Enterprise Agent Platform.
+`gemini-4-neon` plans and checks (thinking level `high`), and `gemini-4-hydrogen` works
+(`medium`), through the Interactions API in `GOOGLE_CLOUD_PROJECT` at `GOOGLE_CLOUD_LOCATION`
+(default `global`). Every call is stored, and each worker call carries `previous_interaction_id`
+set to the planner's last decision, so the worker continues from what the planner decided. The
+token comes from `gcloud auth print-access-token` and is never stored. Temperature and top_p
+are not sent, because the platform ignores them.
+
+With `--backend http`, the loop uses forgekit's own providers (Claude, OpenAI, or the Gemini
+API). They keep no state, so each prompt carries the plan and the approved results as marked
+data. By default the opus tier plans and the haiku tier works. A model named with `--planner` or
+`--worker` is used as given. On OpenAI or the Gemini API, name both models yourself, or the
+provider's one default model does both.
+
+It is text in, text out. The loop returns proposals and runs no tool, command or edit. Model
+output is stripped of control characters, capped, and passed on only as data. The
+`two-model-loop` skill does the same split inside Claude Code: the main session plans and
+checks, and subagents on a cheaper `model` do the steps.
 
 #### `forge humanize` — measure a draft, audit its claims, rewrite under constraints
 

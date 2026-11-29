@@ -1076,6 +1076,50 @@ export const COMMANDS = {
       'forge meeting import notes.md --title "Release sync" --date 2026-11-28',
     ],
   },
+  loop: {
+    summary:
+      "a two-model agent loop: a smart model plans the task and checks each step, a fast model does each step; on the Gemini Enterprise Agent Platform it is Google's Neon-plans, Hydrogen-works pattern chained by previous_interaction_id, elsewhere forgekit's own providers (Claude, OpenAI, Gemini API); text in, text out, it runs no tool or command",
+    usage:
+      'forge loop "<task>" [--backend gemini|http] [--planner <model>] [--worker <model>] [--planner-thinking low|medium|high|xhigh] [--worker-thinking <level>] [--max-steps <n>] [--max-fixes <n>] [--json]',
+    strict: false,
+    flags: [
+      {
+        flag: "--backend gemini|http",
+        desc: "gemini: the Agent Platform Interactions API (needs GOOGLE_CLOUD_PROJECT and gcloud); http: forgekit's providers. Default: gemini when GOOGLE_CLOUD_PROJECT is set",
+      },
+      {
+        flag: "--planner <model>",
+        desc: "the planning and checking model (default gemini-4-neon, or the opus tier)",
+      },
+      {
+        flag: "--worker <model>",
+        desc: "the step model (default gemini-4-hydrogen, or the haiku tier)",
+      },
+      {
+        flag: "--planner-thinking <l>",
+        desc: "gemini: the planner's thinking_level (default high)",
+      },
+      {
+        flag: "--worker-thinking <l>",
+        desc: "gemini: the worker's thinking_level (default medium)",
+      },
+      { flag: "--max-steps <n>", desc: "at most this many steps (default 8)" },
+      { flag: "--max-fixes <n>", desc: "retries per step after a FIX (default 2)" },
+      { flag: "--json", desc: "machine-readable result" },
+    ],
+    env: [
+      "GOOGLE_CLOUD_PROJECT  the Google Cloud project for the gemini backend",
+      "GOOGLE_CLOUD_LOCATION  its location: global (default), us or eu",
+    ],
+    exit: [
+      "0  every step was approved",
+      "1  no backend, a refused or failed call, or a step left blocked",
+    ],
+    examples: [
+      'forge loop "Make a 3-step plan to move our REST service to gRPC in Go"',
+      'forge loop "Write migration notes for the v2 API" --backend http --max-steps 4',
+    ],
+  },
   batch: {
     summary:
       "parallel builds in six moves: map a repo-wide change and split it into units with exclusive file ownership, approve the plan, give each unit its own git worktree and branch (with .worktreeinclude files, a port and setup), brief or run a worker per unit, check each unit, then merge them in a throwaway worktree and run the combined checks; never merges into your branch or pushes",
@@ -1689,6 +1733,7 @@ export const GROUPS = {
     "meeting",
     "humanize",
     "batch",
+    "loop",
   ],
 };
 
