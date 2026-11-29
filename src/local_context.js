@@ -4,14 +4,16 @@
 // LocalContextMiddleware did the same at the start of each run, one of the harness changes
 // behind their Terminal Bench 2.0 gain with the model held fixed. Injected at SessionStart,
 // ranked below the handoff snapshot, sized to fit the SessionStart byte cap. FORGE_LOCAL_CONTEXT=0
-// turns it off. Read-only: nothing here runs project code (tool versions are probed from PATH,
-// in a temporary directory, so no project config or conftest is picked up).
+// turns it off. Read-only: nothing here runs project code (each tool version is probed from a
+// PATH directory outside the project, in a temporary directory, so no project binary, config or
+// conftest is picked up).
 import { execFile } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BRAND } from "./brand.js";
 import { sessionPath } from "./cortex_hook.js";
+import { trustedBin } from "./edit_diagnostics.js";
 import { IGNORE_DIRS } from "./util.js";
 
 /** Entries the directory map lists at most (top level and one level below together). */
@@ -107,22 +109,34 @@ function runVersion(bin, args, opts) {
 /**
  * `<bin> --version` for each tool (`go version` for Go), the first line, 2 s each, all at once —
  * cached per session so a resume, a clear or a compaction never probes again. "" = not found.
+ * A tool is resolved the way the post-edit diagnostics resolve theirs (trustedBin): from a PATH
+ * directory OUTSIDE the project only. `npm run`, `npx` and an activated `.venv` put the project's
+ * own `node_modules/.bin` or `.venv/bin` first on PATH, and a session start must not run those.
+ * A tool found only there is reported as not found.
  * @param {string} root @param {string} sid @param {string[]} bins
- * @param {{run?: (bin: string, args: string[], opts: {timeout: number}) => Promise<string>}} [o]
+ * @param {{run?: (bin: string, args: string[], opts: {timeout: number}) => Promise<string>,
+ *   env?: NodeJS.ProcessEnv, resolve?: (bin: string) => string|null}} [o]
  * @returns {Promise<Record<string, string>>}
  */
-export async function toolVersions(root, sid, bins, { run = runVersion } = {}) {
+export async function toolVersions(
+  root,
+  sid,
+  bins,
+  { run = runVersion, env = process.env, resolve = (bin) => trustedBin(bin, env, root) } = {},
+) {
   const cache = sessionPath(root, sid, "tools");
   try {
     const cached = JSON.parse(readFileSync(cache, "utf8"));
     if (cached && bins.every((b) => typeof cached[b] === "string")) return pickBins(cached, bins);
   } catch {}
   const probed = await Promise.all(
-    bins.map((bin) =>
-      bin === "node"
-        ? Promise.resolve(process.version)
-        : run(bin, bin === "go" ? ["version"] : ["--version"], { timeout: VERSION_TIMEOUT_MS }),
-    ),
+    bins.map((bin) => {
+      if (bin === "node") return Promise.resolve(process.version);
+      const path = resolve(bin);
+      return path
+        ? run(path, bin === "go" ? ["version"] : ["--version"], { timeout: VERSION_TIMEOUT_MS })
+        : Promise.resolve("");
+    }),
   );
   const out = Object.fromEntries(
     bins.map((b, i) => [

@@ -1203,7 +1203,8 @@ history, and `forge docs sync` exempts it for exactly that reason.
 ### `forge steer "<text>"` — redirect a running agent from another terminal
 
 A long autonomous run could only be corrected by interrupting it. `forge steer` queues a
-message for the project instead (the git root, else the current directory), and the next
+message for the project instead (the nearest directory holding `.git`, else the current
+directory; run it where the agent works), and the next
 tool event of an agent working there carries it as context, labelled as yours:
 `[The person added while you worked]: <text>`. It arrives once — at the next PreToolUse of an
 edit or any PostToolUse (a failed tool call included) — and is then cleared; two parallel tool
@@ -1216,9 +1217,16 @@ forge steer --list     # what is still waiting
 forge steer --clear    # drop it all
 ```
 
-The queue is `.forge/sessions/steer.queue` (private runtime state, never committed). A message
-that looks like a credential is refused, since it would land in the model's context.
-`FORGE_STEER=0` stops delivery; queued messages wait.
+The label says the words are yours, so the queue holds only what you queued: it lives in your
+own state directory (`$FORGE_HOME`, else `$XDG_STATE_HOME/forgekit`, by default
+`~/.local/state/forgekit`), under `steer/`, one file per project keyed by a hash of the
+project's real path, readable by you alone (0600). Nothing inside the project tree is ever read
+as a steering message: a repository can ship any file in itself, even one its `.gitignore`
+names. An older in-project queue (`.forge/sessions/steer.queue`) is ignored, and `--list` says
+so. Each message is screened when it is queued and again when it is read: one that looks like a
+credential, or like an instruction override ("ignore previous instructions", "you are now…",
+a fake system prompt or tool call), is refused at `forge steer` and withheld at delivery, with a
+one-line note that a message was withheld. `FORGE_STEER=0` stops delivery; queued messages wait.
 
 ### `forge know "<fact>"` — route any fact to its storage home
 
@@ -3153,7 +3161,9 @@ a block, and each has its own switch:
   managers, the test command and `forge verify`), a map of the working directory (top-level
   entries and one level below, build and VCS folders skipped, about 60 names, the rest
   counted) and the versions of node, python3, git and the test runner (`--version`, 2 s each,
-  probed once per session from a temporary directory). It ranks below the handoff snapshot and
+  probed once per session from a temporary directory, and only from a PATH directory outside
+  the project, so a `node_modules/.bin` or `.venv/bin` placed first never runs). It ranks below
+  the handoff snapshot and
   takes only the room the blocks above leave under the 12000-byte SessionStart cap.
   `FORGE_LOCAL_CONTEXT=0` turns it off.
 - **Diagnostics after an edit** (PostToolUse, from `format-on-edit` after it formats). The
@@ -3175,8 +3185,9 @@ a block, and each has its own switch:
   section a handoff wrote stays as it was; the next `forge handoff` replaces the automatic one.
   SessionStart(compact) re-injects the file. The hook prints nothing (Claude Code reads its
   stdout as instructions for the summary) and never blocks. The completion gate does not count
-  the automatic snapshot as the agent's own state record. `FORGE_COMPACT_SNAPSHOT=0` turns it
-  off.
+  the automatic snapshot as the agent's own state record: it compares the file outside the
+  snapshot section with what the last automatic write left, so repeated compactions with no
+  agent edit still owe one. `FORGE_COMPACT_SNAPSHOT=0` turns it off.
 
 `forge steer` (above) uses the same tool events to carry a person's message to a running
 agent.

@@ -226,3 +226,31 @@ test("forge hooks run: Claude's PreCompact and Gemini's PreCompress write the sn
     assert.match(readFileSync(statePath(root), "utf8"), /Auto snapshot before compaction/, host);
   }
 });
+
+test("two compactions with no agent edit stay automatic; an agent's edit between them counts", async () => {
+  const { appendFileSync } = await import("node:fs");
+  const { autoSnapshotOnly } = await import("../src/compact_snapshot.js");
+  const root = gitRepo();
+  feed("session-start", { session_id: "pc-6", cwd: root });
+  writeFileSync(join(root, "a.js"), "export const one = 5;\n");
+  writeFileSync(join(root, "a.test.js"), "import './a.js';\nconsole.log(1);\n");
+  writeCompactSnapshot(root, "pc-6", { t: Date.now() });
+  writeCompactSnapshot(root, "pc-6", { t: Date.now() + 60000 });
+  writeCompactSnapshot(root, "pc-6", { t: Date.now() + 120000 });
+  assert.equal(autoSnapshotOnly(root, "pc-6"), true, "still only the hook's own writing");
+  const out = JSON.parse(feed("stop-gate", { session_id: "pc-6", cwd: root }).stdout || "{}");
+  assert.equal(out.decision, "block", "repeated compactions do not satisfy the state obligation");
+  // An agent edit between two compactions is its own record, and stays one.
+  const root2 = gitRepo();
+  feed("session-start", { session_id: "pc-7", cwd: root2 });
+  writeFileSync(join(root2, "a.js"), "export const one = 6;\n");
+  writeFileSync(join(root2, "a.test.js"), "import './a.js';\nconsole.log(1);\n");
+  writeCompactSnapshot(root2, "pc-7", { t: Date.now() });
+  appendFileSync(statePath(root2), "\n## Next steps\n- wire the retry (written by the agent)\n");
+  writeCompactSnapshot(root2, "pc-7", { t: Date.now() + 60000 });
+  assert.equal(autoSnapshotOnly(root2, "pc-7"), false);
+  writeCompactSnapshot(root2, "pc-7", { t: Date.now() + 120000 });
+  assert.equal(autoSnapshotOnly(root2, "pc-7"), false, "a later compaction does not undo it");
+  assert.match(readFileSync(statePath(root2), "utf8"), /written by the agent/);
+  assert.equal(feed("stop-gate", { session_id: "pc-7", cwd: root2 }).stdout.trim(), "");
+});

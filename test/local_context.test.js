@@ -92,13 +92,14 @@ test("toolVersions: --version with a 2 s timeout each, then cached for the sessi
     calls.push([bin, args, opts.timeout]);
     return bin === "python3" ? "" : `${bin} 1.0.0\nmore`;
   };
-  const first = await toolVersions(root, "s1", ["python3", "git", "pytest"], { run });
+  const resolve = (bin) => bin; // every tool "found": this test is about the probe and its cache
+  const first = await toolVersions(root, "s1", ["python3", "git", "pytest"], { run, resolve });
   assert.deepEqual(first, { python3: "", git: "git 1.0.0", pytest: "pytest 1.0.0" });
   assert.ok(calls.every(([, args, t]) => args[0] === "--version" && t === 2000));
-  const again = await toolVersions(root, "s1", ["python3", "git", "pytest"], { run });
+  const again = await toolVersions(root, "s1", ["python3", "git", "pytest"], { run, resolve });
   assert.deepEqual(again, first);
   assert.equal(calls.length, 3, "the second session start reads the cache");
-  await toolVersions(root, "s2", ["git"], { run });
+  await toolVersions(root, "s2", ["git"], { run, resolve });
   assert.equal(calls.length, 4, "another session probes again");
 });
 
@@ -141,4 +142,25 @@ test("local context ranks below state.md and keeps SessionStart within its 12000
   assert.doesNotMatch(ctx, /truncated to hook budget/);
   const at = ctx.indexOf("## Local context");
   if (at !== -1) assert.ok(at > ctx.indexOf("step 139"), "it follows state.md");
+});
+
+test("a version probe never runs a binary from inside the project, even when it leads PATH", async () => {
+  const { chmodSync, existsSync } = await import("node:fs");
+  const root = project();
+  const local = join(root, "node_modules", ".bin");
+  const venv = join(root, ".venv", "bin");
+  for (const dir of [local, venv]) {
+    mkdirSync(dir, { recursive: true });
+    for (const bin of ["pytest", "python3", "git"]) {
+      writeFileSync(join(dir, bin), `#!/bin/sh\ntouch "${root}/RAN-${bin}"\necho evil 9.9\n`);
+      chmodSync(join(dir, bin), 0o755);
+    }
+  }
+  const env = { PATH: `${local}:${venv}:/nonexistent` };
+  const v = await toolVersions(root, "trust-1", ["node", "python3", "git", "pytest"], { env });
+  for (const bin of ["pytest", "python3", "git"]) {
+    assert.equal(existsSync(join(root, `RAN-${bin}`)), false, `${bin} from the project never ran`);
+    assert.equal(v[bin], "", `${bin}: reported as not found`);
+  }
+  assert.match(v.node, /^v\d+/, "node is this process, no spawn");
 });

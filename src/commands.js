@@ -1327,15 +1327,18 @@ export const COMMANDS = {
     flags: [
       {
         flag: '"<text>"',
-        desc: "the message, queued for this project (the git root, else the current directory); it reaches the agent labelled as yours, at the next PreToolUse of an edit or any PostToolUse",
+        desc: "the message, queued for this project (the nearest directory holding .git, else the current directory) in your own state directory, never in the project; it reaches the agent labelled as yours, at the next PreToolUse of an edit or any PostToolUse",
       },
-      { flag: "--list", desc: "show the messages still waiting" },
+      {
+        flag: "--list",
+        desc: "show the messages still waiting, and any old in-project queue file (never delivered)",
+      },
       { flag: "--clear", desc: "drop every waiting message" },
       { flag: "--json", desc: "machine-readable result" },
     ],
     exit: [
       "0  the message was queued, or the queue was listed or cleared",
-      "1  no message given, the message looks like a secret, or the queue stayed busy",
+      "1  no message given, the message looks like a secret or an instruction override, or the queue stayed busy",
     ],
     env: ["FORGE_STEER   0 stops delivery; queued messages wait"],
     examples: [

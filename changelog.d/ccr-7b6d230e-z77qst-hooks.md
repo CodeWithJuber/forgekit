@@ -22,8 +22,10 @@
   command and `forge verify`), a map of the working directory and the versions of node,
   python3, git and the test runner. The map lists top-level entries and one level below, skips
   build and VCS folders, and names about 60 entries, counting the rest. Versions come from
-  `--version` with 2 s each, cached per session. The block ranks below the handoff snapshot and
-  fits in the room the earlier blocks leave under the 12000-byte cap. A resume skips it.
+  `--version` with 2 s each, cached per session, and only from a PATH directory outside the
+  project (a `node_modules/.bin` or `.venv/bin` that `npm run` or an activated venv puts first
+  is skipped). The block ranks below the handoff snapshot and fits in the room the earlier
+  blocks leave under the 12000-byte cap. A resume skips it.
   `FORGE_LOCAL_CONTEXT=0` turns it off.
 - **A snapshot before compaction.** Claude Code, Codex, Cursor, Copilot and Kimi get a
   `PreCompact` hook, and Gemini CLI gets `PreCompress`. Each host's docs list that event; Devin
@@ -32,9 +34,11 @@
   in Claude Code, the open todos. A handoff's own sections stay byte for byte, and the next
   `forge handoff` replaces the automatic section. SessionStart(compact) injects it again. The
   hook prints nothing (Claude Code reads that stdout as instructions for the summary) and
-  never blocks. The completion gate does not count an untouched automatic snapshot as the
-  agent's state record. The manifests, budgets (`PreCompact`: 2000 bytes), hook timeouts and
-  the host-hooks table now include the event. `FORGE_COMPACT_SNAPSHOT=0` turns it off.
+  never blocks. The completion gate does not count the automatic snapshot as the agent's state
+  record: it compares the part of the file outside the snapshot section with what the last
+  automatic write left, so any number of compactions with no agent edit still owe a record.
+  The manifests, budgets (`PreCompact`: 2000 bytes), hook timeouts and the host-hooks table
+  now include the event. `FORGE_COMPACT_SNAPSHOT=0` turns it off.
 - **Diagnostics after an edit.** After formatting, `format-on-edit` returns the first 40 lines
   of the edited file's own findings. It runs `ruff check` (never `--fix`), `biome lint` with
   the project's Biome config, or ESLint when the project's config is data (JSON or YAML that
@@ -51,16 +55,23 @@
   message for the project. The next tool event there (an edit's PreToolUse, or any
   PostToolUse) carries it once, labelled `[The person added while you worked]`, and clears it.
   `--list` shows the queue and `--clear` empties it. A host whose event cannot carry context
-  leaves it queued for one that can. A message that looks like a credential is refused.
-  `FORGE_STEER=0` stops delivery.
+  leaves it queued for one that can. The queue lives in the per-user state directory
+  (`steer/` under `FORGE_HOME` or `$XDG_STATE_HOME/forgekit`), keyed by a hash of the project's
+  real path, mode 0600. A file inside the project is never read as a steering message, since a
+  repository can ship one, and `--list` reports an old in-project queue as ignored. A message
+  that looks like a credential or an instruction override is refused when queued and withheld
+  when read. `FORGE_STEER=0` stops delivery.
 - **The Workflow rules in `AGENTS.md` are now the build-and-verify loop** ("Workflow: build and
-  verify"): Plan & Discover, then Build (tests if none exist), Verify (run the tests, read the
-  FULL output, compare against the task spec, not your own code) and Fix. They add "your work
-  will be checked by programmatic tests: follow named file paths, names and formats exactly".
-  The Testing section's rules were folded in, so the default `AGENTS.md` stays under the 12 KiB
-  sync budget (12150 bytes on disk for a new repo, 8 bytes more than before). The section id
-  `workflow` is kept for `disableSections`; a config that drops the old `testing` id or the old
-  title "Workflow" no longer matches. The SessionStart orientation states the same loop.
+  verify"): Plan & Discover, then Build (tests if none exist, real inputs over heavy mocking),
+  Verify (run the tests, read the FULL output, compare against the task spec, not your own
+  code) and Fix. They add "your work will be checked by programmatic tests: follow named file
+  paths, names and formats exactly". The Testing section's rules were folded in, so the default
+  `AGENTS.md` stays under the 12 KiB sync budget (12146 bytes on disk for a new repo, 4 more
+  than before). Two clauses went, each said elsewhere: "skip planning for one-line fixes" and
+  "show the command + output" (the cognitive-substrate rules still say to show the output before
+  claiming done). The section id `workflow` is kept, and a `disableSections` entry naming the
+  old `testing` id, `Testing` or the old title `Workflow` still drops the section. The
+  SessionStart orientation states the same loop.
 
 ### Fixed
 

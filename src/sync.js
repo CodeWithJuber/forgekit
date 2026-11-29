@@ -141,6 +141,15 @@ function readLegacyRules(targetRoot) {
   }
 }
 
+/** Section names from earlier releases → the section id that holds those rules now. The
+ *  Testing section was folded into the Workflow one, which is now titled "Workflow: build and
+ *  verify", so a `disableSections` entry written for either old name keeps working. */
+const LEGACY_SECTION_NAMES = Object.freeze({
+  testing: "workflow",
+  Testing: "workflow",
+  Workflow: "workflow",
+});
+
 /**
  * Resolve the rule set for a repo with explicit, deterministic override semantics (P1-03):
  *   1. profile — `minimal` replaces the pack with the core-safety section; anything else
@@ -171,6 +180,9 @@ function loadRules(targetRoot) {
     base.sections = [MINIMAL_SECTION];
   } else if (Array.isArray(cfg.disableSections) && cfg.disableSections.length) {
     const drop = new Set(cfg.disableSections);
+    // Names a section used to have still find it (see LEGACY_SECTION_NAMES).
+    for (const name of cfg.disableSections)
+      if (Object.hasOwn(LEGACY_SECTION_NAMES, name)) drop.add(LEGACY_SECTION_NAMES[name]);
     base.sections = (base.sections || []).filter((s) => !drop.has(s.id) && !drop.has(s.title));
   }
   // The orchestration pack (source/orchestration.json): appended after the profile/disable

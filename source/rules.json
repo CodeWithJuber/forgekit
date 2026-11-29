@@ -6,9 +6,9 @@
       "id": "workflow",
       "title": "Workflow: build and verify",
       "rules": [
-        "Plan & Discover → Build → Verify → Fix. Discover: read the task and the code it touches; plan how to verify (skip for one-line fixes).",
-        "Build: write tests if none exist — happy path and edge cases (empty, error, boundary); a bug fix starts with a failing test.",
-        "Verify: run tests, typecheck and lint; read the FULL output and compare with the task spec, not your own code. Never claim done without a check you ran; show its output.",
+        "Plan & Discover → Build → Verify → Fix. Discover: read the task and the code it touches; plan how to verify.",
+        "Build: write tests if none exist — happy path and edge cases (empty, error, boundary); a bug fix starts with a failing test. Prefer real inputs over heavy mocking.",
+        "Verify: run tests, typecheck and lint; read the FULL output and compare with the task spec, not your own code. Never claim done without a check you ran.",
         "Fix the root cause, then verify again; never suppress an error to pass a check.",
         "Your work will be checked by programmatic tests: follow named file paths, names and formats exactly."
       ]

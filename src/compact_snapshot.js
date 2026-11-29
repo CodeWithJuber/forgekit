@@ -24,7 +24,7 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { readSession, sessionPath } from "./cortex_hook.js";
 import { listDecisions } from "./decide.js";
 import { getGoal } from "./goal.js";
-import { mergeAutoSnapshot, statePath } from "./handoff.js";
+import { mergeAutoSnapshot, statePath, withoutAutoSnapshot } from "./handoff.js";
 import { redactSecrets } from "./secrets.js";
 import { readBaseline, trailEdits } from "./session.js";
 
@@ -127,22 +127,45 @@ export function snapshotRows(f) {
 }
 
 const sha = (text) => createHash("sha256").update(text).digest("hex");
+/** The hand-written part of state.md — everything outside the auto section — as a hash. */
+const handHash = (text) => sha(withoutAutoSnapshot(text ?? "").replace(/\s+$/, ""));
+
+/** The sidecar the last automatic write left for this session, or null. */
+function readSidecar(root, sid) {
+  try {
+    const snap = JSON.parse(readFileSync(sessionPath(root, sid, "snap"), "utf8"));
+    return snap && typeof snap.hand === "string" ? snap : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Write the snapshot into state.md and leave the gate its sidecar. Returns whether it wrote.
+ *
+ * `touched` says the session wrote a state record of its own. It is decided by CONTENT, never
+ * by mtime alone: after one automatic write the file is newer than the session start, so an
+ * mtime test would take the hook's own earlier write for the agent's. Before this session's
+ * first automatic write, only the agent can have made the file newer than the session start;
+ * after it, the agent wrote something exactly when the hand-written part (everything outside
+ * the auto section) differs from what the last automatic write left. Once true it stays true.
  * @param {string} root @param {string} sid
  * @param {{transcriptPath?: string, t?: number}} o
  */
 export function writeCompactSnapshot(root, sid, { transcriptPath, t = Date.now() } = {}) {
   const path = statePath(root);
   let before = null;
-  let touched = false;
   try {
     before = readFileSync(path, "utf8");
-    // Did the session already write its own state record? Then that record still counts.
-    const start = readBaseline(root, sid)?.t;
-    touched = start != null && statSync(path).mtimeMs > start;
   } catch {}
+  const prev = readSidecar(root, sid);
+  let touched = false;
+  if (prev) touched = prev.touched === true || prev.hand !== handHash(before);
+  else if (before != null)
+    try {
+      const start = readBaseline(root, sid)?.t;
+      touched = start != null && statSync(path).mtimeMs > start;
+    } catch {}
   const next = mergeAutoSnapshot(
     before,
     snapshotRows(snapshotFacts(root, sid, { transcriptPath })),
@@ -153,7 +176,10 @@ export function writeCompactSnapshot(root, sid, { transcriptPath, t = Date.now()
   try {
     mkdirSync(join(root, ".forge", "sessions"), { recursive: true });
     writeFileSync(path, next);
-    writeFileSync(sessionPath(root, sid, "snap"), JSON.stringify({ hash: sha(next), touched }));
+    writeFileSync(
+      sessionPath(root, sid, "snap"),
+      JSON.stringify({ hand: handHash(next), touched }),
+    );
     return true;
   } catch {
     return false;
@@ -161,14 +187,16 @@ export function writeCompactSnapshot(root, sid, { transcriptPath, t = Date.now()
 }
 
 /**
- * True when state.md holds exactly what this session's PreCompact hook wrote, and the session
- * had not written its own record before that: the gate then does not count it as one.
+ * True when every change to state.md this session came from its PreCompact hook: the session
+ * wrote no record of its own before an automatic write, and the hand-written part is still
+ * what the last automatic write left. The gate then does not count the file as a record.
  * @param {string} root @param {string} sid
  */
 export function autoSnapshotOnly(root, sid) {
+  const snap = readSidecar(root, sid);
+  if (!snap || snap.touched === true) return false;
   try {
-    const snap = JSON.parse(readFileSync(sessionPath(root, sid, "snap"), "utf8"));
-    return snap?.touched !== true && snap?.hash === sha(readFileSync(statePath(root), "utf8"));
+    return snap.hand === handHash(readFileSync(statePath(root), "utf8"));
   } catch {
     return false;
   }

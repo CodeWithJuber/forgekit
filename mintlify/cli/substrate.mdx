@@ -311,8 +311,10 @@ forge anchor clear
 
 Redirect a running agent from another terminal: the message is queued for this project, and
 the next tool call the agent makes here (an edit's PreToolUse or any PostToolUse) receives it
-once, labelled `[The person added while you worked]`. A message that looks like a credential is
-refused. `FORGE_STEER=0` stops delivery.
+once, labelled `[The person added while you worked]`. The queue lives in your own state
+directory, never in the project, so a repository cannot ship words that arrive as yours. A
+message that looks like a credential or an instruction override is refused. `FORGE_STEER=0`
+stops delivery.
 
 ```bash
 forge steer "use the v2 endpoint, the v1 one is being removed"

@@ -420,7 +420,7 @@ async function steerNote(root, hook) {
   if (hook.context_dropped === true) return "";
   try {
     const { steerContext } = await import("./steer.js");
-    return steerContext(root);
+    return await steerContext(root);
   } catch {
     return "";
   }

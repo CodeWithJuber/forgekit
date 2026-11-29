@@ -670,7 +670,7 @@ forgekit/
     compact_snapshot.js   # PreCompact: goal, edited files, last failure, decisions, open todos → one marked section of .forge/state.md; a sidecar keeps the gate from counting it
     edit_diagnostics.js   # after format-on-edit: ruff check / biome lint / data-config eslint / tsc --noEmit / node --check for the edited file, first 40 lines, ~12 s, PATH tools outside the project only
     session_budget.js     # FORGE_SESSION_MINUTES / FORGE_SESSION_TURNS: one nudge each at 50/75/90 %, exclusive markers so parallel tool calls say it once
-    steer.js              # `forge steer`: a per-project queue (.forge/sessions/steer.queue) the next tool event delivers once, labelled as the person's
+    steer.js              # `forge steer`: a per-project queue in the per-user state dir (never the project tree), screened for secrets and injection on write and read, delivered once by the next tool event, labelled as the person's
     imagine.js            # consequence simulation (Eq. 4): predicted breaks + minimal dry-run suite via greedy set cover
     uifingerprint.js      # deterministic design fingerprint + slop-distance / conformance gate (no LLM, no screenshots)
     taste.js              # taste-profile system: applies design-taste profiles (brutalist, corporate, editorial, minimalist, playful; JSON in global/taste/) to parameterize `uicheck design` gate thresholds via --taste
