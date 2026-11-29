@@ -1,0 +1,7 @@
+{
+  "metric": "git-spawn-files",
+  "rule": "Tracked files under src/ with at least one spawn, spawnSync, execFile or execFileSync call whose first argument is the string literal \"git\" (single or double quotes).",
+  "direction": "max",
+  "value": 31,
+  "recorded": "2026-11-29"
+}

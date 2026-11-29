@@ -1,0 +1,7 @@
+[
+  "global/guards/completion-gate.sh",
+  "global/guards/cortex.sh",
+  "global/guards/dep-gate.mjs",
+  "global/guards/format-on-edit.sh",
+  "global/guards/protect-paths.mjs"
+]
