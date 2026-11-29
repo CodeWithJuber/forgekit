@@ -839,8 +839,18 @@ function walk(dir, root, out) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (IGNORE_DIRS.has(entry.name)) continue;
     const p = join(dir, entry.name);
-    if (entry.isDirectory()) walk(p, root, out);
-    else if (SRC_EXT.test(entry.name)) out.push(toPosix(relative(root, p)));
+    if (entry.isDirectory()) {
+      // A folder with its own `.git` (a worktree's file, a nested repo's directory) is another
+      // checkout: its files are not this repo's, and counting them made the generated repo
+      // map depend on which worktrees happened to sit on the machine.
+      if (dir !== root || entry.name !== ".git") {
+        try {
+          statSync(join(p, ".git"));
+          continue;
+        } catch {}
+      }
+      walk(p, root, out);
+    } else if (SRC_EXT.test(entry.name)) out.push(toPosix(relative(root, p)));
   }
 }
 

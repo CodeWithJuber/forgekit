@@ -135,3 +135,21 @@ test("maskCode: a quote glued to a word in JS is text (JSX), unless a keyword pr
   assert.equal(maskCode(jsx, ".jsx"), jsx, "nothing is masked: `You're` opens no string");
   assert.equal(maskCode("return'abc';", ".js"), "return'   ';", "`return'…'` is a string");
 });
+
+test("the import graph skips a nested checkout (a worktree's .git file, a nested repo)", () => {
+  const root = mkdtempSync(join(tmpdir(), "forge-scope-nested-"));
+  mkdirSync(join(root, "src"), { recursive: true });
+  writeFileSync(join(root, "src", "a.js"), 'import "./b.js";\n');
+  writeFileSync(join(root, "src", "b.js"), "export const b = 1;\n");
+  // A git worktree: its root holds a `.git` FILE pointing at the main repository.
+  const wt = join(root, ".claude", "worktrees", "agent-1");
+  mkdirSync(join(wt, "src"), { recursive: true });
+  writeFileSync(join(wt, ".git"), "gitdir: ../../../.git/worktrees/agent-1\n");
+  writeFileSync(join(wt, "src", "a.js"), 'import "./b.js";\n');
+  // A nested repository: its root holds a `.git` DIRECTORY.
+  const nested = join(root, "vendor", "lib");
+  mkdirSync(join(nested, ".git"), { recursive: true });
+  writeFileSync(join(nested, "index.js"), "export default 1;\n");
+  const g = directedImportGraph(root);
+  assert.deepEqual([...g.nodes].sort(), ["src/a.js", "src/b.js"]);
+});
