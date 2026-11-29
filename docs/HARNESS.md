@@ -172,6 +172,29 @@ A long run does not carry its transcript. It writes each step down and carries a
 
 On a scripted 40-step run, the window stayed at 1,278–1,748 tokens, and all 40 facts read were still visible at the last step. Before these changes, 2 of 40 were visible, and the record held every payload.
 
+### Code Mode: one script instead of many tool round trips
+
+Models write code that calls tools more reliably than they emit long chains of separate calls, and the results in between do not need to pass through the model's context. Code Mode gives a run one extra tool for this, `run_script`. It is off by default. To turn it on, set `"codeMode": true` in `harness/policy.yaml`, review the change and run `forge harness trust`. A profile can still deny `run_script` by name.
+
+The model sends `{code, description}`. `code` is an ES module whose default export is `async (tools) => result`:
+
+```js
+export default async (tools) => {
+  const { entries } = await tools.list_files({ path: "logs" });
+  const pages = await Promise.all(entries.map((e) => tools.read_file({ path: `logs/${e.name}` })));
+  return pages.flatMap((p) => p.content.split("\n").filter((l) => l.startsWith("ERROR")));
+};
+```
+
+- **The tools object.** It has one async function for each tool the run's policy shows, with the same name and argument object, plus `read_step` and `tools.log(...)`. `console.log` does the same as `tools.log`. A refused or failed call rejects with an `Error` whose `code` is `denied` or `failed`, and which carries `tool`, `reason` and `step`. Catch it to carry on, or let it end the script. `run_script` is not in the object, so a script cannot start another one. The system prompt describes the API and lists a JSDoc signature for each function, generated from the tool's `inputSchema`.
+- **The same path as a direct call.** Each call goes to the harness over stdio, as newline-delimited JSON with ids. It passes the input hook, the policy gate and profile, the budget and the output hook. It counts against `toolCalls` and gets its own step file with `via: "run_script"` and `scriptStep`, numbered in the order the calls started. At most 4 calls run at once. A script cannot pause, so a call that needs human approval is refused inside it; make that call directly.
+- **What comes back.** The model reads the script's status, a count and a one-line ledger of its calls (`#5 read_file ok 1203B; #6 write_file denied`), its log lines and its returned JSON. All of it fits within `scriptMaxOutputBytes`. The returned value gets the space the ledger and logs leave, and is cut to its head and tail when it does not fit. The full inner outputs stay in the step files. Page one back with `read_step` or `forge harness steps RUN_ID N`.
+- **Containment.** The script runs in a fresh V8 context that holds only JavaScript built-ins: no `process`, `require`, `fetch`, timers or `Buffer`. Imports and code generation from strings are refused, and only strings cross into the context. The context runs in a separate Node.js process under the permission model. That process has no file access, no child processes or workers, an empty environment and 128 MB of heap, and it is killed at the time limit. On Node 20 to 24 the permission model does not confine sockets, so the refusal of network access rests on the context having no API that could open one.
+- **Budgets.** A budget class in `harness/budgets.yaml` can set `scriptTimeoutMs` (default 30000), `scriptMaxCalls` (default 50) and `scriptMaxOutputBytes` (default and maximum 20000, the cap of any tool output). A request can lower these limits but not raise them. A script that runs past its time is killed and reported as failed, and the run carries on. Calls past `scriptMaxCalls` are refused without running.
+- **Telemetry.** Each script logs a `codemode.script` event with `calls`, `denied`, `errors`, `ms`, `returnedBytes` and `innerOutputBytes`. `forge harness stats` totals `scripts` and `scriptTokensSaved`, estimated per script as ceil(innerOutputBytes/4) − ceil(returnedBytes/4). The estimate counts tool output only. It leaves out the tokens of the script itself and the context resent on the turns a script replaces.
+
+In the test fixture, a script listed 8 log files of about 3 KB each, read them all and returned the 2 error lines. Its 9 calls produced 28,244 bytes of output and the model read a 404-byte result, so an estimated 6,960 tokens (99%) stayed out of the window.
+
 ## Skills and extensions
 
 For an extension under `extensions/retry/`, place this `plugin.json` beside `references/guide.md`. Its tool reads only the reviewed bytes of that reference.
@@ -267,5 +290,6 @@ Run `node --test --import ./test/_setup.js test/harness*.test.js` from a ForgeKi
 | Plugin can be removed | Load, exercise and unload a real declarative fixture. Existing tool handles become unusable, subscriptions disappear and repeated faults quarantine across runs. [Extensions](../test/harness_extensions.test.js) |
 | Schedule uses the same rules | A background job parks on approval and resumes through the ordinary loop. An idempotent replay cannot repeat the action. [Jobs](../test/harness_jobs.test.js) |
 | Multi-agent adoption is measured | Observed trial records select keep or revert. A missing trial defaults to one worker and simulated measurements cannot unlock a shape. A live team rollout requires its own observed data. [Council](../test/harness_council.test.js) |
+| A script is gated call by call | A denied write inside a script rejects there, and the script carries on. Step files carry `via`. The call cap, the `toolCalls` budget, the time limit, the 4-call concurrency cap, the output cap and refused writes, processes and network are each checked. [Code Mode](../test/harness_codemode.test.js) |
 | Audit covers the registry | A smoke run executes each built-in registered tool and matches tool evidence to its trace. The runtime also records denied and failed attempts. [Loop](../test/harness_loop.test.js) |
 | Drift is caught | Six selected hosts are generated. Kimi MCP, Codex TOML and Cursor hook tampering are detected. Unrelated user configuration survives the read-only comparison. [Drift](../test/harness_drift.test.js) |

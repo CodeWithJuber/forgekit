@@ -23,13 +23,14 @@ import {
 import { hostname } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { scriptTokensSaved as scriptTokensSavedBy } from "./harness_codemode.js";
 import { installedHarnessPython } from "./harness_python.js";
 import { canonicalize } from "./ledger.js";
 import { redactSecrets } from "./secrets.js";
 import { privateWorkspaceFile } from "./workspace_preference.js";
 
 /** Tools the loop adds itself; an audit does not require them to have run. */
-export const HARNESS_INTERNAL_TOOLS = new Set(["read_step"]);
+export const HARNESS_INTERNAL_TOOLS = new Set(["read_step", "run_script"]);
 
 export function harnessDigest(value) {
   return createHash("sha256")
@@ -355,6 +356,9 @@ const retainedKeys = new Set([
   "route",
   "tokens",
   "costUsd",
+  // Code Mode's measured saving survives retention (codemode.script events only).
+  "innerOutputBytes",
+  "returnedBytes",
 ]);
 function retainedData(data) {
   return Object.fromEntries(Object.entries(data).filter(([key]) => retainedKeys.has(key)));
@@ -479,7 +483,9 @@ export function harnessRunStats(root) {
     profiles = Object.create(null);
   let costUsd = 0,
     verified = 0,
-    jsonRepairs = 0;
+    jsonRepairs = 0,
+    scripts = 0,
+    scriptTokensSaved = 0;
   const runs = records(root);
   for (const s of runs) {
     replay(s);
@@ -506,6 +512,11 @@ export function harnessRunStats(root) {
         repairCounts[level] = (repairCounts[level] ?? 0) + 1;
       }
       if (e.type === "json.repaired") jsonRepairs++;
+      // Code Mode: inner outputs the model did not read, less the script result it did.
+      if (e.type === "codemode.script") {
+        scripts++;
+        scriptTokensSaved += scriptTokensSavedBy(e.data);
+      }
     }
   }
   return {
@@ -519,6 +530,8 @@ export function harnessRunStats(root) {
     nativeDenials: readHarnessNativeAudit(root).denied,
     repairCounts,
     jsonRepairs,
+    scripts,
+    scriptTokensSaved,
   };
 }
 

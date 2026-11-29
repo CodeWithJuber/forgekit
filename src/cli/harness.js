@@ -234,6 +234,7 @@ async function command(root, op, args) {
         return {
           root,
           mode: c.policy.nativeMode,
+          codeMode: c.policy.codeMode === true,
           hosts: c.policy.hosts,
           digest: c.digest,
           profiles: Object.keys(c.policy.profiles),

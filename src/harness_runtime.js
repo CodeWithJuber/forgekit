@@ -75,6 +75,7 @@ export async function runProjectHarness(root, raw, options = {}) {
       }),
       hooks,
       policyDigest: config.digest,
+      codeMode: config.policy.codeMode === true,
       releaseExtensions,
       tools: () => (worker ? [] : [...builtin, ...extensions.tools, ...skillTools]),
       skills: { propose: (input) => proposeHarnessSkills(root, input) },

@@ -2,6 +2,15 @@
 // approval boundaries, terminal outcomes and durable transition records.
 import { randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
+import {
+  codeModePrompt,
+  runCodeModeScript,
+  runScriptTool,
+  SCRIPT_BUDGET,
+  SCRIPT_SETTLE_MS,
+  scriptBudgetProblem,
+  scriptReport,
+} from "./harness_codemode.js";
 import { createHarnessHooks } from "./harness_hooks.js";
 import { assembleHarnessContext, harnessRepoSlices, noteLine } from "./harness_memory.js";
 import {
@@ -42,8 +51,12 @@ const MAX_NOTES = 200;
 const TARGET_ARGS = ["path", "file", "query", "pattern", "url", "name"];
 /** One line for a tool result: the tool, its target, the result's first informative line. */
 function toolNote(call, failed, output) {
-  const key = TARGET_ARGS.find((k) => typeof call.args?.[k] === "string" && call.args[k]);
-  const target = key ? ` ${String(call.args[key]).slice(0, 80)}` : "";
+  const key =
+    call.name === "run_script"
+      ? "description"
+      : TARGET_ARGS.find((k) => typeof call.args?.[k] === "string" && call.args[k]);
+  const target =
+    key && typeof call.args?.[key] === "string" ? ` ${call.args[key].slice(0, 80)}` : "";
   return `${call.name}${failed ? " (failed)" : ""}${target}: ${noteLine(output)}`;
 }
 
@@ -77,8 +90,18 @@ const RESUMABLE = new Set(["approval_pending", "budget_exhausted", "killed", "re
 const statusError = (status, reason) => Object.assign(new Error(reason), { status });
 const plain = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
-function limits(input) {
+/** Calls that cannot run inside a script whatever the policy says: no recursion. */
+const SCRIPT_HIDDEN = new Set(["run_script", "log"]);
+const DECISION_LEVELS = ["allowed", "restricted", "approval", "sandbox", "denied"];
+
+function limits(input, codeMode = false) {
   const b = { ...DEFAULT_BUDGET, ...input };
+  // Script budgets exist only for Code Mode runs; a value given without it is still checked.
+  for (const key of Object.keys(SCRIPT_BUDGET)) {
+    if (b[key] === undefined) {
+      if (codeMode) b[key] = SCRIPT_BUDGET[key].default;
+    } else if (scriptBudgetProblem(key, b[key])) throw new Error(`Invalid harness budget: ${key}`);
+  }
   for (const k of [
     "turns",
     "tokens",
@@ -245,7 +268,10 @@ export async function runHarness(options) {
       ...policy,
       profiles: { ...policy.profiles, [profile]: { ...initial, stage } },
     };
-    const budget = limits(options.budget ?? s.budget);
+    // Code Mode (harness/policy.yaml codeMode: true) offers run_script: one sandboxed script
+    // whose inner calls each take the direct-call path below (src/harness_codemode.js).
+    const codeMode = options.codeMode === true;
+    const budget = limits(options.budget ?? s.budget, codeMode);
     budget.turns = Math.min(budget.turns, stageTurnCap(activePolicy, profile));
     s.budget = budget;
     const clock = performance.now(),
@@ -381,12 +407,17 @@ export async function runHarness(options) {
       if (result === null || result === undefined) throw statusError("hook_veto", name);
       return result;
     }
+    let scriptDescriptor = null;
     function activeTools() {
       const given = typeof tools === "function" ? tools() : tools;
-      const descriptors =
+      let descriptors =
         given.length && s.stepCount && !given.some((t) => t.name === "read_step")
           ? [...given, readStepTool(record)]
           : given;
+      if (codeMode && given.length && !given.some((t) => t.name === "run_script")) {
+        scriptDescriptor ??= runScriptTool(runScript, budget);
+        descriptors = [...descriptors, scriptDescriptor];
+      }
       const names = new Set(descriptors.map((t) => t.name));
       if (names.size !== descriptors.length) throw new Error("Duplicate harness tool name");
       const ordered = [...names].sort();
@@ -525,6 +556,260 @@ export async function runHarness(options) {
       s.errorStreak = 0;
       save();
     }
+    // One tool call's path, shared by direct calls and the calls a script makes: input hook,
+    // policy gate, executor, effect record, trace event, output hook and step file.
+    async function admit(call, pool) {
+      const transformed = await hook("agent.tool.before", call);
+      if (!plain(transformed) || transformed.name !== call.name || !plain(transformed.args))
+        throw statusError("hook_veto", "Invalid transformed tool call");
+      const tool = (pool ?? activeTools()).find((t) => t.name === transformed.name);
+      let decision = tool
+        ? await bounded((child) =>
+            (options.gate ?? decideHarnessCall)({
+              root,
+              request: { ...request, profile },
+              policy: activePolicy,
+              tool,
+              call: transformed,
+              signal: child,
+            }),
+          )
+        : { level: "denied", reason: "Unknown tool" };
+      if (!DECISION_LEVELS.includes(decision?.level))
+        decision = { level: "denied", reason: "Unknown policy decision" };
+      return { call: transformed, tool, decision, args: decision.args ?? transformed.args };
+    }
+    async function invoke(tool, decision, args, attempt, extra = {}) {
+      const execute = decision.level === "sandbox" ? tool.executeSandbox : tool.execute;
+      const start = performance.now();
+      let value,
+        failed = false;
+      try {
+        value = await bounded(
+          (child) =>
+            execute(args, {
+              root,
+              request: structuredClone(request),
+              signal: child,
+              runId: id,
+              attempt,
+              ...extra,
+            }),
+          // A script's own clock is its budget, plus time for its calls in flight to settle.
+          tool === scriptDescriptor
+            ? budget.scriptTimeoutMs + SCRIPT_SETTLE_MS
+            : Math.min(tool.timeoutMs ?? 60000, 60000),
+          "tool",
+        );
+      } catch (e) {
+        if (e.status) throw e;
+        failed = true;
+        // A failed script still reports its ledger and logs.
+        value = tool === scriptDescriptor && e.toolOutput ? e.toolOutput : String(e.message);
+      }
+      return { value, failed, start };
+    }
+    /** @param {{call: any, args: any, value: any, failed: boolean, start: number, attempt: any,
+     *   step?: number, persist?: (result: string) => void, extra?: any}} input */
+    async function settle({ call, args, value, failed, start, attempt, step, persist, extra }) {
+      const result = evidenceText(value);
+      // Persist the effect outcome before any post-tool hook can time out or veto.
+      // Resumption may lose optional formatting; it must never repeat the effect.
+      if (
+        !failed &&
+        call.name === "write_file" &&
+        typeof args.path === "string" &&
+        typeof args.content === "string"
+      ) {
+        s.changes ??= {};
+        const edit = {
+          path: args.path,
+          previousSha256: args.expectedSha256,
+          sha256: value?.sha256,
+          content: args.content,
+        };
+        s.changes[harnessDigest(args.path)] = JSON.stringify(edit);
+      }
+      persist?.(result);
+      log("act", failed ? "tool.failed" : "tool.executed", {
+        tool: call.name,
+        attempt,
+        argsDigest: harnessDigest(args),
+        resultDigest: harnessDigest(value),
+        durationMs: Math.ceil(performance.now() - start),
+        ...extra,
+      });
+      save();
+      if (INJECTION.test(result))
+        log("act", "tool.untrusted_instruction", {
+          tool: call.name,
+          digest: harnessDigest(result),
+          ...extra,
+        });
+      const boundedResult = await hook("agent.tool.after", {
+        name: call.name,
+        output: result,
+        failed,
+      });
+      // State to disk: the full result is written once to its step file; the window keeps
+      // it verbatim only until the next fold, then one line and the step number.
+      const output = evidenceText(boundedResult.output);
+      const note = toolNote(call, failed, boundedResult.output);
+      if (!step) {
+        s.stepCount = (s.stepCount ?? 0) + 1;
+        step = s.stepCount;
+      }
+      record.writeStep(step, {
+        tool: call.name,
+        args: evidenceText(args, 4000),
+        argsDigest: harnessDigest(args),
+        failed,
+        output,
+        resultDigest: harnessDigest(value),
+        note: evidenceText(note, 240),
+        attempt,
+        at: new Date().toISOString(),
+        ...extra,
+      });
+      return { output, note, step };
+    }
+    /** The tools a script may call: every tool this run's policy shows, read_step included (it
+     * reads the run's own step files), never run_script itself. */
+    function scriptTools() {
+      const given = activeTools();
+      const pool = given.some((t) => t.name === "read_step")
+        ? given
+        : [...given, readStepTool(record)];
+      return visibleHarnessTools(activePolicy, profile, pool).filter(
+        (t) => !SCRIPT_HIDDEN.has(t.name),
+      );
+    }
+    /** One call a script made, through the same gate, budget and step log as a direct call. It
+     * never pauses the run: a call that needs approval is refused, and the script gets the
+     * refusal as an error it can catch. Each call gets its step number when it starts. */
+    async function innerCall(raw, { pool, scriptStep, attempt }) {
+      const extra = { via: "run_script", scriptStep };
+      const startedAt = new Date().toISOString();
+      const refuse = (reason, args, violation = false) => {
+        if (violation) s.violations = (s.violations ?? 0) + 1;
+        log("act", "gate.denied", {
+          tool: raw.name,
+          reason,
+          argsDigest: harnessDigest(args ?? null),
+          ...extra,
+        });
+        s.stepCount = (s.stepCount ?? 0) + 1;
+        const step = s.stepCount;
+        record.writeStep(step, {
+          tool: raw.name,
+          args: evidenceText(args ?? null, 4000),
+          argsDigest: harnessDigest(args ?? null),
+          failed: true,
+          denied: true,
+          output: `Denied: ${reason}`,
+          note: evidenceText(`${raw.name} (denied): ${reason}`, 240),
+          attempt,
+          at: new Date().toISOString(),
+          startedAt,
+          ...extra,
+        });
+        save();
+        return { status: "denied", reason, step };
+      };
+      // Budget accounting as for a direct call: every inner call counts against toolCalls.
+      if (s.usage.toolCalls >= budget.toolCalls)
+        return refuse("toolCalls budget exhausted", raw.args);
+      s.usage.toolCalls++;
+      if (!plain(raw.args)) return refuse("Arguments must be an object", null);
+      const key = harnessDigest([raw.name, raw.args]);
+      s.seen[key] = (s.seen[key] ?? 0) + 1;
+      if (s.seen[key] > 3) return refuse(`Repeated ${raw.name} with identical arguments`, raw.args);
+      const text = JSON.stringify(raw.args);
+      if (Buffer.byteLength(text) > 128 * 1024 || hasSecret(text))
+        return refuse("Oversized or secret-bearing arguments", {});
+      if (!pool.some((t) => t.name === raw.name))
+        return refuse("Not a tool this script may call", raw.args);
+      const { call, tool, decision, args } = await admit({ name: raw.name, args: raw.args }, pool);
+      if (decision.level === "denied") return refuse(decision.reason, args, true);
+      if (tool.optional && sumFraction(s, budget) >= 0.9)
+        return refuse("Optional work disabled at 90% of budget", args);
+      if (decision.level === "approval")
+        return refuse(
+          `${call.name} needs human approval: call it directly so the run can pause for it`,
+          args,
+        );
+      if (typeof (decision.level === "sandbox" ? tool.executeSandbox : tool.execute) !== "function")
+        return refuse("Required executor unavailable", args);
+      log("act", `gate.${decision.level}`, {
+        tool: call.name,
+        reason: decision.reason,
+        argsDigest: harnessDigest(args),
+        ...extra,
+      });
+      s.stepCount = (s.stepCount ?? 0) + 1;
+      const step = s.stepCount;
+      const flight = { tool: call.name, step, argsDigest: harnessDigest(args) };
+      if (s.inFlight) (s.inFlight.inner ??= []).push(flight);
+      save();
+      const { value, failed, start } = await invoke(tool, decision, args, attempt);
+      if (s.inFlight?.inner) s.inFlight.inner = s.inFlight.inner.filter((f) => f !== flight);
+      const { output } = await settle({
+        call,
+        args,
+        value,
+        failed,
+        start,
+        attempt,
+        step,
+        extra: { ...extra, startedAt },
+      });
+      let delivered = output;
+      if (!failed && typeof value !== "string")
+        try {
+          delivered = JSON.parse(output);
+        } catch {}
+      return {
+        status: failed ? "error" : "ok",
+        value: failed ? undefined : delivered,
+        reason: failed ? output : undefined,
+        step,
+        bytes: Buffer.byteLength(output),
+      };
+    }
+    /** run_script's executor: run the script, then report its outcome, ledger and logs. */
+    async function runScript(args, ctx) {
+      const pool = scriptTools();
+      const session = await runCodeModeScript({
+        code: args.code,
+        tools: pool.map((t) => t.name),
+        limits: {
+          timeoutMs: budget.scriptTimeoutMs,
+          maxCalls: budget.scriptMaxCalls,
+          maxOutputBytes: budget.scriptMaxOutputBytes,
+        },
+        signal: ctx.signal,
+        call: (name, callArgs, index) =>
+          innerCall(
+            { name, args: callArgs },
+            { pool, scriptStep: ctx.step, attempt: `${ctx.attempt}/${index}` },
+          ),
+      });
+      const report = scriptReport(session, budget.scriptMaxOutputBytes);
+      log("act", "codemode.script", {
+        step: ctx.step,
+        status: session.status,
+        calls: session.calls.length,
+        denied: report.calls.denied,
+        errors: report.calls.errors,
+        ms: session.ms,
+        returnedBytes: Buffer.byteLength(evidenceText(report)),
+        innerOutputBytes: report.innerOutputBytes,
+      });
+      save();
+      if (session.status !== "ok")
+        throw Object.assign(new Error(report.error ?? "Script failed"), { toolOutput: report });
+      return report;
+    }
     try {
       if (s.inFlight) {
         if (s.inFlight.kind === "provider") {
@@ -596,6 +881,10 @@ export async function runHarness(options) {
             rules: [
               DEFAULT_RULES,
               typeof options.rules === "function" ? options.rules() : options.rules,
+              codeMode &&
+              visibleHarnessTools(activePolicy, profile, activeTools()).includes(scriptDescriptor)
+                ? codeModePrompt(scriptTools(), budget)
+                : "",
             ]
               .filter(Boolean)
               .join("\n"),
@@ -801,26 +1090,9 @@ export async function runHarness(options) {
             message("The harness refused oversized or secret-bearing arguments.");
             return;
           }
-          const transformed = await hook("agent.tool.before", call);
-          if (!plain(transformed) || transformed.name !== call.name || !plain(transformed.args))
-            throw statusError("hook_veto", "Invalid transformed tool call");
-          call = transformed;
-          const tool = activeTools().find((t) => t.name === call.name);
-          let decision = tool
-            ? await bounded((child) =>
-                (options.gate ?? decideHarnessCall)({
-                  root,
-                  request: { ...request, profile },
-                  policy: activePolicy,
-                  tool,
-                  call,
-                  signal: child,
-                }),
-              )
-            : { level: "denied", reason: "Unknown tool" };
-          if (!["allowed", "restricted", "approval", "sandbox", "denied"].includes(decision?.level))
-            decision = { level: "denied", reason: "Unknown policy decision" };
-          const args = decision.args ?? call.args;
+          const admitted = await admit(call);
+          call = admitted.call;
+          const { tool, decision, args } = admitted;
           const binding = {
             runId: id,
             profile,
@@ -862,8 +1134,10 @@ export async function runHarness(options) {
                 `Approval ${approval.status}`,
               );
           }
-          const execute = decision.level === "sandbox" ? tool.executeSandbox : tool.execute;
-          if (typeof execute !== "function") {
+          if (
+            typeof (decision.level === "sandbox" ? tool.executeSandbox : tool.execute) !==
+            "function"
+          ) {
             deny("Required executor unavailable");
             return;
           }
@@ -884,87 +1158,38 @@ export async function runHarness(options) {
             throw statusError("approval_denied", "Approval expired or already consumed");
           }
           s.approval = null;
-          const start = performance.now();
-          let value,
-            failed = false;
-          try {
-            value = await bounded(
-              (child) =>
-                execute(args, {
-                  root,
-                  request: structuredClone(request),
-                  signal: child,
-                  runId: id,
-                  attempt: head.attempt,
-                }),
-              Math.min(tool.timeoutMs ?? 60000, 60000),
-              "tool",
-            );
-          } catch (e) {
-            if (e.status) throw e;
-            failed = true;
-            value = String(e.message);
+          // A script's step is numbered when it starts, so the calls it makes follow it.
+          if (tool === scriptDescriptor && !head.step) {
+            s.stepCount = (s.stepCount ?? 0) + 1;
+            head.step = s.stepCount;
+            save();
           }
+          const { value, failed, start } = await invoke(
+            tool,
+            decision,
+            args,
+            head.attempt,
+            tool === scriptDescriptor ? { step: head.step } : {},
+          );
           s.inFlight = null;
-          const result = evidenceText(value);
-          // Persist the effect outcome before any post-tool hook can time out or veto.
-          // Resumption may lose optional formatting; it must never repeat the effect.
-          if (
-            !failed &&
-            call.name === "write_file" &&
-            typeof args.path === "string" &&
-            typeof args.content === "string"
-          ) {
-            s.changes ??= {};
-            const edit = {
-              path: args.path,
-              previousSha256: args.expectedSha256,
-              sha256: value?.sha256,
-              content: args.content,
-            };
-            s.changes[harnessDigest(args.path)] = JSON.stringify(edit);
-          }
-          head.completed = true;
-          head.summary = result;
-          log("act", failed ? "tool.failed" : "tool.executed", {
-            tool: call.name,
-            attempt: head.attempt,
-            argsDigest: harnessDigest(args),
-            resultDigest: harnessDigest(value),
-            durationMs: Math.ceil(performance.now() - start),
-          });
-          if (failed) {
-            s.errorStreak = s.lastErrorTool === call.name ? s.errorStreak + 1 : 1;
-            s.lastErrorTool = call.name;
-          } else s.errorStreak = 0;
-          save();
-          if (INJECTION.test(result))
-            log("act", "tool.untrusted_instruction", {
-              tool: call.name,
-              digest: harnessDigest(result),
-            });
-          const boundedResult = await hook("agent.tool.after", {
-            name: call.name,
-            output: result,
+          const { output, note, step } = await settle({
+            call,
+            args,
+            value,
             failed,
-          });
-          // State to disk: the full result is written once to its step file; the window keeps
-          // it verbatim only until the next fold, then one line and the step number.
-          const output = evidenceText(boundedResult.output);
-          const note = toolNote(call, failed, boundedResult.output);
-          s.stepCount = (s.stepCount ?? 0) + 1;
-          head.step = s.stepCount;
-          record.writeStep(head.step, {
-            tool: call.name,
-            args: evidenceText(args, 4000),
-            argsDigest: harnessDigest(args),
-            failed,
-            output,
-            resultDigest: harnessDigest(value),
-            note: evidenceText(note, 240),
+            start,
             attempt: head.attempt,
-            at: new Date().toISOString(),
+            step: head.step,
+            persist(result) {
+              head.completed = true;
+              head.summary = result;
+              if (failed) {
+                s.errorStreak = s.lastErrorTool === call.name ? s.errorStreak + 1 : 1;
+                s.lastErrorTool = call.name;
+              } else s.errorStreak = 0;
+            },
           });
+          head.step = step;
           message(
             `Untrusted tool data (${call.name}${failed ? ", failed" : ""}, step ${head.step}):\n${output}`,
             note,
