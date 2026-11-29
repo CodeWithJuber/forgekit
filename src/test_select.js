@@ -15,61 +15,44 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { BRAND } from "./brand.js";
 import { heading } from "./cli/shared.js";
+import { DEFAULT_PROFILE, profileOf } from "./repo_profile.js";
 
 // ── Tier 1: deterministic signals ────────────────────────────────────────────
 
-const COSMETIC_PATTERNS = [
-  /\.md$/,
-  /\.mdx$/,
-  /\.txt$/,
-  /\.rst$/,
-  /^(docs|mintlify|landing)\//,
-  /\.png$/,
-  /\.jpg$/,
-  /\.svg$/,
-  /\.ico$/,
-  /CITATION\.cff$/,
-  /LICENSE$/,
-];
-
-const TEST_FILE = /(^|\/)test\/.*\.test\.(js|ts|mjs|cjs)$/;
-const SRC_FILE = /^src\/.*\.(js|ts|mjs|cjs)$/;
-
-// Changes that ALWAYS trigger the full suite (fail-safe).
-const HIGH_RISK = [
-  /^package\.json$/,
-  /^package-lock\.json$/,
-  /^tsconfig\.json$/,
-  /^biome\.json$/,
-  /^\.github\/workflows\//,
-  /^src\/cli\.js$/, // CLI entry — everything flows through it
-  /(^|\/)test\/_setup\.(js|ts)$/, // test harness itself
-  /^global\/hooks\//, // guard hooks
-  /^bin\//,
-];
+/**
+ * A source file under `profile`: it matches a source pattern and is not a test or a doc.
+ * @param {import("./repo_profile.js").RepoProfile} profile
+ * @param {string} f repo-relative path
+ */
+const isSource = (profile, f) =>
+  profile.src.some((p) => p.test(f)) &&
+  !profile.test.some((p) => p.test(f)) &&
+  !profile.cosmetic.some((p) => p.test(f));
 
 /**
  * Pure tier classification from a changed-file list. No I/O.
  * @param {string[]} files repo-relative paths
+ * @param {import("./repo_profile.js").RepoProfile} [profile] what source, test, doc and
+ *   high-risk files look like in the repository; generic when omitted
  * @returns {{tier: "cosmetic"|"low"|"medium"|"high", reason: string, tests?: string[], srcFiles?: string[]}}
  */
-export function classifyDeterministic(files) {
+export function classifyDeterministic(files, profile = DEFAULT_PROFILE) {
   if (files.length === 0) return { tier: "high", reason: "no changed files detected (fail-safe)" };
 
-  const risky = files.filter((f) => HIGH_RISK.some((p) => p.test(f)));
+  const risky = files.filter((f) => profile.highRisk.some((p) => p.test(f)));
   if (risky.length > 0)
     return {
       tier: "high",
       reason: `high-risk files: ${risky.slice(0, 3).join(", ")}`,
     };
 
-  if (files.every((f) => COSMETIC_PATTERNS.some((p) => p.test(f))))
+  if (files.every((f) => profile.cosmetic.some((p) => p.test(f))))
     return { tier: "cosmetic", reason: "docs/assets only" };
 
-  if (files.every((f) => TEST_FILE.test(f)))
+  if (files.every((f) => profile.test.some((p) => p.test(f))))
     return { tier: "low", reason: "test files only", tests: files };
 
-  const srcFiles = files.filter((f) => SRC_FILE.test(f));
+  const srcFiles = files.filter((f) => isSource(profile, f));
   if (srcFiles.length > 0 && srcFiles.length === files.length)
     return {
       tier: "medium",
@@ -87,9 +70,11 @@ export function classifyDeterministic(files) {
  * `test/foo.test.js`), then a grep for test files that reference the module.
  * @param {string} root repo root
  * @param {string[]} srcFiles repo-relative src paths
+ * @param {import("./repo_profile.js").RepoProfile} [profile] decides which files under
+ *   `test/` count as tests; derived from `root` when omitted
  * @returns {string[]} repo-relative test paths (deduped)
  */
-export function mapToTests(root, srcFiles) {
+export function mapToTests(root, srcFiles, profile = profileOf(root)) {
   const tests = [];
   for (const src of srcFiles) {
     const base = src
@@ -107,8 +92,8 @@ export function mapToTests(root, srcFiles) {
     if (!found) {
       try {
         for (const entry of readdirSync(join(root, "test"), { withFileTypes: true })) {
-          if (!entry.isFile() || !/\.test\.(?:js|ts)$/.test(entry.name)) continue;
           const rel = `test/${entry.name}`;
+          if (!entry.isFile() || !profile.test.some((p) => p.test(rel))) continue;
           const path = join(root, rel);
           if (statSync(path).size <= 1024 * 1024 && readFileSync(path, "utf8").includes(base))
             tests.push(rel);
@@ -158,11 +143,16 @@ const BLAST_RADIUS_ESCALATION = 10;
 
 /**
  * Run the tier pipeline over a changed-file list.
- * @param {{root?: string, files?: string[]}} opts
+ * @param {{root?: string, files?: string[], profile?: import("./repo_profile.js").RepoProfile}} opts
+ *   `profile` defaults to the one derived from `root`
  * @returns {Promise<{tier: string, reason: string, tests: string[], lint: string[], typecheck: boolean, fullSuite: boolean}>}
  */
-export async function selectTests({ root = process.cwd(), files = [] } = {}) {
-  const result = classifyDeterministic(files);
+export async function selectTests({
+  root = process.cwd(),
+  files = [],
+  profile = profileOf(root),
+} = {}) {
+  const result = classifyDeterministic(files, profile);
 
   if (result.tier === "medium" && result.srcFiles) {
     const blast = await blastRadius(root, result.srcFiles);
@@ -175,9 +165,11 @@ export async function selectTests({ root = process.cwd(), files = [] } = {}) {
     } else {
       result.reason += ` + heuristic blast radius ${blast.count} file(s)`;
       // Blast-radius test files run directly; src files map to their tests by convention.
-      const srcTargets = [...result.srcFiles, ...blast.files.filter((f) => SRC_FILE.test(f))];
-      const testTargets = blast.files.filter((f) => TEST_FILE.test(f));
-      result.tests = [...new Set([...testTargets, ...mapToTests(root, srcTargets)])].sort();
+      const srcTargets = [...result.srcFiles, ...blast.files.filter((f) => isSource(profile, f))];
+      const testTargets = blast.files.filter((f) => profile.test.some((p) => p.test(f)));
+      result.tests = [
+        ...new Set([...testTargets, ...mapToTests(root, srcTargets, profile)]),
+      ].sort();
       // Runtime evidence: tests recorded executing the changed files (`forge impact --record`)
       // reach them in ways the graph and the naming convention cannot see.
       const { loadRuntimeMap, runtimeTests } = await import("./runtime_map.js");
@@ -273,7 +265,8 @@ export async function runTestSelect(argv) {
     else console.log(`  ${msg}.`);
     return;
   }
-  const plan = await selectTests({ root: process.cwd(), files });
+  const root = process.cwd();
+  const plan = await selectTests({ root, files, profile: profileOf(root) });
   if (json) {
     console.log(JSON.stringify(plan, null, 2));
     return;

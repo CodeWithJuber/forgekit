@@ -5,6 +5,7 @@ import { basename, dirname, extname, join } from "node:path";
 import { chooseAdvice } from "./decisions.js";
 import { resolveRoutePolicy } from "./orchestration.js";
 import { assessTask, referencedEntities } from "./preflight.js";
+import { profileOf } from "./repo_profile.js";
 import { riskMatches } from "./route_policy.js";
 import { redactSecrets } from "./secrets.js";
 import { classifyDeterministic, resolveChangedFiles } from "./test_select.js";
@@ -92,7 +93,7 @@ export function developmentPlan(
       CATEGORY_ADVICE[s.category] ??
       "Test the affected boundary and review the evidence with its owner.",
   }));
-  const tier = files.length ? classifyDeterministic(files).tier : "unselected";
+  const tier = files.length ? classifyDeterministic(files, profileOf(root)).tier : "unselected";
   const tests = hook ? [] : testPointers(root, targets);
   const focused =
     !security.length &&
