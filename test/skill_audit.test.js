@@ -442,7 +442,9 @@ test("forge skill-audit: --json is the full report, the table names every skill,
   process.chdir(root);
 
   const json = JSON.parse(await capture(() => handleSkillAudit(["skill-audit", "--json"])));
-  assert.deepEqual(json.dirs.sort(), [toolsDir, userSkills].sort());
+  // The default folder is read from the working directory, which the OS reports by its real
+  // path (macOS: /var → /private/var), so compare against cwd, not the tmpdir spelling.
+  assert.deepEqual(json.dirs.sort(), [join(process.cwd(), "global", "tools"), userSkills].sort());
   const expected = auditSkills(discovered());
   assert.deepEqual(json.totals, expected.totals);
   assert.deepEqual(json.duplicates, expected.duplicates);
