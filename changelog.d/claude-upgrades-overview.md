@@ -33,3 +33,17 @@
   through git. The `second-brain` skill now snapshots before editing and reviews the diff after.
   Motivated by YishenTu/claudian (MIT), an Obsidian plugin for coding agents; forgekit stays a CLI
   and ships no plugin.
+- **Spec-driven steps in `forge sdlc`**, deterministic and with no model call:
+  - `constitution`: MUST / SHOULD rules every plan answers;
+  - `spec` and `plan`, scaffolded from the intent;
+  - `clarify`: `[NEEDS CLARIFICATION]` marks, open questions, and vague words with no measure;
+  - `tasks`: `tasks.md` from the plan, with `[P]` for tasks that share no file;
+  - `analyze`: every requirement has a task and a test, and every rule is answered. CRITICAL, HIGH,
+    MEDIUM and LOW findings; exit 1 on CRITICAL, including a spec or plan still in its template;
+  - `converge`: the diff against the tasks, appending tasks for changed files no task names;
+  - `bug "<symptom>"` and `bug check --run`: verified only with a recorded red-to-green test that
+    passes now;
+  - `issues --create`: one GitHub issue per open task via `gh`, the number written back.
+
+  New `spec-driven` and `spec-clarify` skills drive the flow with a person at each gate. The flow
+  follows GitHub's Spec Kit (MIT); the code and templates are forgekit's own.

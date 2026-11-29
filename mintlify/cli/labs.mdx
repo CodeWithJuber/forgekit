@@ -150,6 +150,18 @@ deterministic control band: rolling mean and σ, Western Electric rules, and tie
 `bands.json`. It exits 2 on a breach at the diagnose or propose tier, and can write the breach
 as the next `intent.md`. It never calls a model. The `ai-native-sdlc` skill maps the six stages.
 
+Spec-driven steps, with no model involved:
+- `constitution`: the MUST / SHOULD rules;
+- `spec`, `plan` and `tasks`, scaffolded from the intent, with `[P]` marking parallel tasks;
+- `clarify`: what is still vague;
+- `analyze`: every requirement has a task and a test, and every rule is answered. It exits 1 on a
+  CRITICAL gap;
+- `converge`: the diff against the tasks;
+- `bug`: verified only with a recorded red-to-green test;
+- `issues`: one GitHub issue per task.
+
+The `spec-driven` and `spec-clarify` skills drive them.
+
 ## `forge aios`
 
 ```bash

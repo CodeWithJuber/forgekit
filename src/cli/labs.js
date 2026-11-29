@@ -1017,9 +1017,144 @@ HANDLERS.appstore = async (argv) => {
   );
 };
 
-const SDLC_USAGE = `usage: ${BRAND.cli} sdlc intent "<title>" [--source idea|ticket|incident]  |  ${BRAND.cli} sdlc check <file>...  |  ${BRAND.cli} sdlc status  |  ${BRAND.cli} sdlc band --config <bands.json> --data <readings> [--write-intent]  |  ${BRAND.cli} sdlc fence --config <fences.json> --agent <name>|--account <login> [--base <ref>]  |  ${BRAND.cli} sdlc living --config <fences.json> [--base <ref>]  |  ${BRAND.cli} sdlc usage add|report  [--json]`;
+const SDLC_USAGE = `usage: ${BRAND.cli} sdlc intent "<title>" [--source idea|ticket|incident]  |  ${BRAND.cli} sdlc check <file>...  |  ${BRAND.cli} sdlc status  |  ${BRAND.cli} sdlc band --config <bands.json> --data <readings> [--write-intent]  |  ${BRAND.cli} sdlc fence --config <fences.json> --agent <name>|--account <login> [--base <ref>]  |  ${BRAND.cli} sdlc living --config <fences.json> [--base <ref>]  |  ${BRAND.cli} sdlc usage add|report  |  ${BRAND.cli} sdlc constitution | spec|plan|clarify|tasks|analyze <change> | converge <change> [--base <ref>] [--dry-run] | bug "<symptom>" | bug check <bug.md> [--run "<cmd>"] | issues <change> [--create]  [--json]`;
+
+const SPEC_STEPS = [
+  "constitution",
+  "spec",
+  "plan",
+  "clarify",
+  "tasks",
+  "analyze",
+  "converge",
+  "bug",
+  "issues",
+];
+
+/** The spec-driven steps of forge sdlc (src/sdlc_spec.js). */
+async function sdlcSpec(argv) {
+  const P = await import("../sdlc_spec.js");
+  const sub = argv[1];
+  const opt = {};
+  const pos = [];
+  for (let i = 2; i < argv.length; i++) {
+    const x = argv[i];
+    const eq = x.indexOf("=");
+    const name = x.startsWith("--") && eq > 0 ? x.slice(0, eq) : x;
+    if (name === "--base" || name === "--run") {
+      const v = name !== x ? x.slice(eq + 1) : argv[++i];
+      if (v === undefined || v === "") return fail("sdlc", `${name} needs a value`, SDLC_USAGE);
+      opt[name.slice(2)] = v;
+    } else if (["--json", "--create", "--dry-run"].includes(x)) opt[x.slice(2)] = true;
+    else if (x.startsWith("--")) return fail("sdlc", `unknown flag ${x}`, SDLC_USAGE);
+    else pos.push(x);
+  }
+  const root = process.cwd();
+  const json = (o) => console.log(JSON.stringify(o, null, 2));
+  const wrote = (file, next) => console.log(`  wrote ${file}${next ? `\n  ${next}` : ""}`);
+  try {
+    switch (sub) {
+      case "constitution": {
+        const file = P.newConstitution(root);
+        return opt.json
+          ? json({ file })
+          : wrote(file, "Write your MUST and SHOULD rules; every plan answers them.");
+      }
+      case "spec":
+      case "plan": {
+        const file = (sub === "spec" ? P.newSpec : P.newPlan)(root, pos[0]);
+        return opt.json
+          ? json({ file })
+          : wrote(
+              file,
+              `Fill it in, then: ${BRAND.cli} sdlc check ${file}${sub === "spec" ? `  and  ${BRAND.cli} sdlc clarify ${pos[0]}` : `  and  ${BRAND.cli} sdlc tasks ${pos[0]}`}`,
+            );
+      }
+      case "clarify": {
+        const r = P.clarify(root, pos[0]);
+        if (opt.json) return json(r);
+        if (!r.items.length)
+          return console.log(`  ${paint("✓", "ok")} ${r.change}: nothing left to clarify`);
+        console.log(
+          `  ${r.change}: ${r.items.length} item(s) to clarify (ask at most five questions, then record the answers under "## Clarifications")`,
+        );
+        for (const it of r.items)
+          console.log(`  ${paint("?", "warn")} ${it.file}:${it.line} ${it.kind}: ${it.text}`);
+        return;
+      }
+      case "tasks": {
+        const r = P.tasks(root, pos[0]);
+        return opt.json
+          ? json(r)
+          : wrote(r.file, `${r.tasks} task(s). Then: ${BRAND.cli} sdlc analyze ${pos[0]}`);
+      }
+      case "analyze": {
+        const r = P.analyze(root, pos[0]);
+        if (!r.ok) process.exitCode = 1;
+        if (opt.json) return json(r);
+        console.log(
+          `  ${r.ok ? paint("✓", "ok") : paint("✗", "err")} ${r.change}: ${r.requirements} requirement(s), ${r.tasks} task(s), ${r.coverage}% of requirements have a task, ${r.rules} constitution rule(s)`,
+        );
+        for (const f of r.findings)
+          console.log(`  ${f.severity.padEnd(8)} ${f.kind.padEnd(19)} ${f.where}: ${f.message}`);
+        return;
+      }
+      case "converge": {
+        const r = P.converge(root, pos[0], { base: opt.base, write: !opt["dry-run"] });
+        if (opt.json) return json(r);
+        console.log(`  ${r.change}: ${r.changed} file(s) changed since ${r.base}`);
+        if (r.notStarted.length)
+          console.log(`  open tasks whose files are untouched: ${r.notStarted.join(", ")}`);
+        if (r.untracked.length)
+          console.log(
+            `  changed but in no task: ${r.untracked.join(", ")}${r.added ? ` (added ${r.added} task(s) to tasks.md)` : ""}`,
+          );
+        if (!r.notStarted.length && !r.untracked.length)
+          console.log(`  ${paint("✓", "ok")} the tasks and the diff agree`);
+        return;
+      }
+      case "bug": {
+        if (pos[0] === "check") {
+          if (!pos[1]) return fail("sdlc", "bug check needs the bug.md file", SDLC_USAGE);
+          const r = P.bugVerdict(pos[1], { run: opt.run, cwd: root });
+          if (r.verdict !== "verified") process.exitCode = 1;
+          if (opt.json) return json(r);
+          console.log(
+            `  ${r.verdict === "verified" ? paint("verified", "ok") : paint(r.verdict, r.verdict === "failed" ? "err" : "warn")} ${r.file}${r.now ? ` (the test ${r.now === "pass" ? "passes" : "fails"} now)` : ""}`,
+          );
+          if (r.missing.length) console.log(`      missing: ${r.missing.join(", ")}`);
+          return;
+        }
+        const file = P.newBug(root, pos.join(" "));
+        return opt.json
+          ? json({ file })
+          : wrote(
+              file,
+              `Reproduce it, record the failing test, fix the cause, then: ${BRAND.cli} sdlc bug check ${file} --run "<test command>"`,
+            );
+      }
+      case "issues": {
+        const r = P.issues(root, pos[0], { create: Boolean(opt.create) });
+        if (opt.json) return json(r);
+        if (!r.planned.length) return console.log(`  ${r.change}: no open task without an issue`);
+        for (const p of r.planned) {
+          const made = r.created.find((c) => c.id === p.id);
+          console.log(
+            `  ${made ? paint(`#${made.issue}`, "ok") : paint("would file", "dim")} ${p.title}`,
+          );
+        }
+        if (!opt.create)
+          console.log(paint(`  nothing filed; add --create to file these with gh`, "dim"));
+        return;
+      }
+    }
+  } catch (err) {
+    return fail("sdlc", String(err?.message ?? err));
+  }
+}
 
 HANDLERS.sdlc = async (argv) => {
+  if (SPEC_STEPS.includes(argv[1])) return sdlcSpec(argv);
   const S = await import("../sdlc.js");
   const sub = argv[1];
   const opt = {};

@@ -1393,9 +1393,9 @@ export const COMMANDS = {
   },
   sdlc: {
     summary:
-      "the AI-native SDLC artifact chain from Anthropic's playbook: start a change as intent/<date>-<slug>/intent.md, hold intent.md, spec.md and plan.md to their required parts, read each change's stage and stage times from git, and run a deterministic control band (rolling mean and σ, Western Electric rules, tiers from bands.json) that writes a breach as the next intent.md; it never calls a model or acts",
+      "the AI-native SDLC artifact chain from Anthropic's playbook: start a change as intent/<date>-<slug>/intent.md, hold intent.md, spec.md and plan.md to their required parts, read each change's stage and stage times from git, run a deterministic control band (rolling mean and σ, Western Electric rules, tiers from bands.json) that writes a breach as the next intent.md, and the spec-driven steps: a constitution of MUST/SHOULD rules, spec.md and plan.md scaffolded from the intent, clarify (what is still vague), tasks.md from the plan with [P] for tasks that share no file, analyze (every requirement has a task and a test, every constitution rule answered), converge (the diff against the task list), bug records whose verdict needs a test that failed before and passes now, and GitHub issues from the tasks; it never calls a model",
     usage:
-      'forge sdlc intent "<title>" [--source idea|ticket|incident]  |  forge sdlc check <file>...  |  forge sdlc status  |  forge sdlc band --config <bands.json> --data <readings.csv|json> [--write-intent]  |  forge sdlc fence --config <fences.json> --agent <name>|--account <login> [--base <ref>]  |  forge sdlc living --config <fences.json> [--base <ref>]  |  forge sdlc usage add --issue <n> --phase <p> --agent <a> --tokens <n> --cost <usd>  |  forge sdlc usage report [--issue <n>]  [--json]',
+      'forge sdlc intent "<title>" [--source idea|ticket|incident]  |  forge sdlc check <file>...  |  forge sdlc status  |  forge sdlc band --config <bands.json> --data <readings.csv|json> [--write-intent]  |  forge sdlc fence --config <fences.json> --agent <name>|--account <login> [--base <ref>]  |  forge sdlc living --config <fences.json> [--base <ref>]  |  forge sdlc usage add --issue <n> --phase <p> --agent <a> --tokens <n> --cost <usd>  |  forge sdlc usage report [--issue <n>]  |  forge sdlc constitution  |  forge sdlc spec|plan|clarify|tasks|analyze <change>  |  forge sdlc converge <change> [--base <ref>] [--dry-run]  |  forge sdlc bug "<symptom>"  |  forge sdlc bug check <bug.md> [--run "<test command>"]  |  forge sdlc issues <change> [--create]  [--json]',
     strict: false,
     flags: [
       { flag: "--source <s>", desc: "intent: idea (default), ticket or incident" },
@@ -1424,17 +1424,29 @@ export const COMMANDS = {
       { flag: "--phase <p>", desc: "usage add: refine, design, build, test, …" },
       { flag: "--tokens <n>", desc: "usage add: tokens used in the phase" },
       { flag: "--cost <usd>", desc: "usage add: cost of the phase in US dollars" },
+      { flag: "--dry-run", desc: "converge: report without adding tasks to tasks.md" },
+      {
+        flag: '--run "<cmd>"',
+        desc: "bug check: run the test now (no shell; the command and its arguments)",
+      },
+      {
+        flag: "--create",
+        desc: "issues: file the open tasks with gh and write each issue number onto its task",
+      },
       { flag: "--json", desc: "machine-readable result" },
     ],
     exit: [
       "0  done; check, fence and living passed; band within limits or at the log tier",
-      "1  bad input, a file that exists, a check that failed, a change outside the agent's fence, or code changed without its living context",
+      "1  bad input, a file that exists, a check that failed, a change outside the agent's fence, code changed without its living context, analyze found a CRITICAL gap, or a bug is not verified",
       "2  band: a breach at the diagnose or propose tier",
     ],
     examples: [
       'forge sdlc intent "Claims status self-service"',
       "forge sdlc check intent/2026-11-29-claims-status-self-service/intent.md",
       "forge sdlc band --config bands.json --data ci_failure_rate.csv --write-intent",
+      "forge sdlc spec claims-status && forge sdlc plan claims-status && forge sdlc tasks claims-status",
+      "forge sdlc analyze claims-status",
+      'forge sdlc bug check intent/bugs/2026-11-29-pager-skips-page-2/bug.md --run "node --test test/orders.test.js"',
     ],
   },
   appstore: {

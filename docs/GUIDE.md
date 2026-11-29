@@ -3002,6 +3002,36 @@ propose tier it exits 2, and `--write-intent` writes the breach as the next `int
 open questions. Your CI job then runs Claude with exactly that tier's tools. The `ai-native-sdlc`
 skill maps all six stages to forgekit commands and names who approves each gate.
 
+**Spec-driven steps.** Between the intent and the code, these steps make "what done means"
+explicit and checked. They run no model; the `spec-driven` and `spec-clarify` skills drive them,
+with a person approving each gate.
+
+```console
+$ forge sdlc constitution              # intent/constitution.md: the MUST / SHOULD rules every change answers
+$ forge sdlc spec claims               # spec.md from the intent: FR-### requirements, design, concerns, clarifications
+$ forge sdlc clarify claims            # [NEEDS CLARIFICATION] marks, open questions, vague words with no measure
+$ forge sdlc plan claims               # plan.md: files, numbered steps tied to FRs, tests, a line per constitution rule
+$ forge sdlc tasks claims              # tasks.md: T001… per step and test, [P] when a task shares no file
+$ forge sdlc analyze claims            # exit 1 on a CRITICAL gap
+$ forge sdlc converge claims --base origin/main   # the diff against the tasks; new tasks for changed files no task names
+$ forge sdlc bug "Pager skips page 2"  # intent/bugs/<date>-<slug>/bug.md
+$ forge sdlc bug check intent/bugs/…/bug.md --run "node --test test/pager.test.js"
+$ forge sdlc issues claims --create    # one GitHub issue per open task, via gh, numbers written back
+```
+
+A change is named by its folder under `intent/`, or by any part of the name that matches one
+folder. `analyze` reports four levels:
+- **CRITICAL:** a requirement no task serves, a MUST rule the plan does not answer, a missing spec
+  or plan, or one that is still the template;
+- **HIGH:** a requirement no test proves, or an unresolved `[NEEDS CLARIFICATION]`;
+- **MEDIUM:** a vague requirement with no number, a duplicate id, a SHOULD rule not answered, or a
+  task naming an unknown requirement;
+- **LOW:** a task tied to no requirement.
+
+A bug is **verified** only when the reproduction, cause and fix are written, the record shows
+`before: FAIL` and `after: PASS` for its test, and, with `--run`, the test passes now. Every
+scaffold is written once and never overwritten; `converge` only appends.
+
 Three more checks fit an AI-SDLC run on GitHub, where each agent drafts and a person approves
 each phase:
 - `forge sdlc fence --config fences.json --account <login> --base origin/main` fails when the
