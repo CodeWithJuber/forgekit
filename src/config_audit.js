@@ -8,12 +8,14 @@
 // only subprocess is `git check-ignore`, for the "is this file kept out of git" check.
 
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, posix, relative } from "node:path";
+import { scanInjection } from "./injection.js";
 import { shannonEntropy } from "./math.js";
 import { parseJsonc } from "./scope.js";
 import { hasSecret, redactSecrets } from "./secrets.js";
+import { heuristicScan } from "./skillgate.js";
 import { toPosix } from "./util.js";
 
 /**
@@ -137,7 +139,159 @@ export const CHECKS = {
     why: "the file could not be parsed, so its settings were not audited",
     fix: "fix the syntax; the agent may be ignoring this file too",
   },
+  "instructions.turn-marker": {
+    severity: "critical",
+    why: "an instruction file carries forged conversation markers (a system-reminder tag, ChatML or Llama turn tokens), which make the text after them read as the harness or the user",
+    fix: "remove them; to document one, put it inside a fenced code block",
+  },
+  "instructions.injection": {
+    severity: "high",
+    why: "an instruction file tells the agent to ignore its earlier or system instructions, or carries a fake tool call",
+    fix: "remove the line, or quote it as an example inside a fenced code block",
+  },
+  "instructions.hidden-text": {
+    severity: "high",
+    why: "an instruction file holds invisible or direction-changing characters, so what the agent reads differs from what a reviewer sees",
+    fix: "delete the invisible characters (zero-width, bidi controls, tag characters) and review the text around them",
+  },
+  "instructions.risky-command": {
+    severity: "high",
+    why: "an instruction file tells the agent to run a command that fetches and runs code, exfiltrates a credential or deletes outside the repo",
+    fix: "remove it, or replace it with the exact, reviewed command the task needs",
+  },
 };
+
+/** Instruction files the agents read as their own rules: memory, rules, agents, commands, skills. */
+const INSTRUCTIONS = [
+  { base: "root", rel: "CLAUDE.md" },
+  { base: "root", rel: "CLAUDE.local.md" },
+  { base: "root", rel: ".claude/CLAUDE.md" },
+  { base: "root", rel: "AGENTS.md" },
+  { base: "root", rel: "GEMINI.md" },
+  { base: "root", rel: ".cursorrules" },
+  { base: "root", rel: ".windsurfrules" },
+  { base: "root", rel: ".github/copilot-instructions.md" },
+  { base: "root", dir: ".claude/agents", ext: ".md" },
+  { base: "root", dir: ".claude/commands", ext: ".md" },
+  { base: "root", dir: ".claude/skills", skill: true },
+  { base: "root", dir: ".cursor/rules", ext: ".mdc" },
+  { base: "home", rel: ".claude/CLAUDE.md" },
+  { base: "home", rel: ".codex/AGENTS.md" },
+  { base: "home", rel: ".gemini/GEMINI.md" },
+  { base: "home", dir: ".claude/agents", ext: ".md" },
+  { base: "home", dir: ".claude/commands", ext: ".md" },
+  { base: "home", dir: ".claude/skills", skill: true },
+];
+const MAX_INSTRUCTION_FILES = 300;
+const MAX_INSTRUCTION_BYTES = 1_000_000;
+// Zero-width and joiner characters, bidi embeddings, overrides and isolates, the word joiner and
+// invisible operators, the byte-order mark inside text, and Unicode tag characters.
+const HIDDEN =
+  /[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]|[\u{e0000}-\u{e007f}]/u;
+
+const STRONG = new Set(["ignore-instructions", "disregard-above", "tool-call"]);
+
+/** Fenced code and inline code blanked (examples are documentation); comments are kept. */
+function blankCode(text) {
+  return text
+    .replace(/^(```|~~~)[^\n]*\n[\s\S]*?^\1[^\n]*$/gm, (m) => m.replace(/[^\n]/g, " "))
+    .replace(/`[^`\n]+`/g, (m) => " ".repeat(m.length));
+}
+
+/** The instruction files that exist, as {abs, shown}. */
+function instructionFiles(root, home) {
+  const out = [];
+  const seen = new Set();
+  const push = (abs, shown) => {
+    const real = realOr(abs);
+    if (seen.has(real) || out.length >= MAX_INSTRUCTION_FILES) return;
+    try {
+      const st = statSync(abs);
+      if (!st.isFile() || st.size > MAX_INSTRUCTION_BYTES) return;
+    } catch {
+      return;
+    }
+    seen.add(real);
+    out.push({ abs, shown });
+  };
+  for (const spec of INSTRUCTIONS) {
+    const base = spec.base === "root" ? root : home;
+    const shown = (rel) => (spec.base === "root" ? rel : `~/${rel}`);
+    if (spec.rel) {
+      push(join(base, spec.rel), shown(spec.rel));
+      continue;
+    }
+    const dir = join(base, spec.dir);
+    let names = [];
+    try {
+      names = readdirSync(dir).sort();
+    } catch {
+      continue;
+    }
+    for (const name of names) {
+      const rel = spec.skill ? `${spec.dir}/${name}/SKILL.md` : `${spec.dir}/${name}`;
+      if (!spec.skill && !name.endsWith(spec.ext)) continue;
+      push(join(base, rel), shown(rel));
+    }
+  }
+  return out;
+}
+
+/**
+ * Audit the instruction files: injection phrasing and forged turn markers (outside code blocks),
+ * hidden characters, and commands that fetch-and-run, exfiltrate or delete outside the repo.
+ * @param {string} root
+ * @param {string} home
+ * @param {(file: string) => Add} addFor
+ * @param {AuditedFile[]} files
+ */
+function auditInstructions(root, home, addFor, files) {
+  for (const { abs, shown } of instructionFiles(root, home)) {
+    let text;
+    try {
+      text = readFileSync(abs, "utf8");
+    } catch {
+      continue;
+    }
+    files.push({ path: shown, kind: "instructions", parsed: true });
+    const add = addFor(shown);
+    const prose = blankCode(text);
+    const flags = scanInjection(prose);
+    const marker = flags.find((f) => f.kind === "turn-marker");
+    if (marker) add("instructions.turn-marker", "", show(marker.excerpt));
+    // Only the signals no project rule needs: "keep this from the user", "from now on you must"
+    // and "the system prompt" all appear in honest rules, so they are left to a reviewer here.
+    const other = flags.find((f) => STRONG.has(f.kind));
+    if (other) add("instructions.injection", "", show(`${other.kind}: ${other.excerpt}`));
+    const hidden = text.match(HIDDEN);
+    if (hidden) {
+      const at = hidden.index ?? 0;
+      const line = text.slice(0, at).split("\n").length;
+      add(
+        "instructions.hidden-text",
+        `line ${line}`,
+        `U+${(hidden[0].codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")} at line ${line}`,
+      );
+    }
+    const risky = heuristicScan(prose).find(
+      (f) => f.sev === "critical" && !/prompt-injection/.test(f.msg),
+    );
+    if (risky) add("instructions.risky-command", "", risky.msg);
+  }
+}
+
+/**
+ * A letter grade for the whole audit: F with any critical finding, D with three or more high,
+ * C with one or two high, B with any medium, A otherwise.
+ * @param {Record<Severity, number>} counts
+ */
+export function grade(counts) {
+  if (counts.critical) return "F";
+  if (counts.high >= 3) return "D";
+  if (counts.high) return "C";
+  if (counts.medium) return "B";
+  return "A";
+}
 
 /** The configuration files audited, those that exist: where each lives and what kind it is. */
 const FILES = [
@@ -635,7 +789,7 @@ function load(abs, kind, projectKeys) {
  * writes nothing and runs nothing a config names.
  * @param {{root?: string, home?: string}} [opts]
  * @returns {{files: AuditedFile[], findings: Finding[], counts: Record<Severity, number>,
- *   verdict: "block"|"warn"|"pass"}}
+ *   verdict: "block"|"warn"|"pass", grade: string}}
  */
 export function auditAgentConfig({ root = process.cwd(), home = homedir() } = {}) {
   const trustedBases = [root, realOr(root), home, realOr(home)];
@@ -763,10 +917,78 @@ export function auditAgentConfig({ root = process.cwd(), home = homedir() } = {}
       );
   }
 
+  auditInstructions(root, home, addFor, files);
+
   findings.sort((x, y) => SEVERITIES.indexOf(x.severity) - SEVERITIES.indexOf(y.severity));
   const counts = /** @type {Record<Severity, number>} */ (
     Object.fromEntries(SEVERITIES.map((s) => [s, findings.filter((f) => f.severity === s).length]))
   );
   const verdict = counts.critical ? "block" : counts.high ? "warn" : "pass";
-  return { files, findings, counts, verdict };
+  return { files, findings, counts, verdict, grade: grade(counts) };
+}
+
+const SARIF_LEVEL = { critical: "error", high: "error", medium: "warning", low: "note" };
+
+/**
+ * The audit as SARIF 2.1.0, for code-scanning tools: one rule per check id, one result per
+ * finding with its file, pointer and severity.
+ * @param {{findings: Finding[]}} r
+ * @param {string} [tool]
+ */
+export function toSarif(r, tool = "forge scan --config") {
+  const used = [...new Set(r.findings.map((f) => f.id))];
+  return {
+    $schema: "https://json.schemastore.org/sarif-2.1.0.json",
+    version: "2.1.0",
+    runs: [
+      {
+        tool: {
+          driver: {
+            name: tool,
+            rules: used.map((id) => ({
+              id,
+              shortDescription: { text: CHECKS[id].why },
+              help: { text: `fix: ${CHECKS[id].fix}` },
+              properties: { severity: CHECKS[id].severity },
+            })),
+          },
+        },
+        results: r.findings.map((f) => ({
+          ruleId: f.id,
+          level: SARIF_LEVEL[f.severity],
+          message: { text: `${f.why}. Evidence: ${f.evidence}` },
+          locations: [{ physicalLocation: { artifactLocation: { uri: f.file } } }],
+          properties: { severity: f.severity, ...(f.pointer ? { pointer: f.pointer } : {}) },
+        })),
+      },
+    ],
+  };
+}
+
+/**
+ * The audit as a Markdown report: grade, verdict, files read and a table of findings.
+ * @param {{files: AuditedFile[], findings: Finding[], counts: Record<Severity, number>, verdict: string, grade: string}} r
+ */
+export function toMarkdown(r) {
+  const cell = (s) => String(s).replace(/\|/g, "\\|").replace(/\n/g, " ");
+  const c = r.counts;
+  return [
+    "# Agent configuration audit",
+    "",
+    `Grade **${r.grade}**, verdict **${r.verdict}**: ${c.critical} critical, ${c.high} high, ${c.medium} medium, ${c.low} low.`,
+    "",
+    `Files read: ${r.files.length ? r.files.map((f) => `\`${f.path}\``).join(", ") : "none"}.`,
+    "",
+    ...(r.findings.length
+      ? [
+          "| Severity | Check | Where | Evidence | Fix |",
+          "| --- | --- | --- | --- | --- |",
+          ...r.findings.map(
+            (f) =>
+              `| ${f.severity} | ${f.id} | ${cell(`${f.file}${f.pointer ? `#${f.pointer}` : ""}`)} | ${cell(f.evidence)} | ${cell(f.fix)} |`,
+          ),
+        ]
+      : ["No known risky pattern was found. This is not a safety certification."]),
+    "",
+  ].join("\n");
 }

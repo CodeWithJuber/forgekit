@@ -1,6 +1,6 @@
 ---
 title: "Labs commands"
-description: "Experimental commands for Anthropic's November 2026 Claude features: codemode, sheet, data, board, meeting, humanize, batch, loop, appstore, sdlc, aios, vault, standup, brief, gantt, discover-audit, peer, release-check."
+description: "Experimental commands for Anthropic's November 2026 Claude features: codemode, sheet, data, board, meeting, humanize, batch, loop, appstore, sdlc, aios, vault, standup, brief, gantt, discover-audit, peer, release-check, skill."
 ---
 
 The Labs group brings the November 2026 Claude upgrades into forgekit where a CLI can do
@@ -301,3 +301,16 @@ It reads a build or publish folder and reports what would leak to everyone who d
 
 It works offline, reports paths only, and exits 1 on an error. Add it to `ship.checks` to run it
 in `forge ship`.
+
+## `forge skill`
+
+```bash
+forge skill mint "Database migrations" --topic "migration"
+```
+
+It drafts a skill from what the repository has learned:
+- admitted guides;
+- lessons that outcomes have confirmed;
+- fix and revert commits.
+
+Every rule names its source. The draft is scanned, and it is saved only with `--write`.

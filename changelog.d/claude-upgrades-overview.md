@@ -47,3 +47,19 @@
 
   New `spec-driven` and `spec-clarify` skills drive the flow with a person at each gate. The flow
   follows GitHub's Spec Kit (MIT); the code and templates are forgekit's own.
+- **`forge scan --config` reads the instruction files and grades the result.**
+  - It now reads `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `.cursorrules`, the Copilot instructions,
+    and the agents, commands and skills in the repository and at home.
+  - It flags forged turn markers (critical), and these at high: instructions to ignore earlier
+    rules, fake tool calls, invisible or bidi characters, and fetch-and-run, exfiltration or
+    destructive commands. Code blocks are skipped; HTML comments are read.
+  - The audit gets an A–F grade, and `--format sarif|md` gives SARIF 2.1.0 or a Markdown report.
+- **`forge skill mint "<name>"`** (Labs) drafts a SKILL.md from admitted guides, outcome-confirmed
+  lessons, and fix or revert commits, filtered by `--topic`. Every rule names its source. The draft
+  is scanned with the skill-gate rules, and `--write` saves it to `.claude/skills/`, never over a
+  critical finding.
+- **A new `issue-review` skill** turns a GitHub issue into a reproduced, mapped plan. It never
+  comments or pushes on its own.
+
+  These three fill gaps found against ECC (affaan-m/ECC, MIT): its AgentShield checks, its skill
+  creation from history, and its issue review. The code is forgekit's own.

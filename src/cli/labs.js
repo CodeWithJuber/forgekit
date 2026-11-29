@@ -2082,4 +2082,52 @@ HANDLERS["release-check"] = async (argv) => {
   );
 };
 
+HANDLERS.skill = async (argv) => {
+  const usage = `usage: ${BRAND.cli} skill mint "<name>" [--topic "<words>"] [--from guides,lessons,git] [--write] [--json]`;
+  if (argv[1] !== "mint")
+    return fail("skill", argv[1] ? `unknown subcommand ${argv[1]}` : "needs mint", usage);
+  const opt = {};
+  const pos = [];
+  for (let i = 2; i < argv.length; i++) {
+    const x = argv[i];
+    const eq = x.indexOf("=");
+    const name = x.startsWith("--") && eq > 0 ? x.slice(0, eq) : x;
+    if (name === "--topic" || name === "--from") {
+      const v = name !== x ? x.slice(eq + 1) : argv[++i];
+      if (v === undefined || v === "") return fail("skill", `${name} needs a value`, usage);
+      opt[name.slice(2)] = v;
+    } else if (x === "--write" || x === "--json") opt[x.slice(2)] = true;
+    else if (x.startsWith("--")) return fail("skill", `unknown flag ${x}`, usage);
+    else pos.push(x);
+  }
+  if (!pos.length) return fail("skill", "mint needs a name", usage);
+  try {
+    const M = await import("../skill_mint.js");
+    const m = M.mintSkill(process.cwd(), pos.join(" "), {
+      topic: opt.topic,
+      from: opt.from
+        ? opt.from
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean)
+        : undefined,
+    });
+    const file = opt.write ? M.writeSkill(process.cwd(), m) : null;
+    if (opt.json) return console.log(JSON.stringify({ ...m, file }, null, 2));
+    console.log(m.text);
+    console.log(paint(`  scan: ${m.scan.verdict}`, m.scan.critical ? "err" : "dim"));
+    for (const f of m.scan.findings) console.log(paint(`    ${f.sev}: ${f.msg}`, "warn"));
+    console.log(
+      file
+        ? `  wrote ${file}`
+        : paint(
+            `  nothing written; review it, then add --write to save .claude/skills/${m.slug}/SKILL.md`,
+            "dim",
+          ),
+    );
+  } catch (err) {
+    return fail("skill", String(err?.message ?? err));
+  }
+};
+
 export default HANDLERS;

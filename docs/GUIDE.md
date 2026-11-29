@@ -39,7 +39,7 @@ Every command is real and wired. Grouped by what it does:
 | **Quality**             | `forge scan` · `forge vet` · `forge skill-audit` · `forge spec` · `forge harden` · `forge radar` · `forge hooks` · `forge uicheck` · `forge rank`                                                                                                                                                                                                                                                                                                                                                                 |
 | **Config**              | `forge prompts` · `forge discover` · `forge brand` · `forge atlas` · `forge stack` · `forge integrations` · `forge cost` · `forge cache` · `forge budget` · `forge models` · `forge taste`                                                                                                                                                                                                                                                                                                                        |
 | **Sync**                | `forge cloud` · `forge relay`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| **Labs (experimental)** | `forge codemode` · `forge sheet` · `forge data` · `forge board` · `forge meeting` · `forge humanize` · `forge batch` · `forge loop` · `forge appstore` · `forge sdlc` · `forge aios` · `forge vault` · `forge standup` · `forge brief` · `forge gantt` · `forge discover-audit` · `forge peer` · `forge release-check`                                                                                                                                                                                            |
+| **Labs (experimental)** | `forge codemode` · `forge sheet` · `forge data` · `forge board` · `forge meeting` · `forge humanize` · `forge batch` · `forge loop` · `forge appstore` · `forge sdlc` · `forge aios` · `forge vault` · `forge standup` · `forge brief` · `forge gantt` · `forge discover-audit` · `forge peer` · `forge release-check` · `forge skill`                                                                                                                                                                            |
 <!-- forge:render:command-groups:end -->
 
 The fourteen commands that were once in **Labs** (`taste`, `uicheck`, `imagine`, `lean`,
@@ -1762,14 +1762,50 @@ It checks structure, not text. Among the findings:
 - the same server name defined twice with different commands;
 - a `settings.local.json`, or a file holding a secret, that git does not ignore.
 
+It also reads the **instruction files** the agents follow:
+- `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` and `GEMINI.md`;
+- `.cursorrules` and `.github/copilot-instructions.md`;
+- the agents, commands and skills under `.claude/`, in the repository and at home.
+
+In those files it flags:
+- **critical:** forged turn markers (a system-reminder tag, `<|im_start|>`, `[INST]`, "Human:" turns);
+- **high:** instructions to ignore earlier or system instructions, a fake tool call, invisible or
+  bidi characters, and commands that fetch-and-run, send a credential out, or delete outside the
+  repository.
+
+Text in fenced or inline code counts as documentation and is skipped. HTML comments are still read,
+since an agent reads them even though a rendered page hides them.
+
 Each finding names its `file#pointer` and shows the value with any secret cut to four
-characters, plus the fix. It exits 2 on a critical finding and 1 on a high one, and `--json` is
-for CI. It writes nothing and runs nothing a config names.
+characters, plus the fix. The audit gets a grade: F with a critical finding, D with three or more
+high, C with one or two, B with a medium, A otherwise. It exits 2 on a critical finding and 1 on a
+high one. `--json` is for scripts; `--format sarif` gives SARIF 2.1.0 for code scanning, and
+`--format md` a Markdown report. It writes nothing and runs nothing a config names.
 
 ```bash
 forge scan --config
 forge scan --config --json
+forge scan --config --format sarif > agent-config.sarif
 ```
+
+### `forge skill mint` — a skill from what this repository has learned
+
+```bash
+forge skill mint "Database migrations" --topic "migration"    # prints the draft, writes nothing
+forge skill mint "Database migrations" --topic "migration" --write
+```
+
+It drafts a SKILL.md from three sources:
+- the rules a GUARD round admitted (`forge guides`), with their triggers and checks;
+- the lessons that outcomes have confirmed (status active, as the cortex injects them);
+- the fix and revert commits in git history.
+
+`--topic` keeps the ones that mention its words, and `--from guides,lessons,git` picks the
+sources. Every rule names where it came from: the guide id, the lesson id or the commit. The draft
+is scanned with the skill-gate rules and the injection patterns. `--write` saves it as
+`.claude/skills/<name>/SKILL.md`, never overwrites, and refuses a draft with a critical finding.
+The `issue-review` skill turns a GitHub issue into a mapped plan in the same spirit: it reads,
+reproduces and drafts, and never comments or pushes on its own.
 
 ### `forge skill-audit` — make skills cheap to carry
 

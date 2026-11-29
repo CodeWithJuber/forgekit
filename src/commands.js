@@ -393,8 +393,8 @@ export const COMMANDS = {
   catalog: "Start Here — list every tool, crew, and guard with a one-line why",
   scan: {
     summary:
-      "vet a skill/MCP for injection/RCE/exfil before install (skill-gate), or audit the agent's own config with --config",
-    usage: "forge scan <SKILL.md | .mcp.json | path> | --config [--json]",
+      "vet a skill/MCP for injection/RCE/exfil before install (skill-gate), or audit the agent's own config with --config: settings, hooks, MCP servers, literal secrets, and the instruction files (CLAUDE.md, AGENTS.md, agents, commands, skills) for injection, forged turn markers, hidden characters and risky commands, graded A–F",
+    usage: "forge scan <SKILL.md | .mcp.json | path> | --config [--json | --format sarif|md]",
     strict: true,
     flags: [
       {
@@ -408,7 +408,12 @@ export const COMMANDS = {
       {
         flag: "--json",
         requires: "--config",
-        desc: "print files, findings, counts and verdict as JSON",
+        desc: "print files, findings, counts, verdict and grade as JSON",
+      },
+      {
+        flag: "--format <sarif|md>",
+        requires: "--config",
+        desc: "print the audit as SARIF 2.1.0 (for code scanning) or a Markdown report",
       },
     ],
     env: ["FORGE_SKILLGATE_NOEXTERNAL   1 skips the external scanner (path form; heuristic only)"],
@@ -422,6 +427,7 @@ export const COMMANDS = {
       "forge scan .mcp.json",
       "forge scan --config",
       "forge scan --config --json",
+      "forge scan --config --format sarif > agent-config.sarif",
     ],
   },
   vet: {
@@ -1174,6 +1180,30 @@ export const COMMANDS = {
     examples: [
       "forge meeting import standup.vtt --dry-run",
       'forge meeting import notes.md --title "Release sync" --date 2026-11-28',
+    ],
+  },
+  skill: {
+    summary:
+      "draft a skill from what this repository has actually learned: admitted guides, active lessons and fix or revert commits, filtered by a topic, each rule naming where it came from; the draft is scanned with the skill-gate rules and only written (to .claude/skills/<name>/SKILL.md) with --write, never over a critical finding",
+    usage:
+      'forge skill mint "<name>" [--topic "<words>"] [--from guides,lessons,git] [--write] [--json]',
+    strict: false,
+    flags: [
+      { flag: '--topic "<words>"', desc: "only rules and failures that mention these words" },
+      { flag: "--from <list>", desc: "sources: guides, lessons, git (default all three)" },
+      {
+        flag: "--write",
+        desc: "save the draft as .claude/skills/<name>/SKILL.md (never overwrites)",
+      },
+      { flag: "--json", desc: "machine-readable result" },
+    ],
+    exit: [
+      "0  drafted (and written with --write)",
+      "1  nothing to mint, a critical scan finding with --write, or bad input",
+    ],
+    examples: [
+      'forge skill mint "Harness hardening" --topic "harness approval"',
+      'forge skill mint "Release rules" --from guides,lessons --write',
     ],
   },
   "release-check": {
@@ -2152,6 +2182,7 @@ export const GROUPS = {
     "discover-audit",
     "peer",
     "release-check",
+    "skill",
   ],
 };
 
