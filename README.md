@@ -68,7 +68,7 @@ On Claude Code you can install the plugin instead:
   shows its gain on a buffer of tasks outweighs its regressions. Mastered rules are pinned so
   automation cannot rewrite them, and admitted rules reach `AGENTS.md` on `forge sync`.
   `forge harness stats` adds trip wires that fire when cost, tokens, tool calls, repairs,
-  denials or failures drift from their baseline.
+  denials, JSON repairs or failures drift from their baseline.
 - **A trend brief built on a viral rumor.** `forge research recent "<topic>"` counts only dated
   reports and collapses copies of one origin into a single provenance chain. Support is
   noisy-OR corroboration over independent chains, with reliability earned from recorded

@@ -11,6 +11,7 @@ export const TRIP_METRICS = Object.freeze([
   "toolCalls",
   "repairs",
   "denials",
+  "jsonRepairs",
   "failed",
 ]);
 
@@ -25,6 +26,8 @@ export function runMetrics(record) {
     toolCalls: Number(record?.usage?.toolCalls) || 0,
     repairs: Number(record?.usage?.repairs) || 0,
     denials: events.filter((e) => e.type === "gate.denied").length,
+    // A model whose replies need repair more and more often has drifted (src/json_repair.js).
+    jsonRepairs: events.filter((e) => e.type === "json.repaired").length,
     failed: record?.status === "done" ? 0 : 1,
   };
 }

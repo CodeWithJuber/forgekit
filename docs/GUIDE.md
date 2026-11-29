@@ -484,7 +484,7 @@ candidates. It records each task's pre-execution self-checks (atomic 0/1 predica
 is never judged again.
 
 `forge harness stats` adds **trip wires**. Each run metric (cost, tokens, tool calls, repairs,
-denials, failures) feeds a one-sided CUSUM against its own baseline. One expensive run drains
+denials, JSON repairs, failures) feeds a one-sided CUSUM against its own baseline. One expensive run drains
 back to zero; a sustained rise fires.
 
 `forge lean "<task>"` now also checks **orphans**:
@@ -3064,6 +3064,26 @@ prefer it automatically; the text-LLM runner remains the fallback on any failure
 deterministic rubrics still judge. Free-text clarifying questions stay with the rubric — a
 System One model judges, it does not author prose. `forge route --json` shows which proposer
 answered under `llm.provider` (`jev` / `text`) with Jev's confidence.
+
+**Almost-JSON is repaired, never guessed.** A model asked for strict JSON may still wrap it in
+a fence, leave a trailing comma, use single quotes or Python's `True`/`None`. When no candidate
+parses strictly, `src/json_repair.js` applies only named repairs outside strings: fences,
+comments, trailing commas, quotes, bare keys, Python and JS literals, control characters, and
+a missing comma between lines. It never invents a value. The faculty's validator judges the
+repaired value exactly as it judges a clean one.
+
+Each rescued reply adds a `json_repair` line (accepted or rejected, with the repairs) to
+`.forge/metrics.jsonl`; a clean reply adds nothing. A reply cut off by `max_tokens` is never
+closed unless the caller passes `allowTruncated`. The harness checkpoint verdict gets the same
+repair. It is counted as `jsonRepairs` in `forge harness stats`, and a sustained rise trips a
+wire.
+
+On a seeded fuzz test, 1,500 of 1,500 damaged objects came back exactly equal, and 2,000 random
+prose strings gave no false positives.
+
+Some parses are left strict on purpose. A tool call's arguments trigger an action, so a
+repaired call would run something the model did not send. The council also stops on any
+malformed answer by design.
 
 ### Support a new tool
 

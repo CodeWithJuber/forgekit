@@ -258,6 +258,14 @@ test("trip wires: a sustained drift fires, a single spike does not", () => {
       .sort(),
     ["denials", "failed"],
   );
+  const repaired = steady.map((r, i) =>
+    i >= 6 ? { ...r, events: [{ type: "json.repaired", names: ["fence"] }] } : r,
+  );
+  assert.deepEqual(
+    tripWires(repaired).fired.map((f) => f.metric),
+    ["jsonRepairs"],
+    "replies that suddenly need repair every run fire",
+  );
   assert.equal(tripWires(steady.slice(0, 4)).watching, false, "too few runs to set a baseline");
 });
 
