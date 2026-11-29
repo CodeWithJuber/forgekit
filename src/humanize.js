@@ -10,13 +10,17 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { cosine, embed, getProvider } from "./embed.js";
 import {
+  DATE_WORDS,
   DECORATION,
   FEELING_WORDS,
   FUNCTION_WORDS,
   NUMBER_WORDS,
+  PRESETS,
   PROMISE_RE,
   STOPWORDS,
 } from "./humanize_lexicon.js";
+
+export { PRESETS };
 
 export const DEFAULTS = {
   thetaM: 0.9, // share of the draft's backed claims a rewrite must keep
@@ -143,6 +147,8 @@ export function tokens(s) {
 export function stem(w) {
   let s = w.replace(/'s$/, "");
   if (s.length > 4 && s.endsWith("ies")) s = `${s.slice(0, -3)}y`;
+  // "switches", "fixes", "passes": the plural adds -es after a sibilant.
+  else if (s.length > 4 && /(?:ch|sh|x|ss|z)es$/.test(s)) s = s.slice(0, -2);
   else if (s.length > 3 && s.endsWith("s") && !s.endsWith("ss")) s = s.slice(0, -1);
   return s;
 }
@@ -212,10 +218,44 @@ function namesIn(sentence, { strict = false } = {}) {
     const atStart = m.index === 0 || /^["'([]$/.test(sentence.slice(0, m.index).trim());
     if (atStart && words.length === 1 && !strict) words = [];
     if (strict) words = words.filter((w) => !(w.toLowerCase() in NUMBER_WORDS));
-    words = words.filter((w) => !STOPWORDS.has(w.toLowerCase()) && w !== "I");
+    // Month and day names are dates, checked as dates.
+    words = words.filter(
+      (w) => !STOPWORDS.has(w.toLowerCase()) && w !== "I" && !DATE_SET.has(w.toLowerCase()),
+    );
     if (words.length) out.push(words.join(" ").replace(/'s$/, ""));
   }
   return out;
+}
+
+const DATE_SET = new Set(DATE_WORDS);
+const MONTH = DATE_WORDS.slice(0, 12)
+  .map((m) => m[0].toUpperCase() + m.slice(1))
+  .join("|");
+const DAY = DATE_WORDS.slice(12)
+  .map((d) => d[0].toUpperCase() + d.slice(1))
+  .join("|");
+const DATE_RES = [
+  /\b\d{4}-\d{2}-\d{2}\b/g, // 2026-11-29
+  /\b\d{1,2}:\d{2}(?:\s?[ap]m)?\b/gi, // 10:30, 9:00 am
+  new RegExp(`\\b\\d{1,2}(?:st|nd|rd|th)?\\s+(?:${MONTH})\\b(?:\\s+\\d{4})?`, "g"), // 5 March 2026
+  new RegExp(`\\b(?:${MONTH})\\s+\\d{1,2}(?:st|nd|rd|th)?\\b(?:,?\\s+\\d{4})?`, "g"), // March 5
+  // A capitalised day name, or a month name other than the ambiguous May and March.
+  new RegExp(`(?<!^)\\b(?:${DAY}|${MONTH.replace(/\|?(?:March|May)\b/g, "")})\\b`, "g"),
+];
+
+/** Dates and times a sentence states; each is a fact to keep. */
+export function datesIn(sentence) {
+  /** @type {{text: string, at: number}[]} */
+  const found = [];
+  for (const re of DATE_RES)
+    for (const m of String(sentence).matchAll(re))
+      if (!found.some((f) => f.text.includes(m[0]))) found.push({ text: m[0], at: m.index ?? 0 });
+  // Keep the longest form when one match contains another ("5 March 2026" over "5 March"),
+  // in the order the sentence states them.
+  return found
+    .filter((f) => !found.some((g) => g.text !== f.text && g.text.includes(f.text)))
+    .sort((a, b) => a.at - b.at)
+    .map((f) => f.text);
 }
 
 /**
@@ -237,6 +277,8 @@ export function extractClaims(sentences, { strictNames = false } = {}) {
       });
     for (const name of namesIn(s, { strict: strictNames }))
       claims.push({ kind: "name", text: name, sentence: i, source: s });
+    for (const date of datesIn(s))
+      claims.push({ kind: "date", text: date, sentence: i, source: s });
     if (PROMISE_RE.test(s)) claims.push({ kind: "promise", text: s, sentence: i, source: s });
     const toks = new Set(tokens(s));
     for (const w of FEELING_WORDS)
@@ -271,6 +313,12 @@ export function backedBy(claim, idx, overlap = DEFAULTS.overlap) {
     return idx.numbers.has(claim.key ?? String(claim.value))
       ? { backed: true, reason: `the facts state ${claim.text}` }
       : { backed: false, reason: `no fact states ${claim.text}` };
+  if (claim.kind === "date") {
+    const want = claim.text.toLowerCase().replace(/\s+/g, " ");
+    return idx.lower.replace(/\s+/g, " ").includes(want)
+      ? { backed: true, reason: `the facts state ${claim.text}` }
+      : { backed: false, reason: `no fact states the date ${claim.text}` };
+  }
   if (claim.kind === "name") {
     const hit = new RegExp(
       `(?<![\\p{L}\\p{N}])${escapeRe(claim.text.toLowerCase())}(?![\\p{L}\\p{N}])`,
@@ -344,8 +392,80 @@ export function questionFor(c) {
 
 const TRIAD_RE = /\b([\p{L}-]+),\s+([\p{L}-]+),?\s+(?:and|or)\s+([\p{L}-]+)\b/u;
 
-/** Decoration found in one sentence: [{kind, match}]. A triad beside a number is counted. */
-export function decorations(sentence) {
+// ── The project's own taboo list ────────────────────────────────────────────
+// The built-in lexicon is a starting point. Each project adds the AI tells it catches to
+// .forge/humanize/taboo.json, and they count as decoration from then on.
+
+export const tabooPath = (root) => join(root, ".forge", "humanize", "taboo.json");
+const MAX_PHRASE = 120;
+
+/** @returns {{phrase: string, category: string}[]} */
+export function readTaboo(root) {
+  try {
+    const j = JSON.parse(readFileSync(tabooPath(root), "utf8"));
+    if (!Array.isArray(j?.phrases)) return [];
+    return j.phrases
+      .filter((p) => p && typeof p.phrase === "string" && p.phrase.trim())
+      .map((p) => ({
+        phrase: clean(p.phrase).trim().toLowerCase().slice(0, MAX_PHRASE),
+        category: clean(String(p.category ?? "custom")).slice(0, 40) || "custom",
+      }));
+  } catch {
+    return [];
+  }
+}
+
+/** Add one phrase to the project's list; a phrase already there is left alone. */
+export function addTaboo(root, phrase, category = "custom") {
+  const p = clean(String(phrase ?? ""))
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+  if (!p) throw new Error("the phrase is empty");
+  if (p.length > MAX_PHRASE) throw new Error(`a phrase is at most ${MAX_PHRASE} characters`);
+  const cat = clean(String(category)).trim().slice(0, 40) || "custom";
+  const file = tabooPath(root);
+  let phrases = [];
+  try {
+    phrases = JSON.parse(readFileSync(file, "utf8")).phrases ?? [];
+  } catch {}
+  if (phrases.some((x) => String(x?.phrase ?? "").toLowerCase() === p))
+    return { path: file, added: false, count: phrases.length };
+  phrases.push({ phrase: p, category: cat, added: new Date().toISOString().slice(0, 10) });
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, `${JSON.stringify({ version: 1, phrases }, null, 2)}\n`);
+  return { path: file, added: true, count: phrases.length };
+}
+
+const phraseRe = new Map();
+function compiled(phrase) {
+  let re = phraseRe.get(phrase);
+  if (!re) {
+    re = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(phrase)}(?![\\p{L}\\p{N}])`, "iu");
+    phraseRe.set(phrase, re);
+  }
+  return re;
+}
+
+/**
+ * Decoration found in one sentence: [{kind, match, weight}]. A triad beside a number is not
+ * counted. `extra` is the project's own taboo list.
+ * @param {string} sentence
+ * @param {{phrase: string, category: string}[]} [extra]
+ */
+export function decorations(sentence, extra = []) {
+  const out = decorationsBuiltIn(sentence);
+  for (const { phrase, category } of extra) {
+    const m = compiled(phrase).exec(sentence);
+    if (!m || out.some((d) => d.match.toLowerCase() === phrase)) continue;
+    const weight = DECORATION[category]?.weight ?? 1;
+    out.push({ kind: category in DECORATION ? category : "custom", match: m[0], weight });
+  }
+  return out;
+}
+
+function decorationsBuiltIn(sentence) {
+  /** @type {{kind: string, match: string, weight?: number}[]} */
   const out = [];
   const toks = tokens(sentence);
   for (const [kind, cat] of Object.entries(DECORATION)) {
@@ -369,12 +489,15 @@ export function decorations(sentence) {
     [tri[1], tri[2], tri[3]].every((w) => !STOPWORDS.has(w.toLowerCase()))
   )
     out.push({ kind: "triad", match: tri[0] });
+  for (const d of out) d.weight = DECORATION[d.kind].weight;
   return out;
 }
 
-export function decorationScore(sentences) {
-  const items = sentences.flatMap((s, i) => decorations(s).map((d) => ({ ...d, sentence: i })));
-  const total = items.reduce((a, d) => a + DECORATION[d.kind].weight, 0);
+export function decorationScore(sentences, extra = []) {
+  const items = sentences.flatMap((s, i) =>
+    decorations(s, extra).map((d) => ({ ...d, sentence: i })),
+  );
+  const total = items.reduce((a, d) => a + d.weight, 0);
   return { D: sentences.length ? total / sentences.length : 0, items };
 }
 
@@ -641,7 +764,8 @@ export function readerFit(sentences, readerText) {
  * Score a text. Parts with no input are reported as null (not measured), and count as 0 in J.
  * @param {string} text
  * @param {{facts?: string|null, profile?: any, readerText?: string|null, root?: string,
- *   entail?: (c:any, f:string)=>{backed:boolean, reason:string}, weights?: Record<string, number>}} [ctx]
+ *   entail?: (c:any, f:string)=>{backed:boolean, reason:string}, weights?: Record<string, number>,
+ *   taboo?: {phrase: string, category: string}[]}} [ctx]
  */
 export function score(text, ctx = {}) {
   const { facts = null, profile = null, readerText = null, root = process.cwd(), entail } = ctx;
@@ -650,7 +774,7 @@ export function score(text, ctx = {}) {
     throw new Error(
       `the text has ${sentences.length} sentences; humanize measures drafts of up to ${MAX_SENTENCES}, so split it`,
     );
-  const deco = decorationScore(sentences);
+  const deco = decorationScore(sentences, ctx.taboo ?? readTaboo(root));
   const load = loadScores(sentences, { root, relLoadMax: profile?.loadThreshold ?? undefined });
   const claims =
     facts == null
@@ -725,11 +849,140 @@ export function meaningKept(draft, rewritten, facts) {
   };
 }
 
+// ── The validation gate ─────────────────────────────────────────────────────
+
+const LOCKED = new Set(["number", "name", "date"]);
+
+/**
+ * Natural rhythm, 0–10: the spread of sentence lengths over their mean (coefficient of
+ * variation), scaled so a spread of half the mean or more scores 10. Monotone text scores 0.
+ * Under three sentences there is no rhythm to measure (null).
+ */
+export function rhythmScore(sentences) {
+  const lens = sentences.map(wordCount).filter((n) => n > 0);
+  if (lens.length < 3) return null;
+  const m = mean(lens);
+  return m ? Math.min(10, (10 * (sd(lens) / m)) / 0.5) : 0;
+}
+
+/**
+ * The four checks a rewrite must pass, plus the eight-item rubric:
+ *  1. facts — every locked fact of the draft (numbers with units, names, dates; with a facts
+ *     file, only the backed ones) is still stated, and none is added;
+ *  2. banned — no taboo phrase (built-in lexicon plus the project's list) survives;
+ *  3. readability — the natural-rhythm score clears the preset, and enough sentences fall in
+ *     the preset's word range;
+ *  4. drift — the rewrite keeps enough of the draft's content words.
+ * @param {string} draft
+ * @param {string} rewritten
+ * @param {{preset?: string, facts?: string|null, readerText?: string|null, root?: string,
+ *   taboo?: {phrase: string, category: string}[]}} [opts]
+ */
+export function check(draft, rewritten, opts = {}) {
+  const presetName = opts.preset ?? "general";
+  const p = PRESETS[presetName];
+  if (!p)
+    throw new Error(`unknown preset "${presetName}" — one of ${Object.keys(PRESETS).join(", ")}`);
+  const facts = opts.facts ?? null;
+  const taboo = opts.taboo ?? readTaboo(opts.root ?? process.cwd());
+
+  const draftClaims = extractClaims(splitSentences(draft)).filter((c) => LOCKED.has(c.kind));
+  const factIdx = facts == null ? null : factIndex(facts);
+  const locked = factIdx ? draftClaims.filter((c) => backedBy(c, factIdx).backed) : draftClaims;
+  const rIdx = factIndex(rewritten);
+  const lost = locked.filter((c) => !backedBy(c, rIdx).backed);
+  const support = factIndex(`${draft}\n\n${facts ?? ""}`);
+  const added = extractClaims(splitSentences(rewritten), { strictNames: true }).filter(
+    (c) => LOCKED.has(c.kind) && !backedBy(c, support).backed,
+  );
+
+  const sentences = splitSentences(rewritten);
+  const hits = decorationScore(sentences, taboo).items;
+  const rhythm = rhythmScore(sentences);
+  const lens = sentences.map(wordCount);
+  const inRange = lens.length
+    ? lens.filter((n) => n >= p.min && n <= p.max).length / lens.length
+    : 1;
+  const draftStems = new Set(contentWords(draft).map(stem));
+  const kept = new Set(contentWords(rewritten).map(stem));
+  const drift = draftStems.size
+    ? 1 - [...draftStems].filter((w) => kept.has(w)).length / draftStems.size
+    : 0;
+
+  const checks = [
+    {
+      id: "facts",
+      pass: !lost.length && !added.length,
+      detail: `${locked.length - lost.length}/${locked.length} locked facts kept, ${added.length} added`,
+      lost: lost.map((c) => `${c.kind} "${c.text}"`),
+      added: added.map((c) => `${c.kind} "${c.text}"`),
+    },
+    {
+      id: "banned",
+      pass: hits.length === 0,
+      detail: `${hits.length} taboo hit(s)`,
+      hits: hits.map((h) => `s${h.sentence + 1} ${h.kind} "${h.match}"`),
+    },
+    {
+      id: "readability",
+      pass: (rhythm == null || rhythm > p.rhythm) && inRange >= p.share,
+      detail: `rhythm ${rhythm == null ? "n/a (under 3 sentences)" : rhythm.toFixed(1)} (needs > ${p.rhythm}); ${Math.round(inRange * 100)}% of sentences ${p.min}–${p.max} words (needs ${Math.round(p.share * 100)}%)`,
+      rhythm,
+      inRange,
+    },
+    {
+      id: "drift",
+      pass: drift <= p.drift,
+      detail: `${Math.round(drift * 100)}% of the draft's content words gone (at most ${Math.round(p.drift * 100)}%)`,
+      drift,
+    },
+  ];
+  const after = score(rewritten, {
+    facts,
+    readerText: opts.readerText ?? null,
+    root: opts.root,
+    taboo,
+  });
+  const byId = Object.fromEntries(checks.map((c) => [c.id, c]));
+  const yes = (b) => (b ? "pass" : "fail");
+  const rubric = [
+    { n: 1, criterion: "Locked facts intact", status: yes(byId.facts.pass) },
+    { n: 2, criterion: "No taboo phrases", status: yes(byId.banned.pass) },
+    {
+      n: 3,
+      criterion: `Natural rhythm above ${p.rhythm}`,
+      status: rhythm == null ? "n/a" : yes(rhythm > p.rhythm),
+    },
+    {
+      n: 4,
+      criterion: `${Math.round(p.share * 100)}% of sentences ${p.min}–${p.max} words`,
+      status: yes(inRange >= p.share),
+    },
+    { n: 5, criterion: "No idle sentences", status: yes(after.U === 0) },
+    {
+      n: 6,
+      criterion: "Claims backed; the reader's words",
+      status:
+        after.B == null && after.R == null
+          ? "n/a"
+          : yes((after.B ?? 1) === 1 && (after.R == null || after.R <= 0.5)),
+    },
+    { n: 7, criterion: "The main point comes first", status: "judge" },
+    { n: 8, criterion: "The author would sign it", status: "judge" },
+  ];
+  return { pass: checks.every((c) => c.pass), preset: presetName, checks, rubric };
+}
+
 // ── The rewrite loop ────────────────────────────────────────────────────────
 
 /** Ask for typed edits; the reply must be a JSON array. */
-export function editPrompt(units, s, facts, readerText) {
+export function editPrompt(units, s, facts, readerText, gateResult = null) {
   const flagged = [];
+  for (const c of gateResult?.checks ?? [])
+    if (!c.pass)
+      flagged.push(
+        `GATE ${c.id} failed: ${c.detail}${c.id === "readability" ? " — vary sentence length: split a long sentence or merge two short ones" : c.id === "drift" ? " — keep more of the draft's own words" : ""}`,
+      );
   for (const d of s.decorations) flagged.push(`s${d.sentence + 1}: ${d.kind} "${d.match}"`);
   for (const c of s.claims)
     if (c.backed === false)
@@ -842,21 +1095,36 @@ function measuredReason(before, after, unbackedBefore, unbackedAfter) {
  * here. Edits are accepted in order when they pass the hard conditions and either leave
  * fewer claims unbacked or lower J by more than ε.
  * @param {string} draft
+ * After each pass the validation gate (`check`) runs; while it fails, the loop takes another
+ * pass (within the pass limit) with the failing checks in the prompt, and an edit that makes
+ * more gate checks pass is accepted when it does not raise J.
  * @param {{facts: string, profile?: any, readerText?: string|null, root?: string,
- *   runner: (p: string) => string, entail?: any, options?: Partial<typeof DEFAULTS>}} ctx
+ *   runner: (p: string) => string, entail?: any, options?: Partial<typeof DEFAULTS>,
+ *   preset?: string}} ctx
  */
 export function rewrite(draft, ctx) {
   const o = { ...DEFAULTS, ...(ctx.options ?? {}) };
   const { facts, readerText = null, runner } = ctx;
   if (typeof runner !== "function") throw new Error("rewrite needs a language model runner");
   if (facts == null) throw new Error("rewrite needs a facts file");
-  const scoreCtx = { facts, profile: ctx.profile, readerText, root: ctx.root, entail: ctx.entail };
+  const taboo = readTaboo(ctx.root ?? process.cwd());
+  const scoreCtx = {
+    facts,
+    profile: ctx.profile,
+    readerText,
+    root: ctx.root,
+    entail: ctx.entail,
+    taboo,
+  };
+  const gate = (text) =>
+    check(draft, text, { preset: ctx.preset, facts, readerText, root: ctx.root, taboo });
+  const passing = (g) => g.checks.filter((c) => c.pass).length;
   const draftWords = wordCount(draft);
   const before = score(draft, scoreCtx);
   const unbacked = (s) => s.claims.filter((c) => c.backed === false).length;
   const questions = before.claims.filter((c) => c.backed === false).map(questionFor);
   const units = sentenceUnits(draft);
-  let cur = { units, s: before, unbacked: unbacked(before) };
+  let cur = { units, s: before, unbacked: unbacked(before), g: gate(draft) };
   const accepted = [];
   const rejected = [];
   const passes = [];
@@ -864,7 +1132,7 @@ export function rewrite(draft, ctx) {
   for (let pass = 1; pass <= o.passes; pass++) {
     let reply;
     try {
-      reply = runner(editPrompt(cur.units, cur.s, facts, readerText));
+      reply = runner(editPrompt(cur.units, cur.s, facts, readerText, cur.g));
     } catch (err) {
       stopReason = `the model call failed: ${String(err?.message ?? err).slice(0, 200)}`;
       break;
@@ -912,20 +1180,28 @@ export function rewrite(draft, ctx) {
         rejected.push({ ...tag, reason: "leaves more claims unbacked" });
         continue;
       }
-      if (!(ub < cur.unbacked || s.J < cur.s.J - o.epsilon)) {
-        rejected.push({ ...tag, reason: "does not lower J" });
+      const g = gate(candText);
+      const gateGain = passing(g) > passing(cur.g) && s.J <= cur.s.J + o.epsilon;
+      if (!(ub < cur.unbacked || s.J < cur.s.J - o.epsilon || gateGain)) {
+        rejected.push({ ...tag, reason: "does not lower J or pass another gate check" });
         continue;
       }
-      accepted.push({ ...tag, reason: measuredReason(cur.s, s, cur.unbacked, ub) });
-      cur = { units: candUnits, s, unbacked: ub };
+      const why = measuredReason(cur.s, s, cur.unbacked, ub);
+      accepted.push({
+        ...tag,
+        reason: gateGain ? `${why}, gate checks ${passing(cur.g)}→${passing(g)} of 4` : why,
+      });
+      cur = { units: candUnits, s, unbacked: ub, g };
       touched.add(e.index);
       if (e.op === "merge") touched.add(e.index + 1);
       n++;
       // A move reorders the slots, so the remaining edits' sentence numbers no longer hold.
       if (e.op === "move_first") break;
     }
-    passes.push({ pass, proposed: edits.length, accepted: n });
+    passes.push({ pass, proposed: edits.length, accepted: n, gate: cur.g.pass });
     cur.units = cur.units.filter((u) => u.text);
+    // A failing gate sends the text back for another pass, with the failures in the prompt.
+    if (!cur.g.pass && pass < o.passes) continue;
     if (!n) {
       stopReason = "no proposed edit passed the conditions";
       break;
@@ -984,5 +1260,6 @@ export function rewrite(draft, ctx) {
     removed,
     questions,
     backingComplete: after.B === 1,
+    gate: gate(finalText),
   };
 }

@@ -85,10 +85,15 @@ forge humanize score draft.md --facts facts.md --reader replies.md
 forge humanize audit draft.md --facts facts.md
 forge humanize calibrate --author post1.md post2.md post3.md
 forge humanize rewrite draft.md --facts facts.md --out draft.new.md
+forge humanize check draft.md draft.new.md --preset blog --facts facts.md
+forge humanize taboo add "circle back" --category template
 ```
 
 It reports decoration (D), idle sentences (U), claim backing (B), reader fit (R) and distance
 from the author's voice (V). The design is in the `writing-voice` skill pack. In `rewrite`, a
 model only proposes edits: code keeps an edit only if it adds no claim, keeps the draft's backed
-claims, leaves no claim less backed and does not lengthen the text. No score proves a text is
-human, and the author approves the final text.
+claims, leaves no claim less backed and does not lengthen the text. `check` gates a rewrite on
+four checks (locked facts kept, no taboo phrase, readable rhythm, limited drift) with presets
+for blogs, email, docs and social posts, and exits 1 when one fails. `taboo add` grows the
+project's own list of AI tells. No score proves a text is human, and the author approves the
+final text.

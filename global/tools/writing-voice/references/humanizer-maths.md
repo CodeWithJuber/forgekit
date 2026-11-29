@@ -125,6 +125,8 @@ The language model only proposes edits. The scoring and the conditions are ordin
 | List claims as backed or unbacked, with questions for the author | `forge humanize audit draft.md --facts facts.md [--llm]` |
 | Store the author's profile | `forge humanize calibrate --author a1.md a2.md a3.md` |
 | Run the rewrite loop (needs an LLM provider) | `forge humanize rewrite draft.md --facts facts.md --author … --out new.md` |
+| Gate a rewrite: facts kept, no taboo phrase, readable rhythm, limited drift ([rubric.md](rubric.md)) | `forge humanize check draft.md new.md --preset blog --facts facts.md` |
+| Record a new AI tell for this project ([taboo-phrases.md](taboo-phrases.md)) | `forge humanize taboo add "<phrase>" --category <c>` |
 
 ## How to test it
 

@@ -60,7 +60,7 @@ test("each pack has a SKILL.md whose name matches its folder and a short descrip
   }
 });
 
-test("the packs hold all 33 reference files and every one is linked from its SKILL.md", () => {
+test("the packs hold all 37 reference files and every one is linked from its SKILL.md", () => {
   let total = 0;
   for (const pack of PACKS) {
     const skill = read(pack, "SKILL.md");
@@ -70,8 +70,9 @@ test("the packs hold all 33 reference files and every one is linked from its SKI
     for (const [, linked] of skill.matchAll(/\]\(references\/([a-z0-9-]+\.md)\)/g))
       assert.ok(files.includes(linked), `${pack}/SKILL.md links a missing references/${linked}`);
   }
-  // 32 methods plus the humanizer's measurable design.
-  assert.equal(total, 33);
+  // 32 methods, the humanizer's measurable design, and its rubric, edit library, taboo list
+  // and fact-preservation rules.
+  assert.equal(total, 37);
 });
 
 test("every method has its Steps and its Limits", () => {

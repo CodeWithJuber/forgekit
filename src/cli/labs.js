@@ -319,11 +319,23 @@ HANDLERS.meeting = async (argv) => {
 const HUMANIZE_USAGE = `usage: ${BRAND.cli} humanize score <file> [--facts <file>] [--reader <file>] [--json] [--author <files…>]
        ${BRAND.cli} humanize audit <file> --facts <file> [--llm] [--json]
        ${BRAND.cli} humanize calibrate --author <files…>
-       ${BRAND.cli} humanize rewrite <file> --facts <file> [--reader <file>] [--out <file>] [--json] [--author <files…>]`;
+       ${BRAND.cli} humanize rewrite <file> --facts <file> [--preset <p>] [--reader <file>] [--out <file>] [--json] [--author <files…>]
+       ${BRAND.cli} humanize check <draft> <rewrite> [--preset <p>] [--facts <file>] [--reader <file>] [--json]
+       ${BRAND.cli} humanize taboo list [--json]  |  ${BRAND.cli} humanize taboo add "<phrase>" [--category <c>]`;
 
 /** humanize's flags: `--author` takes every following non-flag argument, so list it last. */
 function humanizeArgs(argv) {
-  const a = { pos: [], author: [], facts: null, reader: null, out: null, json: false, llm: false };
+  const a = {
+    pos: [],
+    author: [],
+    facts: null,
+    reader: null,
+    out: null,
+    preset: null,
+    category: null,
+    json: false,
+    llm: false,
+  };
   for (let i = 1; i < argv.length; i++) {
     const x = argv[i];
     const eq = x.indexOf("=");
@@ -335,6 +347,10 @@ function humanizeArgs(argv) {
     } else if (name === "--facts" || name === "--reader" || name === "--out") {
       const v = inline ?? argv[++i];
       if (!v || v.startsWith("--")) return { error: `${name} needs a file` };
+      a[name.slice(2)] = v;
+    } else if (name === "--preset" || name === "--category") {
+      const v = inline ?? argv[++i];
+      if (!v || v.startsWith("--")) return { error: `${name} needs a value` };
       a[name.slice(2)] = v;
     } else if (x === "--json") a.json = true;
     else if (x === "--llm") a.llm = true;
@@ -428,6 +444,63 @@ HANDLERS.humanize = async (argv) => {
           "dim",
         ),
       );
+      return;
+    }
+    if (sub === "taboo") {
+      const [, action, phrase] = a.pos;
+      if (action === "add") {
+        if (!phrase) return fail("humanize", 'taboo add needs a "<phrase>"', HUMANIZE_USAGE);
+        const r = h.addTaboo(root, phrase, a.category ?? "custom");
+        if (a.json) return console.log(JSON.stringify(r, null, 2));
+        console.log(
+          r.added
+            ? `  added to ${r.path} (${r.count} project phrase(s)); score, check and rewrite count it from now on`
+            : `  already listed in ${r.path}`,
+        );
+        return;
+      }
+      if (action === "list" || action === undefined) {
+        const list = h.readTaboo(root);
+        if (a.json)
+          return console.log(JSON.stringify({ path: h.tabooPath(root), phrases: list }, null, 2));
+        if (!list.length)
+          console.log(
+            `  no project phrases yet — add one with ${BRAND.cli} humanize taboo add "<phrase>" (the built-in list always applies)`,
+          );
+        for (const t of list) console.log(`  ${t.category.padEnd(12)} ${t.phrase}`);
+        return;
+      }
+      return fail("humanize", "taboo takes list or add", HUMANIZE_USAGE);
+    }
+    if (sub === "check") {
+      const [, draftFile, rewriteFile] = a.pos;
+      if (!draftFile || !rewriteFile)
+        return fail("humanize", "check needs <draft> and <rewrite>", HUMANIZE_USAGE);
+      const r = h.check(read(draftFile), read(rewriteFile), {
+        preset: a.preset ?? "general",
+        facts: a.facts ? read(a.facts) : null,
+        readerText: a.reader ? read(a.reader) : null,
+        root,
+      });
+      if (a.json) console.log(JSON.stringify(r, null, 2));
+      else {
+        console.log(
+          `  ${BRAND.cli} humanize check — preset ${r.preset}: ${r.pass ? paint("PASS", "ok") : paint("FAIL", "err")}`,
+        );
+        for (const c of r.checks) {
+          console.log(
+            `    ${c.pass ? paint("✓", "ok") : paint("✗", "err")} ${c.id.padEnd(12)} ${c.detail}`,
+          );
+          for (const x of [...(c.lost ?? []), ...(c.added ?? []), ...(c.hits ?? [])].slice(0, 8))
+            console.log(paint(`        ${x}`, "dim"));
+        }
+        console.log("  rubric:");
+        for (const x of r.rubric)
+          console.log(`    ${String(x.n).padStart(2)}. ${x.status.padEnd(5)} ${x.criterion}`);
+        if (!r.pass)
+          console.log(paint("  Fix the failing checks in pass 2 and run check again.", "dim"));
+      }
+      if (!r.pass) process.exitCode = 1;
       return;
     }
     if (!["score", "audit", "rewrite"].includes(sub) || !file)
@@ -528,7 +601,15 @@ HANDLERS.humanize = async (argv) => {
       return;
     }
 
-    const r = h.rewrite(text, { facts, profile, readerText, root, runner, entail });
+    const r = h.rewrite(text, {
+      facts,
+      profile,
+      readerText,
+      root,
+      runner,
+      entail,
+      preset: a.preset ?? "general",
+    });
     if (a.out) writeFileSync(a.out, `${r.text}\n`);
     if (a.json)
       return console.log(
@@ -548,6 +629,7 @@ HANDLERS.humanize = async (argv) => {
             removedClaims: r.removed,
             questions: r.questions,
             backingComplete: r.backingComplete,
+            gate: r.gate,
           },
           null,
           2,
@@ -586,6 +668,11 @@ HANDLERS.humanize = async (argv) => {
       console.log(
         `  ${paint("!", "warn")} some claims are still unbacked; answer the questions or cut them`,
       );
+    console.log(
+      `  gate (${r.gate.preset}): ${r.gate.pass ? paint("PASS", "ok") : paint("FAIL", "err")} — ${r.gate.checks
+        .map((c) => `${c.id} ${c.pass ? "ok" : "failed"}`)
+        .join(", ")}`,
+    );
     if (a.out) console.log(`  wrote ${a.out}`);
     else console.log(`\n${r.text}\n`);
     console.log(limits);

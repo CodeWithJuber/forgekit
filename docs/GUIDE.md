@@ -2690,6 +2690,8 @@ $ forge humanize score draft.md --facts facts.md --reader replies.md   # D, U, B
 $ forge humanize audit draft.md --facts facts.md                       # each claim backed or not, and questions for the author
 $ forge humanize calibrate --author post1.md post2.md post3.md         # the author's voice → .forge/voice-profile.json
 $ forge humanize rewrite draft.md --facts facts.md --out draft.new.md  # the rewrite loop (needs a model key)
+$ forge humanize check draft.md draft.new.md --preset blog --facts facts.md  # the four-check gate; exit 1 on a failure
+$ forge humanize taboo add "circle back" --category template            # a new AI tell, for this project
 ```
 
 It implements the measurable design in the `writing-voice` skill pack
@@ -2716,6 +2718,22 @@ claim is added that neither the draft nor the facts support, and no claim is lef
 backed. It then needs either fewer unbacked claims or a lower J. If the draft's main point was
 lost, it is restored. The report lists each accepted edit with its measured reason, each
 rejected one with why, the claims removed, and the questions left for the author.
+
+`check` is the gate a rewrite must pass, in four checks:
+
+- **facts:** every locked fact of the draft (a number with its unit, a name, a date or time;
+  with `--facts`, every backed one) is still stated, and none is added;
+- **banned:** no taboo phrase survives, from the built-in list or the project's list;
+- **readability:** the natural-rhythm score (spread of sentence lengths over their mean, 0–10)
+  clears the preset, and 80% of sentences fall in its word range;
+- **drift:** the rewrite keeps enough of the draft's content words.
+
+Presets are `general` and `blog` (8–25 words, rhythm above 4, drift at most 60%), `email`,
+`docs` and `social`. `check` also prints the 8-criteria rubric from the skill pack's
+`references/rubric.md`: six scored, two for you to judge. In `rewrite`, a failing gate sends the
+text back for another pass with the failures in the prompt, and an edit that makes another
+check pass is accepted when it does not raise J. `taboo add` records a new AI tell in
+`.forge/humanize/taboo.json`, and `score`, `check` and `rewrite` count it from then on.
 
 No score proves a text is human, and this is not a way past AI detectors; the author approves
 the final text.

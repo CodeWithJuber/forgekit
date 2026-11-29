@@ -1078,9 +1078,9 @@ export const COMMANDS = {
   },
   humanize: {
     summary:
-      "measure a draft against the humanizer method — decoration, idle sentences, claim backing, reader fit and distance from the author's own voice — audit its claims against a facts file, store an author's voice profile, and run a rewrite loop where a language model only proposes edits and code accepts the ones that keep every backed claim and add none",
+      "measure a draft against the humanizer method — decoration, idle sentences, claim backing, reader fit and distance from the author's own voice — audit its claims against a facts file, store an author's voice profile, run a rewrite loop where a language model only proposes edits and code accepts the ones that keep every backed claim and add none, and gate a rewrite on four checks (facts kept, no taboo phrase, readable rhythm, limited drift) with presets and a project taboo list that grows",
     usage:
-      "forge humanize score <file> [--facts <file>] [--reader <file>] [--json] [--author <files…>] | forge humanize audit <file> --facts <file> [--llm] [--json] | forge humanize calibrate --author <files…> | forge humanize rewrite <file> --facts <file> [--reader <file>] [--out <file>] [--json] [--author <files…>]",
+      'forge humanize score <file> [--facts <file>] [--reader <file>] [--json] [--author <files…>] | forge humanize audit <file> --facts <file> [--llm] [--json] | forge humanize calibrate --author <files…> | forge humanize rewrite <file> --facts <file> [--preset <p>] [--reader <file>] [--out <file>] [--json] [--author <files…>] | forge humanize check <draft> <rewrite> [--preset <p>] [--facts <file>] [--reader <file>] [--json] | forge humanize taboo list|add "<phrase>" [--category <c>]',
     strict: false,
     flags: [
       {
@@ -1097,13 +1097,24 @@ export const COMMANDS = {
       },
       { flag: "--llm", desc: "check claims with a language model instead of the lexical test" },
       { flag: "--out <file>", desc: "rewrite: write the new text here" },
+      {
+        flag: "--preset <p>",
+        desc: "check and rewrite: general, blog, email, docs or social (sentence range, rhythm minimum, drift limit)",
+      },
+      { flag: "--category <c>", desc: "taboo add: the phrase's category (default custom)" },
       { flag: "--json", desc: "machine-readable result" },
+    ],
+    exit: [
+      "0  done; for check, every gate check passed",
+      "1  a usage error, a missing file, or (check) a gate check failed",
     ],
     examples: [
       "forge humanize score draft.md --facts facts.md --reader replies.md",
       "forge humanize audit draft.md --facts facts.md",
       "forge humanize calibrate --author post1.md post2.md post3.md",
-      "forge humanize rewrite draft.md --facts facts.md --out draft.new.md",
+      "forge humanize rewrite draft.md --facts facts.md --preset blog --out draft.new.md",
+      "forge humanize check draft.md draft.new.md --preset blog --facts facts.md",
+      'forge humanize taboo add "game-changing synergy" --category hype',
     ],
   },
   impact: {
