@@ -30,7 +30,7 @@ import { redactSecrets } from "./secrets.js";
 import { privateWorkspaceFile } from "./workspace_preference.js";
 
 /** Tools the loop adds itself; an audit does not require them to have run. */
-export const HARNESS_INTERNAL_TOOLS = new Set(["read_step", "run_script"]);
+export const HARNESS_INTERNAL_TOOLS = new Set(["read_step", "run_script", "ask_advisor"]);
 
 export function harnessDigest(value) {
   return createHash("sha256")
@@ -269,6 +269,10 @@ export function recoverHarnessRun(root, id) {
       if (s.inFlight.kind === "provider") {
         s.usage.tokens += s.inFlight.maxTokens;
         s.usage.costUsd += s.inFlight.maxCostUsd;
+        if (s.inFlight.advisor) {
+          s.usage.advisorTokens = (s.usage.advisorTokens ?? 0) + s.inFlight.maxTokens;
+          s.usage.advisorCostUsd = (s.usage.advisorCostUsd ?? 0) + s.inFlight.maxCostUsd;
+        }
       }
       s.status = "interrupted";
       s.reason = `Outcome unknown at ${s.inFlight.kind} boundary; reconcile before starting further work`;
@@ -359,6 +363,10 @@ const retainedKeys = new Set([
   // Code Mode's measured saving survives retention (codemode.script events only).
   "innerOutputBytes",
   "returnedBytes",
+  // Advisor consultations keep their trigger and outcome (advisor.* events only; no earlier
+  // event carries these keys, so older records replay unchanged).
+  "trigger",
+  "outcome",
 ]);
 function retainedData(data) {
   return Object.fromEntries(Object.entries(data).filter(([key]) => retainedKeys.has(key)));
@@ -485,7 +493,12 @@ export function harnessRunStats(root) {
     verified = 0,
     jsonRepairs = 0,
     scripts = 0,
-    scriptTokensSaved = 0;
+    scriptTokensSaved = 0,
+    advisorCalls = 0,
+    advisorTokens = 0,
+    advisorCostUsd = 0;
+  const advisorTriggers = {},
+    advisorFinal = { accept: 0, revise: 0 };
   const runs = records(root);
   for (const s of runs) {
     replay(s);
@@ -499,6 +512,10 @@ export function harnessRunStats(root) {
     group.runs++;
     group.costUsd += s.usage.costUsd;
     costUsd += s.usage.costUsd;
+    // Advisor spend is inside the run's costUsd; these totals say how much of it.
+    advisorCalls += s.usage.advisorCalls ?? 0;
+    advisorTokens += s.usage.advisorTokens ?? 0;
+    advisorCostUsd += s.usage.advisorCostUsd ?? 0;
     if (s.status === "done") {
       group.verified++;
       verified++;
@@ -517,6 +534,12 @@ export function harnessRunStats(root) {
         scripts++;
         scriptTokensSaved += scriptTokensSavedBy(e.data);
       }
+      if (e.type === "advisor.consulted") {
+        const trigger = String(e.data?.trigger ?? "unknown");
+        advisorTriggers[trigger] = (advisorTriggers[trigger] ?? 0) + 1;
+        if (trigger === "final" && Object.hasOwn(advisorFinal, e.data?.outcome))
+          advisorFinal[e.data.outcome]++;
+      }
     }
   }
   return {
@@ -532,6 +555,12 @@ export function harnessRunStats(root) {
     jsonRepairs,
     scripts,
     scriptTokensSaved,
+    advisorCalls,
+    advisorTokens,
+    advisorCostUsd,
+    advisorCostShare: costUsd > 0 ? advisorCostUsd / costUsd : null,
+    advisorTriggers,
+    advisorFinal,
   };
 }
 

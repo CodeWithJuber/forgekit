@@ -12,6 +12,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { harnessAdvisorConfig } from "./harness_advisor.js";
 import { SCRIPT_BUDGET, scriptBudgetProblem } from "./harness_codemode.js";
 import { readHarnessConfigData } from "./harness_config_data.js";
 import { parseHarnessHosts } from "./harness_hosts.js";
@@ -93,6 +94,9 @@ function controls(root) {
     throw new Error("Invalid harness policy nativeMode, nativeProfile or hosts");
   if (c.policy.codeMode !== undefined && typeof c.policy.codeMode !== "boolean")
     throw new Error("Invalid harness policy codeMode: expected true or false");
+  // Advisor-executor: off unless configured; its model must be served by a route that takes
+  // the "advisor" step (src/harness_advisor.js).
+  harnessAdvisorConfig(c.policy, c.routing);
   if (
     !c.budgets.classes ||
     !c.budgets.ceilings ||

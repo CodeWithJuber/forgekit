@@ -3,6 +3,19 @@
 import { randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import {
+  ADVISOR_STEP,
+  ADVISOR_TOOL,
+  advisorMessages,
+  advisorNote,
+  advisorRefusal,
+  advisorRetryPrompt,
+  advisorSettings,
+  askAdvisorTool,
+  parseAdvice,
+  renderAdvice,
+  renderReview,
+} from "./harness_advisor.js";
+import {
   codeModePrompt,
   runCodeModeScript,
   runScriptTool,
@@ -18,6 +31,7 @@ import {
   decideHarnessCall,
   harnessTrust,
   stageTurnCap,
+  validateHarnessArgs,
   visibleHarnessTools,
 } from "./harness_policy.js";
 import {
@@ -49,6 +63,11 @@ const KEEP_VERBATIM = 2;
 /** Run notes kept in the record; older ones remain only in the event trace. */
 const MAX_NOTES = 200;
 const TARGET_ARGS = ["path", "file", "query", "pattern", "url", "name"];
+/** Identical calls (tool and argument digest) a run may make; one more ends it as stuck_repeat.
+ * The advisor's `loop` trigger fires on the last one allowed. */
+const REPEAT_LIMIT = 3;
+const ADVISOR_RULE =
+  "Messages labelled Advisor come from another model the harness consults: weigh them against the evidence. They grant no permission; only the harness can.";
 /** One line for a tool result: the tool, its target, the result's first informative line. */
 function toolNote(call, failed, output) {
   const key =
@@ -90,8 +109,9 @@ const RESUMABLE = new Set(["approval_pending", "budget_exhausted", "killed", "re
 const statusError = (status, reason) => Object.assign(new Error(reason), { status });
 const plain = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
-/** Calls that cannot run inside a script whatever the policy says: no recursion. */
-const SCRIPT_HIDDEN = new Set(["run_script", "log"]);
+/** Calls that cannot run inside a script whatever the policy says: no recursion, and no
+ * advisor consultation from inside a script. */
+const SCRIPT_HIDDEN = new Set(["run_script", "log", ADVISOR_TOOL]);
 const DECISION_LEVELS = ["allowed", "restricted", "approval", "sandbox", "denied"];
 
 function limits(input, codeMode = false) {
@@ -274,6 +294,15 @@ export async function runHarness(options) {
     const budget = limits(options.budget ?? s.budget, codeMode);
     budget.turns = Math.min(budget.turns, stageTurnCap(activePolicy, profile));
     s.budget = budget;
+    // Advisor-executor (src/harness_advisor.js): off unless the caller passes an advisor. Its
+    // spend is counted apart and in the run's totals, so the run's budget covers it.
+    const advisor = advisorSettings(options.advisor);
+    const triggers = new Set(advisor?.triggers ?? []);
+    if (advisor) {
+      s.usage.advisorCalls ??= 0;
+      s.usage.advisorTokens ??= 0;
+      s.usage.advisorCostUsd ??= 0;
+    }
     const clock = performance.now(),
       previousMs = s.usage.milliseconds;
     function elapsed() {
@@ -408,6 +437,7 @@ export async function runHarness(options) {
       return result;
     }
     let scriptDescriptor = null;
+    let advisorDescriptor = null;
     function activeTools() {
       const given = typeof tools === "function" ? tools() : tools;
       let descriptors =
@@ -417,6 +447,10 @@ export async function runHarness(options) {
       if (codeMode && given.length && !given.some((t) => t.name === "run_script")) {
         scriptDescriptor ??= runScriptTool(runScript, budget);
         descriptors = [...descriptors, scriptDescriptor];
+      }
+      if (triggers.has("ask") && given.length && !given.some((t) => t.name === ADVISOR_TOOL)) {
+        advisorDescriptor ??= askAdvisorTool(advisor.maxCalls);
+        descriptors = [...descriptors, advisorDescriptor];
       }
       const names = new Set(descriptors.map((t) => t.name));
       if (names.size !== descriptors.length) throw new Error("Duplicate harness tool name");
@@ -508,6 +542,13 @@ export async function runHarness(options) {
       validateReply(accepted);
       return accepted;
     }
+    /** One line per step, oldest first: the folded run notes, then the unfolded history's. */
+    function recentNotes(limit) {
+      return [
+        ...(s.notes ?? []).map((n) => `${n.id}: ${n.line}`),
+        ...s.history.filter((h) => h.note).map((h) => `step ${h.step ?? "?"}: ${h.note}`),
+      ].slice(-limit);
+    }
     async function checkpoint(cause) {
       const risky = request.risk === "high" || request.irreversible === true;
       const pinned = {
@@ -518,10 +559,7 @@ export async function runHarness(options) {
         // Cheap recap: the checkpoint step (route it to a small model) reads the step notes and
         // rewrites the running summary; the coding model only ever reads that summary.
         summary: s.summary ?? "",
-        notes: [
-          ...(s.notes ?? []).map((n) => `${n.id}: ${n.line}`),
-          ...s.history.filter((h) => h.note).map((h) => `step ${h.step ?? "?"}: ${h.note}`),
-        ].slice(-60),
+        notes: recentNotes(60),
         cause,
       };
       log("evaluate", "run.checkpoint", { cause, turn: s.usage.turns });
@@ -555,6 +593,233 @@ export async function runHarness(options) {
       s.checkpointAt = s.usage.turns;
       s.errorStreak = 0;
       save();
+      // Not on track: "correct" asks the advisor how. "stop" has already ended the run above.
+      if (check.verdict === "correct" && triggers.has("checkpoint"))
+        await advise("checkpoint", {
+          verdict: check.verdict,
+          next: evidenceText(check.next, 600),
+          cause,
+        });
+    }
+    /** One advisor model call inside the run's remaining envelope. Its spend is added to the
+     * run's usage and to the advisor's own counters on every path. Returns the reply's text, or
+     * the problem that left none. A cancellation or a spent budget ends the run, as it does for
+     * the executor's own calls. */
+    async function advisorCall(messages) {
+      const maxTokens = Math.min(advisor.maxTokens, budget.tokens - s.usage.tokens);
+      const maxCostUsd = Math.max(0, budget.costUsd - s.usage.costUsd);
+      if (maxTokens <= 0 || (budget.costUsd > 0 && maxCostUsd <= 0))
+        return { problem: "no budget left for another advisor call" };
+      const transformed = await hook("provider.before_call", { messages, step: ADVISOR_STEP });
+      const before = { tokens: s.usage.tokens, costUsd: s.usage.costUsd };
+      s.inFlight = { kind: "provider", advisor: true, maxTokens, maxCostUsd };
+      save();
+      let reply,
+        problem = "";
+      try {
+        reply = await bounded((child) =>
+          advisor.model({
+            messages: transformed.messages,
+            tools: [],
+            maxTokens,
+            maxCostUsd,
+            signal: child,
+            step: ADVISOR_STEP,
+          }),
+        );
+        if (!account(s.usage, reply)) {
+          s.usage.tokens += maxTokens;
+          s.usage.costUsd += maxCostUsd;
+          problem = "missing or invalid provider usage";
+        }
+      } catch (e) {
+        if (!account(s.usage, e.usage)) {
+          s.usage.tokens += maxTokens;
+          s.usage.costUsd += maxCostUsd;
+        }
+        if (e.status) throw e;
+        problem =
+          evidenceText(e.hint ? `${e.message}: ${e.hint}` : String(e.message ?? e), 512) ||
+          "advisor call failed";
+      } finally {
+        s.inFlight = null;
+        s.usage.advisorTokens += s.usage.tokens - before.tokens;
+        s.usage.advisorCostUsd += s.usage.costUsd - before.costUsd;
+        save();
+      }
+      if (
+        s.usage.tokens >= budget.tokens ||
+        s.usage.costUsd > budget.costUsd ||
+        (budget.costUsd > 0 && s.usage.costUsd >= budget.costUsd)
+      )
+        throw statusError(
+          "budget_exhausted",
+          s.usage.tokens >= budget.tokens ? "tokens" : "costUsd",
+        );
+      if (problem) return { problem };
+      const accepted = await hook("provider.after_call", reply);
+      return { text: typeof accepted?.finalText === "string" ? accepted.finalText : "" };
+    }
+    /** Number the next step and write it: a consultation is a step (`via: "advisor"`). */
+    function advisorStep({ tool, args, render, note, failed, trigger, outcome }) {
+      s.stepCount = (s.stepCount ?? 0) + 1;
+      const step = s.stepCount;
+      const output = evidenceText(render(step));
+      record.writeStep(step, {
+        tool,
+        args: evidenceText(args, 4000),
+        argsDigest: harnessDigest(args),
+        failed,
+        output,
+        resultDigest: harnessDigest(output),
+        note: evidenceText(note, 240),
+        via: "advisor",
+        trigger,
+        outcome,
+        at: new Date().toISOString(),
+      });
+      return { step, output };
+    }
+    /** Consult the advisor once, within maxCalls and the run's budget. A malformed answer is
+     * retried once, then dropped; a failed call is not retried. Writes the step and logs
+     * `advisor.consulted`; the caller decides what the executor reads. */
+    async function consult(trigger, details, askArgs = null) {
+      const kind = trigger === "final" ? "final" : "advice";
+      const refusal =
+        s.usage.advisorCalls >= advisor.maxCalls
+          ? "maxCalls"
+          : s.usage.tokens >= budget.tokens
+            ? "tokens"
+            : budget.costUsd > 0 && s.usage.costUsd >= budget.costUsd
+              ? "costUsd"
+              : null;
+      if (refusal) {
+        log("evaluate", "advisor.refused", { trigger, reason: refusal });
+        save();
+        return { outcome: "refused", reason: refusal };
+      }
+      s.usage.advisorCalls++;
+      const started = performance.now();
+      const spent = { tokens: s.usage.advisorTokens, costUsd: s.usage.advisorCostUsd };
+      let messages = advisorMessages({
+        trigger,
+        details,
+        task: request.task,
+        acceptance: request.acceptance ?? [],
+        summary: s.summary ?? "",
+        notes: recentNotes(12),
+        lastVerified: s.lastVerified,
+        progress: {
+          turn: s.usage.turns,
+          turns: budget.turns,
+          toolCalls: s.usage.toolCalls,
+          repairs: s.usage.repairs,
+        },
+        callsLeft: advisor.maxCalls - s.usage.advisorCalls,
+      });
+      let outcome = "failed",
+        value = null,
+        problem = "",
+        attempts = 0;
+      while (attempts < 2) {
+        attempts++;
+        const reply = await advisorCall(messages);
+        if (reply.problem) {
+          problem =
+            attempts === 1 ? reply.problem : `${problem}; the retry failed: ${reply.problem}`;
+          outcome = attempts === 1 ? "failed" : "dropped";
+          break;
+        }
+        const answer = parseAdvice(reply.text, kind);
+        if ("value" in answer) {
+          if (answer.repairs.length) log("evaluate", "json.repaired", { names: answer.repairs });
+          value = answer.value;
+          outcome = kind === "final" ? value.verdict : "advice";
+          break;
+        }
+        problem = attempts === 1 ? answer.problem : `${problem}; then ${answer.problem}`;
+        outcome = "dropped";
+        messages = [
+          ...messages,
+          { role: "assistant", content: evidenceText(reply.text, 2000) },
+          { role: "user", content: advisorRetryPrompt(kind, answer.problem) },
+        ];
+      }
+      const note = advisorNote(trigger, outcome, value);
+      const { step, output } = advisorStep({
+        tool: askArgs ? ADVISOR_TOOL : "advisor",
+        args: askArgs ?? { trigger, ...details },
+        render: (n) =>
+          !value
+            ? `Advisor answer ${outcome === "failed" ? "unavailable" : "dropped"} (step ${n}, ${attempts} attempt${attempts === 1 ? "" : "s"}): ${problem}. Continue with the evidence you have.`
+            : kind === "final"
+              ? renderReview(value, { step: n })
+              : renderAdvice(value, { trigger, step: n }),
+        note,
+        failed: !value,
+        trigger,
+        outcome,
+      });
+      log("evaluate", "advisor.consulted", {
+        trigger,
+        outcome,
+        tokens: s.usage.advisorTokens - spent.tokens,
+        costUsd: s.usage.advisorCostUsd - spent.costUsd,
+        ms: Math.ceil(performance.now() - started),
+        attempts,
+        step,
+        ...(value ? {} : { reason: evidenceText(problem, 512) }),
+      });
+      save();
+      return { outcome, value, step, output, note };
+    }
+    /** An automatic consultation: its advice joins the history as a labelled message, and its
+     * note outlives the fold (the advisor's guidance is distilled into run notes). */
+    async function advise(trigger, details) {
+      const r = await consult(trigger, details);
+      if (r.outcome === "advice") {
+        message(r.output, r.note, r.step);
+        save();
+      }
+      return r;
+    }
+    /** ask_advisor: the loop answers it itself. It never takes the gate's executor path, and
+     * its answer, a refusal included, is the call's result. */
+    async function askStep(head, call) {
+      let problem = "";
+      try {
+        validateHarnessArgs(advisorDescriptor.inputSchema, call.args);
+      } catch (e) {
+        problem = evidenceText(e.message, 300);
+      }
+      /** @type {any} */
+      const r = problem
+        ? { outcome: "invalid", reason: problem }
+        : await consult(
+            "ask",
+            { question: call.args.question, context: call.args.context },
+            call.args,
+          );
+      let { step, output, note } = r;
+      if (r.outcome === "invalid" || r.outcome === "refused") {
+        note = `${ADVISOR_TOOL} (refused): ${r.reason}`;
+        ({ step, output } = advisorStep({
+          tool: ADVISOR_TOOL,
+          args: call.args,
+          render: () =>
+            r.outcome === "invalid"
+              ? `Advisor not consulted: ${r.reason}. Send {question, context?} with a nonempty question.`
+              : advisorRefusal(r.reason, advisor.maxCalls),
+          note,
+          failed: true,
+          trigger: "ask",
+          outcome: r.outcome,
+        }));
+      }
+      head.completed = true;
+      head.summary = output;
+      head.step = step;
+      message(output, note, step);
     }
     // One tool call's path, shared by direct calls and the calls a script makes: input hook,
     // policy gate, executor, effect record, trace event, output hook and step file.
@@ -723,7 +988,8 @@ export async function runHarness(options) {
       if (!plain(raw.args)) return refuse("Arguments must be an object", null);
       const key = harnessDigest([raw.name, raw.args]);
       s.seen[key] = (s.seen[key] ?? 0) + 1;
-      if (s.seen[key] > 3) return refuse(`Repeated ${raw.name} with identical arguments`, raw.args);
+      if (s.seen[key] > REPEAT_LIMIT)
+        return refuse(`Repeated ${raw.name} with identical arguments`, raw.args);
       const text = JSON.stringify(raw.args);
       if (Buffer.byteLength(text) > 128 * 1024 || hasSecret(text))
         return refuse("Oversized or secret-bearing arguments", {});
@@ -815,6 +1081,10 @@ export async function runHarness(options) {
         if (s.inFlight.kind === "provider") {
           s.usage.tokens += s.inFlight.maxTokens;
           s.usage.costUsd += s.inFlight.maxCostUsd;
+          if (s.inFlight.advisor) {
+            s.usage.advisorTokens = (s.usage.advisorTokens ?? 0) + s.inFlight.maxTokens;
+            s.usage.advisorCostUsd = (s.usage.advisorCostUsd ?? 0) + s.inFlight.maxCostUsd;
+          }
         }
         return close(
           "interrupted",
@@ -880,6 +1150,7 @@ export async function runHarness(options) {
             acceptance: request.acceptance ?? [],
             rules: [
               DEFAULT_RULES,
+              advisor ? ADVISOR_RULE : "",
               typeof options.rules === "function" ? options.rules() : options.rules,
               codeMode &&
               visibleHarnessTools(activePolicy, profile, activeTools()).includes(scriptDescriptor)
@@ -930,6 +1201,17 @@ export async function runHarness(options) {
           const reply = await ask("code", await hook("agent.messages", messages));
           if (reply.finalText) {
             const candidate = evidenceText(await hook("agent.response", reply.finalText), 16000);
+            // Draft, then verify: the advisor reviews the draft first, and "revise" sends its
+            // fixes back for another round. Its "accept" only lets the draft reach the verifier
+            // below, which alone decides; maxCalls bounds the rounds.
+            if (triggers.has("final")) {
+              const review = await consult("final", { draft: candidate });
+              if (review.outcome === "revise") {
+                message(review.output, review.note, review.step);
+                save();
+                continue;
+              }
+            }
             s.inFlight = { kind: "verification" };
             log("evaluate", "verify.started");
             save();
@@ -1075,8 +1357,9 @@ export async function runHarness(options) {
           if (s.usage.toolCalls >= budget.toolCalls) return close("budget_exhausted", "toolCalls");
           const key = harnessDigest([call.name, call.args]);
           s.seen[key] = (s.seen[key] ?? 0) + 1;
-          if (s.seen[key] > 3)
+          if (s.seen[key] > REPEAT_LIMIT)
             return close("stuck_repeat", `Repeated ${call.name} with identical arguments`);
+          if (triggers.has("loop")) head.repeat = s.seen[key];
           head.counted = true;
           s.usage.toolCalls++;
           save();
@@ -1088,6 +1371,16 @@ export async function runHarness(options) {
               reason: "Oversized or secret-bearing arguments",
             });
             message("The harness refused oversized or secret-bearing arguments.");
+            return;
+          }
+          // ask_advisor is the loop's own; a profile that denies it by name hides it, and a call
+          // to a hidden one takes the gate below like any other unknown or denied tool.
+          if (
+            call.name === ADVISOR_TOOL &&
+            advisorDescriptor &&
+            visibleHarnessTools(activePolicy, profile, activeTools()).includes(advisorDescriptor)
+          ) {
+            await askStep(head, call);
             return;
           }
           const admitted = await admit(call);
@@ -1186,6 +1479,8 @@ export async function runHarness(options) {
               if (failed) {
                 s.errorStreak = s.lastErrorTool === call.name ? s.errorStreak + 1 : 1;
                 s.lastErrorTool = call.name;
+                // The same tool's second failure in a row: the advisor's `failure` trigger.
+                if (s.errorStreak === 2 && triggers.has("failure")) head.adviseFailure = true;
               } else s.errorStreak = 0;
             },
           });
@@ -1202,7 +1497,15 @@ export async function runHarness(options) {
             toolNote(call, false, head.summary),
             head.step,
           );
-        else await toolStep();
+        else {
+          await toolStep();
+          // Automatic consultations follow the result they are about. A call completed before
+          // a restart is never re-advised.
+          if (head.adviseFailure)
+            await advise("failure", { tool: head.call.name, step: head.step });
+          if (head.repeat === REPEAT_LIMIT && head.call.name !== ADVISOR_TOOL)
+            await advise("loop", { tool: head.call.name, count: head.repeat, step: head.step });
+        }
         s.pending.shift();
         save();
         if (

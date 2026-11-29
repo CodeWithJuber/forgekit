@@ -199,6 +199,49 @@ export default async (tools) => {
 
 In the test fixture, a script listed 8 log files of about 3 KB each, read them all and returned the 2 error lines. Its 9 calls produced 28,244 bytes of output and the model read a 404-byte result, so an estimated 6,960 tokens (99%) stayed out of the window.
 
+## Advisor
+
+A cheap executor model runs the loop. A strong advisor model is consulted only at the moments that matter, within a budget. The executor drafts and the advisor checks, as in speculative decoding. Calls are routed by need, as in a mixture of experts. The advisor's guidance is kept in the run notes, which is a form of distillation. This is the harness's own advisor and works with any host. `forge advisor` configures a different feature, the advisor tool inside Claude Code.
+
+The advisor is off unless `harness/policy.yaml` has an `advisor` key. Its model must be served by a route in `harness/routing.yaml` that takes the `advisor` step. List the step (or `*`) in the route's `steps`, or name the route in `chains.advisor`. Review the change, then run `forge harness trust`. `forge harness status` shows the resolved advisor, or `null`.
+
+```json
+"advisor": {
+  "model": "big-model-id",
+  "provider": "strong",
+  "maxCalls": 3,
+  "maxTokens": 12000,
+  "triggers": ["ask", "failure", "loop", "checkpoint", "final"]
+}
+```
+
+| Key | Meaning |
+| --- | --- |
+| `model` | Required. A model ID that a route serves. |
+| `provider` | The id of the route that serves the model. Set it when more than one route serves that model. |
+| `maxCalls` | Consultations per run, 1–50, default 3. Every trigger draws on this count. A malformed answer's single retry is part of the same consultation. |
+| `maxTokens` | The most tokens one advisor call may use, 256–1,000,000, default 12000. It is also capped by what the run has left. |
+| `triggers` | Which moments consult the advisor. The default is all five. |
+
+Loading the controls refuses an unknown key, a value out of range, a model no route serves, or an ambiguous or ineligible route.
+
+| Trigger | When it fires |
+| --- | --- |
+| `ask` | The executor calls the `ask_advisor` tool with `{question, context?}`. The tool is offered only with this trigger, and a profile can deny it by name. Once the run has used `maxCalls`, the tool returns a refusal that says so. |
+| `failure` | The same tool fails twice in a row. A success, or a different tool failing, resets the count. |
+| `loop` | The same tool is called with the same argument digest for the third time. A fourth identical call still ends the run as `stuck_repeat`. |
+| `checkpoint` | A checkpoint returns the verdict `correct`. A `stop` verdict ends the run, so it is not advised. |
+| `final` | The executor offers a final answer, and the advisor reviews it before the verifier runs. `revise` sends its fixes back to the executor for another round. `accept` passes the draft to the verifier, whose result decides the run. |
+
+- **The brief.** The advisor reads a compact brief: the task and acceptance criteria, the running summary, the last 12 step notes, at most 600 characters of the last verification, the trigger reason and the executor's question or draft. It never receives a full tool output. It can name a step number for the executor to read with `read_step`.
+- **The answer.** Advice is `{assessment, nextSteps[], risks[], stop?}`. A final review is `{verdict: "accept"|"revise", reasons[], fixes[]}`, and `revise` needs at least one fix. An almost-JSON answer is repaired as the checkpoint verdict is, then validated in the same way. A malformed answer is retried once with the reason. A second malformed answer is dropped and logged. A failed provider call is logged and not retried. An advisor failure never fails the run.
+- **Untrusted, never permission.** Advice reaches the executor as a labelled message. The label says it is another model's output, grants no permission and cannot change the policy, tools or budgets. The advisor's calls carry no tools, and any tool calls in its reply are ignored. Every tool call still goes through the gate. `stop: true` is passed on as a suggestion to finish. It does not end the run.
+- **Steps and notes.** Each consultation is a step with `via: "advisor"`, its `trigger` and `outcome`. `ask_advisor` steps use the tool's name, and the harness's own consultations use `advisor`. The step's note joins the run notes when the history is folded. `ask_advisor` does not take the gate's executor path, and a script cannot call it. An audit does not require it to have run.
+- **Accounting.** Advisor calls go through the same router, trust pins and spend ledger as the executor, pinned to the advisor's route. Their tokens and cost are added to the run's `usage.tokens` and `usage.costUsd`. They are also counted separately in `usage.advisorCalls`, `usage.advisorTokens` and `usage.advisorCostUsd`. Each call may use only what the run's budget has left. A call that reaches the token or cost limit ends the run as `budget_exhausted`. A call cancelled in flight is charged its whole reservation.
+- **Telemetry.** Each consultation logs `advisor.consulted` with `trigger`, `outcome` (`advice`, `accept`, `revise`, `dropped` or `failed`), `tokens`, `costUsd`, `ms`, `attempts` and `step`. A trigger that fires with no budget left logs `advisor.refused` with the reason. `forge harness stats` adds `advisorCalls`, `advisorTokens`, `advisorCostUsd`, `advisorCostShare` (advisor cost as a share of all run cost), `advisorTriggers` and `advisorFinal` (counts of `accept` and `revise` verdicts). Retention keeps the trigger, outcome and spend.
+
+With no advisor configured, a run's events, usage fields and tools are the same as before. A test pins this against an existing scenario's event sequence. The [advisor tests](../test/harness_advisor.test.js) check when each trigger fires, the `maxCalls` refusal, draft, revise and accept, and a failed verification after an `accept`. They also check the retry, advice that claims to grant permission, and separate accounting against the budget.
+
 ## Skills and extensions
 
 For an extension under `extensions/retry/`, place this `plugin.json` beside `references/guide.md`. Its tool reads only the reviewed bytes of that reference.
@@ -295,5 +338,6 @@ Run `node --test --import ./test/_setup.js test/harness*.test.js` from a ForgeKi
 | Schedule uses the same rules | A background job parks on approval and resumes through the ordinary loop. An idempotent replay cannot repeat the action. [Jobs](../test/harness_jobs.test.js) |
 | Multi-agent adoption is measured | Observed trial records select keep or revert. A missing trial defaults to one worker and simulated measurements cannot unlock a shape. A live team rollout requires its own observed data. [Council](../test/harness_council.test.js) |
 | A script is gated call by call | A denied write inside a script rejects there, and the script carries on. Step files carry `via`. The call cap, the `toolCalls` budget, the time limit, the 4-call concurrency cap, the output cap and refused writes, processes and network are each checked. [Code Mode](../test/harness_codemode.test.js) |
+| Advice is not permission | An advisor answer that claims to grant a shell and an outside write leaves every gate decision unchanged. An advisor `accept` cannot pass a failing verifier. Each trigger fires only at its moment, and `maxCalls` holds. [Advisor](../test/harness_advisor.test.js) |
 | Audit covers the registry | A smoke run executes each built-in registered tool and matches tool evidence to its trace. The runtime also records denied and failed attempts. [Loop](../test/harness_loop.test.js) |
 | Drift is caught | Six selected hosts are generated. Kimi MCP, Codex TOML and Cursor hook tampering are detected. Unrelated user configuration survives the read-only comparison. [Drift](../test/harness_drift.test.js) |
