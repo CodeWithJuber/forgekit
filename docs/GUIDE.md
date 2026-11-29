@@ -39,7 +39,7 @@ Every command is real and wired. Grouped by what it does:
 | **Quality**             | `forge scan` · `forge vet` · `forge skill-audit` · `forge spec` · `forge harden` · `forge radar` · `forge hooks` · `forge uicheck` · `forge rank`                                                                                                                                                                                                                                                                                                                                                  |
 | **Config**              | `forge prompts` · `forge discover` · `forge brand` · `forge atlas` · `forge stack` · `forge integrations` · `forge cost` · `forge budget` · `forge models` · `forge taste`                                                                                                                                                                                                                                                                                                                         |
 | **Sync**                | `forge cloud` · `forge relay`                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| **Labs (experimental)** | `forge codemode` · `forge ship` · `forge sheet` · `forge data` · `forge board` · `forge meeting` · `forge humanize` · `forge batch` · `forge loop` · `forge appstore` · `forge sdlc` · `forge aios` · `forge vault` · `forge standup` · `forge brief` · `forge gantt` · `forge discover-audit`                                                                                                                                                                                                     |
+| **Labs (experimental)** | `forge codemode` · `forge ship` · `forge sheet` · `forge data` · `forge board` · `forge meeting` · `forge humanize` · `forge batch` · `forge loop` · `forge appstore` · `forge sdlc` · `forge aios` · `forge vault` · `forge standup` · `forge brief` · `forge gantt` · `forge discover-audit` · `forge peer`                                                                                                                                                                                      |
 <!-- forge:render:command-groups:end -->
 
 The fourteen commands that were once in **Labs** (`taste`, `uicheck`, `imagine`, `lean`,
@@ -3058,6 +3058,55 @@ you, or an agent you allow, look and record. `track report` shows the share foun
 and week, the trend, and the queries never found. The `discovery-visibility` skill covers the
 whole loop: search and AI, platforms, communities, social proof and the weekly review.
 
+#### `forge peer` — ask a teammate's agent, with a person approving every message
+
+```console
+$ forge peer init --name juber                     # this machine's keys, outside every repo
+$ forge peer invite                                # a code to send your teammate
+$ forge peer add <code> --name sara --folder ~/Dropbox/agents   # or --url https://<mailbox>
+$ forge peer ask sara "How does /v2/orders paginate?"           # queued, not sent
+$ forge peer approve <id>                          # a person, at a terminal, types yes
+$ forge peer inbox                                 # fetched, verified, shown as data
+$ forge peer reply <id> "Cursor-based: see docs/api.md"
+$ forge peer serve --dir /srv/peer-mail --port 8787             # an optional mailbox
+```
+
+Each machine has an X25519 key for key agreement and an Ed25519 key for signatures. They are
+kept under forge's private state folder (`FORGE_HOME`, or `~/.local/state/forgekit`), outside
+the workspace, with owner-only files. After `add`, both people see the same 30-digit safety
+number. Read it to each other by voice: a swapped invite code shows up as a different number.
+
+Every message is sealed for one recipient:
+- a fresh X25519 key;
+- HKDF-SHA256;
+- AES-256-GCM, with the header as associated data;
+- an Ed25519 signature over the whole envelope.
+
+`inbox` refuses an envelope that:
+- has a bad signature;
+- comes from an unknown sender (it is kept until you add them);
+- is addressed to another machine;
+- is a replay;
+- is older than 30 days, or dated in the future;
+- fails authentication.
+
+Received text is printed with terminal escapes, bidi and invisible characters removed, and is
+framed as data, not instructions.
+
+Envelopes travel through a shared folder (`--folder`, which holds only ciphertext) or a mailbox
+(`--url`). `forge peer serve` stores ciphertext only. It checks each envelope's shape and size,
+and needs a token for every call. Any valid token may post, but only a box's owner may read or
+delete it. Tokens are issued with `serve --add-token <fingerprint>`, printed once and stored as
+hashes. The server listens on loopback only: publish it through a TLS reverse proxy. A client
+refuses a non-loopback `http://` mailbox, so the token never travels in the clear. The token
+comes from `FORGE_PEER_TOKEN`, or the variable named with `--token-env`.
+
+Nothing is sent until `forge peer approve <id>`, which refuses to run without an interactive
+terminal. It shows the full text and sends only after a typed `yes`. `forge peer log` records
+what was sent, received, discarded and rejected. The `peer-agents` skill tells the agent to
+draft questions and answers, never approve them, and show what arrives to the person first. It
+also gives the deny rule that keeps `forge peer approve` out of the agent's reach.
+
 #### `forge humanize` — measure a draft, audit its claims, rewrite under constraints
 
 ```console
@@ -3722,6 +3771,7 @@ code reads but this table misses fails CI on the forge repo):
 | `CLAUDE_CODE_GIT_BASH_PATH`                                    | Claude Code's own Git Bash location — honored by the hook launcher when `FORGE_BASH` is unset                                                                                                                                           |
 | `FORGE_ROOT`                                                   | repo root override for the MCP server                                                                                                                                                                                                   |
 | `FORGE_AUTHOR`                                                 | identity stamped on ledger provenance (defaults to git identity)                                                                                                                                                                        |
+| `FORGE_PEER_TOKEN`                                             | the token for a `forge peer serve` mailbox (or the variable named with `forge peer add --token-env`); issued once by `serve --add-token`                                                                                                  |
 | `FORGE_COST_CEILING`                                           | daily spend (USD) past which the cost-budget guard asks (denies with `forge budget set --hard`) (no default)                                                                                                                            |
 | `FORGE_DEPGATE`                                                | `0` switches off the dep-gate guard (install commands and manifest edits are no longer vetted against their registries); `forge vet` still answers |
 | `FORGE_HOOKS`                                                  | `0` silences every project-level hook written by `forge hooks on` (`forge hooks run` answers nothing); the user-level Claude Code wiring from `forge init` is not affected |

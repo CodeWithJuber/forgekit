@@ -1,6 +1,6 @@
 ---
 title: "Labs commands"
-description: "Experimental commands for Anthropic's November 2026 Claude features: codemode, ship, sheet, data, board, meeting, humanize, batch, loop, appstore, sdlc, aios, vault, standup, brief, gantt, discover-audit."
+description: "Experimental commands for Anthropic's November 2026 Claude features: codemode, ship, sheet, data, board, meeting, humanize, batch, loop, appstore, sdlc, aios, vault, standup, brief, gantt, discover-audit, peer."
 ---
 
 The Labs group brings the November 2026 Claude upgrades into forgekit where a CLI can do
@@ -272,3 +272,21 @@ It checks whether search engines and AI answer engines can find, read and cite a
 Each finding links to its source. `track` logs where the brand appeared, query by query and
 surface by surface, and reports the weekly trend. The `discovery-visibility` skill covers the
 rest of the loop.
+
+## `forge peer`
+
+```bash
+forge peer init --name juber
+forge peer add <code> --name sara --folder ~/Dropbox/agents
+forge peer ask sara "How does /v2/orders paginate?"
+forge peer approve <id>
+forge peer inbox
+```
+
+Agent-to-agent questions between teammates, with a person approving every message that leaves:
+- messages are sealed end to end (X25519, HKDF, AES-256-GCM) and signed with Ed25519, with
+  replay protection;
+- both people compare a safety number by voice;
+- the transport is a shared folder, or a `forge peer serve` mailbox that stores only ciphertext;
+- `approve` refuses without an interactive terminal;
+- received text is shown as data, not instructions.

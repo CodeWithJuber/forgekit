@@ -1076,6 +1076,51 @@ export const COMMANDS = {
       'forge meeting import notes.md --title "Release sync" --date 2026-11-28',
     ],
   },
+  peer: {
+    summary:
+      "ask a teammate's agent a question, with a person approving every message that leaves: X25519 + HKDF + AES-256-GCM sealing per recipient, an Ed25519 signature on every envelope, replay protection, and a safety number to compare by voice; envelopes travel through a shared folder or a small mailbox server that stores ciphertext only; approve refuses without an interactive terminal, and received text is shown as data, not instructions",
+    usage:
+      'forge peer init --name <you> | invite | add <code> [--name <alias>] (--folder <dir> | --url <mailbox> [--token-env <VAR>]) | peers | ask <peer> "<text>" | reply <id> "<text>" | outbox | approve <id> | discard <id> | inbox [--all] [--json] | log [--json] | serve --dir <store> [--port N] | serve --dir <store> --add-token <fingerprint> [--name <who>]',
+    strict: false,
+    flags: [
+      {
+        flag: "--name <name>",
+        desc: "init: this machine's name; add: what to call the peer; serve --add-token: whose token",
+      },
+      {
+        flag: "--folder <dir>",
+        desc: "add: a folder both of you sync or share; envelopes are written there",
+      },
+      {
+        flag: "--url <mailbox>",
+        desc: "add: a forge peer serve mailbox (https, or http on loopback)",
+      },
+      {
+        flag: "--token-env <VAR>",
+        desc: "add: the environment variable holding your mailbox token (default FORGE_PEER_TOKEN)",
+      },
+      { flag: "--all", desc: "inbox: every stored message, not only the new ones" },
+      { flag: "--dir <store>", desc: "serve: where the mailbox keeps envelopes and token hashes" },
+      {
+        flag: "--port <n>",
+        desc: "serve: port on 127.0.0.1 (default 8787; publish it through a TLS proxy)",
+      },
+      {
+        flag: "--add-token <fingerprint>",
+        desc: "serve: issue a token for that peer, printed once",
+      },
+      { flag: "--json", desc: "inbox, log: machine-readable" },
+    ],
+    env: ["FORGE_PEER_TOKEN   your mailbox token (or the variable named with --token-env)"],
+    exit: ["0  done", "1  bad input, no identity, a refused approval, or a transport error"],
+    examples: [
+      "forge peer init --name juber",
+      "forge peer add forgepeer1.eyJ2Ijo... --name sara --folder ~/Dropbox/agents",
+      'forge peer ask sara "How does /v2/orders paginate?"',
+      "forge peer approve 3fa1c0d2e4b5a6978877665544332211",
+      "forge peer inbox",
+    ],
+  },
   "discover-audit": {
     summary:
       "can search engines and AI answer engines find, read and cite a site: robots.txt per crawler by its vendor-documented token (search, AI search, training, user fetches), the sitemap, llms.txt (a proposal), titles, descriptions, canonicals, noindex and Open Graph, structured data (Organization/LocalBusiness, Article with author and dates, FAQPage), name/address/phone consistency and answer-ready content, each finding with its source; plus a dated log of where the brand appeared per surface, with a weekly trend",
@@ -1973,6 +2018,7 @@ export const GROUPS = {
     "brief",
     "gantt",
     "discover-audit",
+    "peer",
   ],
 };
 
