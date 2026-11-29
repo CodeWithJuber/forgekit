@@ -311,6 +311,27 @@ The script runs in a separate process under the permission model, with no file a
 processes and no environment. Inside it, the script runs in a realm of its own with no network
 API. `forge harness stats` reports `scripts` and `scriptTokensSaved`.
 
+**Advisor.** A cheap executor model runs the loop, and a stronger model is consulted at the
+moments that matter. This is the agent-level form of speculative decoding (a cheap draft, a
+strong check), of mixture-of-experts routing and of distillation.
+
+To turn it on:
+1. Add `"advisor": {"model": "<id>", "maxCalls": 3, "triggers": [...]}` to `harness/policy.yaml`.
+2. Give that model's route the `advisor` step.
+3. Run `forge harness trust`.
+
+The advisor is consulted at five moments:
+- the executor calls `ask_advisor`;
+- the same tool fails twice;
+- a call repeats a third time unchanged;
+- a checkpoint asks for a correction;
+- the executor drafts a final answer.
+
+On a draft, `revise` sends fixes back to the executor. `accept` only passes the draft to the
+verifier, which still decides. Advice is labelled untrusted and grants nothing. Its spend counts
+toward the run's budget, and `forge harness stats` reports `advisorCalls` and
+`advisorCostShare`.
+
 ### `forge team` — a team only when it beats best-of-n at the same tokens
 
 A team of agents spends many times the tokens of one agent, and a plain vote over independent
