@@ -11,11 +11,33 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const read = (p) => readFileSync(join(ROOT, p), "utf8");
+/** Reads a file; a tracked file deleted locally without `git rm` reads as empty. */
+const read = (p) => {
+  try {
+    return readFileSync(join(ROOT, p), "utf8");
+  } catch (err) {
+    if (err?.code === "ENOENT") return "";
+    throw err;
+  }
+};
 const tracked = (...args) =>
-  execFileSync("git", ["ls-files", ...args], { cwd: ROOT, encoding: "utf8" })
+  execFileSync("git", ["ls-files", ...args], { cwd: ROOT, encoding: "utf8", stdio: "pipe" })
     .split("\n")
     .filter(Boolean);
+let gitOk = true;
+try {
+  tracked("package.json");
+} catch {
+  gitOk = false;
+}
+const skip = gitOk ? false : "git ls-files is not available here (no .git); skipped";
+
+// A crossing is spelled either as a literal path ("../src/x.js") or as joined segments
+// (join(here, "..", "..", "src", "x.js")). Both forms are matched.
+const crossing = (dir) =>
+  new RegExp(`\\.\\./(?:\\.\\./)*${dir}/|"\\.\\."\\s*,\\s*(?:"\\.\\."\\s*,\\s*)*"${dir}"`);
+const INTO_SRC = crossing("src");
+const INTO_GLOBAL = crossing("global");
 
 /** Tracked files under `dir` whose text matches `re`, sorted. */
 const filesMatching = (dir, re) =>
@@ -31,21 +53,36 @@ const checkFrozen = (found, listFile) => {
   assert.deepEqual(stale, [], `no longer crossing, remove from ${listFile}: ${stale}`);
 };
 
-test("files under global/ with a relative path into src/ match the frozen list", () => {
-  checkFrozen(
-    filesMatching("global", /\.\.\/(?:\.\.\/)*src\//),
-    "test/ratchets/guards-into-src.json",
-  );
+test("the crossing detector sees both spellings", () => {
+  for (const line of [
+    'import x from "../src/util.js";',
+    'source "$HERE/../../src/x.sh"',
+    'join(here, "..", "..", "src", "quota.js")',
+    'join(here, "..", "src", "quota.js")',
+    'join(here, "..",\n "src", "q.js")',
+  ])
+    assert.ok(INTO_SRC.test(line), line);
+  for (const line of ['import x from "../global/a.js";', 'join(d, "..", "global", "a")'])
+    assert.ok(INTO_GLOBAL.test(line), line);
+  for (const line of [
+    'join(root, "src", "a.js")',
+    'join(BRAND.root, "global", "a")',
+    "./src/a.js",
+  ]) {
+    assert.ok(!INTO_SRC.test(line), line);
+    assert.ok(!INTO_GLOBAL.test(line), line);
+  }
 });
 
-test("files under src/ that reference ../global/ match the frozen list", () => {
-  checkFrozen(
-    filesMatching("src", /\.\.\/(?:\.\.\/)*global\//),
-    "test/ratchets/src-into-global.json",
-  );
+test("files under global/ with a relative path into src/ match the frozen list", { skip }, () => {
+  checkFrozen(filesMatching("global", INTO_SRC), "test/ratchets/guards-into-src.json");
 });
 
-test("one npm package: no workspaces key and exactly one tracked package.json", () => {
+test("files under src/ that reference ../global/ match the frozen list", { skip }, () => {
+  checkFrozen(filesMatching("src", INTO_GLOBAL), "test/ratchets/src-into-global.json");
+});
+
+test("one npm package: no workspaces key and exactly one tracked package.json", { skip }, () => {
   assert.equal("workspaces" in JSON.parse(read("package.json")), false);
   const manifests = tracked().filter((f) => f === "package.json" || f.endsWith("/package.json"));
   assert.deepEqual(manifests, ["package.json"]);

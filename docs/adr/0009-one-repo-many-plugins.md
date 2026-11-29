@@ -11,8 +11,8 @@ other way:
 
 - `install.sh` never runs `npm install`, so a package that depends on a sibling package
   would not resolve on the installer channel.
-- CI asserts that `dependencies` is empty (zero runtime dependencies, ADR 0001). A package
-  that depends on another forgekit package would break that rule.
+- CI asserts that `dependencies` is empty (ADR 0005 kept that check when it replaced ADR
+  0001's blanket rule). A package that depends on another forgekit package would break it.
 - Each published npm package needs its own trusted publisher (`.github/workflows/release.yml`
   publishes through OIDC trusted publishing), so every split adds a publisher to configure.
 - The three install channels (plugin, installer, npm) point at one tree by design

@@ -13,12 +13,32 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-const srcFiles = execFileSync("git", ["ls-files", "src"], { cwd: ROOT, encoding: "utf8" })
-  .split("\n")
-  .filter(Boolean);
+// Without a .git folder (a source archive) there is no list of tracked files to count over.
+let srcFiles = [];
+let skip = false;
+try {
+  srcFiles = execFileSync("git", ["ls-files", "src"], {
+    cwd: ROOT,
+    encoding: "utf8",
+    stdio: "pipe",
+  })
+    .split("\n")
+    .filter(Boolean);
+} catch {
+  skip = "git ls-files is not available here (no .git); skipped";
+}
 const textCache = new Map();
+/** A tracked file deleted locally without `git rm` reads as empty instead of throwing. */
 const text = (f) => {
-  if (!textCache.has(f)) textCache.set(f, readFileSync(join(ROOT, f), "utf8"));
+  if (!textCache.has(f)) {
+    let t = "";
+    try {
+      t = readFileSync(join(ROOT, f), "utf8");
+    } catch (err) {
+      if (err?.code !== "ENOENT") throw err;
+    }
+    textCache.set(f, t);
+  }
   return textCache.get(f);
 };
 const jsFiles = srcFiles.filter((f) => /\.(js|mjs)$/.test(f));
@@ -38,7 +58,10 @@ const measures = {
   },
 
   "git-spawn-files": () => {
-    const re = /\b(?:spawnSync|execFileSync|execFile|spawn)\s*\(\s*["']git["']/;
+    // Either an argv-style call whose program is the literal "git", or a shell-style call
+    // whose command string starts with "git ". A call through a variable is invisible here.
+    const re =
+      /\b(?:spawnSync|execFileSync|execFile|spawn)\s*\(\s*["']git["']|\b(?:execSync|exec)\s*\(\s*["'`]git\s/;
     const files = srcFiles.filter((f) => re.test(text(f)));
     return { value: files.length, files };
   },
@@ -55,9 +78,11 @@ const measures = {
       for (let m = head.exec(t); m; m = head.exec(t)) {
         const name = m[1] || m[2];
         const end = t.indexOf("\n}", m.index);
-        const body = t.slice(m.index, end < 0 ? t.length : end);
+        // The body starts AFTER the opening line, so the definition itself is never counted
+        // as a call: `function walk(d) {` and `const walk = (d) => {` are treated alike.
+        const body = t.slice(m.index + m[0].length, end < 0 ? t.length : end);
         if (!/\breaddir(?:Sync)?\(/.test(body)) continue;
-        const recurses = (body.match(new RegExp(`\\b${name}\\s*\\(`, "g")) || []).length > 1;
+        const recurses = new RegExp(`\\b${name}\\s*\\(`).test(body);
         const loops = /\b(?:stack|queue|todo|pending|dirs)\b\s*\.(?:pop|shift)\(/.test(body);
         if (recurses || loops) {
           files.push(`${f} (${name})`);
@@ -85,7 +110,8 @@ const measures = {
 
   "empty-catches": () => {
     const skip = new Set(["src/cortex_hook_main.js", "src/cortex_hook.js", "src/hosts.js"]);
-    const re = /catch\s*(?:\([^)]*\))?\s*\{\s*\}/g;
+    // Empty means nothing but whitespace and comments between the braces.
+    const re = /catch\s*(?:\([^)]*\))?\s*\{(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*)*\}/g;
     const files = [];
     let value = 0;
     for (const f of srcFiles) {
@@ -114,7 +140,7 @@ const measures = {
 };
 
 for (const [name, measure] of Object.entries(measures)) {
-  test(`ratchet: ${name}`, async () => {
+  test(`ratchet: ${name}`, { skip }, async () => {
     const rec = JSON.parse(readFileSync(join(ROOT, "test/ratchets", `${name}.json`), "utf8"));
     assert.equal(rec.metric, name, "metric name must match the file name");
     assert.ok(rec.direction === "max" || rec.direction === "min", "direction is max or min");

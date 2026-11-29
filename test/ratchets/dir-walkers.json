@@ -1,6 +1,6 @@
 {
   "metric": "dir-walkers",
-  "rule": "Tracked .js/.mjs files under src/ with a top-level function (declared with function, or const name = function/arrow with a block body, opening line ending in {) whose body, up to the next line starting with }, calls readdir or readdirSync AND either calls its own name again or calls .pop() or .shift() on a variable named stack, queue, todo, pending or dirs.",
+  "rule": "Tracked .js/.mjs files under src/ with a top-level function (declared with function, or const name = function/arrow with a block body, opening line ending in {) whose body, from the line after the opening line up to the next line starting with }, calls readdir or readdirSync AND either calls its own name or calls .pop() or .shift() on a variable named stack, queue, todo, pending or dirs.",
   "direction": "max",
   "value": 9,
   "recorded": "2026-11-29"
