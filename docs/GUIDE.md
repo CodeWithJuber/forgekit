@@ -1805,7 +1805,8 @@ forge skills add gemini --skill gemini-api-dev --host claude
 forge skills add gemini --accept-risk gemini-api-cli      # after reading its install line
 forge skills add owner/repo@<40-character commit>         # any pack; @<branch> resolves to a commit
 forge skills list                                         # what is installed, and any drift
-forge skills update gemini --dry-run                      # the files a new pin would change
+forge skills update gemini                                # the files a new pin would change; writes nothing
+forge skills update gemini --yes                          # …and apply them
 forge skills remove gemini-api-dev
 ```
 
@@ -1821,6 +1822,14 @@ trust the project. The upstream `LICENSE` goes into each skill folder, with a sh
 
 **The pin.** `git` makes a shallow, blobless fetch of exactly that commit into a temp dir,
 with prompts, hooks and submodules off and only the source's own https transport allowed.
+Git runs apart from your own git setup. It inherits only `PATH`, `HOME`, the temp dir, the
+locale, the Windows basics, the proxy variables and the CA-bundle variables (`SSL_CERT_FILE`,
+`SSL_CERT_DIR`, `GIT_SSL_CAINFO`, `GIT_SSL_CAPATH`), which a proxied or TLS-inspecting network
+needs and which only add trust anchors. Every other `GIT_*` variable is dropped: a `GIT_DIR`
+set by a git hook or wrapper would otherwise aim these commands at your own repository. The
+system and global gitconfig are not read, so no `url.*.insteadOf`, credential helper or
+filter of yours applies, and the credential helper, attributes file and LFS filter are off on
+the command line too.
 It checks out the skill folders only and requires `git rev-parse HEAD` to equal the pin. Then
 it checks that every checked-out file hashes to the commit's own blob, so no smudge filter or
 line-ending rule changed a byte. A moving branch is never followed unless you write
@@ -1835,7 +1844,9 @@ refused when:
 - its frontmatter breaks the Agent Skills rules: `name` must be lowercase letters, digits and
   single hyphens, at most 64 characters, and match its folder; `description` is required, at
   most 1,024 characters;
-- it holds a symbolic link or a submodule.
+- it holds a symbolic link or a submodule;
+- two of its paths differ only in case (`Notes.md` and `notes.md`, `Ref/` and `ref/`), which
+  would land in one file or folder on macOS and Windows.
 
 The whole pack is refused when:
 
@@ -1844,14 +1855,19 @@ The whole pack is refused when:
 
 **The scan.** Every file is scanned by the skill-gate before it is installed, the same gate as
 `forge scan`. Each `SKILL.md` goes through the full gate, external scanners included when
-installed; every other text file goes through its heuristic. A binary file cannot be read, so
-it is reported as a high finding. A critical finding blocks the skill, and the finding is
-printed with its file and line. One class can be accepted per skill: an install line that pipes
-a remote script into a shell (`curl … | bash`, `wget … | sh`). It still blocks until you read
-it and pass `--accept-risk <skill>`. The acceptance is recorded in the lock, and an update that
-brings a new one asks again. Prompt injection, credential exfiltration and encoded payloads
-cannot be accepted. A scan with no finding is not a safety certification: read what a skill
-tells the agent to do.
+installed; every other text file goes through its heuristic. A rule that fires on several
+lines is one finding per line. A critical finding blocks the skill, and the finding is printed
+with its file and line. Two kinds can be accepted per skill once you have read them:
+
+- an install line that pipes a remote script into a shell (`curl … | bash`, `wget … | sh`),
+  with `--accept-risk <skill>`;
+- a binary file, which the scan cannot read, with `--accept-risk <skill>:binary`. A binary is
+  never installed executable; a text script keeps its exec bit.
+
+The lock records each acceptance with the SHA-256 of the exact line, or of the binary file. A
+new piped script, or a changed one, asks again, even in a file you accepted before. Prompt
+injection, credential exfiltration and encoded payloads cannot be accepted. A scan with no
+finding is not a safety certification: read what a skill tells the agent to do.
 
 **The lock.** `.forge/skills.lock.json` is meant to be committed and reviewed. For each skill
 it records the source repository, ref, commit and path; the licence (the skill's own
@@ -1864,9 +1880,11 @@ strict rules, is refused. `update` rebuilds the source from the lock under the s
 typed one, so another host still needs `--allow-host`. `forge skills list` re-hashes every copy and reports a changed,
 added or deleted file as drift, exiting 1. `forge skills update` re-fetches at a new pin: the
 curated pin for a pack, `--to <commit|branch>`, or the branch a skill was added from. It
-prints the files that changed (`~` changed, `+` added, `-` removed), then re-scans and
-re-installs. It never overwrites local changes, and `--dry-run` writes nothing. A skill new
-upstream is named, not installed. `forge skills remove <name>` deletes only the folders the
+prints the files that would change (`~` changed, `+` added, `-` removed) and the new scan
+findings, and applies them only with `--yes`, or after a yes at an interactive terminal.
+Without either it writes nothing and exits 1, naming `--yes`; `--dry-run` writes nothing and
+exits 0. Just before writing, it checks again for local changes, and it never overwrites them.
+A skill new upstream is named, not installed. `forge skills remove <name>` deletes only the folders the
 lock says it installed. A skill you wrote yourself has no lock entry and is never touched, and
 a folder with local changes is kept unless `--force`.
 

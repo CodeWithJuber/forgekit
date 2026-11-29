@@ -469,9 +469,9 @@ export const COMMANDS = {
   },
   skills: {
     summary:
-      "skill packs — install Agent Skills from a git repository pinned to one commit (`add gemini` is Google's Gemini API pack), each file scanned by the skill-gate first, copied into every wired agent's project skills folder (.claude/skills, .agents/skills) with the upstream LICENSE and a SOURCE.md, every file's SHA-256 recorded in .forge/skills.lock.json; `list` reports drift, `update` shows what changed before it re-installs, `remove` deletes only what the lock says it installed",
+      "skill packs — install Agent Skills from a git repository pinned to one commit (`add gemini` is Google's Gemini API pack), each file scanned by the skill-gate first, copied into every wired agent's project skills folder (.claude/skills, .agents/skills) with the upstream LICENSE and a SOURCE.md, every file's SHA-256 recorded in .forge/skills.lock.json; `list` reports drift, `update` shows what would change and applies it only with --yes, `remove` deletes only what the lock says it installed",
     usage:
-      "forge skills [list] [--json] | add <owner/repo@<commit|branch>> | gemini [--skill <name>]… [--host <host>]… [--accept-risk <skill>]… [--allow-host <host>]… [--json] | update [<skill>|gemini] [--to <commit|branch>] [--dry-run] [--accept-risk <skill>]… [--json] | remove <skill> [--force] [--json]",
+      "forge skills [list] [--json] | add <owner/repo@<commit|branch>> | gemini [--skill <name>]… [--host <host>]… [--accept-risk <skill>[:binary]]… [--allow-host <host>]… [--json] | update [<skill>|gemini] [--to <commit|branch>] [--yes | --dry-run] [--accept-risk <skill>[:binary]]… [--json] | remove <skill> [--force] [--json]",
     strict: true,
     subcommands: ["list", "add", "update", "remove", "help"],
     defaultSub: "list",
@@ -496,7 +496,7 @@ export const COMMANDS = {
         flag: "--accept-risk <skill>",
         for: ["add", "update"],
         multiple: true,
-        desc: "install this skill although it pipes a remote script into a shell (curl … | bash), once you have read it; recorded in the lock. Every other critical finding still blocks",
+        desc: "install this skill although it pipes a remote script into a shell (curl … | bash), once you have read the lines shown; `<skill>:binary` accepts its binary files, which the scan cannot read. Recorded in the lock with a SHA-256 of each accepted line or file, so a new or changed one asks again. Every other critical finding still blocks",
       },
       {
         flag: "--allow-host <host>",
@@ -510,9 +510,14 @@ export const COMMANDS = {
         desc: "the new pin (default: the curated pin for a pack, the same branch for a skill added from one)",
       },
       {
+        flag: "--yes",
+        for: ["update"],
+        desc: "apply the update shown; without it (and without a yes at an interactive terminal) update writes nothing and exits 1",
+      },
+      {
         flag: "--dry-run",
         for: ["update"],
-        desc: "fetch, diff and scan, but write nothing",
+        desc: "fetch, diff and scan, write nothing, and exit 0",
       },
       {
         flag: "--force",
@@ -526,7 +531,7 @@ export const COMMANDS = {
     ],
     exit: [
       "0  done: every requested skill installed or already current; list: no drift",
-      "1  a skill was blocked, needs --accept-risk, failed validation or would overwrite a folder the lock does not own; the fetch failed; list: drift; or a usage error",
+      "1  a skill was blocked, needs --accept-risk, failed validation or would overwrite a folder the lock does not own; the fetch failed; update: changes are ready but --yes was not given; list: drift; or a usage error",
     ],
     examples: [
       "forge skills add gemini",
@@ -534,7 +539,8 @@ export const COMMANDS = {
       "forge skills add gemini --accept-risk gemini-api-cli",
       "forge skills add google-gemini/gemini-skills@c4d0c62c1240e08a90546186bf320600ab6a039a",
       "forge skills list",
-      "forge skills update gemini --dry-run",
+      "forge skills update gemini",
+      "forge skills update gemini --yes",
       "forge skills remove gemini-api-dev",
     ],
   },

@@ -89,9 +89,16 @@ const SHA_RE = /^[0-9a-f]{40}$/;
 const REF_RE = /^(?!.*\.\.)(?!.*@\{)(?!.*\/\/)(?!.*\.lock$)(?!.*[/.]$)[A-Za-z0-9][\w./-]{0,127}$/;
 // A DNS name whose last label is letters: an IP address, `localhost` and a bare name fail.
 const HOST_RE = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
-// Findings of this kind are install instructions that pipe a remote script into a shell: they
-// block like every critical finding, but a person who read them may accept them per skill.
-const ACCEPTABLE = new Set(["curl-pipe-shell", "wget-pipe-shell"]);
+// Critical findings a person who has read them may accept, per skill, with the --accept-risk
+// value they need: an install line that pipes a remote script into a shell (`<skill>`), and a
+// binary file the scan cannot read (`<skill>:binary`). Every other critical finding blocks.
+/** @type {Readonly<Record<string, string>>} */
+const ACCEPTABLE = Object.freeze({
+  "curl-pipe-shell": "",
+  "wget-pipe-shell": "",
+  binary: ":binary",
+});
+const acceptable = (f) => Object.hasOwn(ACCEPTABLE, f.id ?? "");
 const DEFAULT_HOST = "github.com";
 
 /** A refusal with a message meant for the person running the command. */
@@ -288,20 +295,64 @@ function protocolOf(url) {
   return "file";
 }
 
+// The only variables git inherits: where programs and the temp dir are, the locale, the
+// Windows basics, and how to reach the network — the proxy and the extra CA bundles that a
+// proxied or TLS-inspecting network needs (a CA path only adds trust anchors; it cannot redirect
+// a request or run a command). Every other variable is dropped, every GIT_* one above all: a
+// caller's GIT_DIR (set inside git hooks and wrappers) would point these commands at the
+// caller's own repository, and GIT_CONFIG_PARAMETERS or GIT_CONFIG_COUNT pairs would inject
+// config such as url.*.insteadOf.
+const ENV_KEEP = new Set(
+  [
+    ...["PATH", "HOME", "TMPDIR", "TEMP", "TMP", "LANG", "LANGUAGE"],
+    ...["SYSTEMROOT", "COMSPEC", "PATHEXT", "WINDIR"],
+    ...["HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "ALL_PROXY"],
+    ...["SSL_CERT_FILE", "SSL_CERT_DIR", "GIT_SSL_CAINFO", "GIT_SSL_CAPATH"],
+  ].map((k) => k.toUpperCase()),
+);
+
 /**
- * Run one git command: an argument array (no shell), a timeout, no prompt, no hooks, no
- * fsmonitor, no submodules, no LFS smudge, and every transport but `protocol` turned off.
- * @param {string} cwd @param {string[]} args
- * @param {{protocol: string, timeoutMs?: number, noHooks: string}} o
+ * The environment every git command runs with: the allowlist above, then no system or global
+ * config (`GIT_CONFIG_GLOBAL` is an empty file), no prompt, no LFS smudge, and repository
+ * discovery stopped above our temp dir. Pure.
+ * @param {NodeJS.ProcessEnv} env @param {{emptyFile: string, ceiling: string}} o
  */
-function git(cwd, args, { protocol, timeoutMs = GIT_TIMEOUT_MS, noHooks }) {
+export function gitEnv(env, { emptyFile, ceiling }) {
+  /** @type {Record<string, string>} */
+  const out = {};
+  for (const [k, v] of Object.entries(env)) {
+    const key = k.toUpperCase();
+    if (v !== undefined && (ENV_KEEP.has(key) || /^LC_[A-Z]+$/.test(key))) out[k] = v;
+  }
+  return {
+    ...out,
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_CONFIG_GLOBAL: emptyFile,
+    GIT_CEILING_DIRECTORIES: ceiling,
+    GIT_TERMINAL_PROMPT: "0",
+    GIT_OPTIONAL_LOCKS: "0",
+    GIT_LFS_SKIP_SMUDGE: "1",
+  };
+}
+
+/**
+ * Run one git command: an argument array (no shell), a timeout, the environment above, and
+ * on the command line no hooks, fsmonitor, credential helper, attributes file, submodules or
+ * required LFS filter, with every transport but `protocol` turned off.
+ * @param {string} cwd @param {string[]} args
+ * @param {{protocol: string, timeoutMs?: number, noHooks: string, emptyFile: string,
+ *   ceiling: string}} o
+ */
+function git(cwd, args, { protocol, timeoutMs = GIT_TIMEOUT_MS, noHooks, emptyFile, ceiling }) {
   const r = spawnSync(
     "git",
     [
       ...["-c", "core.fsmonitor=false", "-c", `core.hooksPath=${noHooks}`],
-      ...["-c", "core.autocrlf=false", "-c", "core.symlinks=false"],
-      ...["-c", "protocol.allow=never", "-c", `protocol.${protocol}.allow=always`],
-      ...["-c", "submodule.recurse=false", "-c", "advice.detachedHead=false"],
+      ...["-c", "credential.helper=", "-c", `core.attributesFile=${emptyFile}`],
+      ...["-c", "filter.lfs.required=false", "-c", "core.autocrlf=false"],
+      ...["-c", "core.symlinks=false", "-c", "protocol.allow=never"],
+      ...["-c", `protocol.${protocol}.allow=always`, "-c", "submodule.recurse=false"],
+      ...["-c", "advice.detachedHead=false"],
       ...args,
     ],
     {
@@ -311,12 +362,7 @@ function git(cwd, args, { protocol, timeoutMs = GIT_TIMEOUT_MS, noHooks }) {
       maxBuffer: 64 * 1024 * 1024,
       stdio: ["ignore", "pipe", "pipe"],
       windowsHide: true,
-      env: {
-        ...process.env,
-        GIT_TERMINAL_PROMPT: "0",
-        GIT_OPTIONAL_LOCKS: "0",
-        GIT_LFS_SKIP_SMUDGE: "1",
-      },
+      env: gitEnv(process.env, { emptyFile, ceiling }),
     },
   );
   const err = /** @type {NodeJS.ErrnoException|undefined} */ (r.error);
@@ -337,11 +383,11 @@ function git(cwd, args, { protocol, timeoutMs = GIT_TIMEOUT_MS, noHooks }) {
 /**
  * A branch or tag name → the commit it names now (`git ls-remote`). A tag is peeled to its
  * commit; a name that is both a branch and a tag is refused as ambiguous.
- * @param {string} url @param {string} ref @param {Parameters<typeof git>[2]} o
+ * @param {string} cwd @param {string} url @param {string} ref @param {Parameters<typeof git>[2]} o
  */
-function resolveRef(url, ref, o) {
+function resolveRef(cwd, url, ref, o) {
   const out = git(
-    tmpdir(),
+    cwd,
     ["ls-remote", "--", url, `refs/heads/${ref}`, `refs/tags/${ref}`, `refs/tags/${ref}^{}`],
     o,
   );
@@ -407,8 +453,16 @@ export function fetchPack(source, o = {}) {
   const tmp = mkdtempSync(join(tmpdir(), `${BRAND.cli}-skills-`));
   const cleanup = () => rmSync(tmp, { recursive: true, force: true });
   try {
-    const g = { protocol: protocolOf(url), timeoutMs: o.timeoutMs, noHooks: join(tmp, "none") };
-    const commit = isSha(source.ref) ? source.ref : resolveRef(url, source.ref, g);
+    const emptyFile = join(tmp, "empty");
+    writeFileSync(emptyFile, "");
+    const g = {
+      protocol: protocolOf(url),
+      timeoutMs: o.timeoutMs,
+      noHooks: join(tmp, "none"),
+      emptyFile,
+      ceiling: dirname(tmp),
+    };
+    const commit = isSha(source.ref) ? source.ref : resolveRef(tmp, url, source.ref, g);
     const dir = join(tmp, "repo");
     git(tmp, ["init", "-q", "--template=", dir], g);
     git(dir, ["remote", "add", "origin", url], g);
@@ -530,6 +584,12 @@ function readPack(source, commit, dir, entries, folders, o) {
   for (const folder of folders) {
     const prefix = folder === "." ? "" : `${folder}/`;
     const own = entries.filter((e) => e.path.startsWith(prefix));
+    const clash = caseCollision(own.map((e) => e.path.slice(prefix.length)));
+    if (clash) {
+      // Not read: on a case-insensitive disk the checkout already wrote one over the other.
+      skills.push(refusedSkill(folder, source, `${clash} differ only in case — refused`));
+      continue;
+    }
     const skill = readSkill(dir, folder, own, source);
     for (const f of skill.files) total += f.bytes.length;
     count += skill.files.length;
@@ -543,6 +603,36 @@ function readPack(source, commit, dir, entries, folders, o) {
   }
   return { source, commit, dir, license, licenseFile, skills };
 }
+
+/**
+ * The first two paths (or folders) that are the same name in a different case, as
+ * `"A" and "a"`, or null. On macOS and Windows they would land in one file, or one folder.
+ * @param {string[]} paths
+ */
+export function caseCollision(paths) {
+  /** @type {Map<string, string>} */
+  const seen = new Map();
+  for (const p of paths) {
+    const segs = p.split("/");
+    for (let i = 1; i <= segs.length; i++) {
+      const prefix = segs.slice(0, i).join("/");
+      const prev = seen.get(prefix.toLowerCase());
+      if (prev === undefined) seen.set(prefix.toLowerCase(), prefix);
+      else if (prev !== prefix) return `${JSON.stringify(prev)} and ${JSON.stringify(prefix)}`;
+    }
+  }
+  return null;
+}
+
+/** A skill refused before any of its files were read. @returns {PackSkill} */
+const refusedSkill = (folder, source, problem) => ({
+  name: folder === "." ? source.repo : folder.split("/").pop() || folder,
+  path: folder,
+  description: "",
+  license: null,
+  files: [],
+  problems: [problem],
+});
 
 /** One skill folder: its files (refusing traversal, links and submodules) and frontmatter. */
 function readSkill(dir, folder, entries, source) {
@@ -567,12 +657,9 @@ function readSkill(dir, folder, entries, source) {
       continue;
     }
     const bytes = readCommitted(dir, e);
-    files.push({
-      path: rel,
-      bytes,
-      mode: e.mode === "100755" ? 0o755 : 0o644,
-      binary: isBinary(bytes),
-    });
+    const binary = isBinary(bytes);
+    // A text script keeps its exec bit; a binary never gets one.
+    files.push({ path: rel, bytes, mode: !binary && e.mode === "100755" ? 0o755 : 0o644, binary });
   }
   const skillMd = files.find((f) => f.path === "SKILL.md");
   const { meta } = parseSkillFile(skillMd && !skillMd.binary ? skillMd.bytes.toString("utf8") : "");
@@ -648,23 +735,27 @@ function repoLicense(dir, entries) {
 
 /**
  * @typedef {{sev: string, msg: string, id?: string}} RawFinding
- * @typedef {RawFinding & {file: string, line?: number}} Finding
+ * @typedef {RawFinding & {file: string, line?: number, digest?: string}} Finding
  * @typedef {{findings: Finding[], blocking: Finding[], acceptable: Finding[],
  *   warnings: Finding[]}} ScanResult
  */
 
-/** The first line of `text` the same heuristic rule fires on, when one line holds it. */
-function lineOf(text, finding) {
-  if (!finding.id) return undefined;
-  const lines = text.split("\n");
-  const i = lines.findIndex((l) => heuristicScan(l).some((f) => f.id === finding.id));
-  return i < 0 ? undefined : i + 1;
+/** Every line of `text` the same heuristic rule fires on by itself. */
+function linesOf(text, finding) {
+  if (!finding.id) return [];
+  return text
+    .split("\n")
+    .map((line, i) => ({ line, n: i + 1 }))
+    .filter(({ line }) => heuristicScan(line).some((f) => f.id === finding.id));
 }
 
 /**
  * Scan every file a skill would install with the skill-gate: SKILL.md through the full gate
  * (`forge scan`: the heuristic plus any installed external scanner), every other text file
- * through its heuristic. A binary file cannot be read, so it is a high finding.
+ * through its heuristic. A rule that fires on several lines is one finding per line. Each
+ * finding carries the SHA-256 of what it matched — the line, else the whole file — so an
+ * acceptance covers exactly the text a person read. A binary file cannot be read at all, so it
+ * is a critical finding that only `--accept-risk <skill>:binary` clears.
  * @param {{files: PackFile[]}} skill
  * @param {{gate?: (path: string) => {findings: RawFinding[]}, dir?: string, path?: string}} [o]
  * @returns {ScanResult}
@@ -674,25 +765,39 @@ export function scanSkill(skill, { gate = gateScan, dir, path } = {}) {
   const findings = [];
   for (const f of skill.files) {
     if (f.binary) {
-      findings.push({ file: f.path, sev: "high", id: "binary", msg: "binary file — not scanned" });
+      findings.push({
+        file: f.path,
+        sev: "critical",
+        id: "binary",
+        msg: "binary file — the scan cannot read it",
+        digest: sha256(f.bytes),
+      });
       continue;
     }
     const text = f.bytes.toString("utf8");
     const abs = dir && path !== undefined ? join(dir, path, f.path) : null;
     const raw =
       f.path === "SKILL.md" && abs && existsSync(abs) ? gate(abs).findings : heuristicScan(text);
-    for (const x of raw) findings.push({ file: f.path, line: lineOf(text, x), ...x });
+    for (const x of raw) {
+      const hits = linesOf(text, x);
+      if (!hits.length) findings.push({ file: f.path, ...x, digest: sha256(text) });
+      for (const { line, n } of hits)
+        findings.push({ file: f.path, line: n, ...x, digest: sha256(line) });
+    }
   }
   const critical = findings.filter((f) => f.sev === "critical");
   return {
     findings,
-    blocking: critical.filter((f) => !ACCEPTABLE.has(f.id ?? "")),
-    acceptable: critical.filter((f) => ACCEPTABLE.has(f.id ?? "")),
+    blocking: critical.filter((f) => !acceptable(f)),
+    acceptable: critical.filter(acceptable),
     warnings: findings.filter((f) => f.sev !== "critical"),
   };
 }
 
-const findingKey = (f) => `${f.file}:${f.id ?? f.msg}`;
+/** An acceptance is of one rule on one exact text in one file — never of the file or the rule. */
+const findingKey = (f) => `${f.file}\0${f.id ?? f.msg}\0${f.digest ?? ""}`;
+/** The --accept-risk value that accepts this finding of `name`. */
+const acceptToken = (name, f) => `${name}${ACCEPTABLE[f.id ?? ""] ?? ""}`;
 
 // ── lock ─────────────────────────────────────────────────────────────────────────────────
 
@@ -891,23 +996,29 @@ export function folderDrift(root, entry, dir) {
 
 /**
  * Decide one skill against its scan: installed when nothing blocks and every acceptable
- * finding (a piped remote script) was accepted by name now or for the same file and rule
- * before.
+ * finding (a piped remote script, a binary) was accepted now with the --accept-risk value it
+ * needs, or before for the same file, rule and matched text.
  * @param {string} name @param {ScanResult} scan @param {string[]} accept @param {Finding[]} [prior]
  */
 function verdictFor(name, scan, accept, prior = []) {
   if (scan.blocking.length) return { ok: false, why: "blocked" };
-  if (!scan.acceptable.length) return { ok: true, accepted: [] };
   const before = new Set(prior.map(findingKey));
-  if (accept.includes(name) || scan.acceptable.every((f) => before.has(findingKey(f))))
-    return { ok: true, accepted: scan.acceptable };
-  return { ok: false, why: "needs-acceptance" };
+  const open = scan.acceptable.filter(
+    (f) => !accept.includes(acceptToken(name, f)) && !before.has(findingKey(f)),
+  );
+  if (!open.length) return { ok: true, accepted: scan.acceptable };
+  return {
+    ok: false,
+    why: "needs-acceptance",
+    accept: [...new Set(open.map((f) => acceptToken(name, f)))],
+  };
 }
 
 /**
- * @typedef {{name: string, status: "installed"|"unchanged"|"blocked"|"needs-acceptance"|
- *   "invalid"|"conflict"|"skipped", reason?: string, findings: Finding[], files?: number,
- *   dirs?: string[], diff?: {added: string[], removed: string[], changed: string[]}}} SkillResult
+ * @typedef {{name: string, status: "installed"|"ready"|"unchanged"|"blocked"|
+ *   "needs-acceptance"|"invalid"|"conflict"|"skipped", reason?: string, findings: Finding[],
+ *   files?: number, dirs?: string[], accept?: string[],
+ *   diff?: {added: string[], removed: string[], changed: string[]}}} SkillResult
  */
 
 /**
@@ -994,7 +1105,7 @@ function addOne(root, lock, pack, skill, dirs, o) {
   const fresh = targets.filter((t) => !prior?.dirs.includes(t));
   if (prior && !fresh.length) return { ...base, status: "unchanged", dirs: prior.dirs };
   const v = verdictFor(skill.name, scan, o.acceptRisk ?? [], prior?.acceptedRisk);
-  if (!v.ok) return { ...base, status: v.why };
+  if (!v.ok) return { ...base, status: v.why, ...(v.accept ? { accept: v.accept } : {}) };
   for (const t of fresh) writeFolder(root, t, files);
   const allDirs = [...new Set([...(prior?.dirs ?? []), ...targets])];
   const allHosts = inHostOrder([...(prior?.hosts ?? []), ...dirs.flatMap((d) => d.hosts)]);
@@ -1025,7 +1136,13 @@ function lockEntry(pack, skill, files, { hosts, dirs, scan, accepted, now }) {
     hosts,
     dirs: dirs.sort(cmp),
     files: digests(files),
-    acceptedRisk: accepted.map(({ file, line, id, msg }) => ({ file, line, id, msg })),
+    acceptedRisk: accepted.map(({ file, line, id, msg, digest }) => ({
+      file,
+      line,
+      id,
+      msg,
+      digest,
+    })),
     warnings: scan.warnings.map(({ file, line, sev, msg }) => ({ file, line, sev, msg })),
     installedAt: (now ? now() : new Date()).toISOString(),
   };
@@ -1082,14 +1199,27 @@ function fileDiff(before, files) {
 }
 
 /**
- * `forge skills update [<name>|<pack>] [--to <ref>]`: re-fetch at a new pin, report the files
- * that changed, re-scan and re-install. A skill with local changes is refused, never
- * overwritten; one pinned to a commit with no `--to` and no curated pin to move to is left.
+ * What `forge skills update` does without `--yes`: "show" (nothing to apply, or a dry run),
+ * "apply", "ask" (an interactive terminal is asked) or "hold" (nothing is written, exit 1).
+ * @param {{ready: number, yes?: boolean, dryRun?: boolean, tty?: boolean}} o
+ * @returns {"show"|"apply"|"ask"|"hold"}
+ */
+export function updateAction({ ready, yes = false, dryRun = false, tty = false }) {
+  if (!ready || dryRun) return "show";
+  if (yes) return "apply";
+  return tty ? "ask" : "hold";
+}
+
+/**
+ * `forge skills update [<name>|<pack>] [--to <ref>]`, first half: re-fetch at the new pin and
+ * work out, per skill, the files that would change and the new scan — writing nothing. A skill
+ * that would be installed is `ready`; `apply()` installs every ready skill (re-checking for
+ * local changes first) and writes the lock. `cleanup()` removes the fetched packs.
  * @param {string} root
  * @param {string|undefined} target
- * @param {Parameters<typeof addSkills>[2] & {to?: string, dryRun?: boolean}} [o]
+ * @param {Parameters<typeof addSkills>[2] & {to?: string}} [o]
  */
-export function updateSkills(root, target, o = {}) {
+export function planUpdate(root, target, o = {}) {
   const lock = readLock(root);
   const names = Object.keys(lock.skills).filter((n) => {
     const e = lock.skills[n];
@@ -1108,15 +1238,130 @@ export function updateSkills(root, target, o = {}) {
     const key = `${s.host}/${s.repo}`;
     groups.set(key, [...(groups.get(key) ?? []), n]);
   }
+  /** @type {Pack[]} */
+  const fetched = [];
+  /** @type {Map<SkillResult, {pack: Pack, skill: PackSkill, files: PackFile[], scan: ScanResult, accepted: Finding[]}>} */
+  const pending = new Map();
+  const cleanup = () => {
+    for (const p of fetched) p.cleanup();
+  };
   const packs = [];
-  let changed = false;
-  for (const [key, members] of groups) {
-    const r = updateGroup(root, lock, key, members, o);
-    changed ||= r.skills.some((s) => s.status === "installed");
-    packs.push(r);
+  try {
+    for (const [key, members] of groups) packs.push(planGroup(root, lock, key, members, o));
+  } catch (e) {
+    cleanup();
+    throw e;
   }
-  if (changed && !o.dryRun) writeLock(root, lock);
-  return { lock: LOCK_REL, dryRun: Boolean(o.dryRun), packs };
+  const summary = { lock: LOCK_REL, applied: false, packs };
+  const ready = packs.flatMap((p) => p.skills).filter((r) => r.status === "ready").length;
+  /** Install every ready skill, then write the lock. */
+  const apply = () => {
+    for (const [r, w] of pending) {
+      const entry = lock.skills[r.name];
+      const drifted = entry.dirs
+        .map((d) => folderDrift(root, entry, d))
+        .filter((d) => d.status === "drift");
+      if (drifted.length) {
+        Object.assign(r, {
+          status: "conflict",
+          reason: `local changes in ${drifted.map((d) => d.dir).join(", ")} appeared before the update — restore or remove them first`,
+        });
+        continue;
+      }
+      for (const d of entry.dirs) writeFolder(root, d, w.files);
+      lock.skills[r.name] = lockEntry(w.pack, w.skill, w.files, {
+        hosts: entry.hosts,
+        dirs: entry.dirs,
+        scan: w.scan,
+        accepted: w.accepted,
+        now: o.now,
+      });
+      Object.assign(r, { status: "installed", files: w.files.length, dirs: entry.dirs });
+    }
+    if ([...pending.keys()].some((r) => r.status === "installed")) writeLock(root, lock);
+    summary.applied = true;
+    return summary;
+  };
+  return { report: summary, ready, apply, cleanup };
+
+  /** One source's skills: fetched once, each one planned against it. */
+  function planGroup(root, lock, key, members, o) {
+    const first = lock.skills[members[0]];
+    const ref = nextRef(first, o.to);
+    const [, owner, repo] = key.split("/");
+    if (!ref)
+      return {
+        source: `${owner}/${repo}`,
+        skills: members.map((name) => ({
+          name,
+          status: "skipped",
+          findings: [],
+          reason: `pinned to ${first.source.commit.slice(0, 12)} — pass --to <commit|branch> to move it`,
+        })),
+      };
+    // Rebuilt through parseSource, so a lock entry is held to the same rules as a typed
+    // source: a host other than github.com still needs --allow-host.
+    const alias = first.source.pack in PACKS ? first.source.pack : null;
+    const spec = alias ? `${alias}@${ref}` : `${key}@${ref}`;
+    const pack = fetchPack(parseSource(spec, { allowHosts: o.allowHosts }), o);
+    fetched.push(pack);
+    const results = members.map((name) => planOne(root, lock, pack, name, o));
+    const fresh = pack.skills.map((s) => s.name).filter((n) => !(n in lock.skills));
+    return report(pack, results, { newUpstream: fresh });
+  }
+
+  /** One installed skill against the fetched pack: what would change, and may it. */
+  function planOne(root, lock, pack, name, o) {
+    const entry = lock.skills[name];
+    const skill = pack.skills.find((s) => s.name === name);
+    /** @type {SkillResult} */
+    const base = { name, status: "skipped", findings: [] };
+    if (!skill)
+      return {
+        ...base,
+        reason: `no longer in ${pack.source.slug}@${pack.commit.slice(0, 12)} — kept; \`${BRAND.cli} skills remove ${name}\` drops it`,
+      };
+    const files = installFiles(pack, skill);
+    const diff = fileDiff(entry.files, files);
+    const scan = scanSkill({ files }, { gate: o.gate, dir: pack.dir, path: skill.path });
+    const withScan = { ...base, findings: scan.findings, diff };
+    if (skill.problems.length)
+      return { ...withScan, status: "invalid", reason: skill.problems.join("; ") };
+    const drifted = entry.dirs
+      .map((d) => folderDrift(root, entry, d))
+      .filter((d) => d.status === "drift");
+    if (drifted.length)
+      return {
+        ...withScan,
+        status: "conflict",
+        reason: `local changes in ${drifted.map((d) => d.dir).join(", ")} — restore or remove them first`,
+      };
+    const same = !diff.added.length && !diff.removed.length && !diff.changed.length;
+    if (same && entry.source.commit === pack.commit) return { ...withScan, status: "unchanged" };
+    const v = verdictFor(name, scan, o.acceptRisk ?? [], entry.acceptedRisk);
+    if (!v.ok) return { ...withScan, status: v.why, ...(v.accept ? { accept: v.accept } : {}) };
+    /** @type {SkillResult} */
+    const r = { ...withScan, status: "ready" };
+    pending.set(r, { pack, skill, files, scan, accepted: v.accepted });
+    return r;
+  }
+}
+
+/**
+ * `forge skills update`: plan, then apply only with `yes` (a dry run never applies). Without
+ * `yes` the report is the plan — every ready skill still `ready`, nothing written.
+ * @param {string} root
+ * @param {string|undefined} target
+ * @param {Parameters<typeof planUpdate>[2] & {yes?: boolean, dryRun?: boolean}} [o]
+ */
+export function updateSkills(root, target, o = {}) {
+  const plan = planUpdate(root, target, o);
+  try {
+    const action = updateAction({ ready: plan.ready, yes: o.yes, dryRun: o.dryRun });
+    return action === "apply" ? plan.apply() : plan.report;
+  } finally {
+    plan.cleanup();
+  }
 }
 
 /** The new ref for a group: --to, the curated pin, or the branch it was added from. */
@@ -1125,76 +1370,6 @@ function nextRef(entry, to) {
   const pack = entry.source.pack && PACKS[/** @type {keyof typeof PACKS} */ (entry.source.pack)];
   if (pack) return pack.commit;
   return isSha(entry.source.ref) ? null : entry.source.ref;
-}
-
-function updateGroup(root, lock, key, members, o) {
-  const first = lock.skills[members[0]];
-  const ref = nextRef(first, o.to);
-  const [, owner, repo] = key.split("/");
-  if (!ref)
-    return {
-      source: `${owner}/${repo}`,
-      skills: members.map((name) => ({
-        name,
-        status: "skipped",
-        findings: [],
-        reason: `pinned to ${first.source.commit.slice(0, 12)} — pass --to <commit|branch> to move it`,
-      })),
-    };
-  // Rebuilt through parseSource, so a lock entry is held to the same rules as a typed source:
-  // a host other than github.com still needs --allow-host.
-  const alias = first.source.pack in PACKS ? first.source.pack : null;
-  const spec = alias ? `${alias}@${ref}` : `${key}@${ref}`;
-  const pack = fetchPack(parseSource(spec, { allowHosts: o.allowHosts }), o);
-  try {
-    const results = members.map((name) => updateOne(root, lock, pack, name, o));
-    const fresh = pack.skills.map((s) => s.name).filter((n) => !(n in lock.skills));
-    return report(pack, results, { newUpstream: fresh });
-  } finally {
-    pack.cleanup();
-  }
-}
-
-/** Update one installed skill to a fetched pack, in place in its recorded folders. */
-function updateOne(root, lock, pack, name, o) {
-  const entry = lock.skills[name];
-  const skill = pack.skills.find((s) => s.name === name);
-  /** @type {SkillResult} */
-  const base = { name, status: "skipped", findings: [] };
-  if (!skill)
-    return {
-      ...base,
-      reason: `no longer in ${pack.source.slug}@${pack.commit.slice(0, 12)} — kept; \`${BRAND.cli} skills remove ${name}\` drops it`,
-    };
-  const files = installFiles(pack, skill);
-  const diff = fileDiff(entry.files, files);
-  const scan = scanSkill({ files }, { gate: o.gate, dir: pack.dir, path: skill.path });
-  const withScan = { ...base, findings: scan.findings, diff };
-  if (skill.problems.length)
-    return { ...withScan, status: "invalid", reason: skill.problems.join("; ") };
-  const drifted = entry.dirs
-    .map((d) => folderDrift(root, entry, d))
-    .filter((d) => d.status === "drift");
-  if (drifted.length)
-    return {
-      ...withScan,
-      status: "conflict",
-      reason: `local changes in ${drifted.map((d) => d.dir).join(", ")} — restore or remove them first`,
-    };
-  const same = !diff.added.length && !diff.removed.length && !diff.changed.length;
-  if (same && entry.source.commit === pack.commit) return { ...withScan, status: "unchanged" };
-  const v = verdictFor(name, scan, o.acceptRisk ?? [], entry.acceptedRisk);
-  if (!v.ok) return { ...withScan, status: v.why };
-  if (o.dryRun) return { ...withScan, status: "skipped", reason: "dry run — nothing written" };
-  for (const d of entry.dirs) writeFolder(root, d, files);
-  lock.skills[name] = lockEntry(pack, skill, files, {
-    hosts: entry.hosts,
-    dirs: entry.dirs,
-    scan,
-    accepted: v.accepted,
-    now: o.now,
-  });
-  return { ...withScan, status: "installed", files: files.length, dirs: entry.dirs };
 }
 
 /**

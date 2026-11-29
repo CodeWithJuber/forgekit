@@ -119,24 +119,31 @@ forge skills add gemini                                # every skill, every wire
 forge skills add gemini --accept-risk gemini-api-cli   # after reading its install line
 forge skills add owner/repo@<commit>                   # any pack; @<branch> resolves to a commit
 forge skills list                                      # installed skills, and any drift
-forge skills update gemini --dry-run                   # the files a new pin would change
+forge skills update gemini                             # the files a new pin would change; writes nothing
+forge skills update gemini --yes                       # …and apply them
 forge skills remove gemini-api-dev
 ```
 
 - **Pin.** A shallow, blobless `git` fetch of exactly that commit. `HEAD` must equal the pin,
   and every file must hash to the commit's blob. A branch is followed only when you write
-  `@<branch>`, and the commit it named is recorded.
+  `@<branch>`, and the commit it named is recorded. Git gets an allowlisted environment (no
+  `GIT_DIR` or other `GIT_*` variable, no system or global gitconfig), so your own git setup
+  never changes what is fetched.
 - **Scan.** Every file goes through the skill-gate (`forge scan`) before it is installed. A
   critical finding blocks the skill. An install line that pipes a remote script into a shell
-  (`curl … | bash`) waits for `--accept-risk <skill>`.
-- **Refused.** A symbolic link or submodule in a skill; a path that leaves its folder; a pack
-  over 10 MB; frontmatter that breaks the Agent Skills name and description rules.
+  (`curl … | bash`) waits for `--accept-risk <skill>`, and a binary file for
+  `--accept-risk <skill>:binary`. Each acceptance is tied to the exact line or file, so a new
+  or changed one asks again.
+- **Refused.** A symbolic link or submodule in a skill; a path that leaves its folder; paths
+  that differ only in case; a pack over 10 MB; frontmatter that breaks the Agent Skills name
+  and description rules.
 - **Install.** Files are copied, never linked, with the upstream `LICENSE` and a `SOURCE.md`.
   Claude Code gets `.claude/skills/<name>/`. Codex, Gemini CLI, Cursor, Copilot, OpenCode, Pi,
   Kimi and Hermes share one copy in `.agents/skills/<name>/`.
 - **Lock.** `.forge/skills.lock.json` (commit it) records the source, commit, licence, hosts
   and every file's SHA-256. `list` reports an edited file as drift. `update` prints the files
-  that changed before it re-installs. `remove` deletes only folders the lock says it installed.
+  that would change and the new findings, and applies them only with `--yes`. `remove` deletes
+  only folders the lock says it installed.
 
 `gemini-omni-flash-api`'s scripts read `GEMINI_API_KEY` and send prompts and media to Google.
 `gemini-api-cli` installs its CLI by piping an unpinned script into `bash`, so review the script

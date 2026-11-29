@@ -1,6 +1,8 @@
 // forge CLI — `forge skills`: skill packs (src/skill_packs.js). `add` and `update` fetch a
 // pinned commit with git and install what the skill-gate passes; `list` and `remove` read
-// the lockfile and never touch the network.
+// the lockfile and never touch the network. `update` shows what would change and applies it
+// only with --yes, or after a yes at an interactive terminal.
+import { createInterface } from "node:readline/promises";
 import { checkArgs, UsageError } from "./args.js";
 import { BRAND, heading, paint, table } from "./shared.js";
 
@@ -11,6 +13,7 @@ const where = (f) => `${f.file}${f.line ? `:${f.line}` : ""}`;
 /** What each result status prints as, and its colour. */
 const STATUS = {
   installed: ["installed", "accent"],
+  ready: ["ready to apply", "accent"],
   unchanged: ["up to date", "dim"],
   blocked: ["BLOCKED", "warn"],
   "needs-acceptance": ["not installed", "warn"],
@@ -35,7 +38,7 @@ function details(results) {
     if (r.status === "needs-acceptance")
       console.log(
         paint(
-          `  ${r.name}: a remote script piped into a shell — read it, then pass --accept-risk ${r.name} to install it`,
+          `  ${r.name}: not accepted yet — read the findings above, then pass ${(r.accept ?? [r.name]).map((a) => `--accept-risk ${a}`).join(" ")} to install it`,
           "warn",
         ),
       );
@@ -119,7 +122,7 @@ function printList(r) {
 }
 
 function printUpdate(r) {
-  heading(`${BRAND.brand} skills update${r.dryRun ? " (dry run)" : ""}\n`);
+  heading(`${BRAND.brand} skills update\n`);
   if (!r.packs.length) console.log("  nothing installed to update");
   for (const p of r.packs) {
     console.log(
@@ -142,6 +145,56 @@ function printUpdate(r) {
 // with nowhere to move, a dry run, gone upstream) is reported but is not a failure.
 const REFUSED = new Set(["blocked", "needs-acceptance", "invalid", "conflict"]);
 const failed = (results) => results.some((s) => REFUSED.has(s.status));
+
+/** Ask once on the terminal; anything but y/yes is no. */
+async function confirm(question) {
+  const rl = createInterface({ input: process.stdin, output: process.stderr });
+  try {
+    return /^y(es)?$/i.test((await rl.question(question)).trim());
+  } finally {
+    rl.close();
+  }
+}
+
+/**
+ * `forge skills update`: plan (fetch, diff, scan) and print it, then apply only with --yes or
+ * a yes at an interactive terminal. Returns the exit status.
+ * @param {typeof import("../skill_packs.js")} mod
+ */
+async function update(mod, root, target, v, json) {
+  const plan = mod.planUpdate(root, target, {
+    to: v.to === undefined ? undefined : String(v.to),
+    acceptRisk: list(v["accept-risk"]),
+    allowHosts: list(v["allow-host"]),
+  });
+  try {
+    const tty = !json && Boolean(process.stdin.isTTY && process.stderr.isTTY);
+    const dryRun = v["dry-run"] === true;
+    let action = mod.updateAction({ ready: plan.ready, yes: v.yes === true, dryRun, tty });
+    if (!json) printUpdate(plan.report);
+    if (action === "ask")
+      action = (await confirm(`Apply ${plan.ready} update(s)? [y/N] `)) ? "apply" : "hold";
+    const r = action === "apply" ? plan.apply() : plan.report;
+    if (json) out({ ...r, dryRun });
+    else if (action === "apply") {
+      const done = r.packs.flatMap((p) => p.skills).filter((s) => s.status === "installed");
+      console.log(`  applied: ${done.map((s) => s.name).join(", ") || "nothing"} · lock ${r.lock}`);
+      for (const s of r.packs.flatMap((p) => p.skills))
+        if (s.status === "conflict" && s.reason)
+          console.log(paint(`  ${s.name}: ${s.reason}`, "warn"));
+    } else if (action === "hold")
+      console.log(
+        paint(
+          `  nothing written: ${plan.ready} skill(s) ready — re-run with --yes to apply them (or --dry-run to only look)`,
+          "warn",
+        ),
+      );
+    else if (dryRun && plan.ready) console.log(paint("  dry run — nothing written", "dim"));
+    return action === "hold" || r.packs.some((p) => failed(p.skills)) ? 1 : 0;
+  } finally {
+    plan.cleanup();
+  }
+}
 
 /** @param {string[]} argv as the dispatcher passes it (argv[0] is the command) */
 export async function handleSkills(argv) {
@@ -187,14 +240,7 @@ export async function handleSkills(argv) {
     }
     if (sub === "update") {
       if (args.length > 1) throw new mod.SkillPackError("update takes at most one skill or pack");
-      const r = mod.updateSkills(root, args[0], {
-        to: v.to === undefined ? undefined : String(v.to),
-        dryRun: v["dry-run"] === true,
-        acceptRisk: list(v["accept-risk"]),
-        allowHosts: list(v["allow-host"]),
-      });
-      json ? out(r) : printUpdate(r);
-      if (r.packs.some((p) => failed(p.skills))) process.exitCode = 1;
+      process.exitCode = await update(mod, root, args[0], v, json);
       return;
     }
     if (sub === "remove") {
