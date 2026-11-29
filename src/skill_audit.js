@@ -851,3 +851,98 @@ export function auditSkills(skills, opts = {}) {
 export function measureSkill(skill, opts = {}) {
   return auditSkills([skill], opts).skills[0];
 }
+
+// Instruction files a host puts in context at the start of every session, beside the skills'
+// routing lines: the rest of the standing cost of a turn. Project paths are relative to the
+// repo, home paths to the user's home. Claude Code follows `@path` imports (up to 5 deep) and
+// loads every `.claude/rules/**/*.md` without a `paths:` scope; Cursor loads `.cursor/rules`
+// files marked `alwaysApply: true`.
+const STANDING_HOSTS = [
+  {
+    host: "Claude Code",
+    project: ["CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md"],
+    home: [".claude/CLAUDE.md"],
+    rules: ".claude/rules",
+    imports: true,
+  },
+  { host: "Codex", project: ["AGENTS.md"], home: [".codex/AGENTS.md"] },
+  { host: "Gemini CLI", project: ["GEMINI.md"], home: [".gemini/GEMINI.md"] },
+  { host: "Copilot", project: [".github/copilot-instructions.md"] },
+  { host: "Cursor", cursorRules: ".cursor/rules" },
+];
+
+const readText = (path) => {
+  try {
+    return statSync(path).isFile() ? readFileSync(path, "utf8") : null;
+  } catch {
+    return null;
+  }
+};
+
+/** `@path` imports in a Claude Code memory file, outside code blocks and code spans. */
+function importsOf(text, dir, home) {
+  const prose = text.replace(/```[\s\S]*?```/g, "").replace(/`[^`\n]*`/g, "");
+  return [...prose.matchAll(/(?:^|\s)@((?:~\/|\.{1,2}\/|\/)?[\w.\-/]+\.\w+)/g)].map(([, p]) =>
+    p.startsWith("~/") ? join(home, p.slice(2)) : resolve(dir, p),
+  );
+}
+
+/** Markdown files under `dir`, recursively, sorted. */
+function markdownUnder(dir, ext) {
+  let entries;
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  return entries
+    .flatMap((e) =>
+      e.isDirectory()
+        ? markdownUnder(join(dir, e.name), ext)
+        : e.name.endsWith(ext)
+          ? [join(dir, e.name)]
+          : [],
+    )
+    .sort();
+}
+
+/**
+ * The instruction files each host loads into every session, with their token cost. Reads only.
+ * @param {{root: string, home: string}} where
+ * @returns {{host: string, tokens: number, files: {path: string, tokens: number, via?: string}[]}[]}
+ */
+export function standingContext({ root, home }) {
+  const hosts = [];
+  for (const h of STANDING_HOSTS) {
+    /** @type {{path: string, tokens: number, via?: string}[]} */
+    const files = [];
+    const seen = new Set();
+    const add = (path, via, depth = 0) => {
+      let key = path;
+      try {
+        key = realpathSync(path);
+      } catch {}
+      if (seen.has(key)) return;
+      const text = readText(path);
+      if (text === null) return;
+      seen.add(key);
+      files.push({ path, tokens: estimateTokens(text), ...(via ? { via } : {}) });
+      if (h.imports && depth < 5)
+        for (const p of importsOf(text, resolve(path, ".."), home)) add(p, path, depth + 1);
+    };
+    for (const p of h.project ?? []) add(join(root, p));
+    for (const p of h.home ?? []) add(join(home, p));
+    if (h.rules)
+      for (const p of markdownUnder(join(root, h.rules), ".md")) {
+        const fm = /^---\n([\s\S]*?)\n---/.exec(readText(p) ?? "")?.[1] ?? "";
+        if (!/^paths\s*:/m.test(fm)) add(p);
+      }
+    if (h.cursorRules)
+      for (const p of markdownUnder(join(root, h.cursorRules), ".mdc")) {
+        const fm = /^---\n([\s\S]*?)\n---/.exec(readText(p) ?? "")?.[1] ?? "";
+        if (/^alwaysApply\s*:\s*true\b/m.test(fm)) add(p);
+      }
+    if (files.length) hosts.push({ host: h.host, tokens: sum(files.map((f) => f.tokens)), files });
+  }
+  return hosts;
+}

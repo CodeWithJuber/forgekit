@@ -1666,6 +1666,12 @@ routing ambiguous (Jaccard ≥ 0.6). Each flag carries an estimated saving. Savi
 in a fixed order so none is counted twice: repeats, cross-skill duplicates, boilerplate, then
 the split. The totals give the always-on cost before and after.
 
+It also lists the rest of the standing cost of a turn: the instruction files each host loads
+into every session. That covers Claude Code's `CLAUDE.md` files (repo, `.claude/`, local and
+`~/.claude/`), following `@path` imports up to five deep and outside code. It also covers
+`.claude/rules/**/*.md` without a `paths:` scope, `AGENTS.md` for Codex, `GEMINI.md`,
+`.github/copilot-instructions.md`, and Cursor rules marked `alwaysApply: true`.
+
 It is advisory and never edits a skill; `--json` gives the full report.
 
 ```bash

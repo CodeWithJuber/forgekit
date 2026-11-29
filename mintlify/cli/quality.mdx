@@ -97,8 +97,10 @@ What each skill costs to carry. Its description is in context on every turn, its
 trigger, and its reference files on demand. The audit flags vague or oversized descriptions
 and bodies over `--body-budget` (default 2,500 tokens), naming the sections to move to
 `references/`. It also flags paragraphs repeated within or across skills, boilerplate, and
-look-alike descriptions, each with an estimated saving. It is advisory and never rewrites a
-skill.
+look-alike descriptions, each with an estimated saving. It also lists the instruction files
+each host loads every session (`CLAUDE.md` and its `@imports`, unscoped `.claude/rules`,
+`AGENTS.md`, `GEMINI.md`, Copilot instructions, always-apply Cursor rules). It is advisory and
+never rewrites a skill.
 
 ```bash
 forge skill-audit                                    # global/tools, .claude/skills, ~/.claude/skills

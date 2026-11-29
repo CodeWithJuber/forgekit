@@ -26,6 +26,7 @@ import {
   measureSkill,
   parseSkillFile,
   pointerLine,
+  standingContext,
 } from "../src/skill_audit.js";
 
 // ── fixtures ─────────────────────────────────────────────────────────────────────────
@@ -490,4 +491,44 @@ test("the real global/tools: a report for every SKILL.md, without throwing", () 
   }
   assert.ok(report.totals.alwaysOn > 0);
   assert.ok(report.totals.projectedAlwaysOn <= report.totals.alwaysOn);
+});
+
+test("standingContext: the instruction files each host loads every session, imports followed once", () => {
+  const repo = mkdtempSync(join(tmpdir(), "forge-standing-"));
+  const home = mkdtempSync(join(tmpdir(), "forge-standing-home-"));
+  const put = (base, rel, text) => {
+    mkdirSync(dirname(join(base, rel)), { recursive: true });
+    writeFileSync(join(base, rel), text);
+  };
+  put(repo, "CLAUDE.md", "Rules.\nSee @docs/extra.md and `@not/imported.md`.\n");
+  put(repo, "docs/extra.md", "Extra, which loops back to @../CLAUDE.md.\n");
+  put(repo, "not/imported.md", "x".repeat(400));
+  put(repo, ".claude/rules/always.md", "Always loaded.\n");
+  put(repo, ".claude/rules/scoped.md", "---\npaths: src/**\n---\nOnly near src.\n");
+  put(repo, "AGENTS.md", "y".repeat(40));
+  put(repo, ".cursor/rules/on.mdc", "---\nalwaysApply: true\n---\nOn.\n");
+  put(repo, ".cursor/rules/off.mdc", "---\nalwaysApply: false\n---\nOff.\n");
+  put(home, ".claude/CLAUDE.md", "Mine.\n");
+
+  const hosts = Object.fromEntries(standingContext({ root: repo, home }).map((h) => [h.host, h]));
+  assert.deepEqual(Object.keys(hosts).sort(), ["Claude Code", "Codex", "Cursor"]);
+  const claude = hosts["Claude Code"].files.map((f) => relative(repo, f.path));
+  assert.deepEqual(claude, [
+    "CLAUDE.md",
+    join("docs", "extra.md"),
+    relative(repo, join(home, ".claude", "CLAUDE.md")),
+    join(".claude", "rules", "always.md"),
+  ]);
+  assert.equal(hosts["Claude Code"].files[1].via, join(repo, "CLAUDE.md"), "the importer is named");
+  assert.equal(
+    hosts["Claude Code"].tokens,
+    hosts["Claude Code"].files.reduce((a, f) => a + f.tokens, 0),
+  );
+  assert.equal(hosts.Codex.tokens, 10);
+  assert.deepEqual(
+    hosts.Cursor.files.map((f) => relative(repo, f.path)),
+    [join(".cursor", "rules", "on.mdc")],
+  );
+  rmSync(repo, { recursive: true, force: true });
+  rmSync(home, { recursive: true, force: true });
 });

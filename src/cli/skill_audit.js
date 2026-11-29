@@ -89,12 +89,20 @@ function render(report) {
         : "") +
       ` · references ~${n(totals.referenceTokens)} on demand`,
   );
+
+  if (report.standing.length) {
+    console.log(`\n  instruction files in context every session (beside the skills' routing)`);
+    for (const h of report.standing)
+      console.log(
+        `  ${h.host.padEnd(12)} ~${n(h.tokens)}  ${h.files.map((f) => `${shown(f.path)} ~${n(f.tokens)}${f.via ? ` (imported by ${shown(f.via)})` : ""}`).join(", ")}`,
+      );
+  }
 }
 
 export async function handleSkillAudit(argv) {
   const { checkArgs } = await import("./args.js");
   const { values, positionals } = checkArgs("skill-audit", argv);
-  const { auditSkills, discoverSkills } = await import("../skill_audit.js");
+  const { auditSkills, discoverSkills, standingContext } = await import("../skill_audit.js");
   const raw = values["body-budget"];
   const bodyBudget = raw === undefined ? undefined : Number(raw); // checkArgs: a whole number ≥ 1
   const named = positionals.map((p) => resolve(String(p)));
@@ -104,7 +112,11 @@ export async function handleSkillAudit(argv) {
       `${BRAND.cli} skill-audit: no such directory: ${missing.map((d) => shown(d)).join(", ")}`,
     );
   const dirs = named.length ? named : defaultSkillDirs();
-  const report = { dirs, ...auditSkills(discoverSkills(dirs), { bodyBudget }) };
+  const report = {
+    dirs,
+    ...auditSkills(discoverSkills(dirs), { bodyBudget }),
+    standing: standingContext({ root: process.cwd(), home: homedir() }),
+  };
   if (values.json === true) return out(report);
   render(report);
 }

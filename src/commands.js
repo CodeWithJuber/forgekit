@@ -435,7 +435,7 @@ export const COMMANDS = {
   },
   "skill-audit": {
     summary:
-      "what each skill costs to carry: description tokens on every turn, body tokens per trigger, reference tokens on demand; flags vague or oversized descriptions, bodies over budget (naming the sections to move to references/), paragraphs repeated or shared across skills, boilerplate and look-alike descriptions, each with an estimated saving; advisory, never rewrites a skill",
+      "what each skill costs to carry: description tokens on every turn, body tokens per trigger, reference tokens on demand; flags vague or oversized descriptions, bodies over budget (naming the sections to move to references/), paragraphs repeated or shared across skills, boilerplate and look-alike descriptions, each with an estimated saving; also the instruction files each host loads every session (CLAUDE.md and its @imports, unscoped rules, AGENTS.md, GEMINI.md, Copilot, always-apply Cursor rules); advisory, never rewrites a skill",
     usage: "forge skill-audit [<dir>…] [--body-budget <n>] [--json]",
     strict: true,
     flags: [
@@ -450,7 +450,7 @@ export const COMMANDS = {
       },
       {
         flag: "--json",
-        desc: "the full report: per-skill costs, sections and flags, cross-skill duplicates, ambiguous pairs, boilerplate, ranked proposals and totals",
+        desc: "the full report: per-skill costs, sections and flags, cross-skill duplicates, ambiguous pairs, boilerplate, ranked proposals, totals and the standing instruction files per host",
       },
     ],
     examples: [
