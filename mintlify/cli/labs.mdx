@@ -1,6 +1,6 @@
 ---
 title: "Labs commands"
-description: "Experimental commands for Anthropic's November 2026 Claude features: codemode, ship, sheet, data, board, meeting, humanize, batch, loop."
+description: "Experimental commands for Anthropic's November 2026 Claude features: codemode, ship, sheet, data, board, meeting, humanize, batch, loop, appstore."
 ---
 
 The Labs group brings the November 2026 Claude upgrades into forgekit where a CLI can do
@@ -112,6 +112,24 @@ Enterprise Agent Platform (`GOOGLE_CLOUD_PROJECT` set), `gemini-4-neon` plans an
 planner's last decision by `previous_interaction_id`. Elsewhere, forgekit's own providers are
 used: the opus tier plans and the haiku tier works. It is text in, text out, and it runs no tool,
 command or edit. The `two-model-loop` skill does the same split with Claude Code subagents.
+
+## `forge appstore`
+
+Pre-submission checks for the App Store and Google Play.
+
+```bash
+forge appstore scan
+forge appstore scan ./mobile --platform ios --json
+forge appstore rules --platform android
+```
+
+It reads files only: purpose strings, the privacy manifest and Apple's five required-reason API
+categories (the ITMS-91053 rejection), tracking, account deletion, login options, placeholder
+text, Google Play's target API level (36), restricted permissions, debuggable and cleartext
+builds, and the permissions to cover in Data safety. Every finding cites Apple's or Google's own
+page and the date it was checked. It exits 1 on an error-level finding. `--with "<command>"`
+also runs a checker you installed yourself. A clean scan is not an approval. The
+`appstore-review` skill walks the whole submission.
 
 ## `forge humanize`
 

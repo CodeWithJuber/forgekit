@@ -1076,6 +1076,30 @@ export const COMMANDS = {
       'forge meeting import notes.md --title "Release sync" --date 2026-11-28',
     ],
   },
+  appstore: {
+    summary:
+      "pre-submission checks for the App Store and Google Play: purpose strings, the privacy manifest and required-reason APIs (ITMS-91053), tracking, account deletion, login options, Play's target API level and restricted permissions, cleartext and debuggable builds; each finding cites Apple's or Google's own page; reads files only, and a clean scan is not an approval",
+    usage:
+      'forge appstore scan [<dir>] [--platform ios|android|all] [--with "<command>"] [--json]  |  forge appstore rules [--platform ios|android] [--json]',
+    strict: false,
+    flags: [
+      { flag: "--platform <p>", desc: "ios, android or all (default all)" },
+      {
+        flag: '--with "<command>"',
+        desc: "also run a checker you installed (such as your own compliance toolkit) in the project folder and report its exit code and output",
+      },
+      { flag: "--json", desc: "machine-readable result" },
+    ],
+    exit: [
+      "0  no error-level finding (and the --with command exited 0)",
+      "1  an error-level finding, a failed --with command, or bad input",
+    ],
+    examples: [
+      "forge appstore scan",
+      "forge appstore scan ./mobile --platform ios --json",
+      "forge appstore rules --platform android",
+    ],
+  },
   loop: {
     summary:
       "a two-model agent loop: a smart model plans the task and checks each step, a fast model does each step; on the Gemini Enterprise Agent Platform it is Google's Neon-plans, Hydrogen-works pattern chained by previous_interaction_id, elsewhere forgekit's own providers (Claude, OpenAI, Gemini API); text in, text out, it runs no tool or command",
@@ -1734,6 +1758,7 @@ export const GROUPS = {
     "humanize",
     "batch",
     "loop",
+    "appstore",
   ],
 };
 

@@ -1,0 +1,301 @@
+// forge appstore: pre-submission checks on small iOS, Android and Expo projects built in a temp
+// folder. Each rule fires on the project that breaks it and stays quiet on the one that does not.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { parsePrivacyManifest, plistValues, RULES, scan } from "../src/appstore.js";
+import { REQUIRED_REASON } from "../src/appstore_rules.js";
+
+const CLI = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "cli.js");
+
+/** A project folder from a {relativePath: content} map. */
+function project(files) {
+  const root = mkdtempSync(join(tmpdir(), "forge-appstore-"));
+  for (const [rel, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, rel)), { recursive: true });
+    writeFileSync(join(root, rel), text);
+  }
+  return root;
+}
+
+const plist = (entries) =>
+  `<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0">\n<dict>\n${entries}\n</dict>\n</plist>\n`;
+const str = (k, v) => `  <key>${k}</key>\n  <string>${v}</string>`;
+const manifest = (types, tracking = "") =>
+  plist(
+    `${tracking}  <key>NSPrivacyAccessedAPITypes</key>\n  <array>\n${types
+      .map(
+        ([t, reasons]) =>
+          `    <dict>\n      <key>NSPrivacyAccessedAPIType</key>\n      <string>${t}</string>\n      <key>NSPrivacyAccessedAPITypeReasons</key>\n      <array>${reasons.map((r) => `<string>${r}</string>`).join("")}</array>\n    </dict>`,
+      )
+      .join("\n")}\n  </array>`,
+  );
+const rules = (r) => [...new Set(r.findings.map((f) => f.rule))].sort();
+const find = (r, id) => r.findings.filter((f) => f.rule === id);
+
+const IOS_BROKEN = {
+  "App.xcodeproj/project.pbxproj": "// project\n",
+  "App/Info.plist": plist(
+    [
+      str("CFBundleName", "App"),
+      str("NSMicrophoneUsageDescription", " "),
+      str("NSLocationWhenInUseUsageDescription", "Location"),
+      "  <key>NSAppTransportSecurity</key>\n  <dict>\n    <key>NSAllowsArbitraryLoads</key>\n    <true/>\n  </dict>",
+    ].join("\n"),
+  ),
+  "App/Camera.swift": "import AVFoundation\nlet device = AVCaptureDevice.default(for: .video)\n",
+  "App/Store.swift":
+    "let d = UserDefaults.standard\nlet up = ProcessInfo.processInfo.systemUptime\n",
+  "App/Login.swift":
+    "import GoogleSignIn\nGIDSignIn.sharedInstance.signIn()\nfunc createUser() {}\n",
+  "App/en.lproj/Localizable.strings": '"about" = "Lorem ipsum dolor sit amet";\n',
+  "AppTests/Fixture.swift": "let c = CNContactStore()\n",
+};
+
+test("iOS: missing, empty and vague purpose strings, no privacy manifest, and the review rules", () => {
+  const r = scan(project(IOS_BROKEN));
+  assert.deepEqual(r.kinds, ["native-ios"]);
+  assert.deepEqual(rules(r), [
+    "ios.account-deletion",
+    "ios.ats",
+    "ios.login-services",
+    "ios.placeholder",
+    "ios.privacy-manifest",
+    "ios.privacy-policy",
+    "ios.purpose-string",
+    "ios.purpose-string-empty",
+    "ios.purpose-string-vague",
+  ]);
+  const [camera] = find(r, "ios.purpose-string");
+  assert.match(
+    camera.message,
+    /camera: used in App\/Camera\.swift:2, but no NSCameraUsageDescription/,
+  );
+  assert.equal(camera.file, "App/Camera.swift");
+  // Code under a test folder does not count (CNContactStore is only in AppTests).
+  assert.ok(!r.findings.some((f) => /contacts/.test(f.message)));
+  assert.match(find(r, "ios.privacy-manifest")[0].message, /system boot time, user defaults/);
+  assert.equal(r.ok, false);
+  assert.ok(r.summary.error >= 3);
+  assert.equal(r.findings[0].level, "error", "errors are listed first");
+  for (const f of r.findings) assert.match(f.source, /^https:\/\/(developer\.apple\.com)\//);
+});
+
+test("iOS: the privacy manifest must declare each required-reason category with an approved reason", () => {
+  const root = project({
+    "App.xcodeproj/project.pbxproj": "",
+    "App/Info.plist": plist(
+      [
+        str("NSCameraUsageDescription", "Scan the receipts you attach to an expense"),
+        str("NSUserTrackingUsageDescription", "Show ads that match what you read here"),
+      ].join("\n"),
+    ),
+    "App/PrivacyInfo.xcprivacy": manifest(
+      [
+        ["NSPrivacyAccessedAPICategoryUserDefaults", ["CA92.1"]],
+        ["NSPrivacyAccessedAPICategoryFileTimestamp", ["XXXX.1"]],
+        ["NSPrivacyAccessedAPICategoryDiskSpace", []],
+      ],
+      "  <key>NSPrivacyTracking</key>\n  <false/>\n",
+    ),
+    "App/Main.swift": [
+      "let d = UserDefaults.standard",
+      "let up = ProcessInfo.processInfo.systemUptime",
+      "var st = stat(); stat(path, &st)",
+      "let cam = AVCaptureDevice.default(for: .video)",
+      "ATTrackingManager.requestTrackingAuthorization { _ in }",
+      "GIDSignIn.sharedInstance.signIn()",
+      "let apple = ASAuthorizationAppleIDProvider()",
+      "func signUp() {} ; func deleteAccount() {}",
+      'let policy = URL(string: "https://example.com/privacy")',
+    ].join("\n"),
+  });
+  const r = scan(root);
+  assert.deepEqual(rules(r), ["ios.required-reason", "ios.required-reason-code", "ios.tracking"]);
+  assert.match(find(r, "ios.required-reason")[0].message, /system boot time/);
+  assert.equal(find(r, "ios.required-reason")[0].line, 2);
+  const codes = find(r, "ios.required-reason-code").map((f) => f.message);
+  assert.ok(codes.some((m) => /FileTimestamp: XXXX\.1 is not an approved reason/.test(m)));
+  assert.ok(codes.some((m) => /DiskSpace has no reason/.test(m)));
+  assert.match(find(r, "ios.tracking")[0].message, /does not set NSPrivacyTracking/);
+});
+
+test("Android: Play's target API level, restricted permissions, debuggable, cleartext, Data safety", () => {
+  const root = project({
+    "settings.gradle": "include ':app'\n",
+    "app/build.gradle":
+      "plugins { id 'com.android.application' }\nandroid {\n  defaultConfig {\n    targetSdkVersion 34\n  }\n}\n",
+    "app/src/main/AndroidManifest.xml": [
+      '<manifest xmlns:android="http://schemas.android.com/apk/res/android">',
+      '  <uses-permission android:name="android.permission.INTERNET" />',
+      '  <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />',
+      '  <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />',
+      '  <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />',
+      '  <uses-permission android:name="android.permission.READ_SMS" />',
+      '  <uses-permission android:name="android.permission.CAMERA" />',
+      '  <application android:debuggable="true" android:usesCleartextTraffic="true" />',
+      "</manifest>",
+    ].join("\n"),
+    "app/src/debug/AndroidManifest.xml":
+      '<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application android:debuggable="true" /></manifest>',
+  });
+  const r = scan(root);
+  assert.deepEqual(r.kinds, ["native-android"]);
+  assert.deepEqual(rules(r), [
+    "android.background-location",
+    "android.cleartext",
+    "android.data-safety",
+    "android.debuggable",
+    "android.photo-video",
+    "android.query-all-packages",
+    "android.sms-call-log",
+    "android.target-sdk",
+  ]);
+  const [sdk] = find(r, "android.target-sdk");
+  assert.match(sdk.message, /targetSdk 34; Google Play needs 36/);
+  assert.deepEqual([sdk.file, sdk.line], ["app/build.gradle", 4]);
+  assert.equal(find(r, "android.debuggable").length, 1, "the debug manifest is not flagged");
+  assert.match(
+    find(r, "android.data-safety")[0].message,
+    /ACCESS_BACKGROUND_LOCATION, CAMERA, READ_MEDIA_IMAGES, READ_SMS/,
+  );
+  assert.equal(find(r, "android.sms-call-log")[0].line, 6);
+  assert.equal(r.ok, false);
+  // The platform filter leaves Android out entirely.
+  assert.deepEqual(scan(root, { platform: "ios" }).findings, []);
+});
+
+test("Android: a targetSdk set through a variable is followed to where it is assigned", () => {
+  const app =
+    "plugins { id 'com.android.application' }\nandroid { defaultConfig { targetSdkVersion rootProject.ext.targetSdkVersion } }\n";
+  const ok = scan(
+    project({
+      "build.gradle": "ext {\n  targetSdkVersion = 36\n}\n",
+      "app/build.gradle": app,
+      "app/src/main/AndroidManifest.xml": "<manifest />",
+    }),
+  );
+  assert.deepEqual(ok.findings, []);
+  assert.equal(ok.ok, true);
+  const old = scan(
+    project({
+      "gradle.properties": "android.targetSdkVersion=35\n",
+      "app/build.gradle": app.replace(
+        "rootProject.ext.targetSdkVersion",
+        "findProperty('android.targetSdkVersion')",
+      ),
+      "app/src/main/AndroidManifest.xml": "<manifest />",
+    }),
+  );
+  assert.deepEqual(rules(old), ["android.target-sdk"]);
+  assert.equal(old.findings[0].file, "gradle.properties");
+});
+
+test("Expo: app.json settings are read, and config-plugin defaults are not flagged as missing", () => {
+  const r = scan(
+    project({
+      "package.json": JSON.stringify({ dependencies: { expo: "54.0.0", "expo-camera": "17.0.0" } }),
+      "app.json": JSON.stringify({
+        expo: {
+          name: "demo",
+          ios: { infoPlist: { NSCameraUsageDescription: "" } },
+          android: {
+            permissions: ["CAMERA", "READ_SMS"],
+            blockedPermissions: ["android.permission.READ_SMS"],
+          },
+          plugins: [["expo-build-properties", { android: { targetSdkVersion: 35 } }]],
+        },
+      }),
+      "App.tsx": 'export const policy = "https://example.com/privacy-policy";\n',
+    }),
+  );
+  assert.deepEqual(r.kinds, ["expo"]);
+  assert.deepEqual(r.platforms, { ios: true, android: true });
+  assert.deepEqual(rules(r), [
+    "android.data-safety",
+    "android.target-sdk",
+    "ios.purpose-string-empty",
+  ]);
+  assert.equal(find(r, "ios.purpose-string-empty")[0].file, "app.json");
+  assert.equal(find(r, "android.target-sdk")[0].file, "app.json");
+  assert.equal(
+    find(r, "android.data-safety")[0].message,
+    "CAMERA",
+    "a blocked permission is left out",
+  );
+});
+
+test("--with runs the user's own checker in the project folder and reports its exit code", () => {
+  const root = project({ "app/src/main/AndroidManifest.xml": "<manifest />" });
+  const ok = scan(root, { with: "pwd; echo checked" });
+  assert.equal(ok.external?.exit, 0);
+  assert.match(ok.external?.output ?? "", /checked/);
+  assert.ok(ok.external?.output.includes(root.split("/").pop() ?? "?"));
+  const bad = scan(root, { with: "printf '\\033[31mfailed\\033[0m'; exit 3" });
+  assert.equal(bad.external?.exit, 3);
+  assert.equal(bad.external?.output, "failed", "terminal colour codes are stripped");
+  assert.equal(bad.ok, false);
+});
+
+test("rules: every rule cites an official page and a check date; the plist readers", () => {
+  const ids = RULES.map((r) => r.id);
+  assert.equal(new Set(ids).size, ids.length);
+  for (const r of RULES) {
+    assert.match(
+      r.source,
+      /^https:\/\/(developer\.apple\.com|developer\.android\.com|support\.google\.com\/googleplay)\//,
+      r.id,
+    );
+    assert.equal(r.checked, "2026-11-29");
+    assert.ok(["error", "warn", "info"].includes(r.level));
+  }
+  assert.deepEqual(
+    REQUIRED_REASON.map((c) => c.category.replace("NSPrivacyAccessedAPICategory", "")),
+    ["FileTimestamp", "SystemBootTime", "DiskSpace", "ActiveKeyboards", "UserDefaults"],
+  );
+  const pm = parsePrivacyManifest(
+    manifest(
+      [["NSPrivacyAccessedAPICategoryUserDefaults", ["CA92.1"]]],
+      "  <key>NSPrivacyTracking</key>\n  <true/>\n",
+    ),
+  );
+  assert.deepEqual([...pm.types], [["NSPrivacyAccessedAPICategoryUserDefaults", ["CA92.1"]]]);
+  assert.equal(pm.tracking, true);
+  const v = plistValues(plist(`${str("A", "x &amp; y")}\n  <key>B</key>\n  <false/>`));
+  assert.equal(v.get("A"), "x & y");
+  assert.equal(v.get("B"), false);
+});
+
+test("forge appstore through the CLI: exit 1 on an error, 0 when clean, refusals", () => {
+  const cli = (...args) =>
+    spawnSync(process.execPath, [CLI, "appstore", ...args], { encoding: "utf8" });
+  const broken = cli("scan", project(IOS_BROKEN));
+  assert.equal(broken.status, 1);
+  assert.match(broken.stdout, /error ios\.purpose-string/);
+  assert.match(broken.stdout, /A clean scan is not an approval/);
+  const clean = project({
+    "app/build.gradle":
+      "plugins { id 'com.android.application' }\nandroid { defaultConfig { targetSdk = 36 } }\n",
+    "app/src/main/AndroidManifest.xml":
+      '<manifest><uses-permission android:name="android.permission.INTERNET" /></manifest>',
+  });
+  const ok = cli("scan", clean, "--json");
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.deepEqual(JSON.parse(ok.stdout).summary, { error: 0, warn: 0, info: 0 });
+  const listed = JSON.parse(cli("rules", "--platform", "ios", "--json").stdout);
+  assert.ok(listed.length > 5 && listed.every((r) => r.platform === "ios"));
+  for (const [args, want] of [
+    [["scan", clean, "--platform", "web"], /--platform is ios, android or all/],
+    [["lint"], /unknown subcommand lint/],
+    [[], /needs scan or rules/],
+    [["scan", join(clean, "missing")], /not a folder/],
+  ]) {
+    const r = cli(...args);
+    assert.equal(r.status, 1, args.join(" "));
+    assert.match(r.stderr, want);
+  }
+});

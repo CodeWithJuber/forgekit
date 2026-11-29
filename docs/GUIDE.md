@@ -39,7 +39,7 @@ Every command is real and wired. Grouped by what it does:
 | **Quality**             | `forge scan` · `forge vet` · `forge skill-audit` · `forge spec` · `forge harden` · `forge radar` · `forge hooks` · `forge uicheck` · `forge rank`                                                                                                                                                                                                                                                                                                                                                  |
 | **Config**              | `forge prompts` · `forge discover` · `forge brand` · `forge atlas` · `forge stack` · `forge integrations` · `forge cost` · `forge budget` · `forge models` · `forge taste`                                                                                                                                                                                                                                                                                                                         |
 | **Sync**                | `forge cloud` · `forge relay`                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| **Labs (experimental)** | `forge codemode` · `forge ship` · `forge sheet` · `forge data` · `forge board` · `forge meeting` · `forge humanize` · `forge batch` · `forge loop`                                                                                                                                                                                                                                                                                                                                                 |
+| **Labs (experimental)** | `forge codemode` · `forge ship` · `forge sheet` · `forge data` · `forge board` · `forge meeting` · `forge humanize` · `forge batch` · `forge loop` · `forge appstore`                                                                                                                                                                                                                                                                                                                              |
 <!-- forge:render:command-groups:end -->
 
 The fourteen commands that were once in **Labs** (`taste`, `uicheck`, `imagine`, `lean`,
@@ -2742,6 +2742,42 @@ It is text in, text out. The loop returns proposals and runs no tool, command or
 output is stripped of control characters, capped, and passed on only as data. The
 `two-model-loop` skill does the same split inside Claude Code: the main session plans and
 checks, and subagents on a cheaper `model` do the steps.
+
+#### `forge appstore` — App Store and Google Play checks before you submit
+
+```console
+$ forge appstore scan                                  # the app in this folder; exit 1 on an error
+$ forge appstore scan ./mobile --platform ios --json
+$ forge appstore scan --with "<your own checker>"      # also run a checker you installed
+$ forge appstore rules --platform android              # every rule, its official page, the check date
+```
+
+The scan finds the kind of project (Expo, React Native, Flutter, Capacitor, native iOS, native
+Android) and reads only files: Info.plist, `PrivacyInfo.xcprivacy`, entitlements,
+`AndroidManifest.xml`, Gradle files, `gradle.properties`, `app.json`, `package.json`,
+`pubspec.yaml` and app source. Dependencies, build output and test folders are skipped. It makes
+no network call and runs no build.
+
+- **iOS.** A protected resource used in native code (or asked for by a known package in a
+  checked-in native project) with no purpose string; empty or placeholder purpose strings; no
+  privacy manifest when required-reason APIs are used; a required-reason category used but not
+  declared (the ITMS-91053 rejection) or declared without an approved reason, for all five of
+  Apple's categories; App Tracking Transparency and the manifest disagreeing; account creation
+  without in-app deletion (5.1.1(v)); a third-party login without an equivalent option (4.8);
+  placeholder text (2.1); no in-app privacy policy link (5.1.1(i)). Notes: a payment SDK (3.1.1),
+  and App Transport Security turned off.
+- **Android.** `targetSdk` below 36, Google Play's requirement for new apps and updates since
+  2026-08-31 (the variable is followed to where it is assigned); QUERY_ALL_PACKAGES, background
+  location, READ_MEDIA_IMAGES/VIDEO and SMS or Call Log permissions, which need a declaration;
+  `android:debuggable` in the main manifest; cleartext traffic; and the sensitive permissions to
+  cover in the Data safety form.
+
+Every finding names its file and line where it has one, a fix, and the Apple or Google page it
+rests on, checked on 2026-11-29. A rule whose current wording could not be confirmed is `info`.
+The rules are forgekit's own text. `--with` runs a checker you installed yourself in the project
+folder (for example your own copy of a compliance toolkit) and adds its exit code and output.
+forgekit includes none of its rules. A clean scan is not an approval: review the cited guidelines,
+the metadata and the running app. The `appstore-review` skill walks the whole submission.
 
 #### `forge humanize` — measure a draft, audit its claims, rewrite under constraints
 
