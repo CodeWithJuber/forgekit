@@ -39,7 +39,7 @@ Every command is real and wired. Grouped by what it does:
 | **Quality**             | `forge scan` · `forge vet` · `forge skill-audit` · `forge spec` · `forge harden` · `forge radar` · `forge hooks` · `forge uicheck` · `forge rank`                                                                                                                                                                                                                                                                                                                                                  |
 | **Config**              | `forge prompts` · `forge discover` · `forge brand` · `forge atlas` · `forge stack` · `forge integrations` · `forge cost` · `forge budget` · `forge models` · `forge taste`                                                                                                                                                                                                                                                                                                                         |
 | **Sync**                | `forge cloud` · `forge relay`                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| **Labs (experimental)** | `forge codemode` · `forge ship` · `forge sheet` · `forge data` · `forge board` · `forge meeting` · `forge humanize` · `forge batch` · `forge loop` · `forge appstore` · `forge sdlc` · `forge aios`                                                                                                                                                                                                                                                                                                |
+| **Labs (experimental)** | `forge codemode` · `forge ship` · `forge sheet` · `forge data` · `forge board` · `forge meeting` · `forge humanize` · `forge batch` · `forge loop` · `forge appstore` · `forge sdlc` · `forge aios` · `forge vault`                                                                                                                                                                                                                                                                                |
 <!-- forge:render:command-groups:end -->
 
 The fourteen commands that were once in **Labs** (`taste`, `uicheck`, `imagine`, `lean`,
@@ -2833,6 +2833,42 @@ the model that wrote it:
 
 The questions code cannot answer (is each agent necessary, where can hallucinations happen) stay
 with the skill.
+
+#### `forge vault` — a second brain in a folder of markdown notes
+
+```console
+$ forge vault init ~/brain                       # inbox/ notes/ people/ projects/ sources/ daily/ + index.md
+$ forge vault check ~/brain                      # the monthly clean-up; exit 1 on a broken link or missing parts
+$ forge vault ask "what did we decide about pricing" ~/brain   # matching notes, quoted lines and paths
+$ forge vault resurface ~/brain --topic "onboarding emails"   # one old note that fits current work
+$ forge vault digest daily ~/brain --write       # filed today, open promises, one connection you missed
+```
+
+The `second-brain` skill does the filing:
+- everything goes to `inbox/`;
+- each idea becomes a small note with a title, date, three-line summary and source;
+- sources keep their author, link, key points and quotes;
+- people keep how you met and what was promised;
+- projects keep their goal, status, decisions and next step;
+- every note links to at least two others, with a reason.
+
+`forge vault` does the mechanical part, locally and with no network call.
+
+- **`check`** reports:
+  - errors: broken `[[wiki]]` or Markdown links, and notes missing the parts their folder needs;
+  - warnings: fewer than two links, orphans older than six months, duplicate titles, and an
+    `index.md` over 200 lines;
+  - notes: inbox items waiting, UNVERIFIED claims, and notes the index cannot reach.
+
+  Links in HTML comments and code blocks are ignored.
+- **`ask`** ranks notes by rare shared words and returns the matching lines, so the answer can
+  quote and cite them.
+- **`resurface`** picks an older note that shares rare words with the last week's notes, or with
+  `--topic`, and is not linked to them yet.
+- **`digest daily|weekly`** lists what was filed, the open promises (unchecked items and "I'll…"
+  lines in people and projects), and the strongest pair of notes that do not link each other.
+  The weekly digest adds the words that kept coming back and the UNVERIFIED lines to check.
+  `--write` saves `daily/<date>.md` or `daily/<date>-weekly.md`, and never overwrites.
 
 #### `forge humanize` — measure a draft, audit its claims, rewrite under constraints
 

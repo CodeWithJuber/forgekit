@@ -1,6 +1,6 @@
 ---
 title: "Labs commands"
-description: "Experimental commands for Anthropic's November 2026 Claude features: codemode, ship, sheet, data, board, meeting, humanize, batch, loop, appstore, sdlc, aios."
+description: "Experimental commands for Anthropic's November 2026 Claude features: codemode, ship, sheet, data, board, meeting, humanize, batch, loop, appstore, sdlc, aios, vault."
 ---
 
 The Labs group brings the November 2026 Claude upgrades into forgekit where a CLI can do
@@ -186,3 +186,23 @@ It checks the guide written by the `ai-os-designer` skill (one goal, a team of 3
 - no placeholders are left.
 
 It exits 1 and lists each gap.
+
+## `forge vault`
+
+A second brain in a folder of markdown notes: `inbox/`, `notes/`, `people/`, `projects/`,
+`sources/`, `daily/` and `index.md`.
+
+```bash
+forge vault init ~/brain
+forge vault check ~/brain
+forge vault ask "what did we decide about pricing" ~/brain
+forge vault digest daily ~/brain --write
+```
+
+- `check` runs the monthly clean-up: broken links, missing parts, fewer than two links,
+  orphans, duplicates, and an index over 200 lines.
+- `ask` returns quoted lines with their paths.
+- `resurface` brings back one old note that fits current work.
+- `digest` gathers what was filed, open promises and one unlinked connection.
+
+Everything runs locally. The `second-brain` skill files and links the notes.

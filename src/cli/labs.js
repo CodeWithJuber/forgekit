@@ -3,8 +3,8 @@
 // (CSV/TSV export), `data` (certified views),
 // `board` (JSON Canvas / Mermaid), `meeting` (meeting notes into the ledger), `humanize`, `batch`
 // (parallel builds in worktrees), `loop` (a two-model plan/work/check loop), `appstore`
-// (pre-submission store checks), `sdlc` (the AI-native SDLC artifact chain) and `aios` (checks
-// on an AI operating-system guide). Dispatch and
+// (pre-submission store checks), `sdlc` (the AI-native SDLC artifact chain), `aios` (checks on
+// an AI operating-system guide) and `vault` (a second brain in markdown). Dispatch and
 // presentation live here; the logic lives in the matching src/*.js module. cli.js registers
 // these into its dispatch table; nothing runs at import time.
 import { BRAND, paint } from "./shared.js";
@@ -1207,6 +1207,111 @@ HANDLERS.aios = async (argv) => {
   for (const p of r.problems) console.log(`      ${p}`);
   for (const p of r.placeholders.slice(0, 10))
     console.log(paint(`      line ${p.line}: ${p.text}`, "dim"));
+};
+
+const VAULT_USAGE = `usage: ${BRAND.cli} vault init|check|resurface [<dir>]  |  ${BRAND.cli} vault ask "<question>" [<dir>]  |  ${BRAND.cli} vault digest daily|weekly [<dir>] [--date YYYY-MM-DD] [--write]  [--json]`;
+
+HANDLERS.vault = async (argv) => {
+  const V = await import("../vault.js");
+  const sub = argv[1];
+  const opt = {};
+  const pos = [];
+  for (let i = 2; i < argv.length; i++) {
+    const x = argv[i];
+    const eq = x.indexOf("=");
+    const name = x.startsWith("--") && eq > 0 ? x.slice(0, eq) : x;
+    if (name === "--topic" || name === "--date") {
+      const v = name !== x ? x.slice(eq + 1) : argv[++i];
+      if (v === undefined || v === "") return fail("vault", `${name} needs a value`, VAULT_USAGE);
+      opt[name.slice(2)] = v;
+    } else if (x === "--json" || x === "--write") opt[x.slice(2)] = true;
+    else if (x.startsWith("--")) return fail("vault", `unknown flag ${x}`, VAULT_USAGE);
+    else pos.push(x);
+  }
+  if (opt.date && !/^\d{4}-\d{2}-\d{2}$/.test(opt.date))
+    return fail("vault", "--date is YYYY-MM-DD");
+  const json = (o) => console.log(JSON.stringify(o, null, 2));
+  try {
+    if (sub === "init") {
+      const r = V.init(pos[0] ?? process.cwd());
+      if (opt.json) return json(r);
+      return console.log(
+        r.made.length
+          ? `  created ${r.made.join(", ")} in ${r.root}`
+          : `  ${r.root} is already set up; nothing changed`,
+      );
+    }
+    if (sub === "check") {
+      const r = V.check(pos[0] ?? process.cwd());
+      if (!r.ok) process.exitCode = 1;
+      if (opt.json) return json(r);
+      console.log(
+        `  ${BRAND.cli} vault — ${r.notes} note(s): ${r.summary.error} error(s), ${r.summary.warn} warning(s), ${r.summary.info} note(s)`,
+      );
+      for (const f of r.findings) {
+        const tag =
+          f.level === "error"
+            ? paint("error", "err")
+            : f.level === "warn"
+              ? paint("warn ", "warn")
+              : paint("info ", "dim");
+        console.log(
+          `  ${tag} ${f.rule}  ${f.message}${f.file ? paint(`  ${f.file}${f.line ? `:${f.line}` : ""}`, "dim") : ""}`,
+        );
+      }
+      return;
+    }
+    if (sub === "ask") {
+      if (!pos[0]) return fail("vault", 'ask needs a "<question>"', VAULT_USAGE);
+      const r = V.ask(pos[0], pos[1] ?? process.cwd());
+      if (opt.json) return json(r);
+      if (!r.length)
+        return console.log(
+          "  Your notes do not cover this. Save what you learn about it, then ask again.",
+        );
+      for (const hit of r) {
+        console.log(`  ${hit.title}  ${paint(hit.file, "dim")}`);
+        for (const q of hit.quotes) console.log(paint(`      ${q.line}: ${q.text}`, "dim"));
+      }
+      return console.log(paint("  Answer only from these lines, and cite the file.", "dim"));
+    }
+    if (sub === "resurface") {
+      const r = V.resurface(pos[0] ?? process.cwd(), { topic: opt.topic });
+      if (opt.json) return json(r);
+      return console.log(
+        r
+          ? `  ${r.title} (${r.date})  ${paint(r.file, "dim")}\n  shares: ${r.shared.join(", ")}`
+          : "  no older note connects to what you are working on now",
+      );
+    }
+    if (sub === "digest") {
+      if (pos[0] !== "daily" && pos[0] !== "weekly")
+        return fail("vault", "digest is daily or weekly", VAULT_USAGE);
+      const r = V.digest(pos[0], pos[1] ?? process.cwd(), { date: opt.date, write: opt.write });
+      if (opt.json) return json(r);
+      console.log(
+        `  filed: ${r.filed.length ? r.filed.map((f) => f.title).join("; ") : "nothing new"}`,
+      );
+      console.log(
+        `  open promises: ${r.promises.length ? r.promises.map((p) => p.text).join("; ") : "none"}`,
+      );
+      console.log(
+        `  a connection: ${r.connection ? `${r.connection.a} and ${r.connection.b} (${r.connection.shared.join(", ")})` : "none found"}`,
+      );
+      if (r.recurring)
+        console.log(`  kept coming back: ${r.recurring.join(", ") || "nothing yet"}`);
+      if (r.file)
+        console.log(r.written ? `  wrote ${r.file}` : `  ${r.file} exists; left as it is`);
+      return;
+    }
+  } catch (err) {
+    return fail("vault", String(err?.message ?? err));
+  }
+  return fail(
+    "vault",
+    sub ? `unknown subcommand ${sub}` : "needs init, check, ask, resurface or digest",
+    VAULT_USAGE,
+  );
 };
 
 export default HANDLERS;
