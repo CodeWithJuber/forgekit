@@ -39,7 +39,7 @@ Every command is real and wired. Grouped by what it does:
 | **Quality**             | `forge scan` · `forge vet` · `forge skill-audit` · `forge spec` · `forge harden` · `forge radar` · `forge hooks` · `forge uicheck` · `forge rank`                                                                                                                                                                                                                                                                                                                                                  |
 | **Config**              | `forge prompts` · `forge discover` · `forge brand` · `forge atlas` · `forge stack` · `forge integrations` · `forge cost` · `forge budget` · `forge models` · `forge taste`                                                                                                                                                                                                                                                                                                                         |
 | **Sync**                | `forge cloud` · `forge relay`                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| **Labs (experimental)** | `forge codemode` · `forge ship` · `forge sheet` · `forge data` · `forge board` · `forge meeting` · `forge humanize`                                                                                                                                                                                                                                                                                                                                                                                |
+| **Labs (experimental)** | `forge codemode` · `forge ship` · `forge sheet` · `forge data` · `forge board` · `forge meeting` · `forge humanize` · `forge batch`                                                                                                                                                                                                                                                                                                                                                                |
 <!-- forge:render:command-groups:end -->
 
 The fourteen commands that were once in **Labs** (`taste`, `uicheck`, `imagine`, `lean`,
@@ -2683,6 +2683,32 @@ untrusted input: it is stored as quoted claims and never followed as instruction
 `meeting-ledger` skill does the same through the Claude Meetings connector when a session has
 it. forgekit does not join meetings or record audio.
 
+#### `forge batch` — one change, parallel workers in worktrees
+
+```console
+$ forge batch plan "migrate src/ to the v2 logger" --grep "logger\.v1" --check "npm test"
+$ forge batch approve <id>                     # refused while a file has two owners; a plan change drops it
+$ forge batch isolate <id> --setup "npm ci"    # a worktree + branch per unit, .worktreeinclude files, a PORT each
+$ forge batch brief <id> <unit>                # the worker brief for any agent
+$ forge batch run <id> --host claude --budget-usd 5   # optional: Claude Code workers, the budget split per unit
+$ forge batch check <id>                       # per unit: files outside its ownership, and its checks
+$ forge batch integrate <id>                   # merge every unit in a throwaway worktree; conflicts, combined check
+$ forge batch clean <id>                       # remove clean worktrees; branches are kept
+```
+
+The six moves of Anthropic's parallel-build guide, for any host. `plan` maps the files the
+change touches and their imports: a file two or more others import is a shared interface and
+gets a first contract unit that the units importing it wait for; the rest are grouped so files
+that import each other stay together, up to 30 units. Each unit owns its files exclusively and
+has a done check (from `test-select`'s mapping, or `--check`). `approve` records a hash of the
+plan, so nothing runs on a plan that changed since it was read: `isolate`, `check`, `integrate`
+and `run` all refuse an unapproved plan, because its checks are shell commands. `isolate` makes one git worktree
+and branch per unit from the plan's base commit. `check` fails a unit that changed a file it
+does not own, and `integrate` merges the branches in dependency order into a throwaway worktree,
+stops at the first conflict and names its files, then runs the combined check. forgekit never
+merges into your branch and never pushes. On Claude Code, `/batch` runs the workers itself; the
+`parallel-build` skill says when to use it and when `forge batch` frames the work instead.
+
 #### `forge humanize` — measure a draft, audit its claims, rewrite under constraints
 
 ```console
@@ -2690,6 +2716,8 @@ $ forge humanize score draft.md --facts facts.md --reader replies.md   # D, U, B
 $ forge humanize audit draft.md --facts facts.md                       # each claim backed or not, and questions for the author
 $ forge humanize calibrate --author post1.md post2.md post3.md         # the author's voice → .forge/voice-profile.json
 $ forge humanize rewrite draft.md --facts facts.md --out draft.new.md  # the rewrite loop (needs a model key)
+$ forge humanize check draft.md draft.new.md --preset blog --facts facts.md  # the four-check gate; exit 1 on a failure
+$ forge humanize taboo add "circle back" --category template            # a new AI tell, for this project
 ```
 
 It implements the measurable design in the `writing-voice` skill pack
@@ -2716,6 +2744,24 @@ claim is added that neither the draft nor the facts support, and no claim is lef
 backed. It then needs either fewer unbacked claims or a lower J. If the draft's main point was
 lost, it is restored. The report lists each accepted edit with its measured reason, each
 rejected one with why, the claims removed, and the questions left for the author.
+
+`check` is the gate a rewrite must pass, in four checks:
+
+- **facts:** every locked fact of the draft (a number with its unit, a name, a date or time;
+  with `--facts`, every backed one) is still stated, and none is added;
+- **banned:** no taboo phrase survives, from the built-in list or the project's list;
+- **readability:** the natural-rhythm score (spread of sentence lengths over their mean, 0–10)
+  clears the preset, and 80% of sentences fall in its word range;
+- **drift:** the rewrite keeps enough of the draft's content words.
+
+Presets are `general` and `blog` (8–25 words, rhythm above 4, drift at most 60%), `email`,
+`docs` and `social`. `check` also prints the 8-criteria rubric from the skill pack's
+`references/rubric.md`: six scored, two for you to judge. In `rewrite`, a failing gate sends the
+text back for another pass with the failures in the prompt, and an edit that makes another
+check pass is accepted when it does not raise J. `taboo add` records a new AI tell in
+`.forge/humanize/taboo.json`, and `score`, `check` and `rewrite` count it from then on. A
+`taboo.json` that does not parse is reported as an error and never overwritten, so the gate
+cannot pass by silently dropping the project's phrases.
 
 No score proves a text is human, and this is not a way past AI detectors; the author approves
 the final text.

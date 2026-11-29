@@ -170,8 +170,81 @@ export const DECORATION = {
       /^feel free to\b/i,
     ],
   },
+  // Abstract verbs that name no action anyone could watch; the edit is a concrete verb.
+  abstract: {
+    weight: 1,
+    words: [
+      "utilize",
+      "utilise",
+      "utilizes",
+      "utilizing",
+      "leverage",
+      "leverages",
+      "leveraging",
+      "facilitate",
+      "facilitates",
+      "optimize",
+      "optimise",
+      "optimizes",
+      "streamline",
+      "streamlines",
+      "enhance",
+      "enhances",
+      "operationalize",
+      "incentivize",
+      "ideate",
+    ],
+  },
+  // Template structures: scaffolding a model reaches for whatever the content.
+  template: {
+    weight: 1.5,
+    start: [
+      /^in a world where\b/i,
+      /^let'?s break (?:it|this) down\b/i,
+      /^here'?s (?:why|how|what)\b/i,
+      /^whether you'?re\b/i,
+      /^(?:the )?key takeaways?\b/i,
+      /^tl;?dr\b/i,
+    ],
+    patterns: [/^\*\*[^*]{1,40}\*\*:/],
+  },
   triad: { weight: 1 },
 };
+
+/**
+ * Presets for the validation gate: the sentence-length range most sentences must fall in,
+ * the minimum natural-rhythm score (0–10) and the most the rewrite may drift from the draft.
+ */
+export const PRESETS = {
+  general: { min: 8, max: 25, rhythm: 4, drift: 0.6, share: 0.8 },
+  blog: { min: 8, max: 25, rhythm: 4, drift: 0.6, share: 0.8 },
+  email: { min: 6, max: 22, rhythm: 3.5, drift: 0.5, share: 0.8 },
+  docs: { min: 8, max: 25, rhythm: 3, drift: 0.5, share: 0.8 },
+  social: { min: 5, max: 20, rhythm: 4, drift: 0.7, share: 0.8 },
+};
+
+/** Words that name a date: locked like numbers and names. */
+export const DATE_WORDS = [
+  "january",
+  "february",
+  "march",
+  "april",
+  "may",
+  "june",
+  "july",
+  "august",
+  "september",
+  "october",
+  "november",
+  "december",
+  "monday",
+  "tuesday",
+  "wednesday",
+  "thursday",
+  "friday",
+  "saturday",
+  "sunday",
+];
 
 /** A sentence carrying one of these makes a promise the facts must back. */
 export const PROMISE_RE =

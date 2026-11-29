@@ -1,12 +1,33 @@
 ---
 name: writing-voice
-description: Writing methods for words people will read or hear. Use to humanize or de-hype a draft so it sounds like its author (only backed claims, no decoration, the reader's words), to write a message, email, announcement, talk or presentation, to make a long text land with a reader whose attention is limited (ADHD-friendly replies, one step at a time), or to score a text's decoration, idle sentences, backing and voice with forge humanize.
+description: Writing methods for words people will read or hear. Use to humanize AI-written content or de-hype a draft in two passes (diagnose, then rebuild) with locked facts, a taboo-phrase list, an 8-criteria rubric and a validation gate, so it sounds like its author; to write a message, email, announcement, talk or presentation; to make a long text land with a reader whose attention is limited (ADHD-friendly replies, one step at a time); or to score a text's decoration, idle sentences, backing, rhythm and voice with forge humanize.
 ---
 
 # writing-voice — words that match the writer and reach the reader
 
-Three methods and one measurable design. Pick the one row that fits, open its file, and follow
-its steps in order. The `[Pn]` tags in each file point to that method's principles.
+Three methods, one measurable design, and the reference files the humanizer reads on every
+run. Pick the one row that fits, open its file, and follow its steps in order. The `[Pn]` tags
+in each file point to that method's principles.
+
+## Humanize a draft: the route
+
+Reference files, not prompt rules: read them on every run.
+
+1. **Read the input**: the draft, who reads it, and the facts the author stands behind.
+2. **Pick a preset** from [references/rubric.md](references/rubric.md): general, blog, email,
+   docs or social.
+3. **Pass 1, diagnosis.** Audit before rewriting a single word: `forge humanize score` flags
+   taboo phrases ([references/taboo-phrases.md](references/taboo-phrases.md)), flat or idle
+   sentences, unbacked claims and the reader's missing words; `forge humanize audit` lists the
+   facts to lock ([references/fact-preservation.md](references/fact-preservation.md)). Name the
+   audience and what they must do.
+4. **Pass 2, reconstruction.** Rewrite from the diagnosis, one move per flag from
+   [references/edit-library.md](references/edit-library.md), keeping every locked fact word for
+   word. `forge humanize rewrite` does this with a model proposing and code deciding.
+5. **Validate.** `forge humanize check draft.md rewrite.md --preset <p> --facts facts.md` runs
+   four checks: facts kept, no taboo phrase, readable rhythm, limited drift. A failure goes back
+   to pass 2; stop after three rounds and say what still fails.
+6. **Grow the list.** When you catch a new AI tell, `forge humanize taboo add "<phrase>"`.
 
 | Situation | Open | In one line |
 | --- | --- | --- |
@@ -14,6 +35,10 @@ its steps in order. The `[Pn]` tags in each file point to that method's principl
 | You need numbers: which sentences idle, how decorated, which claims are unbacked, how far from the author's voice | [references/humanizer-maths.md](references/humanizer-maths.md) | Six measures (load, decoration, backing, meaning kept, reader fit, voice) and a constrained rewrite. |
 | Writing a message, email, announcement, or a talk to give out loud | [references/message-and-talk.md](references/message-and-talk.md) | Firm core first, detail hung on it, in the audience's words, with examples, said gently and accurately. |
 | The reader has limited attention, is overloaded, or keeps losing the thread | [references/focused-replies.md](references/focused-replies.md) | Only what can be held now, in order; keep the thread in writing; make the first step small. |
+| Deciding whether a rewrite is "human enough" | [references/rubric.md](references/rubric.md) | Eight criteria with numbers, and the presets. |
+| Choosing the edit for a flag | [references/edit-library.md](references/edit-library.md) | One before and after per move. |
+| Which words and shapes give AI text away | [references/taboo-phrases.md](references/taboo-phrases.md) | The categorized list, and how to add the tells you catch. |
+| What a rewrite must never change | [references/fact-preservation.md](references/fact-preservation.md) | Numbers with units, names, dates, promises, quotes, links and code stay word for word. |
 
 ## Shared rules
 
@@ -36,6 +61,8 @@ $ forge humanize score draft.md --author a1.md a2.md --facts facts.md   # D, U, 
 $ forge humanize audit draft.md --facts facts.md                        # each claim: backed or a question for the author
 $ forge humanize calibrate --author a1.md a2.md a3.md                   # .forge/voice-profile.json
 $ forge humanize rewrite draft.md --facts facts.md --out new.md         # LLM proposes, code filters, report explains
+$ forge humanize check draft.md new.md --preset blog --facts facts.md   # the four-check gate and the rubric; exit 1 on a failure
+$ forge humanize taboo add "it's worth noting" --category template      # the project's own list, .forge/humanize/taboo.json
 ```
 
 Use the scores as evidence for an edit, not as the goal. A good text by an honest writer can
