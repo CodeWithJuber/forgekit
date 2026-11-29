@@ -37,7 +37,7 @@ Every command is real and wired. Grouped by what it does:
 | **Substrate** | `forge substrate` · `forge preflight` · `forge evidence` · `forge team` · `forge develop` · `forge sources` · `forge impact` · `forge scope` · `forge context` · `forge route` · `forge orchestration` · `forge harness` · `forge sprint` · `forge guides` · `forge research` · `forge crawl` · `forge squeeze` · `forge advisor` · `forge verify` · `forge demo` · `forge precommit` · `forge test-select` · `forge imagine` · `forge lean` · `forge anchor` · `forge diagnose` · `forge collide` |
 | **Memory**    | `forge hikmah` · `forge cortex` · `forge memory` · `forge recall` · `forge remember` · `forge brain` · `forge ledger` · `forge claim` · `forge handoff` · `forge decide` · `forge know` · `forge deja` · `forge reuse`                                                                                                                                                                                                                                                                             |
 | **Quality**   | `forge scan` · `forge vet` · `forge skill-audit` · `forge spec` · `forge harden` · `forge radar` · `forge hooks` · `forge uicheck` · `forge rank`                                                                                                                                                                                                                                                                                                                                                  |
-| **Config**    | `forge prompts` · `forge discover` · `forge brand` · `forge atlas` · `forge stack` · `forge integrations` · `forge cost` · `forge budget` · `forge models` · `forge taste`                                                                                                                                                                                                                                                                                                                         |
+| **Config**    | `forge prompts` · `forge discover` · `forge brand` · `forge atlas` · `forge stack` · `forge integrations` · `forge cost` · `forge cache` · `forge budget` · `forge models` · `forge taste`                                                                                                                                                                                                                                                                                                         |
 | **Sync**      | `forge cloud` · `forge relay`                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 <!-- forge:render:command-groups:end -->
 
@@ -2511,6 +2511,41 @@ $ forge recap --month 2026-10 --out recap-2026-10.md
 $ forge recap --month this --json
 ```
 
+### `forge cache` — is the prompt cache doing its job?
+
+Agent turns mostly re-send the same prefix: the system prompt, `CLAUDE.md`, tool schemas and the
+history. A provider's prompt cache bills a reused prefix at a tenth of the input price, but only
+while that prefix stays byte-identical. This is the agent-level counterpart of KV-cache reuse and
+of the prefill/decode split.
+
+**`forge cache`** reads this project's Claude Code logs, subagents included, over `--days N`
+(default 7). It reports the hit ratio, the dollars paid against the same tokens uncached, and the
+prefill/decode split by tokens and by cost.
+
+A turn counts as a **cache bust** when both of these hold:
+- it writes more than the larger of 2× the chain's median write and 5,000 tokens;
+- it reads less than half of what the cache held after the turn before.
+
+Each bust gets a cause: compaction, model switch, TTL expiry, or an unexplained prefix change.
+
+**`forge cache prefix`** plans `AGENTS.md`, `CLAUDE.md` and Continue's rules exactly as sync writes
+them. It flags any section that is nondeterministic, changes with the date, is learned, or holds
+timestamps or counts. It prints the stable-prefix bytes and hash, and `.forge/cache/prefix.json`
+records whether they changed since the last run. Learned text sits after the rules, so learning
+only changes the end of `AGENTS.md`.
+
+On this repo's logs over 7 days:
+- hit ratio of 98.6%;
+- $435 paid against $3,235 uncached;
+- 9 busts, of which 4 were TTL expiries, 2 were compactions and 3 were unexplained.
+
+Both forms take `--json`. The MCP tool is `forge_cache`; `form: "prefix"` runs the check.
+
+```console
+$ forge cache --days 30
+$ forge cache prefix
+```
+
 ### `forge cost --stages` — the measured cost report
 
 Per-stage cost factors as pure arithmetic over `.forge/metrics.jsonl`. A stage with no
@@ -2889,7 +2924,7 @@ blocking enforcement, with how each claim is backed — is in
 [docs/INTEGRATIONS.md](INTEGRATIONS.md). The short version: Claude Code gets automatic hooks
 from `forge init`. Codex, Gemini CLI, Cursor and Copilot can use project hooks. Devin can read the Claude hook configuration. Kimi requires its user-level plugin in a trusted workspace. OpenCode loads the generated `.opencode/plugins/forgekit.js`; set `FORGE_CLI` when the binary is not `forge` on `PATH`. Other agents can use emitted instructions, MCP or the CLI.
 
-The stdio server starts with `forge cortex-mcp`. In ordinary mode it advertises **37 MCP tools**. In trusted supervised projects it advertises only `forge_harness_run` and `forge_harness_status`. The table lists the full registry.
+The stdio server starts with `forge cortex-mcp`. In ordinary mode it advertises **38 MCP tools**. In trusted supervised projects it advertises only `forge_harness_run` and `forge_harness_status`. The table lists the full registry.
 
 forge-cortex also follows MCP 2026-07-28. Older `initialize` clients work exactly as before.
 
@@ -2928,6 +2963,7 @@ forge-cortex also follows MCP 2026-07-28. Older `initialize` clients work exactl
 | `substrate_check`       | Full Forge cognitive-substrate pre-action check: assumption gate, route, impact, scope, memory, minimality, and verification checklist.                                                                                                                                                                                                                 |
 | `scope_files`           | Decompose files into INDEPENDENT clusters (run as separate sessions) vs coupled, and surface coupled files you didn't name (the 'forgot the related module' guard).                                                                                                                                                                                     |
 | `forge_cost`            | Cost report — measured stage factors (gate, cache, route, context) from .forge/metrics.jsonl with multiplicative composition.                                                                                                                                                                                                                           |
+| `forge_cache`           | Prompt-cache efficiency of this project's Claude Code sessions from their logs: hit ratio, $ paid against $ uncached, prefill/decode shares, and each cache-busting turn with its likely cause (TTL expiry, model switch, compaction, or a changed prefix).                                                                                             |
 | `forge_dash_data`       | Dashboard JSON payload — ledger stats, metrics, atlas info.                                                                                                                                                                                                                                                                                             |
 | `forge_dash_summary`    | Lightweight dashboard health check — just counts (claims, tombstoned, contested, atlas built, metric events).                                                                                                                                                                                                                                           |
 | `forge_brain`           | Project memory index — list all remembered facts stored in .forge/brain/.                                                                                                                                                                                                                                                                               |

@@ -759,6 +759,31 @@ export const COMMANDS = {
   },
   brain: "show / rebuild the portable project memory index",
   cost: "real per-day spend via ccusage + measured stage factors (--stages)",
+  cache: {
+    summary:
+      "prompt-cache efficiency from this project's Claude Code logs — hit ratio, $ paid vs uncached, prefill/decode shares, cache-busting turns with their cause — and `prefix`: a stable-prefix check of the instruction files sync writes",
+    usage: "forge cache [report] [--days <n>] [--json] | prefix [--json]",
+    strict: true,
+    subcommands: ["report", "prefix"],
+    defaultSub: "report",
+    flags: [
+      {
+        flag: "--days <n>",
+        for: ["report"],
+        int: { min: 1, max: 365 },
+        desc: "the window: the last n days (default 7)",
+      },
+      {
+        flag: "--json",
+        desc: "report: {window, totals, sessions}; prefix: {files, prefix, changed, changedSegments, advice}",
+      },
+    ],
+    exit: [
+      "0  the report or check was printed",
+      "1  a usage error: unknown form or flag, or --days out of range",
+    ],
+    examples: ["forge cache", "forge cache --days 30 --json", "forge cache prefix"],
+  },
   budget: {
     summary:
       "cost governance — per-day and per-task spend budgets, alert threshold, and an opt-in circuit breaker the cost guard enforces",
@@ -1490,6 +1515,7 @@ export const GROUPS = {
     "stack",
     "integrations",
     "cost",
+    "cache",
     "budget",
     "models",
     "taste",

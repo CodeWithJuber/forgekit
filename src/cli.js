@@ -117,6 +117,7 @@ const HANDLERS = {
   crawl: async (argv) => (await import("./cli/crawl.js")).handleCrawl(argv),
   squeeze: async (argv) => (await import("./cli/squeeze.js")).handleSqueeze(argv),
   recap: async (argv) => (await import("./cli/recap.js")).handleRecap(argv),
+  cache: async (argv) => (await import("./cli/cache.js")).handleCache(argv),
   ...evidenceHandlers,
   ...memoryHandlers,
   ...claimHandlers,

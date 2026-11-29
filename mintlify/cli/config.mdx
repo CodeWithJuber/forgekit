@@ -29,6 +29,23 @@ forge cost --stages        # measured per-stage cost factors
   default.
 </Note>
 
+## `forge cache`
+
+Prompt-cache efficiency, read from this project's Claude Code logs (subagents included):
+- the hit ratio;
+- the dollars paid against the same tokens uncached;
+- the split between prefill (input) and decode (output), by tokens and by cost;
+- every turn that broke the cache, with its cause: compaction, model switch, TTL expiry, or an
+  unexplained prefix change.
+
+`forge cache prefix` checks that the instruction files sync writes keep a byte-stable prefix.
+
+```bash
+forge cache                  # last 7 days
+forge cache --days 30 --json
+forge cache prefix           # stable-prefix bytes, hash, and what changed since last run
+```
+
 ## `forge budget`
 
 Cost governance — per-day and per-task spend budgets, an alert threshold, and an
