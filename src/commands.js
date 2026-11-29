@@ -383,7 +383,39 @@ export const COMMANDS = {
   },
   recall: "manage cross-session memory (list / add / consolidate)",
   catalog: "Start Here — list every tool, crew, and guard with a one-line why",
-  scan: "vet a skill/MCP for injection/RCE/exfil before install (skill-gate)",
+  scan: {
+    summary:
+      "vet a skill/MCP for injection/RCE/exfil before install (skill-gate), or audit the agent's own config with --config",
+    usage: "forge scan <SKILL.md | .mcp.json | path> | --config [--json]",
+    strict: true,
+    flags: [
+      {
+        flag: "[<path>]",
+        desc: "a SKILL.md, .mcp.json or other file to vet as text before installing it",
+      },
+      {
+        flag: "--config",
+        desc: "audit the settings this repo and your home already run with: Claude Code permissions and hooks, every MCP server (Claude, Cursor, Gemini CLI, Codex, VS Code), literal secrets; reads only, runs nothing",
+      },
+      {
+        flag: "--json",
+        requires: "--config",
+        desc: "print files, findings, counts and verdict as JSON",
+      },
+    ],
+    env: ["FORGE_SKILLGATE_NOEXTERNAL   1 skips the external scanner (path form; heuristic only)"],
+    exit: [
+      "0  path: no critical signature (not a certification); --config: pass",
+      "1  path: a critical signature, or a usage error; --config: warn (a high finding)",
+      "2  --config: block (a critical finding)",
+    ],
+    examples: [
+      "forge scan ./skills/new/SKILL.md",
+      "forge scan .mcp.json",
+      "forge scan --config",
+      "forge scan --config --json",
+    ],
+  },
   vet: {
     summary:
       "vet a package before install (dep-gate) — is the name on its registry, is it listed malicious, how new and thin is it",

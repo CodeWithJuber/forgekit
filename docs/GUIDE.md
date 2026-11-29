@@ -1622,6 +1622,33 @@ version that is pinned; with no pin, only a malicious listing counts.
 It is pattern matching in front of the permission system, not a boundary: an install inside
 a script or a Makefile is not seen.
 
+### `forge scan --config` — the risk in your agent's own configuration
+
+`forge scan <path>` vets a file before you install it. `forge scan --config` audits what your
+agents already run with: `.claude/settings*.json`, `~/.claude/settings.json`, `.mcp.json`, the
+MCP servers in `~/.claude.json`, Cursor, Gemini CLI, Codex `config.toml` and VS Code.
+
+It checks structure, not text. Among the findings:
+
+- a `Bash(*)` or `Bash(curl:*)` allow, or bypass mode (Codex `never` + `danger-full-access`
+  too);
+- `enableAllProjectMcpServers`;
+- a hook that pipes a download into a shell, evals fetched content or decodes into one;
+- `npx -y pkg` / `uvx` / `bunx` with no exact version;
+- an MCP URL over plain `http://`;
+- a literal token in `env` or `headers`;
+- the same server name defined twice with different commands;
+- a `settings.local.json`, or a file holding a secret, that git does not ignore.
+
+Each finding names its `file#pointer` and shows the value with any secret cut to four
+characters, plus the fix. It exits 2 on a critical finding and 1 on a high one, and `--json` is
+for CI. It writes nothing and runs nothing a config names.
+
+```bash
+forge scan --config
+forge scan --config --json
+```
+
 ### `forge skill-audit` — make skills cheap to carry
 
 A host keeps every skill's name and description in context on every turn, and reads a skill's
@@ -2509,7 +2536,7 @@ full rule: [substrate-v2 plan 05 §3](plans/substrate-v2/05-cost-model.md#3-acce
 | `forge brain` / `forge remember` | Portable project memory inlined into `AGENTS.md`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `forge cost`                     | Real per-day spend (via `ccusage`) + the cost ceiling; `--stages` for the measured report.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `forge budget`                   | Cost governance: `set --daily 10 --per-task 2 [--alert-at 0.8] [--hard\|--soft]` writes budgets to `.forge/forge.config.json`; `status` is the spend meter; the cost guard alerts at the threshold and, over budget, asks (soft, default) or blocks (`--hard`, opt-in circuit breaker); `clear` removes budgets.                                                                                                                                                                                                                                                                                                                                                                     |
-| `forge scan <target>`            | Vet a skill/MCP (SKILL.md/.mcp.json) for injection/RCE/exfil before install.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `forge scan <target>`            | Vet a skill/MCP (SKILL.md/.mcp.json) for injection/RCE/exfil before install; `--config` audits the agent configuration already in use.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `forge vet <pkg…>`               | Vet a package before it is added (dep-gate), in nine ecosystems (`ecosystem:name[@version]`): on its registry? listed malicious? how new and thin? `--cmd "<install command>"` vets a whole command line; `--json` prints the evidence. |
 | `forge hooks [on\|off\|status]`   | Run the guards by themselves in every agent: `on` writes project-level hook files for Claude Code, Codex, Gemini CLI, Cursor, Copilot and OpenCode (a generated JavaScript plugin; `--hosts a,b` narrows, `--bootstrap` installs forge at session start on a machine without it); `off` removes exactly what forge wrote; `run <host> <event>` is what the agents call. |
 | `forge harden`                   | Wire the pre-commit gate (gitleaks-if-present + `forge precommit`) + sandbox settings; never clobbers a user-authored hook.                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |

@@ -1001,6 +1001,8 @@ HANDLERS.rank = async (argv) => {
   return;
 };
 HANDLERS.scan = async (argv) => {
+  if (argv.includes("--config"))
+    return (await import("./cli/config_audit.js")).handleConfigAudit(argv);
   const { scan } = await import("./skillgate.js");
   const target = argv[1];
   if (!target) {
