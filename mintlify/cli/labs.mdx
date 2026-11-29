@@ -1,6 +1,6 @@
 ---
 title: "Labs commands"
-description: "Experimental commands for Anthropic's November 2026 Claude features: codemode, ship, sheet, data, board, meeting, humanize, batch, loop, appstore, sdlc, aios, vault."
+description: "Experimental commands for Anthropic's November 2026 Claude features: codemode, ship, sheet, data, board, meeting, humanize, batch, loop, appstore, sdlc, aios, vault, standup."
 ---
 
 The Labs group brings the November 2026 Claude upgrades into forgekit where a CLI can do
@@ -206,3 +206,18 @@ forge vault digest daily ~/brain --write
 - `digest` gathers what was filed, open promises and one unlinked connection.
 
 Everything runs locally. The `second-brain` skill files and links the notes.
+
+## `forge standup`
+
+Every local Claude Code, Codex and Mistral Vibe session on one board: working, needs you,
+blocked, stalled or idle, each with its reason and its sub-agents.
+
+```bash
+forge standup
+forge standup history --days 7
+forge standup watch
+```
+
+It reads only the agents' own session files on this machine. Statuses are inferred, because the
+formats are internal. `forge dash` shows the same board on its Standup page, and a VS Code task can
+keep `forge standup watch` open in a panel.

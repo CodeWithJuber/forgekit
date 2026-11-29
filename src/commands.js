@@ -1076,6 +1076,31 @@ export const COMMANDS = {
       'forge meeting import notes.md --title "Release sync" --date 2026-11-28',
     ],
   },
+  standup: {
+    summary:
+      "every local coding-agent session on one board: Claude Code, Codex and Mistral Vibe, with who is working, who waits for you, who is blocked or stalled, each session's sub-agents, and the sessions of past days; it reads the agents' own session files (head and tail only), sends nothing and spends no tokens; statuses are inferred and say why",
+    usage:
+      "forge standup [--since 24h] [--agent claude|codex|vibe] [--json]  |  forge standup history [--days 7] [--json]  |  forge standup watch [--every 5]",
+    strict: false,
+    flags: [
+      { flag: "--since <t>", desc: "sessions active within this window: 90m, 24h (default), 7d" },
+      { flag: "--agent <name>", desc: "only claude, codex or vibe sessions (repeatable)" },
+      { flag: "--days <n>", desc: "history: how many days back (default 7)" },
+      { flag: "--every <s>", desc: "watch: seconds between refreshes (default 5)" },
+      { flag: "--json", desc: "machine-readable result" },
+    ],
+    env: [
+      "CLAUDE_CONFIG_DIR  Claude Code's config folder (default ~/.claude); transcripts are under projects/",
+      "CODEX_HOME  Codex's home folder (default ~/.codex); sessions are under sessions/",
+      "VIBE_HOME  Mistral Vibe's home folder (default ~/.vibe); sessions are under logs/session/",
+    ],
+    exit: ["0  the board was shown", "1  bad input"],
+    examples: [
+      "forge standup",
+      "forge standup --since 2h --json",
+      "forge standup history --days 3",
+    ],
+  },
   vault: {
     summary:
       "the mechanical side of a self-organising second brain in a folder of markdown notes (inbox, notes, people, projects, sources, daily, index.md): set it up, run the monthly clean-up as checks (broken links, missing parts, notes with fewer than 2 links, orphans, duplicates, an index over 200 lines), find the notes that answer a question with quotes and paths, resurface an old note that fits current work, and gather the daily or weekly digest; local and offline",
@@ -1830,6 +1855,7 @@ export const GROUPS = {
     "sdlc",
     "aios",
     "vault",
+    "standup",
   ],
 };
 

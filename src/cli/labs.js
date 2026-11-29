@@ -4,7 +4,8 @@
 // `board` (JSON Canvas / Mermaid), `meeting` (meeting notes into the ledger), `humanize`, `batch`
 // (parallel builds in worktrees), `loop` (a two-model plan/work/check loop), `appstore`
 // (pre-submission store checks), `sdlc` (the AI-native SDLC artifact chain), `aios` (checks on
-// an AI operating-system guide) and `vault` (a second brain in markdown). Dispatch and
+// an AI operating-system guide), `vault` (a second brain in markdown) and `standup` (every local
+// agent session on one board). Dispatch and
 // presentation live here; the logic lives in the matching src/*.js module. cli.js registers
 // these into its dispatch table; nothing runs at import time.
 import { BRAND, paint } from "./shared.js";
@@ -1312,6 +1313,100 @@ HANDLERS.vault = async (argv) => {
     sub ? `unknown subcommand ${sub}` : "needs init, check, ask, resurface or digest",
     VAULT_USAGE,
   );
+};
+
+const STANDUP_USAGE = `usage: ${BRAND.cli} standup [--since 24h] [--agent claude|codex|vibe] [--json]  |  ${BRAND.cli} standup history [--days 7] [--json]  |  ${BRAND.cli} standup watch [--every 5]`;
+
+/** One session as terminal lines: status, agent, project, title, age, reason, sub-agents. */
+function standupLines(s, now) {
+  const age = (t) => {
+    const m = Math.round((now - t) / 60000);
+    return m < 60 ? `${m}m` : m < 2880 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`;
+  };
+  const tone = { blocked: "err", waiting: "warn", stalled: "warn", working: "ok" };
+  const label = {
+    waiting: "needs you",
+    blocked: "blocked",
+    stalled: "stalled",
+    working: "working",
+    idle: "idle",
+    done: "done",
+  };
+  const tag = (st) => paint(label[st].padEnd(9), tone[st] ?? "dim");
+  const where = s.project ? s.project.split(/[\\/]/).filter(Boolean).pop() : "";
+  const out = [
+    `  ${tag(s.status)} ${s.agent.padEnd(6)} ${where ? `${where}: ` : ""}${s.title}  ${paint(`${age(s.at)} ago · ${s.reason}`, "dim")}`,
+  ];
+  for (const a of s.subagents ?? [])
+    out.push(
+      `      ${tag(a.status)} ${a.type}${a.title ? `: ${a.title}` : ""}  ${paint(`${age(a.at)} ago`, "dim")}`,
+    );
+  return out;
+}
+
+HANDLERS.standup = async (argv) => {
+  const S = await import("../standup.js");
+  const sub = argv[1] === "history" || argv[1] === "watch" ? argv[1] : null;
+  const opt = { agent: [] };
+  for (let i = sub ? 2 : 1; i < argv.length; i++) {
+    const x = argv[i];
+    const eq = x.indexOf("=");
+    const name = x.startsWith("--") && eq > 0 ? x.slice(0, eq) : x;
+    if (["--since", "--agent", "--days", "--every"].includes(name)) {
+      const v = name !== x ? x.slice(eq + 1) : argv[++i];
+      if (v === undefined || v === "")
+        return fail("standup", `${name} needs a value`, STANDUP_USAGE);
+      if (name === "--agent") opt.agent.push(v);
+      else opt[name.slice(2)] = v;
+    } else if (x === "--json") opt.json = true;
+    else
+      return fail(
+        "standup",
+        x.startsWith("--") ? `unknown flag ${x}` : `unknown subcommand ${x}`,
+        STANDUP_USAGE,
+      );
+  }
+  const bad = opt.agent.find((a) => !S.AGENTS.includes(a));
+  if (bad) return fail("standup", `--agent is one of ${S.AGENTS.join(", ")}`);
+  for (const k of ["days", "every"])
+    if (opt[k] !== undefined && !(/^\d+$/.test(opt[k]) && +opt[k] >= 1 && +opt[k] <= 365))
+      return fail("standup", `--${k} is a whole number from 1 to 365`);
+  let sinceMs;
+  try {
+    sinceMs = opt.since ? S.parseSince(opt.since) : undefined;
+  } catch (err) {
+    return fail("standup", String(err?.message ?? err));
+  }
+  const agents = opt.agent.length ? opt.agent : undefined;
+  if (sub === "history") {
+    const h = S.history({ days: opt.days ? Number(opt.days) : 7, agents });
+    if (opt.json) return console.log(JSON.stringify(h, null, 2));
+    if (!h.length) return console.log("  no sessions in that window");
+    for (const s of h)
+      console.log(
+        `  ${new Date(s.started).toISOString().slice(0, 16).replace("T", " ")}  ${String(s.durationMin).padStart(4)}m  ${s.agent.padEnd(6)} ${s.title}${s.subagents?.length ? paint(`  ${s.subagents.length} sub-agent(s)`, "dim") : ""}`,
+      );
+    return;
+  }
+  const show = () => {
+    const b = S.board({ sinceMs, agents });
+    if (opt.json) return console.log(JSON.stringify(b, null, 2));
+    const found = Object.entries(b.sources)
+      .filter(([, v]) => v)
+      .map(([k]) => k);
+    console.log(
+      `  ${BRAND.cli} standup — ${b.summary.needsYou} need(s) you, ${b.summary.working} working, ${b.summary.stalled} stalled, ${b.summary.idle} idle  ${paint(`(${found.join(", ") || "no agent session folders found"}; statuses inferred from local files)`, "dim")}`,
+    );
+    for (const s of b.sessions) for (const l of standupLines(s, b.now)) console.log(l);
+  };
+  if (sub !== "watch") return show();
+  const every = (opt.every ? Number(opt.every) : 5) * 1000;
+  const tick = () => {
+    process.stdout.write("\x1b[2J\x1b[H");
+    show();
+  };
+  tick();
+  await new Promise(() => setInterval(tick, every));
 };
 
 export default HANDLERS;

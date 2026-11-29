@@ -992,6 +992,9 @@
           <a class="navlink" href="#usage"
             ><svg class="icon" aria-hidden="true"><use href="#i-usage"></use></svg>Usage</a
           >
+          <a class="navlink" href="#standup"
+            ><svg class="icon" aria-hidden="true"><use href="#i-usage"></use></svg>Standup</a
+          >
           <a class="navlink" href="#data"
             ><svg class="icon" aria-hidden="true"><use href="#i-data"></use></svg>Data views</a
           >
@@ -1206,6 +1209,17 @@
             <article class="panel" id="history-panel">
               <h2>Activity over time</h2>
               <div id="history-out"></div>
+            </article>
+          </section>
+          <section id="view-standup" class="stack" hidden>
+            <article class="panel" id="standup-panel">
+              <h2>Standup</h2>
+              <p class="hint">
+                Every local Claude Code, Codex and Mistral Vibe session of the last day, read from
+                their own session files. Statuses are inferred and say why. Nothing leaves this
+                machine. In a terminal: <code>forge standup watch</code>.
+              </p>
+              <div id="standup-out" aria-live="polite"></div>
             </article>
           </section>
           <section id="view-data" class="stack" hidden>
@@ -1597,6 +1611,39 @@
         .join("");
     }
 
+    function renderStandup(b) {
+      if (b.error) {
+        $("standup-out").textContent = b.error;
+        return;
+      }
+      if (!b.sessions.length) {
+        $("standup-out").innerHTML =
+          '<div class="empty">No agent session in the last day. Sessions are read from Claude Code, Codex and Mistral Vibe folders on this machine.</div>';
+        return;
+      }
+      const label = { waiting: "needs you", blocked: "blocked", stalled: "stalled", working: "working", idle: "idle", done: "done" };
+      const tone = { waiting: "attn", blocked: "contested", stalled: "attn", working: "good" };
+      const ago = (t) => {
+        const m = Math.round((b.now - t) / 60000);
+        return m < 60 ? m + "m" : Math.round(m / 60) + "h";
+      };
+      const tag = (st) => '<span class="tag ' + (tone[st] || "") + '">' + esc(label[st] || st) + "</span>";
+      const rows = b.sessions
+        .map((s) => {
+          const subs = (s.subagents || [])
+            .map((a) => "<li>" + tag(a.status) + " " + esc(a.type) + (a.title ? ": " + esc(a.title) : "") + ' <span class="hint">' + esc(ago(a.at)) + " ago</span></li>")
+            .join("");
+          return (
+            "<tr><td>" + tag(s.status) + "</td><td>" + esc(s.agent) + "</td><td>" + esc((s.project || "").split(/[\\/]/).filter(Boolean).pop() || "") +
+            "</td><td>" + esc(s.title) + (subs ? "<ul>" + subs + "</ul>" : "") + "</td><td>" + esc(ago(s.at)) + " ago</td><td>" + esc(s.reason) + "</td></tr>"
+          );
+        })
+        .join("");
+      $("standup-out").innerHTML =
+        '<p class="hint">' + b.summary.needsYou + " need you · " + b.summary.working + " working · " + b.summary.stalled + " stalled · " + b.summary.idle + " idle</p>" +
+        "<table><thead><tr><th>Status</th><th>Agent</th><th>Project</th><th>Session</th><th>Last activity</th><th>Why</th></tr></thead><tbody>" + rows + "</tbody></table>";
+    }
+
     function renderDataViews(d) {
       if (d.error) {
         $("data-out").textContent = "The views file could not be read: " + d.error;
@@ -1769,6 +1816,7 @@
       ],
       memory: ["Project memory", "Search saved decisions and review the evidence behind them."],
       usage: ["Usage", "Explore recorded session costs, token savings and activity."],
+      standup: ["Standup", "Who is working, who waits for you, who is blocked, across your agent sessions."],
       data: ["Data views", "Live views over sessions, spend and checks, with the approved ones marked."],
       tools: ["Code tools", "Trace dependencies and review package recommendations."],
     };
@@ -2238,6 +2286,7 @@
         if (currentPage === "tools") await pull("/api/radar", renderRadar, "radar-out");
         if (currentPage === "usage") await pull("/api/history", renderHistory, "history-out");
         if (currentPage === "data") await pull("/api/data-views", renderDataViews, "data-out");
+        if (currentPage === "standup") await pull("/api/standup", renderStandup, "standup-out");
       } finally {
         refreshing = false;
         if (refreshingAgain) {

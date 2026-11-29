@@ -39,7 +39,7 @@ Every command is real and wired. Grouped by what it does:
 | **Quality**             | `forge scan` · `forge vet` · `forge skill-audit` · `forge spec` · `forge harden` · `forge radar` · `forge hooks` · `forge uicheck` · `forge rank`                                                                                                                                                                                                                                                                                                                                                  |
 | **Config**              | `forge prompts` · `forge discover` · `forge brand` · `forge atlas` · `forge stack` · `forge integrations` · `forge cost` · `forge budget` · `forge models` · `forge taste`                                                                                                                                                                                                                                                                                                                         |
 | **Sync**                | `forge cloud` · `forge relay`                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| **Labs (experimental)** | `forge codemode` · `forge ship` · `forge sheet` · `forge data` · `forge board` · `forge meeting` · `forge humanize` · `forge batch` · `forge loop` · `forge appstore` · `forge sdlc` · `forge aios` · `forge vault`                                                                                                                                                                                                                                                                                |
+| **Labs (experimental)** | `forge codemode` · `forge ship` · `forge sheet` · `forge data` · `forge board` · `forge meeting` · `forge humanize` · `forge batch` · `forge loop` · `forge appstore` · `forge sdlc` · `forge aios` · `forge vault` · `forge standup`                                                                                                                                                                                                                                                              |
 <!-- forge:render:command-groups:end -->
 
 The fourteen commands that were once in **Labs** (`taste`, `uicheck`, `imagine`, `lean`,
@@ -2876,6 +2876,46 @@ The `second-brain` skill does the filing:
   lines in people and projects), and the strongest pair of notes that do not link each other.
   The weekly digest adds the words that kept coming back and the UNVERIFIED lines to check.
   `--write` saves `daily/<date>.md` or `daily/<date>-weekly.md`, and never overwrites.
+
+#### `forge standup` — every agent session on one board
+
+```console
+$ forge standup                      # sessions active in the last 24 h, most urgent first
+$ forge standup --since 2h --agent codex --json
+$ forge standup history --days 7     # past sessions: start, duration, title, sub-agents
+$ forge standup watch --every 5      # the board, refreshed in the terminal
+```
+
+It reads Claude Code, Codex and Mistral Vibe sessions from their own folders on this machine:
+- Claude Code: `CLAUDE_CONFIG_DIR` or `~/.claude`, under `projects/`, with each session's
+  `subagents/`;
+- Codex: `CODEX_HOME` or `~/.codex`, under `sessions/` and `archived_sessions/`;
+- Mistral Vibe: `VIBE_HOME` or `~/.vibe`, under `logs/session/`.
+
+It reads only the head and tail of each file, sends nothing anywhere, and spends no tokens. The
+formats are internal to each tool and change between releases, so every status is inferred and
+carries its reason:
+- **working:** a tool call is under 2 minutes old, or the model is thinking after a result;
+- **needs you:** the turn ended, a tool call has waited longer (usually a permission prompt), or
+  Codex asked for approval;
+- **blocked:** an API error, or a failed tool with nothing after it;
+- **stalled:** no reply for over 10 minutes after the last input;
+- **idle:** quiet for 6 hours.
+
+Sub-agents are listed under their session. A sub-agent whose metadata says it finished shows as
+done. Vibe sessions show only working or idle, from the file's age, because their format is not
+read. `forge dash` has a Standup page with the same board. It is served only when the dashboard
+listens on loopback, because session titles are your prompts.
+
+For VS Code, add a task that keeps the board open in a terminal panel. In `.vscode/tasks.json`:
+
+```json
+{ "version": "2.0.0",
+  "tasks": [{ "label": "Agent standup", "type": "shell", "command": "forge standup watch",
+              "isBackground": true, "presentation": { "panel": "dedicated" } }] }
+```
+
+`--json` gives the same data to any extension or script.
 
 #### `forge humanize` — measure a draft, audit its claims, rewrite under constraints
 

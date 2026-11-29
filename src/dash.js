@@ -27,6 +27,7 @@ import {
   tombstone,
 } from "./ledger_store.js";
 import { read as readMetrics, summarize } from "./metrics.js";
+import { board as standupBoard } from "./standup.js";
 import { clamp01, epochDay, gitAuthor, MS_PER_DAY } from "./util.js";
 
 /** A claim is contested when its val sits in this band AND it carries ≥1 oracle
@@ -707,6 +708,15 @@ export function serve(root, { port = 4242, host = "127.0.0.1" } = {}) {
         });
       return;
     }
+    if (url.pathname === "/api/standup")
+      // Session titles are your own prompts: shown only to a dashboard bound to this machine.
+      return sendJson(
+        res,
+        200,
+        LOOPBACK_HOSTS.has(boundHost)
+          ? standupBoard()
+          : { error: "The standup board is shown only when the dashboard listens on loopback." },
+      );
     if (url.pathname === "/api/harness")
       return sendJson(res, 200, dashHarness(root, LOOPBACK_HOSTS.has(boundHost)));
     if (url.pathname === "/api/data") return sendJson(res, 200, dashData(root));
