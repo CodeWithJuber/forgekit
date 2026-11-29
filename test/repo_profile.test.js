@@ -61,24 +61,31 @@ test("profileOf: undetected stack falls back to the fail-safe generic shape", ()
   assert.ok(matches(p.highRisk, ".github/workflows/ci.yml"));
 });
 
-test("profileOf: testSelect in the repo config adds patterns; a bad pattern is skipped", () => {
+test("profileOf: nothing the repository's config says can lower the risk", () => {
   const dir = repo({
     "go.mod": "module x\n",
-    ".forge/forge.config.json": JSON.stringify({
-      testSelect: { highRisk: ["^deploy/", "("], cosmetic: ["^site/"] },
-    }),
+    ".forge/forge.config.json": JSON.stringify({ testSelect: { cosmetic: ["."] } }),
   });
-  const orig = console.error;
-  console.error = () => {};
-  const p = (() => {
-    try {
-      return profileOf(dir);
-    } finally {
-      console.error = orig;
-    }
-  })();
-  assert.ok(matches(p.highRisk, "deploy/k8s.yaml"));
-  assert.ok(matches(p.cosmetic, "site/index.html"));
+  assert.equal(classifyDeterministic(["internal/server.go"], profileOf(dir)).tier, "medium");
+});
+
+test("forge config files are high risk in every profile", () => {
+  for (const p of [DEFAULT_PROFILE, profileOf(js()), profileOf(py()), profileOf(go())])
+    for (const f of [".forge/forge.config.json", ".forge/config.json"])
+      assert.equal(classifyDeterministic([f], p).tier, "high", f);
+});
+
+test("fail-safe: nothing detected never classifies a source-looking file below medium", () => {
+  const p = profileOf(repo({ "notes.txt": "hello" }));
+  assert.equal(classifyDeterministic(["lib/thing.rb"], p).tier, "medium");
+  for (const f of ["package-lock.json", "go.sum", ".github/workflows/ci.yml"])
+    assert.equal(classifyDeterministic([f], p).tier, "high", f);
+});
+
+test("fail-safe: a repository path that cannot be read gives the generic profile", () => {
+  const p = profileOf(join(tmpdir(), "forge-profile-does-not-exist"));
+  assert.equal(classifyDeterministic(["lib/thing.rb"], p).tier, "medium");
+  assert.equal(classifyDeterministic(["package.json"], p).tier, "high");
 });
 
 test("classify: one source file changed in a Python repository is medium", () => {

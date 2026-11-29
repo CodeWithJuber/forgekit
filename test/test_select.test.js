@@ -83,6 +83,15 @@ const PINNED = [
     ["src/a.js", "src/b.mjs"],
     { tier: "medium", reason: "src changes: 2 file(s)", srcFiles: ["src/a.js", "src/b.mjs"] },
   ],
+  // The five below were measured on commit 04dc866 after review.
+  [
+    ["src/foo.test.js"],
+    { tier: "medium", reason: "src changes: 1 file(s)", srcFiles: ["src/foo.test.js"] },
+  ],
+  [["test/fixtures/x.spec.js"], { tier: "high", reason: "mixed change types (fail-safe)" }],
+  [["scripts/a.test.mjs"], { tier: "high", reason: "mixed change types (fail-safe)" }],
+  [["assets/demo.gif"], { tier: "high", reason: "mixed change types (fail-safe)" }],
+  [["test/fixtures/img.jpeg"], { tier: "high", reason: "mixed change types (fail-safe)" }],
 ];
 
 test("characterisation: forgekit change sets classify exactly as pinned", () => {

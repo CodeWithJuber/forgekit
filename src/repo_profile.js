@@ -2,11 +2,9 @@
 // file" look like in THIS repository. `forge test-select` and `forge develop` classify a
 // change from these patterns, so they must come from the repo being changed, not from a
 // layout assumed in advance. Derived from `detectStack` (languages, manifests) plus the
-// optional `testSelect` block of the repo config; a stack that is not detected gets
+// nothing the repository itself can set, so a change cannot lower its own risk; a stack that is not detected gets
 // DEFAULT_PROFILE, whose direction is fail-safe (manifests, lockfiles and CI are high risk,
 // every other non-doc file is source).
-import { BRAND } from "./brand.js";
-import { readForgeConfig } from "./repo_config.js";
 import { detectStack } from "./stack.js";
 
 /**
@@ -71,7 +69,14 @@ const COMMON_MANIFESTS = [
   "settings.gradle",
   "settings.gradle.kts",
 ].map(named);
-const COMMON_HIGH_RISK = [...CI, ...COMMON_MANIFESTS, /(^|\/)requirements[^/]*\.txt$/];
+// The repo's own forge config steers the tooling, so editing it is never a small change.
+const FORGE_CONFIG = [/^\.forge\/(?:forge\.)?config\.json$/];
+const COMMON_HIGH_RISK = [
+  ...CI,
+  ...FORGE_CONFIG,
+  ...COMMON_MANIFESTS,
+  /(^|\/)requirements[^/]*\.txt$/,
+];
 
 // Generic test-file naming, used when no language is recognised.
 const GENERIC_TEST = [/(^|\/)(test|tests|__tests__)\/.+/, /\.(test|spec)\.[^/]+$/, /_test\.[^/]+$/];
@@ -112,49 +117,26 @@ const LANGUAGES = {
 };
 
 /**
- * Patterns from the optional `testSelect` block of the repo config: arrays of regex
- * strings under `src`, `test`, `cosmetic` and `highRisk`, added to the derived ones. A bad
- * pattern is reported and skipped; a broken config never blocks a selection.
- * @param {string} root
- * @returns {Partial<RepoProfile>}
- */
-function configPatterns(root) {
-  const block = readForgeConfig(root).testSelect;
-  /** @type {Partial<RepoProfile>} */
-  const out = {};
-  if (!block || typeof block !== "object") return out;
-  for (const key of /** @type {const} */ (["src", "test", "cosmetic", "highRisk"])) {
-    const list = Array.isArray(block[key]) ? block[key] : [];
-    out[key] = [];
-    for (const source of list) {
-      try {
-        out[key].push(new RegExp(source));
-      } catch {
-        console.error(
-          `${BRAND.cli}: ignoring invalid testSelect.${key} pattern ${JSON.stringify(source)}`,
-        );
-      }
-    }
-  }
-  return out;
-}
-
-/**
  * The classification profile for the repository at `root`.
  * @param {string} [root]
  * @returns {RepoProfile}
  */
 export function profileOf(root = process.cwd()) {
-  const stack = detectStack(root);
+  // Detection must never lower the risk: if it throws, the generic fail-safe shape applies.
+  let stack;
+  try {
+    stack = detectStack(root);
+  } catch {
+    stack = { languages: [], evidence: [] };
+  }
   const known = stack.languages.map((l) => LANGUAGES[l]).filter(Boolean);
-  const extra = configPatterns(root);
   const manifests = stack.evidence.map(named);
   const pick = (key) => known.flatMap((l) => l[key]);
   return {
     // Unrecognised stack: everything that is not docs or a test is source (fail-safe).
-    src: [...(known.length ? pick("src") : DEFAULT_PROFILE.src), ...(extra.src ?? [])],
-    test: [...(known.length ? pick("test") : GENERIC_TEST), ...(extra.test ?? [])],
-    cosmetic: [...COSMETIC, ...(extra.cosmetic ?? [])],
-    highRisk: [...COMMON_HIGH_RISK, ...manifests, ...pick("highRisk"), ...(extra.highRisk ?? [])],
+    src: [...(known.length ? pick("src") : DEFAULT_PROFILE.src)],
+    test: [...(known.length ? pick("test") : GENERIC_TEST)],
+    cosmetic: [...COSMETIC],
+    highRisk: [...COMMON_HIGH_RISK, ...manifests, ...pick("highRisk")],
   };
 }

@@ -40,8 +40,22 @@ const base = profileOf(ROOT);
 /** @type {import("../src/repo_profile.js").RepoProfile} */
 export const FORGEKIT_PROFILE = {
   src: [/^src\/.*\.(js|ts|mjs|cjs)$/],
-  test: [...base.test, /(^|\/)test\/.*\.test\.(js|ts|mjs|cjs)$/],
-  cosmetic: [...base.cosmetic, /^(docs|mintlify|landing)\//],
+  // Exactly the patterns src/test_select.js had before profiles, NOT the derived ones: a
+  // broader test or cosmetic pattern would shrink what CI runs. Only highRisk extends.
+  test: [/(^|\/)test\/.*\.test\.(js|ts|mjs|cjs)$/],
+  cosmetic: [
+    /\.md$/,
+    /\.mdx$/,
+    /\.txt$/,
+    /\.rst$/,
+    /^(docs|mintlify|landing)\//,
+    /\.png$/,
+    /\.jpg$/,
+    /\.svg$/,
+    /\.ico$/,
+    /CITATION\.cff$/,
+    /LICENSE$/,
+  ],
   highRisk: [
     ...base.highRisk,
     /^biome\.json$/,
