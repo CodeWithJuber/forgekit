@@ -3,7 +3,6 @@
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
-import { parseArgs } from "node:util";
 import { BRAND, heading, paint, table } from "./shared.js";
 
 const out = (x) => console.log(JSON.stringify(x, null, 2));
@@ -35,23 +34,6 @@ function shown(p, root = process.cwd(), home = homedir()) {
   const rel = relative(root, p);
   if (!rel.startsWith("..") && !isAbsolute(rel)) return rel || ".";
   return home && p.startsWith(home) ? `~${p.slice(home.length)}` : p;
-}
-
-/** The flags as checked by the command's help entry, or read directly before it has one. */
-async function readArgs(argv) {
-  const { checkArgs } = await import("./args.js");
-  const parsed = checkArgs("skill-audit", argv);
-  if (parsed) return parsed;
-  return parseArgs({
-    args: argv.slice(1),
-    options: {
-      "body-budget": { type: "string" },
-      json: { type: "boolean" },
-      verbose: { type: "boolean" },
-    },
-    strict: true,
-    allowPositionals: true,
-  });
 }
 
 function render(report) {
@@ -110,12 +92,11 @@ function render(report) {
 }
 
 export async function handleSkillAudit(argv) {
-  const { values, positionals } = await readArgs(argv);
+  const { checkArgs } = await import("./args.js");
+  const { values, positionals } = checkArgs("skill-audit", argv);
   const { auditSkills, discoverSkills } = await import("../skill_audit.js");
   const raw = values["body-budget"];
-  const bodyBudget = raw === undefined ? undefined : Number(raw);
-  if (bodyBudget !== undefined && !(Number.isInteger(bodyBudget) && bodyBudget >= 1))
-    throw new Error(`--body-budget needs a whole number of tokens, got "${raw}"`);
+  const bodyBudget = raw === undefined ? undefined : Number(raw); // checkArgs: a whole number ≥ 1
   const named = positionals.map((p) => resolve(String(p)));
   const missing = named.filter((d) => !existsSync(d));
   if (missing.length)

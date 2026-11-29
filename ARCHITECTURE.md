@@ -732,7 +732,8 @@ from the tree it describes.
 ```mermaid
 %%{init: {'theme':'base','themeVariables':{'primaryColor':'#201a15','primaryTextColor':'#f2ede7','primaryBorderColor':'#372c22','lineColor':'#f26430','secondaryColor':'#272019','tertiaryColor':'#171310','edgeLabelBackground':'#201a15','clusterBkg':'#171310','clusterBorder':'#4a3b2e','fontFamily':'ui-sans-serif, system-ui, sans-serif','fontSize':'14px'},'flowchart':{'curve':'basis','padding':10,'nodeSpacing':36,'rankSpacing':44}}}%%
 flowchart LR
-  src["src<br/>260+ files"]
+  _claude[".claude<br/>1890+ files"]
+  src["src<br/>270+ files"]
   test["test<br/>240+ files"]
   landing["landing<br/>60+ files"]
   research["research<br/>30+ files"]
@@ -740,14 +741,12 @@ flowchart LR
   bench["bench<br/>7 files"]
   global["global<br/>6 files"]
   docs["docs<br/>1 file"]
-  examples["examples<br/>1 file"]
-  test -- 550+ --> src
+  test -- 560+ --> src
   scripts -- 17 --> src
   bench -- 14 --> src
   test -- 9 --> global
   src -- 6 --> global
   test -- 6 --> scripts
-  examples -- 4 --> src
   scripts -- 4 --> test
   test -- 2 --> bench
   global --> src

@@ -36,7 +36,7 @@ Every command is real and wired. Grouped by what it does:
 | **Core**      | `forge init` · `forge sync` · `forge doctor` · `forge tools` · `forge catalog` · `forge docs` · `forge update` · `forge config` · `forge dash` · `forge report`                                                                                                                                                                                                                                                                                                  |
 | **Substrate** | `forge substrate` · `forge preflight` · `forge evidence` · `forge team` · `forge develop` · `forge sources` · `forge impact` · `forge scope` · `forge context` · `forge route` · `forge orchestration` · `forge harness` · `forge sprint` · `forge guides` · `forge research` · `forge advisor` · `forge verify` · `forge demo` · `forge precommit` · `forge test-select` · `forge imagine` · `forge lean` · `forge anchor` · `forge diagnose` · `forge collide` |
 | **Memory**    | `forge hikmah` · `forge cortex` · `forge memory` · `forge recall` · `forge remember` · `forge brain` · `forge ledger` · `forge claim` · `forge handoff` · `forge decide` · `forge know` · `forge deja` · `forge reuse`                                                                                                                                                                                                                                           |
-| **Quality**   | `forge scan` · `forge vet` · `forge spec` · `forge harden` · `forge radar` · `forge hooks` · `forge uicheck` · `forge rank`                                                                                                                                                                                                                                                                                                                                      |
+| **Quality**   | `forge scan` · `forge vet` · `forge skill-audit` · `forge spec` · `forge harden` · `forge radar` · `forge hooks` · `forge uicheck` · `forge rank`                                                                                                                                                                                                                                                                                                                |
 | **Config**    | `forge prompts` · `forge discover` · `forge brand` · `forge atlas` · `forge stack` · `forge integrations` · `forge cost` · `forge budget` · `forge models` · `forge taste`                                                                                                                                                                                                                                                                                       |
 | **Sync**      | `forge cloud` · `forge relay`                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 <!-- forge:render:command-groups:end -->
@@ -1557,6 +1557,30 @@ version that is pinned; with no pin, only a malicious listing counts.
 
 It is pattern matching in front of the permission system, not a boundary: an install inside
 a script or a Makefile is not seen.
+
+### `forge skill-audit` — make skills cheap to carry
+
+A host keeps every skill's name and description in context on every turn, and reads a skill's
+body each time it triggers. `forge skill-audit` measures both, plus the folder's reference
+files, at about 4 bytes a token. By default it reads `global/tools`, `.claude/skills` and
+`~/.claude/skills`; an installed copy (a symlink or an identical `SKILL.md`) counts once.
+
+It flags descriptions too long (over 1,024 characters), too vague (under 40) or with no
+"Use when" cue. A body over `--body-budget` (default 2,500 tokens) gets the sections to move
+to `references/<slug>.md` behind a one-line pointer: reference material (examples, API,
+background) moves first, core steps last, and a section under 100 tokens never moves. It also
+flags paragraphs repeated within a skill or shared across skills (MinHash Jaccard ≥ 0.8),
+boilerplate sentences found in three or more skills, and look-alike descriptions that make
+routing ambiguous (Jaccard ≥ 0.6). Each flag carries an estimated saving. Savings are applied
+in a fixed order so none is counted twice: repeats, cross-skill duplicates, boilerplate, then
+the split. The totals give the always-on cost before and after.
+
+It is advisory and never edits a skill; `--json` gives the full report.
+
+```bash
+forge skill-audit
+forge skill-audit .claude/skills --body-budget 2000
+```
 
 ### `forge update` — self-update
 

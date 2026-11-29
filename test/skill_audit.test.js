@@ -465,7 +465,7 @@ test("forge skill-audit: --json is the full report, the table names every skill,
 
   await assert.rejects(
     () => handleSkillAudit(["skill-audit", "--body-budget", "lots"]),
-    /--body-budget needs a whole number/,
+    /--body-budget must be a whole number from 1/,
   );
   await assert.rejects(
     () => handleSkillAudit(["skill-audit", join(root, "nope")]),

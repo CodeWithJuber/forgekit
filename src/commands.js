@@ -401,6 +401,32 @@ export const COMMANDS = {
       'forge vet --cmd "npm install some-new-package"',
     ],
   },
+  "skill-audit": {
+    summary:
+      "what each skill costs to carry: description tokens on every turn, body tokens per trigger, reference tokens on demand; flags vague or oversized descriptions, bodies over budget (naming the sections to move to references/), paragraphs repeated or shared across skills, boilerplate and look-alike descriptions, each with an estimated saving; advisory, never rewrites a skill",
+    usage: "forge skill-audit [<dir>…] [--body-budget <n>] [--json]",
+    strict: true,
+    flags: [
+      {
+        flag: "[<dir>…]",
+        desc: "folders of skills (<dir>/<name>/SKILL.md) to audit; default: global/tools, .claude/skills and ~/.claude/skills, those present",
+      },
+      {
+        flag: "--body-budget <n>",
+        int: { min: 1 },
+        desc: "tokens a body may cost per trigger before a split into references/ is proposed (default 2500)",
+      },
+      {
+        flag: "--json",
+        desc: "the full report: per-skill costs, sections and flags, cross-skill duplicates, ambiguous pairs, boilerplate, ranked proposals and totals",
+      },
+    ],
+    examples: [
+      "forge skill-audit",
+      "forge skill-audit .claude/skills --body-budget 2000",
+      "forge skill-audit --json",
+    ],
+  },
   hooks: {
     summary:
       "run the guards by themselves in every agent — project-level hook files for Claude Code, Codex, Gemini CLI, Cursor, Copilot and OpenCode (cloud agents and CI included)",
@@ -1311,7 +1337,7 @@ export const GROUPS = {
     "deja",
     "reuse",
   ],
-  Quality: ["scan", "vet", "spec", "harden", "radar", "hooks", "uicheck", "rank"],
+  Quality: ["scan", "vet", "skill-audit", "spec", "harden", "radar", "hooks", "uicheck", "rank"],
   Config: [
     "prompts",
     "discover",
