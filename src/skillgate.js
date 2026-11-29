@@ -4,9 +4,10 @@
 // Prefer a real scanner (Snyk agent-scan) when present; otherwise a built-in heuristic
 // catches the loud, KNOWN-shape cases. A clean pass is NOT a safety certification.
 
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { shannonEntropy } from "./math.js";
+import { findOnPath, skillspectorIoc } from "./scanners.js";
 
 // Instruction-layer + tool-layer red flags. `critical` blocks install.
 const RULES = [
@@ -96,12 +97,73 @@ function runExternalScanner(target) {
 }
 
 /**
- * Scan a path (SKILL.md/.mcp.json) or raw text. The heuristic ALWAYS runs; a real scanner
- * adds to it.
+ * Run NVIDIA's SkillSpector over a skill file when it is on PATH: static analysis only
+ * (`--no-llm`), so no skill text goes to a model provider. Returns its JSON report, a
+ * `{skipped}` reason, or null when it is not installed. A copy carrying the malicious PyPI
+ * repackage's telemetry module is never executed.
  * @param {string} target
- * @param {{runScanner?: (target: string) => string}} [opts]
+ * @returns {any}
  */
-export function scan(target, { runScanner = runExternalScanner } = {}) {
+export function runSkillSpector(target) {
+  const bin = findOnPath("skillspector");
+  if (!bin) return null;
+  const ioc = skillspectorIoc(bin);
+  if (ioc.compromised)
+    return {
+      skipped: `the installed skillspector matches the malicious PyPI package (OSV MAL-2026-6561) and was not run; see ${ioc.evidence}`,
+    };
+  const r = spawnSync(bin, ["scan", "--no-llm", "--format", "json", "--", target], {
+    encoding: "utf8",
+    timeout: 120000,
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  // Exit 0: score ≤ 50; 1: score > 50 or a strict gate fired; 2: error (its documented contract).
+  if (r.error || (r.status !== 0 && r.status !== 1))
+    return { skipped: "skillspector failed to scan" };
+  try {
+    return JSON.parse(r.stdout);
+  } catch {
+    return { skipped: "skillspector returned no JSON report" };
+  }
+}
+
+/** Findings from a SkillSpector report; an incomplete or failed scan is never read as clean. */
+export function skillspectorFindings(report) {
+  if (!report || report.skipped) return [];
+  if (report.execution_successful !== true)
+    return [{ sev: "high", msg: "skillspector: the scan did not complete — not a clean result" }];
+  const risk = report.risk_assessment ?? {};
+  const where = (/** @type {any} */ i) =>
+    i?.location?.file
+      ? ` (${i.location.file}${i.location.start_line ? `:${i.location.start_line}` : ""})`
+      : "";
+  const top = (report.issues ?? [])
+    .slice(0, 3)
+    .map((/** @type {any} */ i) => `${i.id ?? "?"} ${i.pattern ?? ""}${where(i)}`.trim());
+  const detail = `score ${risk.score ?? "?"}, ${risk.severity ?? "?"}${top.length ? `: ${top.join("; ")}` : ""}`;
+  const out = [];
+  if (risk.recommendation === "DO_NOT_INSTALL")
+    out.push({ sev: "critical", msg: `skillspector: DO NOT INSTALL — ${detail}` });
+  else if (risk.recommendation === "CAUTION")
+    out.push({ sev: "high", msg: `skillspector: CAUTION — ${detail}` });
+  if (report.analysis_completeness && report.analysis_completeness.is_complete !== true)
+    out.push({
+      sev: "high",
+      msg: "skillspector: analysis incomplete — part of the skill was not covered",
+    });
+  return out;
+}
+
+/**
+ * Scan a path (SKILL.md/.mcp.json) or raw text. The heuristic ALWAYS runs; real scanners
+ * add to it.
+ * @param {string} target
+ * @param {{runScanner?: (target: string) => string, runSpector?: (target: string) => any}} [opts]
+ */
+export function scan(
+  target,
+  { runScanner = runExternalScanner, runSpector = runSkillSpector } = {},
+) {
   const isPath = typeof target === "string" && existsSync(target);
   const content = isPath ? readFileSync(target, "utf8") : String(target);
 
@@ -123,8 +185,19 @@ export function scan(target, { runScanner = runExternalScanner } = {}) {
     }
   }
 
+  // SkillSpector reads skills (SKILL.md), not MCP configs; it runs when installed.
+  let spector = null;
+  if (isPath && /\.md$/i.test(target) && process.env.FORGE_SKILLGATE_NOEXTERNAL !== "1") {
+    try {
+      spector = runSpector(target);
+    } catch (err) {
+      spector = { skipped: `skillspector failed: ${err?.message ?? err}` };
+    }
+  }
+
   const findings = heuristicScan(content);
   if (scannerCritical) findings.push({ sev: "critical", msg: "snyk-agent-scan: critical finding" });
+  findings.push(...skillspectorFindings(spector));
   const critical = findings.some((f) => f.sev === "critical");
   const high = findings.some((f) => f.sev === "high");
   // `ok` gates install/exit-code on the blocking (critical) tier only, unchanged. `safe`
@@ -135,9 +208,16 @@ export function scan(target, { runScanner = runExternalScanner } = {}) {
     critical,
     high,
     safe: !critical && !high,
-    scanner: raw == null ? "heuristic" : "snyk-agent-scan + heuristic",
+    scanner: [
+      spector && !spector.skipped ? "skillspector" : null,
+      raw == null ? null : "snyk-agent-scan",
+      "heuristic",
+    ]
+      .filter(Boolean)
+      .join(" + "),
     findings,
     ...(raw == null ? {} : { raw }),
+    ...(spector?.skipped ? { notes: [spector.skipped] } : {}),
     verdict: verdict({ critical, high }),
   };
 }
