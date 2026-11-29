@@ -1662,7 +1662,7 @@ HANDLERS["discover-audit"] = async (argv) => {
         console.log(
           `  visibility ${r.from} → ${r.to} (${r.rows} checks${r.skipped ? `, ${r.skipped} unreadable lines skipped` : ""})`,
         );
-        const arrow = { up: "↑", down: "↓", flat: "→", new: "·" };
+        const arrow = { up: "↑", down: "↓", flat: "→", new: "·", stale: "no checks this week" };
         for (const s of r.surfaces) {
           const weeks = s.weeks.map((w) => `${w.found}/${w.checks}`).join("  ");
           console.log(
@@ -1683,8 +1683,12 @@ HANDLERS["discover-audit"] = async (argv) => {
       const { resolveTarget } = await import("../uivisual.js");
       const t = resolveTarget(target, { remote: Boolean(opt.remote) });
       if (!t.ok) return fail("discover-audit", "reason" in t ? t.reason : "refused");
-      const allowHost = (host) =>
-        resolveTarget(`http://${host}/`, { remote: Boolean(opt.remote) }).ok;
+      // A redirect stays on loopback by default. With --remote, a public site may not redirect
+      // the audit into a private or link-local address (a cloud metadata endpoint, the LAN).
+      const startPrivate = opt.remote ? await D.isPrivateHost(new URL(t.url).hostname) : true;
+      const allowHost = async (host) =>
+        resolveTarget(`http://${host}/`, { remote: Boolean(opt.remote) }).ok &&
+        (!opt.remote || startPrivate || !(await D.isPrivateHost(host)));
       site = await D.readUrl(t.url, { pages: count(opt.pages, "--pages") ?? 20, allowHost });
     } else if (existsSync(target) && statSync(target).isDirectory())
       site = D.readFolder(target, { pages: count(opt.pages, "--pages") ?? 50 });
@@ -1873,7 +1877,7 @@ HANDLERS.peer = async (argv) => {
           console.log(
             `  ${i.id}  to ${i.to}  ${i.kind}${i.replyTo ? ` to ${i.replyTo.slice(0, 8)}` : ""}  queued ${i.queued}`,
           );
-          for (const line of i.text.split("\n")) console.log(paint(`    ${line}`, "dim"));
+          for (const line of plain(i.text).split("\n")) console.log(paint(`    ${line}`, "dim"));
         }
         return;
       }
@@ -1886,7 +1890,14 @@ HANDLERS.peer = async (argv) => {
             "approve needs a person at an interactive terminal; an agent cannot approve its own message. Run it yourself.",
           );
         const item = P.pending(home, id);
-        console.log(`  to ${item.to} (${item.kind}):`);
+        // What is shown is exactly what is sent: refuse text a terminal would render differently.
+        if (plain(item.text) !== item.text || plain(item.to) !== item.to)
+          return fail("peer", `${id} holds control characters; discard it and queue it again`);
+        const peer = P.loadPeers(home).find((x) => x.name === item.to);
+        const shown = P.digest(item);
+        console.log(
+          `  to ${item.to} (${item.kind}${item.replyTo ? `, replying to ${item.replyTo}` : ""}) via ${peer?.folder ? `folder ${peer.folder}` : `mailbox ${peer?.url}`}:`,
+        );
         for (const line of item.text.split("\n")) console.log(`  │ ${line}`);
         const { createInterface } = await import("node:readline/promises");
         const rl = createInterface({ input: process.stdin, output: process.stdout });
@@ -1894,7 +1905,7 @@ HANDLERS.peer = async (argv) => {
         rl.close();
         if (answer.trim().toLowerCase() !== "yes")
           return console.log("  not sent; it stays in the outbox");
-        const r = await P.send(home, id);
+        const r = await P.send(home, id, { expect: shown });
         console.log(`  ${paint("sent", "ok")} to ${r.peer} via ${r.via}`);
         return;
       }
@@ -1909,13 +1920,16 @@ HANDLERS.peer = async (argv) => {
         if (opt.json)
           return console.log(
             JSON.stringify(
-              { messages: list, rejected: r.rejected, waiting: r.waiting.length },
+              { messages: list, rejected: r.rejected, waiting: r.waiting.length, errors: r.errors },
               null,
               2,
             ),
           );
+        if (r.errors.length) process.exitCode = 1;
+        for (const x of r.errors)
+          console.log(`  ${paint("error", "err")} ${plain(x.source)}: ${plain(x.error)}`);
         for (const x of r.rejected)
-          console.log(`  ${paint("rejected", "warn")} from ${x.source}: ${x.reason}`);
+          console.log(`  ${paint("rejected", "warn")} from ${plain(x.source)}: ${x.reason}`);
         if (r.waiting.length)
           console.log(
             `  ${r.waiting.length} envelope(s) from senders you have not added; add them, then run inbox again`,

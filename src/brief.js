@@ -99,6 +99,26 @@ function sections(md) {
   return out.map((s) => ({ ...s, body: s.body.join("\n").trim() }));
 }
 
+/** Words of real text in a string: markdown marks and ellipses do not count. */
+const words = (s) =>
+  String(s)
+    .replace(/[*_`…]|\.{3}/g, " ")
+    .split(/\s+/)
+    .filter((w) => /\w/.test(w)).length;
+
+/**
+ * Whether a line answers a question: a "Label: answer" line needs an answer after the colon;
+ * a sentence that mentions the label needs at least three words besides it.
+ */
+function answers(line, re) {
+  const m = line.match(re);
+  if (!m) return false;
+  const after = line.slice((m.index ?? 0) + m[0].length);
+  const colon = after.indexOf(":");
+  if (colon >= 0) return words(after.slice(colon + 1)) >= 1;
+  return words(line.replace(re, " ").replace(/^\s*[-*]\s*/, "")) >= 3;
+}
+
 /**
  * Check a brief: the eight parts present and filled, a task with its success criteria, at
  * least one Always or Never rule, the four success-brief answers, a plan of at most five
@@ -117,12 +137,25 @@ export function checkBrief(file) {
     else if (!s.body) problems.push(`empty part: ${name}`);
     else found[name] = s.body;
   }
-  if (found.Task && !/\bso that\b|\bsuccess\b/i.test(found.Task))
-    problems.push('the task does not say what success means ("so that …")');
-  if (found.Reference && !/^\s*[-*]?\s*(?:\*\*)?(?:always|never)\b/im.test(found.Reference))
-    problems.push('the reference has no "Always…" or "Never…" rule');
+  if (found.Task && !/\bso that\s+[^\s.…]+(?:\s+[^\s.…]+)+/i.test(found.Task))
+    problems.push('the task does not say what success means ("so that …" and the outcome)');
+  if (found["Context files"]) {
+    const items = found["Context files"].split("\n").filter((l) => /^\s*[-*]\s+\S/.test(l));
+    if (!items.length) problems.push("the context files part lists no file");
+    else if (items.some((l) => /:\s*$/.test(l.replace(/[*_`]/g, "").trim())))
+      problems.push("a context file is listed without what it contains");
+  }
+  if (found.Reference) {
+    const rules = [
+      ...found.Reference.matchAll(
+        /^\s*[-*]?\s*(?:\*\*)?(?:always|never)\b(?:\*\*)?[\s:,–-]*(.*)$/gim,
+      ),
+    ];
+    if (!rules.some((m) => words(m[1]) >= 2))
+      problems.push('the reference has no "Always…" or "Never…" rule with its rule written out');
+  }
   if (found["Success brief"]) {
-    const sb = found["Success brief"];
+    const lines = found["Success brief"].split("\n");
     /** @type {[string, RegExp][]} */
     const asks = [
       ["type and length", /type|length|format/i],
@@ -131,7 +164,8 @@ export function checkBrief(file) {
       ["what success means", /success means|success is|they (?:sign|approve|reply|act)/i],
     ];
     for (const [label, re] of asks)
-      if (!re.test(sb)) problems.push(`the success brief does not state ${label}`);
+      if (!lines.some((l) => answers(l, re)))
+        problems.push(`the success brief does not answer ${label}`);
   }
   if (found.Plan) {
     const steps = found.Plan.split("\n").filter((l) => /^\s*\d+[.)]\s+\S/.test(l)).length;

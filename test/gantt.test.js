@@ -49,8 +49,8 @@ test("CPM on working days: dates skip weekends and holidays, slack and the criti
   assert.equal(get(s, "launch").milestone, true);
   assert.deepEqual(s.criticalPath, ["brief", "ia", "design", "dev", "qa", "launch"]);
   assert.equal(s.start, "2026-11-30");
-  assert.equal(s.end, "2026-12-28");
-  assert.equal(s.workingDays, 19);
+  assert.equal(s.end, "2026-12-29", "the launch milestone ends the project");
+  assert.equal(s.workingDays, 20);
   assert.deepEqual(s.warnings, []);
 });
 
@@ -244,7 +244,7 @@ test("cli: writes the page, prints the schedule, and refuses another file", () =
     spawnSync(process.execPath, [CLI, "gantt", ...a], { cwd: d, encoding: "utf8" });
   const made = run("plan.json", "--today", TODAY);
   assert.equal(made.status, 0, made.stderr);
-  assert.match(made.stdout, /wrote gantt\.html: 8 tasks, 2026-11-30 → 2026-12-28, 19 working days/);
+  assert.match(made.stdout, /wrote gantt\.html: 8 tasks, 2026-11-30 → 2026-12-29, 20 working days/);
   assert.match(made.stdout, /critical path: brief → ia → design → dev → qa → launch/);
   assert.ok(readFileSync(join(d, "gantt.html"), "utf8").startsWith("<!doctype html>"));
   assert.equal(run("plan.json", "--today", TODAY).status, 0, "replaces its own page");
@@ -284,4 +284,44 @@ test("cli --from sdlc: each change's stages from intent/, the current one runnin
     s.tasks.map((t) => [t.id, t.group, t.start, t.end, t.progress]),
     [["2026-11-29-pricing/intent", "2026-11-29-pricing", TODAY, TODAY, 0]],
   );
+});
+
+test("plan.start holds back unconstrained tasks even when another task starts earlier", () => {
+  const s = computeSchedule(
+    {
+      start: "2026-06-01",
+      tasks: [
+        { id: "a", start: "2026-05-04", days: 1 },
+        { id: "b", days: 1 },
+      ],
+    },
+    { today: TODAY },
+  );
+  assert.equal(get(s, "a").start, "2026-05-04");
+  assert.equal(get(s, "b").start, "2026-06-01");
+});
+
+test("a trailing milestone is inside the project's end", () => {
+  const s = computeSchedule(
+    [
+      { id: "work", start: "2026-03-02", days: 2 },
+      { id: "done", days: 0, deps: ["work"] },
+    ],
+    { today: TODAY },
+  );
+  assert.equal(get(s, "done").start, "2026-03-04");
+  assert.equal(s.end, "2026-03-04");
+});
+
+test("the page's hashes are over LF-only text, whatever the checkout's line endings", () => {
+  const html = toHtml(PLAN, { today: TODAY });
+  const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+  assert.ok(!script.includes("\r"), "no CR in the hashed script");
+  assert.ok(!html.match(/<style>([\s\S]*?)<\/style>/)[1].includes("\r"));
+});
+
+test("the page compares task ids trimmed, as the schedule does", () => {
+  const html = toHtml(PLAN, { today: TODAY });
+  assert.match(html, /const same = \(t, id\) => String\(t\.id\)\.trim\(\) === id;/);
+  assert.doesNotMatch(html, /String\(x\.id\) === /);
 });

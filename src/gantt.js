@@ -93,8 +93,8 @@ export function computeSchedule(input, opts = {}) {
   const today = opts.today
     ? parse(opts.today, "today")
     : Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
-  let anchor =
-    plan.start != null ? parse(plan.start, "start") : starts.length ? Math.min(...starts) : today;
+  const planStart = plan.start != null ? parse(plan.start, "start") : null;
+  let anchor = planStart ?? (starts.length ? Math.min(...starts) : today);
   if (starts.length) anchor = Math.min(anchor, ...starts);
   const dates = [];
   for (let ms = anchor; dates.length === 0; ms += DAY) if (isWork(ms)) dates.push(ms);
@@ -152,7 +152,8 @@ export function computeSchedule(input, opts = {}) {
   const ef = new Map();
   for (const id of order) {
     const t = byId.get(id);
-    const own = t.start != null ? indexOf(t.start) : 0;
+    // A task's own start, else the plan's start: an unconstrained task never begins before it.
+    const own = t.start != null ? indexOf(t.start) : planStart != null ? indexOf(planStart) : 0;
     const after = t.deps.reduce((m, d) => Math.max(m, ef.get(d) + 1), 0);
     if (t.start != null && after > own)
       warnings.push(
@@ -194,12 +195,14 @@ export function computeSchedule(input, opts = {}) {
     };
   });
   const firstIndex = Math.min(...out.map((t) => t.es));
+  // A milestone sits at the start of its day, so a trailing one ends the project there.
+  const endIndex = Math.max(...out.map((t) => (t.milestone ? t.es : t.ef)));
   const critical = order.filter((id) => out[byId.get(id).index].critical);
   return {
     title: typeof plan.title === "string" ? plan.title : "",
     start: fmt(at(firstIndex)),
-    end: fmt(at(Math.max(lastIndex, firstIndex))),
-    workingDays: lastIndex - firstIndex + 1,
+    end: fmt(at(Math.max(endIndex, firstIndex))),
+    workingDays: Math.max(endIndex, firstIndex) - firstIndex + 1,
     workdays,
     holidays: [...holidays].sort(),
     tasks: out,
@@ -372,7 +375,8 @@ const iso = (t) => new Date(t).toISOString().slice(0, 10);
 const nice = (d) => new Date(ms(d)).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
 const localToday = () => { const n = new Date(); return iso(Date.UTC(n.getFullYear(), n.getMonth(), n.getDate())); };
 const tasksOf = (p) => (Array.isArray(p) ? p : p.tasks);
-const raw = (id) => tasksOf(state).find((t) => String(t.id) === id);
+const same = (t, id) => String(t.id).trim() === id;
+const raw = (id) => tasksOf(state).find((t) => same(t, id));
 
 function commit(mutate, message) {
   const before = JSON.stringify(state);
@@ -388,7 +392,7 @@ function commit(mutate, message) {
 
 function setStart(id, date) {
   commit((p) => {
-    const t = tasksOf(p).find((x) => String(x.id) === id);
+    const t = tasksOf(p).find((x) => same(x, id));
     const cur = sched.tasks.find((x) => x.id === id);
     t.days = cur.days; delete t.end; t.start = date;
     // Dragged before its dependencies allow: it follows them instead of keeping a stale date.
@@ -398,7 +402,7 @@ function setStart(id, date) {
 }
 function setDays(id, days) {
   commit((p) => {
-    const t = tasksOf(p).find((x) => String(x.id) === id);
+    const t = tasksOf(p).find((x) => same(x, id));
     delete t.end; t.days = Math.max(1, days);
   }, () => { const t = sched.tasks.find((x) => x.id === id); return t.name + ": " + t.days + " working days, ends " + nice(t.end); });
 }
@@ -617,7 +621,7 @@ $("#ed-start").addEventListener("change", (e) => { if (e.target.value) setStart(
 $("#ed-days").addEventListener("change", (e) => { const n = parseInt(e.target.value, 10); if (n >= 1) setDays(selected, n); });
 $("#ed-progress").addEventListener("change", (e) => {
   const n = Math.max(0, Math.min(100, parseInt(e.target.value, 10) || 0));
-  commit((p) => { tasksOf(p).find((x) => String(x.id) === selected).progress = n; }, () => "progress " + n + "%");
+  commit((p) => { tasksOf(p).find((x) => same(x, selected)).progress = n; }, () => "progress " + n + "%");
 });
 $("#ed-close").addEventListener("click", () => { const id = selected; selected = null; render(); $("#chart").querySelector('[data-id="' + CSS.escape(id) + '"]')?.focus(); });
 function doUndo() { if (!undo.length) return; state = JSON.parse(undo.pop()); render(); say("undone"); }
@@ -652,8 +656,12 @@ export function toHtml(plan, opts = {}) {
     .replace(/</g, "\\u003c")
     .replace(/\u2028/g, "\\u2028")
     .replace(/\u2029/g, "\\u2029");
-  const script = `\n${computeSchedule.toString()}\n${CLIENT}`;
-  const csp = `default-src 'none'; script-src ${sha(script)}; style-src ${sha(CSS)}; img-src data:`;
+  // The HTML parser turns CRLF into LF before the browser hashes an inline script, so the
+  // hash is taken over LF-only text (a CRLF checkout would otherwise get a blank page).
+  const lf = (t) => t.replace(/\r\n?/g, "\n");
+  const script = lf(`\n${computeSchedule.toString()}\n${CLIENT}`);
+  const style = lf(CSS);
+  const csp = `default-src 'none'; script-src ${sha(script)}; style-src ${sha(style)}; img-src data:`;
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -663,7 +671,7 @@ export function toHtml(plan, opts = {}) {
 <meta name="generator" content="${GENERATOR}">
 <meta http-equiv="Content-Security-Policy" content="${csp}">
 <title>${esc(title)} · Gantt</title>
-<style>${CSS}</style>
+<style>${style}</style>
 </head>
 <body>
 <header>

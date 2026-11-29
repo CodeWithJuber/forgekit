@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import {
   audit,
   CRAWLERS,
+  isPrivateAddress,
   parseRobots,
   readFolder,
   readPage,
@@ -398,4 +399,88 @@ test("cli: track add and report", () => {
   assert.match(run("report").stdout, /perplexity\s+100%/);
   assert.equal(run("add", "--surface", "google").status, 1);
   assert.equal(run("nope").status, 1);
+});
+
+test("hostile HTML is read in linear time, and a bad entity does not abort the audit", () => {
+  const cases = [
+    "<script>".repeat(30000),
+    "<".repeat(60000),
+    "<h2>".repeat(30000),
+    "<!--".repeat(30000),
+    `${"<".repeat(30000)}>`,
+  ];
+  for (const html of cases) {
+    const t0 = performance.now();
+    readPage(html);
+    assert.ok(performance.now() - t0 < 1000, `slow on ${html.slice(0, 12)}…`);
+  }
+  const p = readPage("<title>&#99999999; &#x1F600; &#65;</title>");
+  assert.equal(p.title, "&#99999999; 😀 A");
+});
+
+test("readPage: the scanner still reads script data, headings and paragraphs in order", () => {
+  const p = readPage(
+    '<html lang="ar"><script type="application/ld+json">{"@type":"Organization","name":"<b>x</b>"}</script>' +
+      "<h2>Is it fast?</h2><p>Yes. Under a second.</p><style>h2{}</style><h3>Why?</h3><div>no paragraph</div>",
+  );
+  assert.equal(p.lang, "ar");
+  assert.deepEqual(JSON.parse(p.ld[0]).name, "<b>x</b>");
+  assert.deepEqual(
+    p.questions.map((q) => [q.q, q.answered]),
+    [
+      ["Is it fast?", true],
+      ["Why?", false],
+    ],
+  );
+});
+
+test("readUrl reads at most 2 MB of a page, however much the server sends", async () => {
+  const big = `<title>t</title>${"x".repeat(5_000_000)}`;
+  const s = await serve({ "/": [200, big], "/robots.txt": [404, ""] });
+  try {
+    const r = await readUrl(`${s.base}/`, { pages: 1, allowHost: () => true });
+    assert.ok(r.pages[0].html.length <= 2_000_000, String(r.pages[0].html.length));
+    assert.equal(readPage(r.pages[0].html).title, "t");
+  } finally {
+    s.close();
+  }
+});
+
+test("isPrivateAddress: loopback, private, link-local and shared ranges", () => {
+  for (const ip of [
+    "127.0.0.1",
+    "10.1.2.3",
+    "172.16.0.1",
+    "172.31.255.255",
+    "192.168.1.1",
+    "169.254.169.254",
+    "100.64.0.1",
+    "0.0.0.0",
+    "::1",
+    "fd00::1",
+    "fe80::1",
+    "::ffff:10.0.0.1",
+    "[::1]",
+  ])
+    assert.equal(isPrivateAddress(ip), true, ip);
+  for (const ip of ["8.8.8.8", "172.32.0.1", "100.128.0.1", "2606:4700::1111", "93.184.216.34"])
+    assert.equal(isPrivateAddress(ip), false, ip);
+});
+
+test("track: the trend compares this week with last week only", () => {
+  const root = dir();
+  trackAdd(root, { date: "2026-01-05", surface: "claude", query: "q", found: "yes" });
+  trackAdd(root, { date: "2026-11-25", surface: "claude", query: "q", found: "no" });
+  const r = trackReport(root, { weeks: 52, today: "2026-11-29" });
+  assert.equal(r.surfaces[0].trend, "new", "January is not last week");
+  trackAdd(root, { date: "2026-11-18", surface: "claude", query: "q", found: "yes" });
+  assert.equal(trackReport(root, { weeks: 52, today: "2026-11-29" }).surfaces[0].trend, "down");
+  assert.equal(trackReport(root, { weeks: 52, today: "2026-12-09" }).surfaces[0].trend, "stale");
+});
+
+test("track: an impossible date is refused", () => {
+  assert.throws(
+    () => trackAdd(dir(), { surface: "google", query: "q", found: "no", date: "2026-02-31" }),
+    /real date/,
+  );
 });

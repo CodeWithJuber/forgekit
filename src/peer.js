@@ -22,10 +22,16 @@ import {
 } from "node:crypto";
 import {
   appendFileSync,
+  closeSync,
+  constants,
   existsSync,
+  fstatSync,
+  lstatSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
+  readSync,
   renameSync,
   statSync,
   unlinkSync,
@@ -33,6 +39,8 @@ import {
 } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
+import { stripVTControlCharacters } from "node:util";
+import { cleanText } from "./loop.js";
 
 export const VERSION = 1;
 export const MAX_TEXT = 32_000;
@@ -162,8 +170,10 @@ export function addPeer(home, code, { name, folder, url, tokenEnv } = {}) {
   if (folder && !(existsSync(folder) && statSync(folder).isDirectory()))
     throw new Error(`${folder} is not a folder`);
   if (url) checkMailboxUrl(url);
-  if (tokenEnv && !/^[A-Z_][A-Z0-9_]{0,63}$/.test(tokenEnv))
-    throw new Error("--token-env is an environment variable name");
+  if (tokenEnv && !TOKEN_ENV.test(tokenEnv))
+    throw new Error(
+      "--token-env must name a FORGE_PEER_* variable (for example FORGE_PEER_TOKEN_WORK)",
+    );
   const peers = loadPeers(home);
   if (peers.some((p) => p.name === alias)) throw new Error(`a peer called ${alias} exists`);
   if (peers.some((p) => p.fp === inv.fp))
@@ -208,7 +218,7 @@ export function queue(home, { to, text, kind = "ask", replyTo = null }) {
   const peers = loadPeers(home);
   const peer = peers.find((p) => p.name === to);
   if (!peer) throw new Error(`no peer called ${to} (forge peer add first)`);
-  const t = String(text ?? "").trim();
+  const t = cleanText(stripVTControlCharacters(String(text ?? "")), Number.MAX_SAFE_INTEGER).trim();
   if (!t) throw new Error("the message is empty");
   if (t.length > MAX_TEXT) throw new Error(`the message is over ${MAX_TEXT} characters`);
   ensure(join(home, "outbox"));
@@ -412,13 +422,23 @@ export function received(home, id) {
 
 // ── Transports ──────────────────────────────────────────────────────────────
 
+/** Mailbox tokens come only from FORGE_PEER_* variables, so a peer entry can never name
+ *  another secret (a cloud key, a GitHub token) to be sent as a Bearer token. */
+export const TOKEN_ENV = /^FORGE_PEER_[A-Z0-9_]{1,48}$/;
+
 function mailboxToken(peer) {
   const name = peer.tokenEnv ?? DEFAULT_TOKEN_ENV;
+  if (!TOKEN_ENV.test(name))
+    throw new Error(`${name}: a mailbox token must come from a FORGE_PEER_* variable`);
   const t = name === DEFAULT_TOKEN_ENV ? process.env.FORGE_PEER_TOKEN : process.env[name];
   if (!t)
     throw new Error(`${name} is not set: the mailbox needs its token in that environment variable`);
   return t;
 }
+
+// Never follow a redirect with a token attached.
+const call = (fetchImpl, url, init) =>
+  fetchImpl(url, { ...init, redirect: "error", signal: AbortSignal.timeout(15_000) });
 
 async function deliver(peer, env, fetchImpl) {
   const body = JSON.stringify(env);
@@ -430,25 +450,34 @@ async function deliver(peer, env, fetchImpl) {
     return `folder ${peer.folder}`;
   }
   const u = checkMailboxUrl(peer.url);
-  const res = await fetchImpl(`${u.href.replace(/\/+$/, "")}/v1/box/${peer.fp}`, {
+  const res = await call(fetchImpl, `${u.href.replace(/\/+$/, "")}/v1/box/${peer.fp}`, {
     method: "POST",
     headers: { "content-type": "application/json", authorization: `Bearer ${mailboxToken(peer)}` },
     body,
-    signal: AbortSignal.timeout(15_000),
   });
   if (res.status !== 201) throw new Error(`the mailbox answered ${res.status}`);
   return `mailbox ${u.origin}`;
 }
 
+/** What a person approves: recipient, kind, reply link and text, as one hash. */
+export const digest = (item) =>
+  createHash("sha256")
+    .update(JSON.stringify([item.to, item.kind, item.replyTo ?? null, item.text]))
+    .digest("hex");
+
 /**
  * Send one queued message: called by `approve` only after a person said yes at a terminal.
+ * `expect` is the digest of the message as it was shown; if the queued file changed since,
+ * nothing is sent.
  * @param {string} home
  * @param {string} id
- * @param {{fetchImpl?: typeof fetch}} [o]
+ * @param {{expect: string, fetchImpl?: typeof fetch}} o
  */
-export async function send(home, id, { fetchImpl = fetch } = {}) {
+export async function send(home, id, { expect, fetchImpl = fetch }) {
   const me = loadIdentity(home);
   const item = pending(home, id);
+  if (typeof expect !== "string" || digest(item) !== expect)
+    throw new Error("the message changed after it was shown; nothing was sent, approve it again");
   const peer = loadPeers(home).find((p) => p.name === item.to);
   if (!peer) throw new Error(`peer ${item.to} is no longer added`);
   const env = seal(me, peer, {
@@ -471,10 +500,39 @@ export async function send(home, id, { fetchImpl = fetch } = {}) {
   return { peer: peer.name, via };
 }
 
+/** How long an envelope from a sender not yet added waits before it is removed. */
+export const UNKNOWN_KEEP_MS = 7 * 86400_000;
+
+/** One envelope file from a shared folder: a plain regular file, bounded, never followed. */
+function readEnvelopeFile(file) {
+  const st = lstatSync(file);
+  if (!st.isFile() || st.size > MAX_ENVELOPE * 2) return null;
+  const fd = openSync(
+    file,
+    constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0),
+  );
+  try {
+    const size = fstatSync(fd).size;
+    if (size > MAX_ENVELOPE * 2) return null;
+    const buf = Buffer.alloc(size);
+    let pos = 0;
+    while (pos < size) {
+      const n = readSync(fd, buf, pos, size - pos, null);
+      if (!n) break;
+      pos += n;
+    }
+    return JSON.parse(buf.subarray(0, pos).toString("utf8"));
+  } finally {
+    closeSync(fd);
+  }
+}
+
 /**
  * Fetch, verify and store everything waiting for this machine, from every shared folder and
- * mailbox the peers use. An envelope from an unknown sender is left where it is (add the peer,
- * then fetch again); any other rejected envelope is removed and the reason logged.
+ * mailbox the peers use. Each accepted message is stored and remembered before its envelope is
+ * removed, so a failure part-way loses nothing and cannot replay. An envelope from a sender not
+ * yet added waits (up to 7 days); any other rejected envelope is removed and the reason logged.
+ * A transport that fails is reported in `errors`; the others are still read.
  * @param {string} home
  * @param {{fetchImpl?: typeof fetch, now?: number}} [o]
  */
@@ -485,11 +543,11 @@ export async function fetchInbox(home, { fetchImpl = fetch, now = Date.now() } =
   const got = [];
   const rejected = [];
   const waiting = [];
+  const errors = [];
   ensure(join(home, "inbox"));
   const take = (env, source) => {
     try {
       const m = open(me, peers, env, { seen: new Set(Object.keys(seen)), now });
-      seen[m.id] = m.ts;
       const stored = {
         id: m.id,
         from: m.peer.name,
@@ -501,6 +559,8 @@ export async function fetchInbox(home, { fetchImpl = fetch, now = Date.now() } =
         received: new Date(now).toISOString(),
       };
       writePrivate(join(home, "inbox", `${m.id}.json`), JSON.stringify(stored, null, 2));
+      seen[m.id] = m.ts;
+      writePrivate(join(home, "seen.json"), JSON.stringify(seen));
       log(home, {
         dir: "in",
         peer: m.peer.name,
@@ -513,7 +573,15 @@ export async function fetchInbox(home, { fetchImpl = fetch, now = Date.now() } =
       return "remove";
     } catch (err) {
       const reason = String(err?.message ?? err);
-      if (reason === "from an unknown sender") {
+      // Already stored on an earlier run whose clean-up did not finish: just clean up.
+      if (
+        reason === "already received (a replay)" &&
+        existsSync(join(home, "inbox", `${env.id}.json`))
+      ) {
+        log(home, { dir: "duplicate", source, id: env.id });
+        return "remove";
+      }
+      if (reason === "from an unknown sender" && now - env.ts <= UNKNOWN_KEEP_MS) {
         waiting.push({ source, from: env?.from ?? null });
         return "keep";
       }
@@ -524,42 +592,56 @@ export async function fetchInbox(home, { fetchImpl = fetch, now = Date.now() } =
   };
   for (const folder of [...new Set(peers.filter((p) => p.folder).map((p) => p.folder))]) {
     const box = join(folder, me.fp);
-    if (!existsSync(box)) continue;
-    for (const f of readdirSync(box)
-      .filter((n) => n.endsWith(".json"))
-      .slice(0, MAX_BOX)) {
-      const file = join(box, f);
-      let env = null;
-      try {
-        if (statSync(file).size <= MAX_ENVELOPE * 2) env = JSON.parse(readFileSync(file, "utf8"));
-      } catch {}
-      if (take(env, `folder ${folder}`) === "remove") unlinkSync(file);
+    try {
+      if (!existsSync(box)) continue;
+      for (const f of readdirSync(box)
+        .filter((n) => n.endsWith(".json"))
+        .slice(0, MAX_BOX)) {
+        const file = join(box, f);
+        let env = null;
+        try {
+          env = readEnvelopeFile(file);
+        } catch {}
+        if (take(env, `folder ${folder}`) === "remove") unlinkSync(file);
+      }
+    } catch (err) {
+      errors.push({ source: `folder ${folder}`, error: String(err?.message ?? err) });
     }
   }
   const boxes = new Map();
   for (const p of peers.filter((x) => x.url)) boxes.set(p.url, p);
   for (const [url, p] of boxes) {
-    const u = checkMailboxUrl(url);
-    const base = `${u.href.replace(/\/+$/, "")}/v1/box/${me.fp}`;
-    const auth = { authorization: `Bearer ${mailboxToken(p)}` };
-    const res = await fetchImpl(base, { headers: auth, signal: AbortSignal.timeout(15_000) });
-    if (res.status !== 200) throw new Error(`the mailbox at ${u.origin} answered ${res.status}`);
-    const list = /** @type {any} */ (await res.json())?.envelopes ?? [];
-    for (const env of Array.isArray(list) ? list.slice(0, MAX_BOX) : [])
-      if (take(env, `mailbox ${u.origin}`) === "remove" && HEX32.test(env?.id ?? ""))
-        await fetchImpl(`${base}/${env.id}`, {
-          method: "DELETE",
-          headers: auth,
-          signal: AbortSignal.timeout(15_000),
-        });
+    try {
+      const u = checkMailboxUrl(url);
+      const base = `${u.href.replace(/\/+$/, "")}/v1/box/${me.fp}`;
+      const auth = { authorization: `Bearer ${mailboxToken(p)}` };
+      const res = await call(fetchImpl, base, { headers: auth });
+      if (res.status !== 200) throw new Error(`answered ${res.status}`);
+      const list = /** @type {any} */ (await res.json())?.envelopes ?? [];
+      for (const env of Array.isArray(list) ? list.slice(0, MAX_BOX) : [])
+        if (take(env, `mailbox ${u.origin}`) === "remove" && HEX32.test(env?.id ?? "")) {
+          const del = await call(fetchImpl, `${base}/${env.id}`, {
+            method: "DELETE",
+            headers: auth,
+          });
+          if (del.status !== 200 && del.status !== 404)
+            errors.push({
+              source: `mailbox ${u.origin}`,
+              error: `could not remove ${env.id}: ${del.status}`,
+            });
+        }
+    } catch (err) {
+      errors.push({ source: `mailbox ${url}`, error: String(err?.message ?? err) });
+    }
   }
-  writePrivate(join(home, "seen.json"), JSON.stringify(seen));
-  return { received: got, rejected, waiting };
+  return { received: got, rejected, waiting, errors };
 }
 
 // ── The mailbox server: ciphertext only, a token per person ─────────────────
 
 const tokenHash = (t) => createHash("sha256").update(String(t)).digest("hex");
+/** Envelopes one sender may have waiting in one box. */
+export const MAX_PER_SENDER = 100;
 
 /** Issue a token for the owner of a fingerprint; only its hash is stored. Printed once. */
 export function addToken(dir, fp, name = "") {
@@ -579,27 +661,33 @@ export function addToken(dir, fp, name = "") {
 }
 
 /**
- * The mailbox: POST /v1/box/<fp> stores an envelope for that fingerprint (any valid token);
- * GET /v1/box/<fp> lists and DELETE /v1/box/<fp>/<id> removes them (that fingerprint's own
- * token only). It checks the envelope's shape and size and never sees a key.
+ * The mailbox. POST /v1/box/<fp> stores an envelope for a person who has a token here, sent
+ * as the poster's own fingerprint (the token names it), at most 100 waiting per sender.
+ * GET /v1/box/<fp> lists and DELETE /v1/box/<fp>/<id> removes them, with that fingerprint's
+ * own token only. It checks each envelope's shape and size and never sees a key.
  * @param {{dir: string}} o
  */
 export function createMailbox({ dir }) {
   ensure(join(dir, "boxes"));
+  const tokens = () => readJson(join(dir, "tokens.json"), {});
   const who = (req) => {
     const m = String(req.headers.authorization ?? "").match(/^Bearer ([A-Za-z0-9_-]{20,200})$/);
     if (!m) return null;
-    const tokens = readJson(join(dir, "tokens.json"), {});
+    const all = tokens();
     const h = tokenHash(m[1]);
-    const hit = Object.keys(tokens).find(
+    const hit = Object.keys(all).find(
       (k) => k.length === h.length && timingSafeEqual(Buffer.from(k), Buffer.from(h)),
     );
-    return hit ? tokens[hit] : null;
+    return hit ? all[hit] : null;
   };
   const reply = (res, status, body) => {
     res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
     res.end(JSON.stringify(body));
   };
+  const files = (box) =>
+    existsSync(box)
+      ? readdirSync(box).filter((f) => /^[0-9a-f]{32}\.[0-9a-f]{32}\.json$/.test(f))
+      : [];
   return createServer((req, res) => {
     const m = (req.url ?? "").match(/^\/v1\/box\/([0-9a-f]{32})(?:\/([0-9a-f]{32}))?$/);
     if (!m) return reply(res, 404, { error: "not found" });
@@ -627,11 +715,17 @@ export function createMailbox({ dir }) {
         }
         if (env.to !== fp)
           return reply(res, 400, { error: "the envelope is not addressed to this box" });
+        if (env.from !== user.fp)
+          return reply(res, 403, { error: "an envelope must be sent as your own fingerprint" });
+        if (!Object.values(tokens()).some((t) => t.fp === fp))
+          return reply(res, 404, { error: "no such box" });
+        const waiting = files(box);
+        if (waiting.length >= MAX_BOX) return reply(res, 507, { error: "the box is full" });
+        if (waiting.filter((f) => f.startsWith(`${env.from}.`)).length >= MAX_PER_SENDER)
+          return reply(res, 429, { error: "too many envelopes from you are waiting in this box" });
         ensure(box);
-        if (readdirSync(box).length >= MAX_BOX)
-          return reply(res, 507, { error: "the box is full" });
         try {
-          writeFileSync(join(box, `${env.id}.json`), JSON.stringify(env), {
+          writeFileSync(join(box, `${env.from}.${env.id}.json`), JSON.stringify(env), {
             flag: "wx",
             mode: 0o600,
           });
@@ -643,20 +737,17 @@ export function createMailbox({ dir }) {
       return;
     }
     if (user.fp !== fp) return reply(res, 403, { error: "only the box's owner may read it" });
-    if (req.method === "GET" && !id) {
-      const files = existsSync(box)
-        ? readdirSync(box)
-            .filter((f) => f.endsWith(".json"))
-            .slice(0, 200)
-        : [];
+    if (req.method === "GET" && !id)
       return reply(res, 200, {
-        envelopes: files.map((f) => readJson(join(box, f), null)).filter(Boolean),
+        envelopes: files(box)
+          .slice(0, 200)
+          .map((f) => readJson(join(box, f), null))
+          .filter(Boolean),
       });
-    }
     if (req.method === "DELETE" && id) {
-      const file = join(box, `${id}.json`);
-      if (!existsSync(file)) return reply(res, 404, { error: "no such envelope" });
-      unlinkSync(file);
+      const name = files(box).find((f) => f.endsWith(`.${id}.json`));
+      if (!name) return reply(res, 404, { error: "no such envelope" });
+      unlinkSync(join(box, name));
       return reply(res, 200, { deleted: id });
     }
     return reply(res, 405, { error: "method not allowed" });

@@ -3095,14 +3095,23 @@ framed as data, not instructions.
 
 Envelopes travel through a shared folder (`--folder`, which holds only ciphertext) or a mailbox
 (`--url`). `forge peer serve` stores ciphertext only. It checks each envelope's shape and size,
-and needs a token for every call. Any valid token may post, but only a box's owner may read or
-delete it. Tokens are issued with `serve --add-token <fingerprint>`, printed once and stored as
-hashes. The server listens on loopback only: publish it through a TLS reverse proxy. A client
-refuses a non-loopback `http://` mailbox, so the token never travels in the clear. The token
-comes from `FORGE_PEER_TOKEN`, or the variable named with `--token-env`.
+and needs a token for every call. A token holder may post only as their own fingerprint, only to
+a person who has a token there, and at most 100 envelopes waiting per sender and box. Only a
+box's owner may read or delete it. Tokens are issued with `serve --add-token <fingerprint>`,
+printed once and stored as hashes. The server listens on loopback only: publish it through a TLS
+reverse proxy. A client refuses a non-loopback `http://` mailbox and never follows a redirect, so
+the token never travels in the clear or to another host. The token comes from
+`FORGE_PEER_TOKEN`, or another variable named with `--token-env` whose name starts with FORGE\_PEER\_; no
+other variable is ever read, so a peer entry cannot send a different secret.
+
+`inbox` stores and remembers each message before it removes the envelope, so a failure part-way
+loses nothing and cannot deliver a message twice. Envelopes from someone you have not added wait
+for a week, then are removed.
 
 Nothing is sent until `forge peer approve <id>`, which refuses to run without an interactive
-terminal. It shows the full text and sends only after a typed `yes`. `forge peer log` records
+terminal. Queued text is stored with escapes, bidi and invisible characters removed, so what
+`approve` shows is what is sent, and the send is bound to a hash of that text: if the queued
+file changes after it is shown, nothing is sent. It sends only after a typed `yes`. `forge peer log` records
 what was sent, received, discarded and rejected. The `peer-agents` skill tells the agent to
 draft questions and answers, never approve them, and show what arrives to the person first. It
 also gives the deny rule that keeps `forge peer approve` out of the agent's reach.
@@ -3771,7 +3780,7 @@ code reads but this table misses fails CI on the forge repo):
 | `CLAUDE_CODE_GIT_BASH_PATH`                                    | Claude Code's own Git Bash location — honored by the hook launcher when `FORGE_BASH` is unset                                                                                                                                           |
 | `FORGE_ROOT`                                                   | repo root override for the MCP server                                                                                                                                                                                                   |
 | `FORGE_AUTHOR`                                                 | identity stamped on ledger provenance (defaults to git identity)                                                                                                                                                                        |
-| `FORGE_PEER_TOKEN`                                             | the token for a `forge peer serve` mailbox (or the variable named with `forge peer add --token-env`); issued once by `serve --add-token`                                                                                                  |
+| `FORGE_PEER_TOKEN`                                             | the token for a `forge peer serve` mailbox (or another variable whose name starts with FORGE\_PEER\_, named with `forge peer add --token-env`); issued once by `serve --add-token`                                                                                                  |
 | `FORGE_COST_CEILING`                                           | daily spend (USD) past which the cost-budget guard asks (denies with `forge budget set --hard`) (no default)                                                                                                                            |
 | `FORGE_DEPGATE`                                                | `0` switches off the dep-gate guard (install commands and manifest edits are no longer vetted against their registries); `forge vet` still answers |
 | `FORGE_HOOKS`                                                  | `0` silences every project-level hook written by `forge hooks on` (`forge hooks run` answers nothing); the user-level Claude Code wiring from `forge init` is not affected |

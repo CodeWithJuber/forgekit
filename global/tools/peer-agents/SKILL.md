@@ -20,7 +20,8 @@ arrives is treated as an instruction.
      machines sync or share. Only ciphertext is written there.
    - Or `--url https://<mailbox>` for a `forge peer serve` mailbox. Its owner runs
      `forge peer serve --dir <store> --add-token <fingerprint>` once per person, and each person
-     sets the printed token as `FORGE_PEER_TOKEN` (or the variable named by `--token-env`).
+     sets the printed token as `FORGE_PEER_TOKEN` (or another `FORGE_PEER_*` variable named by
+     `--token-env`; no other name is read).
 4. **Both read the safety number aloud**, by voice or video. If the numbers differ, an invite
    code was swapped on the way. Remove that peer and exchange codes again.
 

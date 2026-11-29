@@ -1097,7 +1097,7 @@ export const COMMANDS = {
       },
       {
         flag: "--token-env <VAR>",
-        desc: "add: the environment variable holding your mailbox token (default FORGE_PEER_TOKEN)",
+        desc: "add: a FORGE_PEER_* variable holding your mailbox token (default FORGE_PEER_TOKEN; no other name is read)",
       },
       { flag: "--all", desc: "inbox: every stored message, not only the new ones" },
       { flag: "--dir <store>", desc: "serve: where the mailbox keeps envelopes and token hashes" },

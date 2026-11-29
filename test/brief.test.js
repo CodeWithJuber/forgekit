@@ -86,7 +86,7 @@ test("the success brief must answer its four questions", () => {
   writeFileSync(out, readFileSync(out, "utf8").replace(/- Does not sound like: [^\n]*\n/, ""));
   assert.ok(
     checkBrief(out).problems.includes(
-      "the success brief does not state what it must not sound like",
+      "the success brief does not answer what it must not sound like",
     ),
   );
 });
@@ -133,4 +133,36 @@ test("cli: new, then check exits 1 until filled and 0 after", () => {
   assert.equal(run("check").status, 1);
   assert.equal(run("nope").status, 1);
   assert.equal(run("new", "x", "--out").status, 1);
+});
+
+test("a brief with every answer deleted fails: labels alone are not answers", () => {
+  const out = join(dir(), "brief.md");
+  newBrief("write the Q4 board memo", { files: ["context.md"], out });
+  writeFileSync(out, readFileSync(out, "utf8").replace(/<fill\b[^>]*>/g, ""));
+  const r = checkBrief(out);
+  assert.equal(r.ok, false);
+  assert.deepEqual(r.placeholders, []);
+  for (const p of [
+    "the task does not say what success means",
+    "a context file is listed without what it contains",
+    'the reference has no "Always…" or "Never…" rule',
+    "the success brief does not answer type and length",
+    "the success brief does not answer the reader's reaction",
+    "the success brief does not answer what it must not sound like",
+    "the success brief does not answer what success means",
+  ])
+    assert.ok(
+      r.problems.some((x) => x.startsWith(p)),
+      `${p}\n${r.problems.join("\n")}`,
+    );
+});
+
+test("a success brief written as sentences passes", () => {
+  const out = filled(dir());
+  const text = readFileSync(out, "utf8").replace(
+    /## 4\. Success brief[\s\S]*?(?=## 5)/,
+    "## 4. Success brief\nA two-page memo in plain format. The board should feel confident about the plan. Avoid jargon and anything that reads like a sales pitch. Success means they approve the budget on Monday.\n\n",
+  );
+  writeFileSync(out, text);
+  assert.deepEqual(checkBrief(out).problems, []);
 });

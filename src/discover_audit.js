@@ -218,8 +218,9 @@ export function robotsAllows(robots, token, path = "/") {
   };
 }
 
-// ── HTML, read with regular expressions (no parser dependency) ──────────────
+// ── HTML, read in one linear pass (no parser dependency) ────────────────────
 
+/** Decode the common entities; a numeric one outside Unicode is left as written. */
 const decode = (s) =>
   String(s)
     .replace(/&quot;/g, '"')
@@ -227,67 +228,163 @@ const decode = (s) =>
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&nbsp;/g, " ")
-    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+    .replace(/&#(x[0-9a-f]{1,8}|\d{1,10});/gi, (all, n) => {
+      const c = n[0].toLowerCase() === "x" ? Number.parseInt(n.slice(1), 16) : Number(n);
+      return Number.isInteger(c) && c > 0 && c <= 0x10ffff ? String.fromCodePoint(c) : all;
+    })
     .replace(/&amp;/g, "&");
-const text = (html) =>
-  decode(String(html).replace(/<[^>]*>/g, " "))
-    .replace(/\s+/g, " ")
-    .trim();
+
+/** Text without tags, in one pass: each `<` jumps to the next `>`; an unclosed one ends it. */
+const text = (html) => {
+  const s = String(html);
+  let out = "";
+  let i = 0;
+  while (i < s.length) {
+    const lt = s.indexOf("<", i);
+    if (lt < 0) {
+      out += s.slice(i);
+      break;
+    }
+    out += `${s.slice(i, lt)} `;
+    const gt = s.indexOf(">", lt + 1);
+    if (gt < 0) break;
+    i = gt + 1;
+  }
+  return decode(out).replace(/\s+/g, " ").trim();
+};
 
 /** Attributes of one tag's inside, names lowercased. */
 export function attrs(s) {
   /** @type {Record<string, string>} */
   const out = {};
-  for (const m of String(s).matchAll(/([^\s=/"'>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g))
+  const inside = String(s).slice(0, 4096);
+  for (const m of inside.matchAll(/([^\s=/"'>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g))
     out[m[1].toLowerCase()] = decode(m[2] ?? m[3] ?? m[4] ?? "");
   return out;
 }
 
+/**
+ * One pass over a page: its tags in order (name, closing or not, the text inside the tag,
+ * offsets), with comments skipped and the raw text of script and style kept. Every search
+ * starts where the last one ended, and an unclosed comment, tag or script ends the scan, so a
+ * hostile page costs time in proportion to its size.
+ * @returns {{tags: {name: string, close: boolean, inside: string, start: number, end: number, raw?: string}[], visible: string}}
+ */
+export function scan(html) {
+  const s = String(html);
+  const tags = [];
+  const keep = [];
+  let i = 0;
+  let gt = -1;
+  while (i < s.length) {
+    const lt = s.indexOf("<", i);
+    if (lt < 0) break;
+    if (s.startsWith("<!--", lt)) {
+      const e = s.indexOf("-->", lt + 4);
+      keep.push(s.slice(i, lt));
+      if (e < 0) {
+        i = s.length;
+        break;
+      }
+      i = e + 3;
+      continue;
+    }
+    if (gt <= lt) gt = s.indexOf(">", lt + 1);
+    if (gt < 0) break;
+    const m = /^<(\/?)([a-zA-Z][a-zA-Z0-9-]{0,30})/.exec(s.slice(lt, Math.min(gt, lt + 40)));
+    if (!m) {
+      keep.push(s.slice(i, lt + 1));
+      i = lt + 1;
+      continue;
+    }
+    const name = m[2].toLowerCase();
+    const tag = {
+      name,
+      close: m[1] === "/",
+      inside: s.slice(lt + m[0].length, gt),
+      start: lt,
+      end: gt + 1,
+    };
+    tags.push(tag);
+    keep.push(s.slice(i, gt + 1));
+    i = gt + 1;
+    if (!tag.close && (name === "script" || name === "style")) {
+      const re = name === "script" ? /<\/script/gi : /<\/style/gi;
+      re.lastIndex = i;
+      const e = re.exec(s);
+      if (!e) {
+        tag.raw = s.slice(i);
+        i = s.length;
+        break;
+      }
+      tag.raw = s.slice(i, e.index);
+      keep.push(" ");
+      i = e.index;
+    }
+  }
+  if (i < s.length) keep.push(s.slice(i));
+  return { tags, visible: keep.join("") };
+}
+
 /** What a page says about itself, for search engines and answer engines. */
 export function readPage(html) {
-  const raw = String(html);
-  const ld = [...raw.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)]
-    .filter((m) => /application\/ld\+json/i.test(attrs(m[1]).type ?? ""))
-    .map((m) => m[2]);
-  const body = raw
-    .replace(/<!--[\s\S]*?-->/g, "")
-    .replace(/<script\b[\s\S]*?<\/script>/gi, "")
-    .replace(/<style\b[\s\S]*?<\/style>/gi, "");
-  const tags = (name) =>
-    [...body.matchAll(new RegExp(`<${name}\\b([^>]*)>`, "gi"))].map((m) => attrs(m[1]));
-  const metas = tags("meta");
+  const s = String(html);
+  const { tags, visible } = scan(s);
+  const opens = (name) => tags.filter((t) => t.name === name && !t.close);
+  const ld = opens("script")
+    .filter((t) => /application\/ld\+json/i.test(attrs(t.inside).type ?? ""))
+    .map((t) => t.raw ?? "");
+  const metas = opens("meta").map((t) => attrs(t.inside));
   const meta = (key) => {
     const m = metas.find((a) => (a.name ?? a.property ?? "").toLowerCase() === key);
     return m ? (m.content ?? "").trim() : null;
   };
-  const links = tags("link");
-  const canonical = links.find((a) =>
-    (a.rel ?? "").toLowerCase().split(/\s+/).includes("canonical"),
-  );
-  const titleM = body.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i);
-  const headings = [...body.matchAll(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi)].map((m) => ({
-    level: Number(m[1]),
-    text: text(m[2]),
-    end: (m.index ?? 0) + m[0].length,
+  const canonical = opens("link")
+    .map((t) => attrs(t.inside))
+    .find((a) => (a.rel ?? "").toLowerCase().split(/\s+/).includes("canonical"));
+  // Elements by their open and close tags, in one walk: title, h1-h6 and p.
+  const spans = { title: [], h: [], p: [] };
+  const openAt = {};
+  for (const t of tags) {
+    const key =
+      t.name === "title" ? "title" : /^h[1-6]$/.test(t.name) ? t.name : t.name === "p" ? "p" : null;
+    if (!key) continue;
+    if (!t.close) openAt[key] = t;
+    else if (openAt[key]) {
+      const o = openAt[key];
+      const span = { name: key, start: o.start, from: o.end, to: t.start, end: t.end };
+      if (key === "title") spans.title.push(span);
+      else if (key === "p") spans.p.push(span);
+      else spans.h.push(span);
+      openAt[key] = null;
+    }
+  }
+  const headings = spans.h.map((h) => ({
+    level: Number(h.name[1]),
+    text: text(s.slice(h.from, h.to)),
+    start: h.start,
+    end: h.end,
   }));
   // A question heading is answered directly when the next paragraph (before the next heading)
   // starts with a sentence of at most 40 words.
-  const questions = headings
-    .filter((h) => h.level >= 2 && /\?\s*$/.test(h.text))
-    .map((h) => {
-      const next = headings.find((x) => x.end > h.end);
-      const slice = body.slice(h.end, next ? body.lastIndexOf("<h", next.end) : undefined);
-      const p = slice.match(/<p\b[^>]*>([\s\S]*?)<\/p>/i);
-      const first = p ? (text(p[1]).split(/(?<=[.!?])\s/)[0] ?? "") : "";
-      return { q: h.text, answered: Boolean(first) && first.split(/\s+/).length <= 40 };
-    });
-  const tel = tags("a")
-    .map((a) => a.href ?? "")
+  let pi = 0;
+  const questions = [];
+  headings.forEach((h, n) => {
+    while (pi < spans.p.length && spans.p[pi].start < h.end) pi++;
+    if (h.level < 2 || !/\?\s*$/.test(h.text)) return;
+    const next = headings[n + 1];
+    const p = spans.p[pi] && (!next || spans.p[pi].start < next.start) ? spans.p[pi] : null;
+    const first = p ? (text(s.slice(p.from, p.to)).split(/(?<=[.!?])\s/)[0] ?? "") : "";
+    questions.push({ q: h.text, answered: Boolean(first) && first.split(/\s+/).length <= 40 });
+  });
+  const tel = opens("a")
+    .map((t) => attrs(t.inside).href ?? "")
     .filter((h) => /^tel:/i.test(h))
     .map((h) => h.slice(4));
+  const html0 = opens("html")[0];
   return {
-    lang: attrs(body.match(/<html\b([^>]*)>/i)?.[1] ?? "").lang ?? "",
-    title: titleM ? text(titleM[1]) : "",
+    lang: html0 ? (attrs(html0.inside).lang ?? "") : "",
+    title: spans.title[0] ? text(s.slice(spans.title[0].from, spans.title[0].to)) : "",
     description: meta("description"),
     robots: [meta("robots"), meta("googlebot")].filter(Boolean).join(",").toLowerCase(),
     canonical: canonical ? (canonical.href ?? "") : null,
@@ -300,8 +397,9 @@ export function readPage(html) {
     h1: headings.filter((h) => h.level === 1).length,
     questions,
     dated:
-      /<time\b/i.test(body) || /\b(?:last\s+)?(?:updated|modified|published)\b/i.test(text(body)),
-    isArticle: /<article\b/i.test(body),
+      opens("time").length > 0 ||
+      /\b(?:last\s+)?(?:updated|modified|published)\b/i.test(text(visible)),
+    isArticle: opens("article").length > 0,
     tel,
     ld,
   };
@@ -386,6 +484,61 @@ export function readFolder(dir, { pages = 50 } = {}) {
   };
 }
 
+/** A response body read up to MAX_BYTES; the rest is never downloaded. */
+async function capped(res) {
+  const reader = res.body?.getReader();
+  if (!reader) return "";
+  const chunks = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (total + value.length > MAX_BYTES) {
+      chunks.push(value.subarray(0, MAX_BYTES - total));
+      await reader.cancel();
+      break;
+    }
+    chunks.push(value);
+    total += value.length;
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+/** True for loopback, private, link-local and shared address space, IPv4 or IPv6. */
+export function isPrivateAddress(ip) {
+  const a = String(ip)
+    .replace(/^\[|\]$/g, "")
+    .toLowerCase();
+  const v4 = a.match(/^(?:::ffff:)?(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (v4) {
+    const [o1, o2] = [Number(v4[1]), Number(v4[2])];
+    return (
+      o1 === 0 ||
+      o1 === 10 ||
+      o1 === 127 ||
+      (o1 === 169 && o2 === 254) ||
+      (o1 === 172 && o2 >= 16 && o2 <= 31) ||
+      (o1 === 192 && o2 === 168) ||
+      (o1 === 100 && o2 >= 64 && o2 <= 127)
+    );
+  }
+  return a === "::" || a === "::1" || /^f[cd]/.test(a) || /^fe[89ab]/.test(a);
+}
+
+/** Whether a host name resolves to (or is) a private address. */
+export async function isPrivateHost(host) {
+  const h = String(host).replace(/^\[|\]$/g, "");
+  const { isIP } = await import("node:net");
+  if (isIP(h)) return isPrivateAddress(h);
+  if (h === "localhost" || h.endsWith(".localhost")) return true;
+  const { lookup } = await import("node:dns/promises");
+  try {
+    return (await lookup(h, { all: true })).some((r) => isPrivateAddress(r.address));
+  } catch {
+    return false;
+  }
+}
+
 /** Fetch one URL: GET, 10 s timeout, 2 MB cap, redirects followed only to an allowed host. */
 async function get(url, allowHost) {
   let u = url;
@@ -397,14 +550,13 @@ async function get(url, allowHost) {
     });
     if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
       const next = new URL(/** @type {string} */ (res.headers.get("location")), u).href;
-      if (!allowHost(new URL(next).hostname))
+      if (!(await allowHost(new URL(next).hostname)))
         return { status: res.status, body: null, url: u, blocked: next };
       u = next;
       continue;
     }
     if (!res.ok) return { status: res.status, body: null, url: u };
-    const buf = Buffer.from(await res.arrayBuffer());
-    return { status: res.status, body: buf.subarray(0, MAX_BYTES).toString("utf8"), url: u };
+    return { status: res.status, body: await capped(res), url: u };
   }
   return { status: 310, body: null, url: u };
 }
@@ -873,8 +1025,13 @@ export function trackAdd(root, e) {
   const f = String(e.found ?? "").toLowerCase();
   if (!["yes", "no", "true", "false"].includes(f)) throw new Error("--found is yes or no");
   const date = e.date ?? new Date().toISOString().slice(0, 10);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`)))
-    throw new Error("--date is YYYY-MM-DD");
+  const t = Date.parse(`${date}T00:00:00Z`);
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+    Number.isNaN(t) ||
+    new Date(t).toISOString().slice(0, 10) !== date
+  )
+    throw new Error("--date is a real date, YYYY-MM-DD");
   const row = {
     date,
     surface,
@@ -942,14 +1099,22 @@ export function trackReport(
     const series = [...byWeek.values()]
       .sort((a, b) => a.week.localeCompare(b.week))
       .map((v) => ({ ...v, share: Math.round((v.found / v.checks) * 100) }));
-    const [prev, cur] = series.slice(-2).length === 2 ? series.slice(-2) : [null, series.at(-1)];
-    const trend = !prev
-      ? "new"
-      : cur.share > prev.share
-        ? "up"
-        : cur.share < prev.share
-          ? "down"
-          : "flat";
+    // The trend compares this week with the week before, and only those: an older figure is
+    // not last week's, and a surface with nothing checked this week has no current trend.
+    const prevWeek = new Date(Date.parse(`${last}T00:00:00Z`) - 7 * 86400000)
+      .toISOString()
+      .slice(0, 10);
+    const cur = series.find((v) => v.week === last);
+    const prev = series.find((v) => v.week === prevWeek);
+    const trend = !cur
+      ? "stale"
+      : !prev
+        ? "new"
+        : cur.share > prev.share
+          ? "up"
+          : cur.share < prev.share
+            ? "down"
+            : "flat";
     const everFound = new Set(mine.filter((r) => r.found).map((r) => r.query));
     return {
       surface: s,
