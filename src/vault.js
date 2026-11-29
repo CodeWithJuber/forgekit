@@ -4,7 +4,15 @@
 // note leaves the machine. The model's side (filing, writing, linking with reasons, answering
 // only from notes) is the second-brain skill.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { BRAND } from "./brand.js";
 
@@ -340,7 +348,10 @@ export function check(root, o = {}) {
   // forge's folders gets the parts, link-count, orphan and index rules.
   const layout = FOLDERS.every((f) => existsSync(join(resolve(root), f)));
   const strict = !obs || layout;
-  const templatesDir = obs?.templates ? `${obs.templates.replace(/[\\/]+$/, "")}${sep}` : null;
+  // Note paths use "/" on every OS, and the folder setting may be written either way.
+  const templatesDir = obs?.templates
+    ? `${obs.templates.replace(/\\/g, "/").replace(/\/+$/, "")}/`
+    : null;
   const notes = load(root).filter((n) => !(templatesDir && n.rel.startsWith(templatesDir)));
   const out = [];
   const add = (level, rule, message, where = {}) => out.push({ level, rule, message, ...where });
@@ -766,7 +777,8 @@ export function snapshot(dir) {
  * @returns {{root: string, mode: string, since: string, changed: {file: string, status: string, words?: string, hunks?: {line: number, words: string}[]}[]}}
  */
 export function diff(dir, { since } = {}) {
-  const root = resolve(dir);
+  // The real path, as git reports its top level (macOS: /var/... is /private/var/...).
+  const root = realpathSync(resolve(dir));
   const snap = join(root, SNAPSHOT);
   const git = (args) =>
     execFileSync("git", ["-C", root, ...args], {

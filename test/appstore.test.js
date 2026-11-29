@@ -381,5 +381,5 @@ test("Android: Wear OS minimum, library modules and commented-out targetSdk (rev
     }),
   );
   assert.deepEqual(rules(catalog), ["android.target-sdk"]);
-  assert.equal(catalog.findings[0].file, join("gradle", "libs.versions.toml"));
+  assert.equal(catalog.findings[0].file, "gradle/libs.versions.toml");
 });

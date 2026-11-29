@@ -91,7 +91,7 @@ test("init creates the folders and index once and never overwrites", () => {
 test("ask returns the notes that answer, with quoted lines and paths, or nothing", () => {
   const root = vault();
   const [top] = ask("which billing for the business tier", root);
-  assert.equal(top.file, join("projects", "launch.md"));
+  assert.equal(top.file, "projects/launch.md");
   assert.ok(top.quotes.some((q) => /annual billing/.test(q.text) && q.line === 12));
   assert.deepEqual(ask("quantum chromodynamics", root), []);
   assert.throws(() => ask("the and of", root), /no words/);
@@ -99,7 +99,7 @@ test("ask returns the notes that answer, with quoted lines and paths, or nothing
 
 test("resurface brings back an old note that fits the current topic and is not linked yet", () => {
   const r = resurface(vault(), { topic: "churn tiers", now: NOW });
-  assert.equal(r?.file, join("sources", "churn-report.md"));
+  assert.equal(r?.file, "sources/churn-report.md");
   assert.deepEqual(r?.shared.sort(), ["churn", "tiers"]);
   assert.equal(resurface(vault(), { topic: "kubernetes", now: NOW }), null);
 });
@@ -107,7 +107,7 @@ test("resurface brings back an old note that fits the current topic and is not l
 test("digest: what was filed, open promises, one connection; written once", () => {
   const root = vault();
   const day = digest("daily", root, { date: "2026-11-29", write: true });
-  assert.ok(day.filed.some((f) => f.file === join("projects", "launch.md")));
+  assert.ok(day.filed.some((f) => f.file === "projects/launch.md"));
   assert.deepEqual(
     day.promises.map((p) => p.text),
     [
@@ -140,7 +140,7 @@ test("forge vault through the CLI", () => {
   assert.equal(cli("init", fresh).status, 0);
   assert.equal(cli("check", fresh).status, 0);
   const a = cli("ask", "billing for the business tier", root, "--json");
-  assert.equal(JSON.parse(a.stdout)[0].file, join("projects", "launch.md"));
+  assert.equal(JSON.parse(a.stdout)[0].file, "projects/launch.md");
   assert.match(cli("ask", "quantum chromodynamics", root).stdout, /do not cover this/);
   for (const [args, want] of [
     [["ask"], /needs a "<question>"/],
@@ -163,7 +163,7 @@ test("review fixes: attachments, path links, bad escapes, outside links, a missi
     `${note("Link kinds", "2026-11-20", "Every kind of link.")}\n![a picture](../files/pic.png) [the folder](../files/) [[notes/pricing-tiers]] [[pic.png]]\n[bad escape](100%.md) [outside](../../../outside.md)\n<!-- [[inside-a-comment]] -->\n\`\`\`\n[[inside-code]]\n\`\`\`\n`,
   );
   const broken = check(root, { now: NOW }).findings.filter(
-    (f) => f.file === join("notes", "links.md") && f.rule === "broken-link",
+    (f) => f.file === "notes/links.md" && f.rule === "broken-link",
   );
   assert.deepEqual(
     broken.map((f) => f.message),

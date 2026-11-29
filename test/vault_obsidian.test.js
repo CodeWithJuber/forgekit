@@ -84,9 +84,7 @@ test("an Obsidian vault that uses forge's folders gets the full rules", () => {
   });
   const r = check(d, { now: NOW });
   assert.equal(r.mode, "obsidian+forge");
-  assert.ok(
-    r.findings.some((f) => f.rule === "missing-parts" && f.file === join("notes", "idea.md")),
-  );
+  assert.ok(r.findings.some((f) => f.rule === "missing-parts" && f.file === "notes/idea.md"));
 });
 
 test("wordDiff marks only the words that changed, in git's plain form", () => {

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
@@ -273,7 +273,8 @@ test("converge: open tasks with untouched files, and changed files no task names
 test("bug records: partial until written up; verified with a recorded red→green and a passing run; failed when the test fails now", () => {
   const root = mkdtempSync(join(tmpdir(), "forge-sdlc-bug-"));
   const file = newBug(root, "Pager skips page 2", { date: "2026-11-29" });
-  assert.match(file, /intent\/bugs\/2026-11-29-pager-skips-page-2\/bug\.md$/);
+  // An absolute path, in the OS's own separators.
+  assert.match(file.split(sep).join("/"), /intent\/bugs\/2026-11-29-pager-skips-page-2\/bug\.md$/);
   assert.equal(bugVerdict(file).verdict, "partial");
   const done = readFileSync(file, "utf8")
     .replace("## Reproduction\n\n", "## Reproduction\n\nRequest page 2 with a cursor.\n")
@@ -292,7 +293,8 @@ test("bug records: partial until written up; verified with a recorded red→gree
   );
 });
 
-test("issues: lists without --create; with it files each open task once and records the number", () => {
+test("issues: lists without --create; with it files each open task once and records the number", // The stand-in gh is a shell script, which Windows cannot run by name.
+{ skip: process.platform === "win32" && "the fake gh is a shell script" }, () => {
   const { root, dir } = repo();
   tasks(root, "claims");
   const bin = mkdtempSync(join(tmpdir(), "forge-fake-gh-"));
