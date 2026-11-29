@@ -3,6 +3,7 @@
 // agent blueprints each with its seven parts, every agent in the workflow, a named human approval
 // point, a seven-day plan that covers every day, and no placeholder text.
 import { readFileSync } from "node:fs";
+import { blankExamples } from "./vault.js";
 
 /** The guide's nine sections, by the headings that may name them. */
 /** @type {[string, RegExp][]} */
@@ -29,6 +30,9 @@ export const AGENT_PARTS = [
   ["success criteria", "success"],
   ["failure modes and guardrails", "failure|guardrails?|risks?"],
 ];
+
+// Words every agent name may carry; they say nothing about which agent it is.
+const GENERIC = new Set(["agent", "agents", "assistant", "bot", "worker", "the", "and", "ai"]);
 
 export const MIN_AGENTS = 3;
 export const MAX_AGENTS = 5;
@@ -66,7 +70,9 @@ const agentName = (h) => h.replace(/^agent\s*\d*\s*[:.\-—–]\s*/i, "").trim()
  * @param {string} file
  */
 export function checkGuide(file) {
-  const md = readFileSync(file, "utf8").replace(/<!--[\s\S]*?-->/g, "");
+  // Comments and fenced code are blanked with their line breaks kept: a "## Role" inside a
+  // prompt example is not a heading, and line numbers stay those of the file.
+  const md = blankExamples(readFileSync(file, "utf8"));
   const top = split(md, 2);
   const problems = [];
   const sections = {};
@@ -86,11 +92,14 @@ export function checkGuide(file) {
             ),
         ).map(([part]) => part);
         const flow = sections["Workflow diagram"]?.body.toLowerCase() ?? "";
-        const words = name
+        // The name, or its distinctive words ("Support" in "Support Agent"), must appear.
+        const core = name
           .toLowerCase()
           .split(/\s+/)
-          .filter((w) => w.length >= 4);
-        const inWorkflow = flow.includes(name.toLowerCase()) || words.some((w) => flow.includes(w));
+          .filter((w) => w.length >= 3 && !GENERIC.has(w))
+          .join(" ");
+        const inWorkflow =
+          flow.includes(name.toLowerCase()) || (core !== "" && flow.includes(core));
         return { name, line: a.line, missing, inWorkflow };
       })
     : [];
@@ -105,9 +114,16 @@ export function checkGuide(file) {
   }
   if (!APPROVAL.test(md)) problems.push("no human approval point is named");
   const plan = sections["7-day implementation plan"]?.body ?? "";
-  const days = [1, 2, 3, 4, 5, 6, 7].filter(
-    (d) => !new RegExp(`\\bday\\s*${d}\\b`, "i").test(plan),
-  );
+  // "Day 3", "Days 1-2", "Day 4 to 5" and "Days 6–7" all count.
+  const covered = new Set();
+  for (const m of plan.matchAll(
+    /\bdays?\s*(\d+)(?:\s*(?:-|–|—|to|through|and|&)\s*(?:day\s*)?(\d+))?/gi,
+  )) {
+    const a = Number(m[1]);
+    const b = m[2] ? Number(m[2]) : a;
+    for (let d = Math.min(a, b); d <= Math.max(a, b) && d <= 31; d++) covered.add(d);
+  }
+  const days = [1, 2, 3, 4, 5, 6, 7].filter((d) => !covered.has(d));
   if (sections["7-day implementation plan"] && days.length)
     problems.push(`the 7-day plan does not cover day ${days.join(", ")}`);
   const placeholders = [];

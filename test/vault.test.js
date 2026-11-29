@@ -153,3 +153,38 @@ test("forge vault through the CLI", () => {
     assert.match(r.stderr, want);
   }
 });
+
+test("review fixes: attachments, path links, bad escapes, outside links, a missing folder, speed", () => {
+  const root = vault();
+  mkdirSync(join(root, "files"));
+  writeFileSync(join(root, "files", "pic.png"), "png");
+  writeFileSync(
+    join(root, "notes", "links.md"),
+    `${note("Link kinds", "2026-11-20", "Every kind of link.")}\n![a picture](../files/pic.png) [the folder](../files/) [[notes/pricing-tiers]] [[pic.png]]\n[bad escape](100%.md) [outside](../../../outside.md)\n<!-- [[inside-a-comment]] -->\n\`\`\`\n[[inside-code]]\n\`\`\`\n`,
+  );
+  const broken = check(root, { now: NOW }).findings.filter(
+    (f) => f.file === join("notes", "links.md") && f.rule === "broken-link",
+  );
+  assert.deepEqual(
+    broken.map((f) => f.message),
+    [
+      "links to 100%.md, which does not exist",
+      "links to ../../../outside.md, which is outside the vault",
+    ],
+  );
+  assert.throws(() => check(join(root, "no-such-folder")), /not a folder/);
+  assert.throws(() => digest("daily", root, { date: "2026-99-99" }), /not a date/);
+
+  // 400 notes of 300 words, nothing filed on the day: the digest stays fast.
+  const big = mkdtempSync(join(tmpdir(), "forge-vault-"));
+  mkdirSync(join(big, "notes"));
+  const words = Array.from({ length: 900 }, (_, i) => `word${i}`);
+  for (let i = 0; i < 400; i++)
+    writeFileSync(
+      join(big, "notes", `n${i}.md`),
+      `${fm(`Note ${i}`, "2026-01-01")}${Array.from({ length: 300 }, (_, k) => words[(i * 7 + k * 13) % 900]).join(" ")}\n`,
+    );
+  const started = Date.now();
+  digest("daily", big, { date: "2026-11-01" });
+  assert.ok(Date.now() - started < 5000, `digest took ${Date.now() - started} ms`);
+});

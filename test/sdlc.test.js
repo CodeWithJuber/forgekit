@@ -227,3 +227,46 @@ test("forge sdlc through the CLI: exit 0, 1 and 2", () => {
     assert.match(r.stderr, want);
   }
 });
+
+test("review fixes: subsections count as content, gaps are not zeros, flat baselines, one breach intent", () => {
+  const dir = tmp();
+  writeFileSync(
+    join(dir, "spec.md"),
+    "# Spec\n\n## Requirements\n### Functional\n- must do x\n\n## Design\nA page.\n\n## Risks\n- slow first load\n",
+  );
+  assert.equal(checkArtifact(join(dir, "spec.md")).ok, true);
+
+  const gaps = parseReadings("timestamp,value\n2026-11-01T00:00:00Z,\n2026-11-01T01:00:00Z,5\n");
+  assert.deepEqual(
+    gaps.map((r) => r.v),
+    [5],
+  );
+  assert.deepEqual(
+    parseReadings('[{"t":1764547200,"v":null},{"t":1764547201,"v":3}]').map((r) => r.v),
+    [3],
+  );
+
+  const flatRun = (last) =>
+    judge(
+      Array.from({ length: 40 }, (_, i) => ({
+        t: START + i * HOUR,
+        v: i >= 32 && i === 39 ? last : 10,
+      })),
+      CFG,
+    );
+  assert.deepEqual(flatRun(10 + 1e-12).rules, [], "floating-point noise on a flat baseline");
+  assert.deepEqual(
+    flatRun(11).rules.map((h) => h.rule),
+    [1],
+  );
+
+  const root = tmp();
+  const r = judge(series([...flat, 15]), CFG);
+  const one = breachIntent(r, CFG, { root, date: "2026-11-29" });
+  const two = breachIntent(r, CFG, { root, date: "2026-11-30" });
+  assert.deepEqual([one.written, two.written, two.file], [true, false, one.file]);
+
+  const a = newIntent("طلب جديد", { root, date: "2026-11-29" });
+  const b = newIntent("مشروع آخر", { root, date: "2026-11-29" });
+  assert.notEqual(a.dir, b.dir, "titles with no Latin letters get their own folders");
+});

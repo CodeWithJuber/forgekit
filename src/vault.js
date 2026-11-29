@@ -46,8 +46,10 @@ export function terms(text) {
   ).filter((w) => !STOP.has(w) && !LABELS.has(w));
 }
 
+/** Markdown notes and every other file (attachments) under `root`; no symlinks, no dot paths. */
 function walk(root) {
   const out = [];
+  const all = [];
   const stack = [root];
   while (stack.length) {
     const dir = /** @type {string} */ (stack.pop());
@@ -61,10 +63,45 @@ function walk(root) {
       if (e.isSymbolicLink() || e.name.startsWith(".")) continue;
       const p = join(dir, e.name);
       if (e.isDirectory()) stack.push(p);
-      else if (e.isFile() && e.name.endsWith(".md")) out.push(p);
+      else if (e.isFile()) {
+        all.push(p);
+        if (e.name.endsWith(".md")) out.push(p);
+      }
     }
   }
-  return out.sort();
+  return { md: out.sort(), all };
+}
+
+/**
+ * Blank HTML comments and fenced code (keeping line breaks) in one linear pass, so their
+ * contents are not read as links and line numbers stay true. An unterminated block runs to the end.
+ */
+export function blankExamples(text) {
+  const blank = (x) => x.replace(/[^\n]/g, " ");
+  let out = "";
+  let i = 0;
+  while (i < text.length) {
+    const c = text.indexOf("<!--", i);
+    const f = text.slice(i).search(/^```/m);
+    const fence = f < 0 ? -1 : i + f;
+    if (c < 0 && fence < 0) {
+      out += text.slice(i);
+      break;
+    }
+    if (fence < 0 || (c >= 0 && c < fence)) {
+      const end = text.indexOf("-->", c + 4);
+      const stop = end < 0 ? text.length : end + 3;
+      out += text.slice(i, c) + blank(text.slice(c, stop));
+      i = stop;
+    } else {
+      const close = text.slice(fence + 3).search(/^```/m);
+      const stop =
+        close < 0 ? text.length : text.indexOf("\n", fence + 3 + close) + 1 || text.length;
+      out += text.slice(i, fence) + blank(text.slice(fence, stop));
+      i = stop;
+    }
+  }
+  return out;
 }
 
 /** Front matter (`key: value` lines between --- fences) and the body after it. */
@@ -93,14 +130,22 @@ function has(note, name) {
   return heading.test(note.body);
 }
 
-const LINK = /\[\[([^\]|#\n]+)(?:#[^\]|\n]*)?(?:\|[^\]\n]*)?\]\]|\[[^\]\n]*\]\(([^)\s]+)\)/g;
+// Bounded so a long line full of brackets stays linear: link text up to 300 characters, targets
+// up to 500.
+const LINK =
+  /\[\[([^\]|#\n]{1,300})(?:#[^\]|\n]{0,300})?(?:\|[^\]\n]{0,300})?\]\]|\[[^\]\n]{0,300}\]\(([^)\s]{1,500})\)/g;
 
 /**
  * Load every note: kind (its top folder), title, date, links, terms.
- * @param {string} root
+ * @param {string} dir
  */
-export function load(root) {
-  const files = walk(root);
+export function load(dir) {
+  // Absolute, so links resolved from a note compare equal to the walked file paths.
+  const root = resolve(dir);
+  if (!existsSync(root) || !statSync(root).isDirectory()) throw new Error(`not a folder: ${root}`);
+  const { md: files, all } = walk(root);
+  const allFiles = new Set(all);
+  const baseNames = new Set(all.map((f) => basename(f).toLowerCase()));
   const notes = files.map((file) => {
     const text = readFileSync(file, "utf8");
     const { fm, body } = frontMatter(text);
@@ -110,14 +155,12 @@ export function load(root) {
     const date = /^\d{4}-\d{2}-\d{2}/.test(fm.date ?? "")
       ? Date.parse(fm.date.slice(0, 10))
       : statSync(file).mtimeMs;
-    /** @type {{target: string, wiki: boolean, line: number, to?: string|null}[]} */
+    /** @type {{target: string, wiki: boolean, line: number, to?: string|null, file?: boolean, outside?: boolean}[]} */
     const links = [];
     // Line numbers count from the top of the file, front matter included.
     const head = text.slice(0, text.length - body.length).split("\n").length - 1;
     // Links in HTML comments and fenced code are examples, not links: blank them, keep lines.
-    const live = body.replace(/<!--[\s\S]*?-->|^```[\s\S]*?^```/gm, (x) =>
-      x.replace(/[^\n]/g, " "),
-    );
+    const live = blankExamples(body);
     for (const m of live.matchAll(LINK)) {
       const target = (m[1] ?? m[2] ?? "").trim();
       if (!target || /^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith("#")) continue;
@@ -139,21 +182,45 @@ export function load(root) {
       date,
       links,
       terms: terms(`${fm.title ?? ""} ${body}`),
+      termSet: new Set(),
     };
   });
+  for (const n of notes) n.termSet = new Set(n.terms);
   const byName = new Map();
   for (const n of notes) {
     const k = n.name.toLowerCase();
     if (!byName.has(k)) byName.set(k, n);
   }
-  // Resolve each link to a note: wiki links by file name, markdown links by relative path.
+  const byPath = new Map(
+    notes.map((n) => [n.rel.split(sep).join("/").toLowerCase().replace(/\.md$/, ""), n]),
+  );
+  const byFile = new Map(notes.map((n) => [n.file, n]));
+  const inside = (p) => p === root || p.startsWith(root.endsWith(sep) ? root : root + sep);
+  // Resolve each link: wiki links by vault path, then by file name; markdown links by path from
+  // the note. A link to an attachment (an image, a PDF, a folder) that exists is fine; one that
+  // leaves the vault is not followed.
   for (const n of notes)
     for (const l of n.links) {
       let hit;
-      if (l.wiki) hit = byName.get(l.target.toLowerCase().replace(/\.md$/, ""));
-      else {
-        const p = resolve(dirname(n.file), decodeURIComponent(l.target.split("#")[0]));
-        hit = notes.find((x) => x.file === p);
+      if (l.wiki) {
+        const key = l.target.replace(/\\/g, "/").toLowerCase().replace(/\.md$/, "");
+        hit = byPath.get(key) ?? byName.get(key.split("/").pop());
+        if (!hit && /\.[a-z0-9]{1,8}$/i.test(key)) l.file = baseNames.has(basename(key));
+      } else {
+        let target = null;
+        try {
+          target = decodeURIComponent(l.target.split("#")[0]);
+        } catch {
+          target = null;
+        }
+        if (target) {
+          const p = resolve(dirname(n.file), target);
+          if (!inside(p)) l.outside = true;
+          else {
+            hit = byFile.get(p);
+            if (!hit) l.file = allFiles.has(p) || (existsSync(p) && statSync(p).isDirectory());
+          }
+        }
       }
       l.to = hit?.rel ?? null;
     }
@@ -209,11 +276,11 @@ export function check(root, o = {}) {
     for (const l of n.links) if (l.to) inbound.set(l.to, (inbound.get(l.to) ?? 0) + 1);
   for (const n of notes) {
     for (const l of n.links)
-      if (!l.to)
+      if (!l.to && !l.file)
         add(
           "error",
           "broken-link",
-          `links to ${l.wiki ? `[[${l.target}]]` : l.target}, which does not exist`,
+          `links to ${l.wiki ? `[[${l.target}]]` : l.target}, ${l.outside ? "which is outside the vault" : "which does not exist"}`,
           { file: n.rel, line: l.line },
         );
     const need = REQUIRED[n.kind];
@@ -356,7 +423,7 @@ function connection(from, all, w) {
         b.rel === "index.md"
       )
         continue;
-      const shared = [...new Set(a.terms)].filter((t) => b.terms.includes(t));
+      const shared = [...a.termSet].filter((t) => b.termSet.has(t));
       const score = shared.reduce((s, t) => s + w(t), 0);
       if (score > 0 && (!best || score > best.score))
         best = {
@@ -391,7 +458,7 @@ export function resurface(root, o = {}) {
   );
   let best = null;
   for (const n of old) {
-    const shared = focus.filter((t) => n.terms.includes(t));
+    const shared = focus.filter((t) => n.termSet.has(t));
     const score = shared.reduce((s, t) => s + w(t), 0);
     if (score > 0 && (!best || score > best.score))
       best = {
@@ -416,6 +483,13 @@ export function resurface(root, o = {}) {
 export function digest(kind, root, o = {}) {
   if (kind !== "daily" && kind !== "weekly") throw new Error("digest is daily or weekly");
   const day = o.date ?? new Date().toISOString().slice(0, 10);
+  const t = Date.parse(day);
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(day) ||
+    Number.isNaN(t) ||
+    new Date(t).toISOString().slice(0, 10) !== day
+  )
+    throw new Error(`not a date: ${day} (use YYYY-MM-DD)`);
   const end = Date.parse(day) + DAY;
   const start = kind === "daily" ? end - DAY : end - 7 * DAY;
   const all = load(root);
@@ -441,7 +515,12 @@ export function digest(kind, root, o = {}) {
     date: day,
     filed: filed.map((n) => ({ file: n.rel, title: n.title || n.name })),
     promises,
-    connection: connection(filed.length ? filed : all, all, w),
+    // Nothing filed: look for a connection among the 20 newest notes, not every pair.
+    connection: connection(
+      filed.length ? filed : [...all].sort((a, b) => b.date - a.date).slice(0, 20),
+      all,
+      w,
+    ),
   };
   if (kind === "weekly") {
     const counts = new Map();

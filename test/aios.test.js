@@ -148,3 +148,32 @@ test("forge aios check through the CLI", () => {
   assert.match(cli("lint", "ok.md").stderr, /unknown subcommand lint/);
   assert.match(cli("check", "missing.md").stderr, /ENOENT|no such file/);
 });
+
+test("review fixes: day ranges, generic agent names, headings in code, line numbers after comments", () => {
+  const ranges = guide().replace(
+    /## 7\. 7-day implementation plan[\s\S]*?(?=## 8)/,
+    "## 7. 7-day implementation plan\n- **Days 1–2:** set up.\n- **Day 3 to 5:** pilot.\n- **Days 6-7:** review.\n\n",
+  );
+  assert.deepEqual(check(ranges).problems, []);
+
+  const generic = guide()
+    .replace(/Quality Checker/g, "Support Agent")
+    .replace(
+      "Research Scout → Draft Writer → Support Agent",
+      "Research Scout → Draft Writer, then the agent sends it",
+    );
+  assert.ok(
+    check(generic).problems.some((p) => /"Support Agent" does not appear in the workflow/.test(p)),
+  );
+
+  const fenced = guide().replace(
+    "- **System prompt:** You are a careful specialist. Follow the brief exactly.",
+    "- **System prompt:**\n```\n## Role\nYou are careful.\n### Task\nFollow the brief.\n```",
+  );
+  const f = check(fenced);
+  assert.deepEqual([f.problems, f.agents.length], [[], 3]);
+
+  const commented = guide({ extra: "<!--\na note\nover lines\n-->\nUse [insert tool name] here." });
+  const line = commented.split("\n").findIndex((l) => l.includes("[insert tool name]")) + 1;
+  assert.equal(check(commented).placeholders[0].line, line);
+});

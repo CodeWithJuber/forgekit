@@ -6,6 +6,7 @@
 // band config, and the breach written as the next intent.md. No model is called here; the tier
 // says what a model may then do.
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { cleanText } from "./loop.js";
@@ -50,7 +51,9 @@ export function slug(title) {
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-+|-+$/g, "")
       .slice(0, 60)
-      .replace(/-+$/, "") || "change"
+      .replace(/-+$/, "") ||
+    // A title with no Latin letters still gets its own folder.
+    `change-${createHash("sha256").update(String(title)).digest("hex").slice(0, 8)}`
   );
 }
 
@@ -109,17 +112,24 @@ export function newIntent(title, o) {
 
 /** The `## heading` sections of a markdown file, with HTML comments removed from the bodies. */
 function sections(md) {
-  const out = [];
-  let cur = null;
-  const lines = md.replace(/<!--[\s\S]*?-->/g, "").split("\n");
+  // A heading's body runs to the next heading at its level or above, so "## Requirements"
+  // followed by "### Functional" and its bullets has content.
+  const lines = md.replace(/<!--[\s\S]*?-->/g, (x) => x.replace(/[^\n]/g, " ")).split("\n");
+  const heads = [];
   lines.forEach((line, i) => {
-    const h = line.match(/^#{2,3}\s+(.+?)\s*#*\s*$/);
-    if (h) {
-      cur = { heading: h[1].trim(), line: i + 1, body: [] };
-      out.push(cur);
-    } else if (cur) cur.body.push(line);
+    const h = line.match(/^(#{2,6})\s+(.+?)\s*#*\s*$/);
+    if (h) heads.push({ level: h[1].length, heading: h[2].trim(), line: i + 1 });
   });
-  return out.map((s) => ({ ...s, body: s.body.join("\n").trim() }));
+  return heads.map((h, k) => {
+    const next = heads.slice(k + 1).find((x) => x.level <= h.level);
+    return {
+      ...h,
+      body: lines
+        .slice(h.line, next ? next.line - 1 : lines.length)
+        .join("\n")
+        .trim(),
+    };
+  });
 }
 
 /**
@@ -187,7 +197,8 @@ export function status(root) {
         present[f] = existsSync(join(base, e.name, f));
         at[f] = commitTimes(root, rel);
       }
-      const first = (f) => at[f][0] ?? null;
+      // The earliest commit time, not the first listed: rebases reorder history.
+      const first = (f) => (at[f].length ? Math.min(...at[f]) : null);
       const stage = present["plan.md"]
         ? "plan"
         : present["spec.md"]
@@ -239,11 +250,13 @@ export function parseReadings(text, name = "") {
     rows = j.map((r) =>
       Array.isArray(r) ? [r[0], r[1]] : [r?.t ?? r?.timestamp ?? r?.time, r?.v ?? r?.value],
     );
+    // A missing value is a gap, not a zero.
+    rows = rows.filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== "");
   } else {
     rows = trimmed
       .split(/\r?\n/)
       .map((l) => l.split(","))
-      .filter((c) => c.length >= 2 && Number.isFinite(Number(c[1])));
+      .filter((c) => c.length >= 2 && c[1].trim() !== "" && Number.isFinite(Number(c[1])));
   }
   const out = rows
     .map(([t, v]) => ({ t: toMs(t), v: Number(v) }))
@@ -295,7 +308,10 @@ export function judge(readings, cfg) {
     );
   const mean = baseline.reduce((a, r) => a + r.v, 0) / baseline.length;
   const sd = Math.sqrt(baseline.reduce((a, r) => a + (r.v - mean) ** 2, 0) / (baseline.length - 1));
-  const z = (v) => (sd > 0 ? (v - mean) / sd : v === mean ? 0 : Math.sign(v - mean) * Infinity);
+  // A flat baseline (σ = 0) flags a real change, not floating-point noise.
+  const flat = Math.max(1e-9, Math.abs(mean) * 1e-9);
+  const z = (v) =>
+    sd > flat ? (v - mean) / sd : Math.abs(v - mean) <= flat ? 0 : Math.sign(v - mean) * Infinity;
   const pts = recent.map((r) => ({ ...r, z: z(r.v) }));
   const hits = [];
   const runs = (n, k, limit) => {
@@ -366,7 +382,17 @@ const iso = (ms) => new Date(ms).toISOString().replace(".000Z", "Z");
 export function breachIntent(r, cfg, o) {
   const date = o.date ?? today();
   const title = `${r.metric} left its control band`;
-  const dir = join(o.root, INTENT_DIR, `${date}-${slug(r.metric)}-breach`);
+  // One open breach intent per metric: a breach that lasts several days is the same incident.
+  const suffix = `-${slug(r.metric)}-breach`;
+  const base = join(o.root, INTENT_DIR);
+  const open = existsSync(base)
+    ? readdirSync(base)
+        .filter((d) => d.endsWith(suffix) && existsSync(join(base, d, "intent.md")))
+        .sort()
+        .pop()
+    : undefined;
+  if (open) return { file: join(base, open, "intent.md"), written: false };
+  const dir = join(base, `${date}${suffix}`);
   const file = join(dir, "intent.md");
   const top = [...r.rules].sort((a, b) => b.level - a.level)[0];
   const tools = r.tier?.tools ? `tools ${r.tier.tools}` : "";
