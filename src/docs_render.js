@@ -13,10 +13,11 @@
 // Registry-derived blocks (tables, counts) are enforced as ERRORS; tree-derived output
 // (the repo-map diagram, mermaid theme normalization) is advisory — a moved file should
 // not fail an unrelated PR, but a new command with a stale table must.
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { BRAND } from "./brand.js";
 import { CHANGELOG_PAGE, renderChangelogPage } from "./changelog_page.js";
+import { COMMAND_SKILLS_DIR, COMMANDS_PLUGIN_DIR, renderCommandSkills } from "./command_skills.js";
 import { commandHelp, commandSummary, GROUPS, START_HERE } from "./commands.js";
 import { CONTRACTS } from "./contracts.js";
 import { HOSTS } from "./hosts.js";
@@ -373,6 +374,53 @@ function readDoc(path) {
 const withEol = (text, crlf) => (crlf ? text.replace(/\n/g, "\r\n") : text);
 
 /**
+ * The slash-command skills (src/command_skills.js) are whole generated files, not blocks: a
+ * missing, stale or extra one is strict drift. A root without the commands plugin folder
+ * manages nothing (fixture roots). With {write:true} stale files are rewritten and the folders
+ * of commands that no longer exist are removed.
+ * @param {string} root
+ * @param {{write?: boolean}} [opts]
+ * @returns {{file:string, changed:boolean, strict:boolean, why:string[]}[]}
+ */
+function renderSlashCommands(root, { write = false } = {}) {
+  if (!existsSync(join(root, COMMANDS_PLUGIN_DIR))) return [];
+  const out = [];
+  const expected = renderCommandSkills();
+  for (const { path, content } of expected) {
+    let current = null;
+    try {
+      current = readDoc(join(root, path)).text;
+    } catch {
+      // missing — reported below
+    }
+    if (current === content) continue;
+    if (write) {
+      mkdirSync(dirname(join(root, path)), { recursive: true });
+      writeFileSync(join(root, path), content);
+    }
+    out.push({
+      file: path,
+      changed: true,
+      strict: true,
+      why: [current === null ? "missing slash command" : "slash command"],
+    });
+  }
+  const skillsDir = join(root, COMMAND_SKILLS_DIR);
+  const wanted = new Set(expected.map((e) => e.path.split("/").at(-2)));
+  const present = existsSync(skillsDir) ? readdirSync(skillsDir) : [];
+  for (const name of present.filter((n) => !wanted.has(n)).sort()) {
+    if (write) rmSync(join(skillsDir, name), { recursive: true, force: true });
+    out.push({
+      file: `${COMMAND_SKILLS_DIR}/${name}`,
+      changed: true,
+      strict: true,
+      why: ["slash command for a command that no longer exists"],
+    });
+  }
+  return out;
+}
+
+/**
  * Render every managed doc surface. With {write:true} stale files are rewritten;
  * otherwise this is a pure report (what `--check` and the docs-check reconciler use).
  * @param {string} [root]
@@ -444,6 +492,7 @@ export function renderDocs(root = BRAND.root, { write = false } = {}) {
     if (changed && write) writeFileSync(join(root, file), withEol(doc.text, doc.crlf));
     if (changed || doc.why.length) files.push({ file, changed, strict: doc.strict, why: doc.why });
   }
+  files.push(...renderSlashCommands(root, { write }));
   // `missing` is informational (a root without markers manages nothing) — only STALE
   // strict surfaces fail the check.
   return { ok: files.every((f) => !f.strict), files, missing };
