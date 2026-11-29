@@ -125,6 +125,26 @@ forge docs sync      # diff-driven stale-docs sweep
   reports UPDATED / STALE / VERIFIED-UNAFFECTED.
 </Note>
 
+## `forge recap`
+
+A month of agent work, counted from the records on disk:
+- spend and sessions from Claude Code's logs;
+- commits from git;
+- verify verdicts;
+- harness runs and trip wires;
+- sprint grades;
+- lessons and ledger claims added;
+- guides admitted or pinned.
+
+Each number shows its change against the window before, or `n/a` when that window has no
+record. No model estimates anything.
+
+```bash
+forge recap                                  # last full calendar month
+forge recap --month this --json              # month-to-date vs the same days last month
+forge recap --since 2026-10-05 --until 2026-10-20 --out recap.md
+```
+
 ## `forge update`
 
 Self-update across all three install modes.

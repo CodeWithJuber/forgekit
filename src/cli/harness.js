@@ -21,6 +21,7 @@ import { approvalStore } from "../harness_policy.js";
 import { describeHarnessRoutes, harnessSpend } from "../harness_router.js";
 import {
   auditHarnessRun,
+  harnessRunRecords,
   harnessRunStats,
   listHarnessSteps,
   pruneHarnessRuns,
@@ -217,8 +218,15 @@ async function command(root, op, args) {
         return trustHarness(root);
       case "routes":
         return describeHarnessRoutes(loadHarnessConfig(root, { trusted: false }).routing);
-      case "stats":
-        return { runs: harnessRunStats(root), spend: harnessSpend(root) };
+      case "stats": {
+        // Observability: a trip wire fires when a run metric drifts from its own baseline.
+        const { tripWires } = await import("../tripwires.js");
+        return {
+          runs: harnessRunStats(root),
+          spend: harnessSpend(root),
+          tripwires: tripWires(harnessRunRecords(root)),
+        };
+      }
       case "prune":
         return pruneHarnessRuns(root);
       case "status": {

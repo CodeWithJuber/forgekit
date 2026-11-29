@@ -419,6 +419,10 @@ function records(root) {
     )
     .map((e) => readState(join(parent, e.name)));
 }
+/** Every run record of this workspace, replayed (for telemetry such as trip wires). */
+export function harnessRunRecords(root) {
+  return records(root);
+}
 /** Return projected records for the dashboard without loading the full run archive.
  * Metadata scans and replay work are bounded separately. An unreadable, oversized
  * or corrupt record is reported to the caller without hiding other valid runs. */
@@ -474,7 +478,8 @@ export function harnessRunStats(root) {
     repairCounts = {},
     profiles = Object.create(null);
   let costUsd = 0,
-    verified = 0;
+    verified = 0,
+    jsonRepairs = 0;
   const runs = records(root);
   for (const s of runs) {
     replay(s);
@@ -500,6 +505,7 @@ export function harnessRunStats(root) {
         const level = e.data?.level ?? "unknown";
         repairCounts[level] = (repairCounts[level] ?? 0) + 1;
       }
+      if (e.type === "json.repaired") jsonRepairs++;
     }
   }
   return {
@@ -512,6 +518,7 @@ export function harnessRunStats(root) {
     gateCounts,
     nativeDenials: readHarnessNativeAudit(root).denied,
     repairCounts,
+    jsonRepairs,
   };
 }
 

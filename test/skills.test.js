@@ -56,8 +56,26 @@ test("frontend-verifier can reach MCP screenshot tools and has a Bash fallback",
   assert.match(md, /npx playwright screenshot --viewport-size=390,844/);
 });
 
+test("the app harness crew: the evaluator cannot write files; each role states it never grades itself", () => {
+  const evaluator = frontmatter(read("global/crew/app-evaluator.md"));
+  assert.equal(evaluator?.name, "app-evaluator");
+  assert.doesNotMatch(evaluator?.tools ?? "", /\bWrite\b/, "the evaluator creates no files");
+  assert.match(read("global/crew/app-evaluator.md"), /"role": "evaluator"/);
+  assert.match(read("global/crew/app-generator.md"), /Never\s+write a QA report/);
+  assert.match(read("global/crew/app-planner.md"), /never write code, and you never grade/);
+  for (const name of ["app-planner", "app-generator", "app-evaluator"])
+    assert.match(read("global/tools/app-harness/SKILL.md"), new RegExp(name));
+});
+
 test("every crew agent declares name + description", () => {
-  for (const agent of ["scout.md", "verifier.md", "frontend-verifier.md"]) {
+  for (const agent of [
+    "scout.md",
+    "verifier.md",
+    "frontend-verifier.md",
+    "app-planner.md",
+    "app-generator.md",
+    "app-evaluator.md",
+  ]) {
     const fm = frontmatter(read(`global/crew/${agent}`));
     assert.ok(fm?.name, `${agent} has name`);
     assert.ok(fm?.description, `${agent} has description`);

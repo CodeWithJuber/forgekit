@@ -31,6 +31,9 @@ export const ORIENT_CREW = [
   ["independent-reviewer", "pre-merge"],
   ["frontend-verifier", "UI changes"],
   ["doc-sync", "stale docs"],
+  ["app-planner", "app spec"],
+  ["app-generator", "app build"],
+  ["app-evaluator", "app QA"],
 ];
 
 /** Skills tied to a moment in the session rather than to a kind of prompt (the protocol cards

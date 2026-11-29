@@ -383,7 +383,39 @@ export const COMMANDS = {
   },
   recall: "manage cross-session memory (list / add / consolidate)",
   catalog: "Start Here — list every tool, crew, and guard with a one-line why",
-  scan: "vet a skill/MCP for injection/RCE/exfil before install (skill-gate)",
+  scan: {
+    summary:
+      "vet a skill/MCP for injection/RCE/exfil before install (skill-gate), or audit the agent's own config with --config",
+    usage: "forge scan <SKILL.md | .mcp.json | path> | --config [--json]",
+    strict: true,
+    flags: [
+      {
+        flag: "[<path>]",
+        desc: "a SKILL.md, .mcp.json or other file to vet as text before installing it",
+      },
+      {
+        flag: "--config",
+        desc: "audit the settings this repo and your home already run with: Claude Code permissions and hooks, every MCP server (Claude, Cursor, Gemini CLI, Codex, VS Code), literal secrets; reads only, runs nothing",
+      },
+      {
+        flag: "--json",
+        requires: "--config",
+        desc: "print files, findings, counts and verdict as JSON",
+      },
+    ],
+    env: ["FORGE_SKILLGATE_NOEXTERNAL   1 skips the external scanner (path form; heuristic only)"],
+    exit: [
+      "0  path: no critical signature (not a certification); --config: pass",
+      "1  path: a critical signature, or a usage error; --config: warn (a high finding)",
+      "2  --config: block (a critical finding)",
+    ],
+    examples: [
+      "forge scan ./skills/new/SKILL.md",
+      "forge scan .mcp.json",
+      "forge scan --config",
+      "forge scan --config --json",
+    ],
+  },
   vet: {
     summary:
       "vet a package before install (dep-gate) — is the name on its registry, is it listed malicious, how new and thin is it",
@@ -399,6 +431,32 @@ export const COMMANDS = {
       "forge vet npm:left-pad pypi:requests==2.31.0 cargo:serde",
       "forge vet go:github.com/spf13/cobra@v1.8.0 maven:org.slf4j:slf4j-api@2.0.9 gem:rails",
       'forge vet --cmd "npm install some-new-package"',
+    ],
+  },
+  "skill-audit": {
+    summary:
+      "what each skill costs to carry: description tokens on every turn, body tokens per trigger, reference tokens on demand; flags vague or oversized descriptions, bodies over budget (naming the sections to move to references/), paragraphs repeated or shared across skills, boilerplate and look-alike descriptions, each with an estimated saving; also the instruction files each host loads every session (CLAUDE.md and its @imports, unscoped rules, AGENTS.md, GEMINI.md, Copilot, always-apply Cursor rules); advisory, never rewrites a skill",
+    usage: "forge skill-audit [<dir>…] [--body-budget <n>] [--json]",
+    strict: true,
+    flags: [
+      {
+        flag: "[<dir>…]",
+        desc: "folders of skills (<dir>/<name>/SKILL.md) to audit; default: global/tools, .claude/skills and ~/.claude/skills, those present",
+      },
+      {
+        flag: "--body-budget <n>",
+        int: { min: 1 },
+        desc: "tokens a body may cost per trigger before a split into references/ is proposed (default 2500)",
+      },
+      {
+        flag: "--json",
+        desc: "the full report: per-skill costs, sections and flags, cross-skill duplicates, ambiguous pairs, boilerplate, ranked proposals, totals and the standing instruction files per host",
+      },
+    ],
+    examples: [
+      "forge skill-audit",
+      "forge skill-audit .claude/skills --body-budget 2000",
+      "forge skill-audit --json",
     ],
   },
   hooks: {
@@ -463,6 +521,188 @@ export const COMMANDS = {
     examples: [
       'forge remember "test-runner" "tests run with node --test, not jest"',
       'forge remember "deploy-day" "we deploy on Tuesdays" --force',
+    ],
+  },
+  sprint: {
+    summary:
+      "three-agent app harness — a planner writes the spec, a generator builds one sprint against a contract the evaluator agreed, the evaluator grades the running app against hard thresholds; the gate refuses self-grading and tracks time and spend against a budget",
+    usage:
+      'forge sprint init "<app in 1-4 sentences>" --stack "<stack>" [--bar <1-10>] [--budget-usd <n>] [--budget-hours <n>] [--max-attempts <n>] | next | spec | contract <n> | built <n> | grade <n> <report.json> | status   (every form: [--json])',
+    strict: true,
+    subcommands: ["init", "next", "spec", "contract", "built", "grade", "status"],
+    defaultSub: "next",
+    flags: [
+      {
+        flag: "--stack <stack>",
+        for: ["init"],
+        desc: 'the stack the generator builds on, e.g. "React · Vite · FastAPI · SQLite"',
+      },
+      {
+        flag: "--bar <score>",
+        for: ["init"],
+        int: { min: 1, max: 10 },
+        desc: "the quality bar: a sprint fails when depth, functionality, design or code scores under it (default 7)",
+      },
+      {
+        flag: "--budget-usd <n>",
+        for: ["init"],
+        desc: "stop once the estimated spend since init (this project's Claude Code logs) reaches this",
+      },
+      {
+        flag: "--budget-hours <n>",
+        for: ["init"],
+        desc: "stop once this much wall-clock time has passed since init",
+      },
+      {
+        flag: "--max-attempts <n>",
+        for: ["init"],
+        int: { min: 1, max: 20 },
+        desc: "hand a sprint to a person after this many failed grades (default 5)",
+      },
+      { flag: "--json", desc: "machine-readable result" },
+    ],
+    examples: [
+      'forge sprint init "A retro game maker. Users draw sprites, build levels and play them." --stack "React · Vite · FastAPI · SQLite" --bar 7 --budget-usd 200',
+      "forge sprint next",
+      "forge sprint grade 3 qa.json",
+    ],
+  },
+  research: {
+    summary:
+      "what happened on a topic recently, weighed by evidence: dated reports only, copies collapsed into independent provenance chains, support by noisy-OR corroboration, reliability earned from recorded outcomes, popularity never counted as evidence, contested and superseded stories shown as such",
+    usage:
+      'forge research recent "<topic>" [--days <n>] [--items <file.json>] [--no-hn] [--json] | outcome <domain> confirmed|contradicted',
+    strict: true,
+    subcommands: ["recent", "outcome"],
+    defaultSub: "recent",
+    flags: [
+      {
+        flag: "--days <n>",
+        for: ["recent"],
+        int: { min: 1, max: 365 },
+        desc: "the window in days (default 30)",
+      },
+      {
+        flag: "--items <file.json>",
+        for: ["recent"],
+        desc: "reports the host gathered: a JSON array of {url, title, text, publishedAt, kind, author, engagement}",
+      },
+      { flag: "--no-hn", for: ["recent"], desc: "skip the keyless Hacker News source" },
+      { flag: "--json", desc: "machine-readable brief" },
+    ],
+    examples: [
+      'forge research recent "local-first sync engines" --days 30',
+      "forge research outcome example.com confirmed",
+    ],
+  },
+  crawl: {
+    summary:
+      "polite best-first crawler — robots.txt groups and longest-match rules, per-host Crawl-delay, a BM25 frontier toward --goal, main content by text density as Markdown, SimHash near-duplicates, and per-page provenance (status, final URL, SHA-256 of the bytes); a public crawl never requests a private or loopback address; page text is labelled untrusted and instruction-like spans are flagged",
+    usage:
+      'forge crawl <url> [--goal "<terms>"] [--max-pages <n>] [--max-depth <n>] [--delay-ms <ms>] [--out <dir>] [--external] [--json]',
+    strict: true,
+    flags: [
+      {
+        flag: '--goal "<terms>"',
+        desc: "what you are looking for: links whose anchor text and URL path best match it are fetched first (BM25 × 0.8^depth); without it the crawl is breadth-first",
+      },
+      {
+        flag: "--max-pages <n>",
+        int: { min: 1, max: 10000 },
+        desc: "stop after this many page fetches (default 50)",
+      },
+      {
+        flag: "--max-depth <n>",
+        int: { min: 0, max: 20 },
+        desc: "links from the start page and sitemap URLs are depth 1 (default 3)",
+      },
+      {
+        flag: "--delay-ms <ms>",
+        int: { min: 0, max: 600000 },
+        desc: "minimum gap between two requests to one host; robots.txt Crawl-delay raises it (default 1000)",
+      },
+      {
+        flag: "--out <dir>",
+        desc: "write one Markdown file per page with a provenance front-matter block, plus pages.jsonl",
+      },
+      {
+        flag: "--external",
+        desc: "follow links to other origins (default: the start page's origin only)",
+      },
+      {
+        flag: "--json",
+        desc: "print the whole result: pages with Markdown and provenance, skips, stats",
+      },
+    ],
+    examples: [
+      'forge crawl https://docs.example.com --goal "rate limits retry-after" --max-pages 20',
+      "forge crawl https://example.com/blog --max-depth 1 --out crawl/",
+      "forge crawl https://example.com --json",
+    ],
+  },
+  squeeze: {
+    summary:
+      "compress a command's output for an agent by deterministic rules — ANSI and progress redraws stripped, repeats and template lines folded, errors and failing tests kept with their report, ±2 context and up to 6 stack frames, passing tests folded to a count, JSON pruned but valid; the command's exit status passes through",
+    usage:
+      "forge squeeze [--budget <tokens>] [--json] -- <command> [args...] | forge squeeze --stdin [--budget <tokens>] [--json]",
+    strict: true,
+    flags: [
+      {
+        flag: "--budget <tokens>",
+        int: { min: 1 },
+        desc: "fit the output to this many tokens (ceil(bytes / 4)): errors, then summaries, warnings, head and tail, kept in their original order with [… N lines omitted] in each gap; the last line and the exit-status line are always kept",
+      },
+      { flag: "--stdin", desc: "squeeze piped output instead of running a command" },
+      { flag: "--json", desc: "machine-readable {command, exitCode, text, stats}" },
+    ],
+    exit: [
+      "N  the wrapped command's own exit status (128 + the signal number when a signal ended it)",
+      "0  --stdin output was squeezed",
+      "1  a usage error",
+      "127  the command could not be started",
+    ],
+    examples: [
+      "forge squeeze -- npm test",
+      "forge squeeze --budget 800 -- cargo build",
+      "pytest -v 2>&1 | forge squeeze --stdin --json",
+    ],
+  },
+  guides: {
+    summary:
+      "earned guides — a failure proposes a scoped rule; a GUARD round admits the best candidate only when its gain on the gated buffer outweighs its regressions; mastered rules are pinned and only ratchet forward; admitted rules reach AGENTS.md on `forge sync`",
+    usage:
+      'forge guides [status] | propose (--add "<rule>" [--trigger "<when>"] [--checks a,b] | --scope <id> --trigger "<when>" | --retire <id>) --origin "<the failure>" | judge <measurements.json>   (every form: [--json])',
+    strict: true,
+    subcommands: ["status", "propose", "judge"],
+    defaultSub: "status",
+    flags: [
+      { flag: "--add <rule>", for: ["propose"], desc: "add a rule the failure taught" },
+      {
+        flag: "--trigger <when>",
+        for: ["propose"],
+        desc: "scope the rule to the tasks where it applies, so a specialised fix does not over-trigger",
+      },
+      {
+        flag: "--checks <ids>",
+        for: ["propose"],
+        desc: "the pre-execution self-checks the rule answers (comma-separated); a rule whose checks are mastered is pinned",
+      },
+      { flag: "--scope <id>", for: ["propose"], desc: "narrow an existing rule's trigger" },
+      {
+        flag: "--retire <id>",
+        for: ["propose"],
+        desc: "propose removing a rule (never a pinned one)",
+      },
+      {
+        flag: "--origin <failure>",
+        for: ["propose"],
+        desc: "the failure this edit answers (a run id, a sprint, a bug)",
+      },
+      { flag: "--json", desc: "machine-readable result" },
+    ],
+    examples: [
+      'forge guides propose --add "Re-read the schema before writing a migration" --trigger "the task touches migrations" --checks schema-read --origin "run 7f3a: migration dropped a column"',
+      "forge guides judge round.json",
     ],
   },
   memory: {
@@ -1079,6 +1319,43 @@ export const COMMANDS = {
       "forge report --json",
     ],
   },
+  recap: {
+    summary:
+      "a month of agent work counted from records on disk — spend, sessions, commits, verify verdicts, harness runs and trip wires, sprint grades, lessons, ledger claims, guides — each vs the window before (n/a when that window has no record); empty sources left out and listed; writes nothing but --out",
+    usage:
+      "forge recap [--month <YYYY-MM|this>] [--since <date> [--until <date>]] [--out <file.md>] [--json]",
+    strict: true,
+    flags: [
+      {
+        flag: "--month <YYYY-MM|this>",
+        desc: "calendar month, local time (default: last full month); `this` = month-to-date vs the same days of last month",
+      },
+      {
+        flag: "--since <date>",
+        desc: "custom window start: YYYY-MM-DD or ISO date-time; compared with the same length just before",
+      },
+      {
+        flag: "--until <date>",
+        requires: "--since",
+        desc: "custom window end (default now); a YYYY-MM-DD includes that day",
+      },
+      {
+        flag: "--out <file.md>",
+        desc: "also write the Markdown page; replaces an existing file only if it is a recap",
+      },
+      { flag: "--json", desc: "machine-readable {window, previous, metrics, sources}" },
+    ],
+    exit: [
+      "0  the recap was printed",
+      "1  a usage error: unknown flag, bad window, or an --out file that is not a recap",
+    ],
+    examples: [
+      "forge recap",
+      "forge recap --month 2026-10 --out recap-2026-10.md",
+      "forge recap --month this --json",
+      "forge recap --since 2026-10-05 --until 2026-10-20",
+    ],
+  },
   brand: "print the active brand token map",
   docs: {
     summary:
@@ -1158,6 +1435,7 @@ export const GROUPS = {
     "config",
     "dash",
     "report",
+    "recap",
   ],
   Substrate: [
     "substrate",
@@ -1172,6 +1450,11 @@ export const GROUPS = {
     "route",
     "orchestration",
     "harness",
+    "sprint",
+    "guides",
+    "research",
+    "crawl",
+    "squeeze",
     "advisor",
     "verify",
     "demo",
@@ -1198,7 +1481,7 @@ export const GROUPS = {
     "deja",
     "reuse",
   ],
-  Quality: ["scan", "vet", "spec", "harden", "radar", "hooks", "uicheck", "rank"],
+  Quality: ["scan", "vet", "skill-audit", "spec", "harden", "radar", "hooks", "uicheck", "rank"],
   Config: [
     "prompts",
     "discover",

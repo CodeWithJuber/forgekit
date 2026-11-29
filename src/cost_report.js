@@ -275,6 +275,9 @@ function usageTokens(usage) {
   };
 }
 
+/** Claude Code names a project's log folder after its path, every other character a dash. */
+export const claudeLogFolder = (project) => String(project).replace(/[^a-zA-Z0-9]/g, "-");
+
 /**
  * Fallback spend estimation from Claude's native JSONL session logs when ccusage
  * is unavailable. Scans ~/.claude/projects/ for session files and computes cost
@@ -286,18 +289,34 @@ function usageTokens(usage) {
  * Claude Code writes one API response on several lines (one per content block), each repeating
  * the same message id and usage, and a resumed session re-logs its history into a new file,
  * so each message id is counted once across every file. Best-effort, never throws.
- * @param {{root?: string|null, fetchImpl?: Function, date?: string}} [opts] catalog cache root
- *   (default cwd) and test seams, passed to resolveModelPrice
+ * `sessions` is every session file of the scanned folders; `activeSessions` is how many distinct
+ * sessions (the logged sessionId, else the file) had a response counted.
+ * @param {{root?: string|null, fetchImpl?: Function, date?: string, since?: number,
+ *   until?: number, project?: string, home?: string}} [opts] catalog cache root (default cwd)
+ *   and test seams, passed to resolveModelPrice; `since`/`until` (epoch ms) count only responses
+ *   logged at or after `since` and before `until`; `project` (a working directory) counts only
+ *   that project's sessions.
  */
-export function estimateSpendFromLogs({ root = process.cwd(), fetchImpl, date } = {}) {
+export function estimateSpendFromLogs({
+  root = process.cwd(),
+  fetchImpl,
+  date,
+  since,
+  until,
+  project,
+  home,
+} = {}) {
   try {
-    const projectsDir = join(homedir(), ".claude", "projects");
+    const projectsDir = join(home ?? homedir(), ".claude", "projects");
     if (!existsSync(projectsDir)) return null;
+    const only = project ? claudeLogFolder(project) : null;
     const byModel = {};
     const seen = new Set();
+    const active = new Set();
     let sessions = 0;
-    for (const project of readdirSync(projectsDir)) {
-      const pDir = join(projectsDir, project);
+    for (const name of readdirSync(projectsDir)) {
+      if (only && name !== only) continue;
+      const pDir = join(projectsDir, name);
       let files;
       try {
         files = readdirSync(pDir);
@@ -316,11 +335,17 @@ export function estimateSpendFromLogs({ root = process.cwd(), fetchImpl, date } 
               const usage = entry.usage || entry.message?.usage;
               const model = entry.model || entry.message?.model || "";
               if (!usage) continue;
+              if (since !== undefined || until !== undefined) {
+                const at = Date.parse(entry.timestamp ?? "");
+                // Undated, or outside the window: not counted.
+                if (!(at >= (since ?? -Infinity) && at < (until ?? Infinity))) continue;
+              }
               const id = entry.message?.id ?? entry.requestId ?? null;
               if (id) {
                 if (seen.has(id)) continue; // the same response, logged again
                 seen.add(id);
               }
+              active.add(entry.sessionId ?? join(name, f));
               const t = usageTokens(usage);
               const acc = (byModel[model] ??= {
                 inTokens: 0,
@@ -379,6 +404,7 @@ export function estimateSpendFromLogs({ root = process.cwd(), fetchImpl, date } 
       complete: unpriced.length === 0,
       excludes: ["verifier/test runtime", "tool and API costs outside model calls"],
       sessions,
+      activeSessions: active.size,
       byModel: modelBreakdown,
       unpriced,
     };

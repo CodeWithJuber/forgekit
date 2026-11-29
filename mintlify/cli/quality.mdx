@@ -76,6 +76,36 @@ Skill-gate — vet a skill or MCP server for injection / RCE / exfil before inst
 
 ```bash
 forge scan <path-to-SKILL.md-or-.mcp.json>
+forge scan --config [--json]    # the agent configuration this repo and your home already run with
+```
+
+`--config` reads Claude Code settings, permissions and hooks, and every MCP server defined for
+Claude, Cursor, Gemini CLI, Codex or VS Code. It flags:
+- shell-wide or interpreter allow-lists and bypass mode;
+- hooks that pipe a download into a shell;
+- unpinned `npx -y` servers;
+- plain-HTTP MCP URLs;
+- literal secrets, which it masks;
+- local settings that git does not ignore.
+
+Each finding has a `file#pointer` and a fix. It exits 2 on a critical finding and 1 on a high
+one. It reads only and runs nothing.
+
+## `forge skill-audit`
+
+What each skill costs to carry. Its description is in context on every turn, its body on each
+trigger, and its reference files on demand. The audit flags vague or oversized descriptions
+and bodies over `--body-budget` (default 2,500 tokens), naming the sections to move to
+`references/`. It also flags paragraphs repeated within or across skills, boilerplate, and
+look-alike descriptions, each with an estimated saving. It also lists the instruction files
+each host loads every session (`CLAUDE.md` and its `@imports`, unscoped `.claude/rules`,
+`AGENTS.md`, `GEMINI.md`, Copilot instructions, always-apply Cursor rules). It is advisory and
+never rewrites a skill.
+
+```bash
+forge skill-audit                                    # global/tools, .claude/skills, ~/.claude/skills
+forge skill-audit .claude/skills --body-budget 2000
+forge skill-audit --json
 ```
 
 ## `forge spec`

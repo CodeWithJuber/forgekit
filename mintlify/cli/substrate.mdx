@@ -78,6 +78,83 @@ forge harness council generation status|propose <class>
 forge harness council generation release <class> <frozen.json> <observations.json>
 ```
 
+## `forge sprint`
+
+A three-agent app harness. The app-planner writes a product spec in sprints. The app-generator
+builds one sprint against a contract that the app-evaluator agreed. The evaluator tests the
+running app and grades it on depth, functionality, design and code. A sprint fails if any score
+is under the bar.
+
+The gate refuses three kinds of grade: one that is not the evaluator's, one for code that
+changed since the hand-off, and one that skips a criterion or cites a bug at a `file:line` that
+does not exist. It tracks hours and estimated spend against a budget.
+
+```bash
+forge sprint init "<app in 1-4 sentences>" --stack "<stack>" --bar 7 [--budget-usd 200] [--budget-hours 6]
+forge sprint next | spec | contract <n> | built <n> | grade <n> <report.json> | status [--json]
+```
+
+## `forge guides`
+
+Earned guides. A failure proposes a scoped rule as a candidate playbook. A round admits the best
+candidate only when GUARD's Soft-HURT gate (Google Cloud, arXiv 2611.23476) shows that its gain
+on a buffer of tasks outweighs its regressions. Rules the buffer shows mastered are pinned, so
+they only ratchet forward. Rejected candidates are ledgered and never judged again. Admitted
+rules reach `AGENTS.md` on `forge sync`.
+
+```bash
+forge guides propose --add "<rule>" [--trigger "<when>"] [--checks a,b] --origin "<the failure>"
+forge guides judge <measurements.json>
+forge guides [status] [--json]
+```
+
+## `forge research`
+
+What happened on a topic recently, weighed by evidence:
+- Only dated reports count.
+- Copies of one origin collapse into a single provenance chain.
+- Support is noisy-OR corroboration over independent chains, with reliability earned from
+  recorded outcomes.
+- Popularity never counts as evidence.
+- Contested, superseded and unverified stories are labelled as such.
+
+```bash
+forge research recent "<topic>" [--days 30] [--items items.json] [--no-hn] [--json]
+forge research outcome <domain> confirmed|contradicted
+```
+
+## `forge crawl`
+
+A polite, best-first crawler:
+- It obeys robots.txt groups, longest-match rules and per-host `Crawl-delay`.
+- It fetches links ranked by BM25 against `--goal`, discounted by depth.
+- It extracts main content by text density as Markdown.
+- It skips SimHash near-duplicates.
+- Every page carries provenance: final URL, status and the SHA-256 of the bytes.
+- Page text is labelled untrusted, and instruction-like spans are flagged.
+- A crawl that starts on a public site never requests a private or loopback address.
+
+```bash
+forge crawl <url> [--goal "<terms>"] [--max-pages 50] [--max-depth 3] [--delay-ms 1000] [--out <dir>] [--external] [--json]
+```
+
+## `forge squeeze`
+
+Compresses a command's output for an agent by deterministic rules:
+- ANSI codes and progress redraws are stripped.
+- Repeated and template lines are folded.
+- Errors and failing tests are kept with their report and context.
+- Passing tests fold to a count.
+- JSON is pruned but stays valid.
+
+The command's exit status passes through. `--budget` fits a token limit, keeping errors first
+and the original order.
+
+```bash
+forge squeeze [--budget <tokens>] [--json] -- <command> [args...]
+forge squeeze --stdin [--budget <tokens>] [--json]
+```
+
 ## `forge orchestration`
 
 View and switch the agent-orchestration rule pack and the routing policy, per repo or

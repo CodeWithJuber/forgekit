@@ -110,6 +110,13 @@ const HANDLERS = {
   cloud: async (argv) => (await import("./cli/cloud.js")).cloudHandlers.cloud(argv),
   harness: async (argv) => (await import("./cli/harness.js")).handleHarness(argv),
   memory: async (argv) => (await import("./cli/jev_memory.js")).handleMemory(argv),
+  sprint: async (argv) => (await import("./cli/sprint.js")).handleSprint(argv),
+  guides: async (argv) => (await import("./cli/guides.js")).handleGuides(argv),
+  research: async (argv) => (await import("./cli/research.js")).handleResearch(argv),
+  "skill-audit": async (argv) => (await import("./cli/skill_audit.js")).handleSkillAudit(argv),
+  crawl: async (argv) => (await import("./cli/crawl.js")).handleCrawl(argv),
+  squeeze: async (argv) => (await import("./cli/squeeze.js")).handleSqueeze(argv),
+  recap: async (argv) => (await import("./cli/recap.js")).handleRecap(argv),
   ...evidenceHandlers,
   ...memoryHandlers,
   ...claimHandlers,
@@ -995,6 +1002,8 @@ HANDLERS.rank = async (argv) => {
   return;
 };
 HANDLERS.scan = async (argv) => {
+  if (argv.includes("--config"))
+    return (await import("./cli/config_audit.js")).handleConfigAudit(argv);
   const { scan } = await import("./skillgate.js");
   const target = argv[1];
   if (!target) {

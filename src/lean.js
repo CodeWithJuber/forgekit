@@ -147,6 +147,109 @@ function gitDiff(root, base, files) {
   }
 }
 
+// ── Orphans: clean up only your own mess ─────────────────────────────────────────────
+// "Remove imports/variables/functions that YOUR changes made unused; don't remove pre-existing
+// dead code unless asked" (Karpathy-derived guidelines, multica-ai/andrej-karpathy-skills,
+// MIT). For a JS/TS file the change touched: a binding still imported or defined (top level,
+// not exported) that is now unused, but WAS used before the change, is the change's orphan —
+// remove it. One already unused before the change is pre-existing — mention it, don't delete it.
+const JS_FILE = /\.(?:m?[jt]sx?|cjs)$/;
+const IMPORT_RE = /^\s*import\s+(?:type\s+)?([^'";]+?)\s+from\s+["'][^"']+["'];?/gm;
+const escapeRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+function stripNoise(src) {
+  return String(src)
+    .replace(/\/\*[\s\S]*?\*\//g, " ")
+    .replace(/(^|[^:])\/\/.*$/gm, "$1")
+    .replace(/(["'`])(?:\\.|(?!\1)[^\\])*\1/g, '""');
+}
+
+/** Pure: the names a file imports and its top-level, non-exported function/const definitions. */
+export function fileBindings(src) {
+  const text = String(src);
+  const imported = [];
+  for (const m of text.matchAll(IMPORT_RE)) {
+    const clause = m[1];
+    const def = clause.match(/^\s*([A-Za-z_$][\w$]*)\s*(?:,|$)/);
+    if (def) imported.push(def[1]);
+    const ns = clause.match(/\*\s+as\s+([A-Za-z_$][\w$]*)/);
+    if (ns) imported.push(ns[1]);
+    const named = clause.match(/\{([^}]*)\}/);
+    if (named)
+      for (const part of named[1].split(",")) {
+        const name = part
+          .trim()
+          .replace(/^type\s+/, "")
+          .split(/\s+as\s+/)
+          .pop()
+          ?.trim();
+        if (name && /^[A-Za-z_$][\w$]*$/.test(name)) imported.push(name);
+      }
+  }
+  const local = [];
+  for (const m of text.matchAll(
+    /^(?:async\s+)?function\s+([A-Za-z_$][\w$]*)|^(?:const|let)\s+([A-Za-z_$][\w$]*)\s*=/gm,
+  ))
+    local.push(m[1] ?? m[2]);
+  return { imported, local };
+}
+
+/** Pure: does `name` appear in `src` anywhere but its own import or definition? */
+export function isUsed(src, name) {
+  const body = stripNoise(String(src).replace(IMPORT_RE, " "));
+  // Every regex metacharacter, backslash included, so `name` is matched literally.
+  const word = escapeRe(name);
+  const hits = body.match(new RegExp(`(?<![\\w$.])${word}(?![\\w$])`, "g"))?.length ?? 0;
+  const defs =
+    body.match(new RegExp(`(?:function\\s+|(?:const|let)\\s+)${word}(?![\\w$])`, "g"))?.length ?? 0;
+  return hits - defs > 0;
+}
+
+/**
+ * Pure: orphans the change created (`yours`) and dead code it found (`preexisting`).
+ * @param {string} before the file at the base ("" for a new file)
+ * @param {string} after the file now
+ */
+export function orphansIn(before, after) {
+  const now = fileBindings(after);
+  const yours = [];
+  const preexisting = [];
+  for (const name of new Set([...now.imported, ...now.local])) {
+    if (isUsed(after, name)) continue;
+    const wasThere =
+      before &&
+      (fileBindings(before).imported.includes(name) || fileBindings(before).local.includes(name));
+    if (wasThere && !isUsed(before, name)) preexisting.push(name);
+    else yours.push(name);
+  }
+  return { yours, preexisting };
+}
+
+function diffOrphans(root, base, files) {
+  const yours = [];
+  const preexisting = [];
+  for (const rel of files.filter((f) => JS_FILE.test(f)).slice(0, 64)) {
+    let after;
+    try {
+      after = readFileSync(join(root, rel), "utf8");
+    } catch {
+      continue; // deleted
+    }
+    let before = "";
+    try {
+      before = execFileSync("git", ["show", `${base}:${rel}`], {
+        cwd: root,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+      });
+    } catch {}
+    const o = orphansIn(before, after);
+    for (const name of o.yours) yours.push({ file: rel, name });
+    for (const name of o.preexisting) preexisting.push({ file: rel, name });
+  }
+  return { yours, preexisting };
+}
+
 /**
  * Repo wrapper: measure the working-tree footprint against a task. `diff` injectable for tests.
  * With `files` (the session-scoped view, session.js sessionChanges) only those paths are
@@ -161,8 +264,17 @@ function gitDiff(root, base, files) {
  */
 export function leanRepo(root, task, { base = "HEAD", diff, files } = {}) {
   const d = diff ?? gitDiff(root, base, files);
+  const actual = parseDiffFootprint(d);
+  const assessed = assessFootprint(String(task || ""), actual);
+  const orphans =
+    diff === undefined ? diffOrphans(root, base, actual.files) : { yours: [], preexisting: [] };
+  for (const o of orphans.yours)
+    assessed.warnings.push(
+      `${o.file}: \`${o.name}\` is unused after your change — remove it (it was in use before)`,
+    );
   return {
-    ...assessFootprint(String(task || ""), parseDiffFootprint(d)),
+    ...assessed,
+    orphans,
     hasDiff: Boolean(d.trim()),
     scope: files ? "session" : "worktree",
   };
@@ -182,6 +294,11 @@ export function renderLean(r) {
     for (const w of r.warnings) lines.push(`    - ${w}`);
   } else {
     lines.push("", "  ✓ footprint looks proportionate to the task.");
+  }
+  if (r.orphans?.preexisting?.length) {
+    lines.push("", "  already unused before this change (mention it; do not delete unless asked):");
+    for (const o of r.orphans.preexisting.slice(0, 20))
+      lines.push(`    - ${o.file}: \`${o.name}\``);
   }
   return lines.join("\n");
 }
