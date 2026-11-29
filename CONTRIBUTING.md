@@ -25,6 +25,9 @@ npm test          # node --test
 npm run check     # Biome lint + format check
 ```
 
+The suite never touches the network. `FORGE_NET_TESTS=1 npm test` also runs the few tests
+that do (today, `test/skill_packs.test.js` fetching the real Gemini skill pack from GitHub).
+
 ## Making changes
 
 1. Branch: `git checkout -b feat/my-change`.
