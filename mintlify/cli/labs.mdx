@@ -1,6 +1,6 @@
 ---
 title: "Labs commands"
-description: "Experimental commands for Anthropic's November 2026 Claude features: codemode, ship, sheet, data, board, meeting, humanize, batch, loop, appstore."
+description: "Experimental commands for Anthropic's November 2026 Claude features: codemode, ship, sheet, data, board, meeting, humanize, batch, loop, appstore, sdlc, aios, vault."
 ---
 
 The Labs group brings the November 2026 Claude upgrades into forgekit where a CLI can do
@@ -152,3 +152,57 @@ four checks (locked facts kept, no taboo phrase, readable rhythm, limited drift)
 for blogs, email, docs and social posts, and exits 1 when one fails. `taboo add` grows the
 project's own list of AI tells. No score proves a text is human, and the author approves the
 final text.
+
+## `forge sdlc`
+
+The artifact chain of Anthropic's AI-native SDLC playbook: `intent.md`, then `spec.md` and
+`plan.md` in one folder per change under `intent/`.
+
+```bash
+forge sdlc intent "Claims status self-service"
+forge sdlc check intent/2026-11-29-claims-status-self-service/intent.md
+forge sdlc status
+forge sdlc band --config bands.json --data ci_failures.csv --write-intent
+```
+
+`check` holds each file to its required parts. `status` reads stage times from git. `band` is a
+deterministic control band: rolling mean and σ, Western Electric rules, and tiers from
+`bands.json`. It exits 2 on a breach at the diagnose or propose tier, and can write the breach
+as the next `intent.md`. It never calls a model. The `ai-native-sdlc` skill maps the six stages.
+
+## `forge aios`
+
+```bash
+forge aios check docs/ai-os/support-desk.md
+```
+
+It checks the guide written by the `ai-os-designer` skill (one goal, a team of 3 to 5 agents, a
+7-day plan) in code:
+- all nine sections are present;
+- each agent's eight parts are filled;
+- every agent appears in the workflow;
+- a human approval point is named;
+- days 1 to 7 are covered;
+- no placeholders are left.
+
+It exits 1 and lists each gap.
+
+## `forge vault`
+
+A second brain in a folder of markdown notes: `inbox/`, `notes/`, `people/`, `projects/`,
+`sources/`, `daily/` and `index.md`.
+
+```bash
+forge vault init ~/brain
+forge vault check ~/brain
+forge vault ask "what did we decide about pricing" ~/brain
+forge vault digest daily ~/brain --write
+```
+
+- `check` runs the monthly clean-up: broken links, missing parts, fewer than two links,
+  orphans, duplicates, and an index over 200 lines.
+- `ask` returns quoted lines with their paths.
+- `resurface` brings back one old note that fits current work.
+- `digest` gathers what was filed, open promises and one unlinked connection.
+
+Everything runs locally. The `second-brain` skill files and links the notes.

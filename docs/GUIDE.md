@@ -39,7 +39,7 @@ Every command is real and wired. Grouped by what it does:
 | **Quality**             | `forge scan` · `forge vet` · `forge skill-audit` · `forge spec` · `forge harden` · `forge radar` · `forge hooks` · `forge uicheck` · `forge rank`                                                                                                                                                                                                                                                                                                                                                  |
 | **Config**              | `forge prompts` · `forge discover` · `forge brand` · `forge atlas` · `forge stack` · `forge integrations` · `forge cost` · `forge budget` · `forge models` · `forge taste`                                                                                                                                                                                                                                                                                                                         |
 | **Sync**                | `forge cloud` · `forge relay`                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| **Labs (experimental)** | `forge codemode` · `forge ship` · `forge sheet` · `forge data` · `forge board` · `forge meeting` · `forge humanize` · `forge batch` · `forge loop` · `forge appstore`                                                                                                                                                                                                                                                                                                                              |
+| **Labs (experimental)** | `forge codemode` · `forge ship` · `forge sheet` · `forge data` · `forge board` · `forge meeting` · `forge humanize` · `forge batch` · `forge loop` · `forge appstore` · `forge sdlc` · `forge aios` · `forge vault`                                                                                                                                                                                                                                                                                |
 <!-- forge:render:command-groups:end -->
 
 The fourteen commands that were once in **Labs** (`taste`, `uicheck`, `imagine`, `lean`,
@@ -656,7 +656,7 @@ means, classify the problem and use its tool, the three thinking traps, five lay
 and four moves for hard moments. When the same test failure repeats three times, the doom-loop
 advisory now points at `debug-method` too.
 
-Five **method packs** hold 32 longer methods as plugin skills. Each pack's `SKILL.md` is a
+Ten **method packs** hold 53 longer methods as plugin skills. Each pack's `SKILL.md` is a
 routing table (situation → method file → one-line essence → the forge command that does the
 mechanical part); each method in `references/` has an essence, principles, limits, numbered
 steps tagged with their principle, a checklist, failure modes and an example:
@@ -668,10 +668,17 @@ steps tagged with their principle, a checklist, failure modes and an example:
 | `change-safety` | security issues (with a scanners table), impact analysis, breaking changes in stages |
 | `ai-limits` | hallucination, memory, tokens, context |
 | `founder-methods` | role fit, context switching, tool sprawl, burnout, the solo-founder bottleneck, customer acquisition, validation, platform dependence, finding a pain point, subscription fairness, choosing where to build |
+| `test-and-review` | test first, cover the cases, standing review, parallel streams, safe experiments |
+| `source-knowledge` | faithful summary, linking what you learn, records into teaching, research with citations |
+| `records-and-numbers` | organising records, calculating by rule, a precise question of data, comparing two options |
+| `signals-and-story` | alerts and event rules, consultation and brainstorming, story and script |
+| `persuasion-design` | honest persuasion, one message in many forms, consistent voice, colour, proportion, type and layout |
 
 The existing skills keep their ground: where a method overlaps `debug-method`, `handoff`,
 `lean` or `cost-guard`, its row names that skill. `test/method_packs.test.js` checks every
-method is linked from its pack and has its steps and limits.
+method is linked from its pack and has its steps and limits. The last five packs carry 43 named
+skills (each routed from its pack's `SKILL.md`) and link to an older pack where a method only
+adds to it.
 
 ### `forge advisor` — a stronger second model at decision points
 
@@ -2781,6 +2788,94 @@ The rules are forgekit's own text. `--with` runs a checker you installed yoursel
 folder (for example your own copy of a compliance toolkit) and adds its exit code and output.
 forgekit includes none of its rules. A clean scan is not an approval: review the cited guidelines,
 the metadata and the running app. The `appstore-review` skill walks the whole submission.
+
+#### `forge sdlc` — the AI-native SDLC artifact chain and control bands
+
+```console
+$ forge sdlc intent "Claims status self-service" --source ticket   # intent/<date>-<slug>/intent.md
+$ forge sdlc check intent/2026-11-29-claims-status-self-service/intent.md   # or spec.md / plan.md
+$ forge sdlc status                                                # each change's stage and stage times, from git
+$ forge sdlc band --config bands.json --data ci_failures.csv --write-intent   # exit 2 on a breach
+```
+
+Anthropic's AI-native SDLC playbook ends each stage by committing one file that the next stage
+reads: `intent.md`, then `spec.md` and `plan.md` beside it in `intent/<date>-<slug>/`, then code,
+the PR and, in production, the next `intent.md`. `intent` writes the template: Problem, Proposed
+outcome, Affected users and systems, Constraints, Open questions. It never overwrites a file, and
+the author is left to the commit. `check` fails a file that lacks a required part (spec.md:
+requirements, design, areas of concern; plan.md: the files that change, the order of the work, the
+tests that prove it), leaves one empty, or holds placeholder text. `status` reads git for when
+each artifact was first committed. It reports the stage, intent→spec and spec→plan hours, and the
+intent edits made after spec.md.
+
+`band` is deterministic and calls no model. It takes the mean and σ of the readings in the
+rolling window before the latest ones (`baseline: rolling_30d`; CSV `timestamp,value` or JSON),
+applies Western Electric rules (one point beyond 3σ; two of three beyond 2σ on one side; four of
+five beyond 1σ; eight in a row on one side), and reports the tier from `bands.json` with the tools
+and routes it allows. The file has the playbook's `bands.yaml` fields, in JSON. At the diagnose or
+propose tier it exits 2, and `--write-intent` writes the breach as the next `intent.md`
+(`source: incident`) with the evidence table, the band to return to, the affected systems and
+open questions. Your CI job then runs Claude with exactly that tier's tools. The `ai-native-sdlc`
+skill maps all six stages to forgekit commands and names who approves each gate.
+
+#### `forge aios` — check an AI operating-system guide
+
+```console
+$ forge aios check docs/ai-os/support-desk.md   # exit 1 with each gap listed
+```
+
+The `ai-os-designer` skill turns one business goal into a lean team of 3 to 5 agents. It works
+through eight steps: the goal, the workflow map, which jobs stay human, the team, prompts, tools,
+QA and control, and launch. It writes a 9-section guide from its template: executive summary, the
+system, agent blueprints, workflow, prompt templates, tools and stack, a 7-day plan, common
+mistakes, and recommendations. `forge aios check` runs the guide's final checks in code, not in
+the model that wrote it:
+- every section is present;
+- there are 3 to 5 agents, each with a purpose, system prompt, responsibilities, inputs,
+  outputs, tools, success criteria and guardrails;
+- every agent appears in the workflow;
+- a human approval point is named;
+- the plan covers days 1 to 7;
+- no placeholder is left.
+
+The questions code cannot answer (is each agent necessary, where can hallucinations happen) stay
+with the skill.
+
+#### `forge vault` — a second brain in a folder of markdown notes
+
+```console
+$ forge vault init ~/brain                       # inbox/ notes/ people/ projects/ sources/ daily/ + index.md
+$ forge vault check ~/brain                      # the monthly clean-up; exit 1 on a broken link or missing parts
+$ forge vault ask "what did we decide about pricing" ~/brain   # matching notes, quoted lines and paths
+$ forge vault resurface ~/brain --topic "onboarding emails"   # one old note that fits current work
+$ forge vault digest daily ~/brain --write       # filed today, open promises, one connection you missed
+```
+
+The `second-brain` skill does the filing:
+- everything goes to `inbox/`;
+- each idea becomes a small note with a title, date, three-line summary and source;
+- sources keep their author, link, key points and quotes;
+- people keep how you met and what was promised;
+- projects keep their goal, status, decisions and next step;
+- every note links to at least two others, with a reason.
+
+`forge vault` does the mechanical part, locally and with no network call.
+
+- **`check`** reports:
+  - errors: broken `[[wiki]]` or Markdown links, and notes missing the parts their folder needs;
+  - warnings: fewer than two links, orphans older than six months, duplicate titles, and an
+    `index.md` over 200 lines;
+  - notes: inbox items waiting, UNVERIFIED claims, and notes the index cannot reach.
+
+  Links in HTML comments and code blocks are ignored.
+- **`ask`** ranks notes by rare shared words and returns the matching lines, so the answer can
+  quote and cite them.
+- **`resurface`** picks an older note that shares rare words with the last week's notes, or with
+  `--topic`, and is not linked to them yet.
+- **`digest daily|weekly`** lists what was filed, the open promises (unchecked items and "I'll…"
+  lines in people and projects), and the strongest pair of notes that do not link each other.
+  The weekly digest adds the words that kept coming back and the UNVERIFIED lines to check.
+  `--write` saves `daily/<date>.md` or `daily/<date>-weekly.md`, and never overwrites.
 
 #### `forge humanize` — measure a draft, audit its claims, rewrite under constraints
 

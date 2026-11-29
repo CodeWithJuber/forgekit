@@ -1076,6 +1076,74 @@ export const COMMANDS = {
       'forge meeting import notes.md --title "Release sync" --date 2026-11-28',
     ],
   },
+  vault: {
+    summary:
+      "the mechanical side of a self-organising second brain in a folder of markdown notes (inbox, notes, people, projects, sources, daily, index.md): set it up, run the monthly clean-up as checks (broken links, missing parts, notes with fewer than 2 links, orphans, duplicates, an index over 200 lines), find the notes that answer a question with quotes and paths, resurface an old note that fits current work, and gather the daily or weekly digest; local and offline",
+    usage:
+      'forge vault init [<dir>]  |  forge vault check [<dir>]  |  forge vault ask "<question>" [<dir>]  |  forge vault resurface [<dir>] [--topic "<words>"]  |  forge vault digest daily|weekly [<dir>] [--date YYYY-MM-DD] [--write]  [--json]',
+    strict: false,
+    flags: [
+      {
+        flag: '--topic "<words>"',
+        desc: "resurface: what you are working on (default: the last week's notes)",
+      },
+      { flag: "--date <d>", desc: "digest: the day to digest (default today)" },
+      {
+        flag: "--write",
+        desc: "digest: save daily/<date>.md or daily/<date>-weekly.md (never overwrites)",
+      },
+      { flag: "--json", desc: "machine-readable result" },
+    ],
+    exit: [
+      "0  done; check found no broken link or note missing its parts",
+      "1  bad input, or check found an error",
+    ],
+    examples: [
+      "forge vault init ~/brain",
+      "forge vault check ~/brain",
+      'forge vault ask "what did we decide about pricing" ~/brain',
+      "forge vault digest daily ~/brain --write",
+    ],
+  },
+  aios: {
+    summary:
+      "the final checks of an AI operating-system guide (from the ai-os-designer skill), run by code: the nine sections, three to five agent blueprints each with purpose, system prompt, responsibilities, inputs, outputs, tools, success criteria and guardrails, every agent in the workflow, a named human approval point, a 7-day plan covering every day, and no placeholder text",
+    usage: "forge aios check <guide.md> [--json]",
+    strict: false,
+    flags: [{ flag: "--json", desc: "machine-readable result" }],
+    exit: ["0  the guide passes every check", "1  a check failed, or bad input"],
+    examples: ["forge aios check docs/ai-os/support-desk.md"],
+  },
+  sdlc: {
+    summary:
+      "the AI-native SDLC artifact chain from Anthropic's playbook: start a change as intent/<date>-<slug>/intent.md, hold intent.md, spec.md and plan.md to their required parts, read each change's stage and stage times from git, and run a deterministic control band (rolling mean and σ, Western Electric rules, tiers from bands.json) that writes a breach as the next intent.md; it never calls a model or acts",
+    usage:
+      'forge sdlc intent "<title>" [--source idea|ticket|incident]  |  forge sdlc check <file>...  |  forge sdlc status  |  forge sdlc band --config <bands.json> --data <readings.csv|json> [--write-intent]  [--json]',
+    strict: false,
+    flags: [
+      { flag: "--source <s>", desc: "intent: idea (default), ticket or incident" },
+      {
+        flag: "--config <file>",
+        desc: "band: the band config (metric, baseline rolling_<days>d, rules, tiers with action/tools/routes, systems)",
+      },
+      { flag: "--data <file>", desc: "band: readings as CSV (timestamp,value) or JSON" },
+      {
+        flag: "--write-intent",
+        desc: "band: at the diagnose or propose tier, write the breach as the next intent.md (never overwrites)",
+      },
+      { flag: "--json", desc: "machine-readable result" },
+    ],
+    exit: [
+      "0  done; check passed; band within limits or at the log tier",
+      "1  bad input, a file that exists, or a check that failed",
+      "2  band: a breach at the diagnose or propose tier",
+    ],
+    examples: [
+      'forge sdlc intent "Claims status self-service"',
+      "forge sdlc check intent/2026-11-29-claims-status-self-service/intent.md",
+      "forge sdlc band --config bands.json --data ci_failure_rate.csv --write-intent",
+    ],
+  },
   appstore: {
     summary:
       "pre-submission checks for the App Store and Google Play: purpose strings, the privacy manifest and required-reason APIs (ITMS-91053), tracking, account deletion, login options, Play's target API level and restricted permissions, cleartext and debuggable builds; each finding cites Apple's or Google's own page; reads files only, and a clean scan is not an approval",
@@ -1759,6 +1827,9 @@ export const GROUPS = {
     "batch",
     "loop",
     "appstore",
+    "sdlc",
+    "aios",
+    "vault",
   ],
 };
 
