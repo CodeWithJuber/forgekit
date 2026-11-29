@@ -1,0 +1,7 @@
+{
+  "metric": "empty-catches",
+  "rule": "Matches of catch {} or catch (e) {} with only whitespace and comments inside the braces, in tracked files under src/, not counting src/cortex_hook_main.js, src/cortex_hook.js and src/hosts.js (hook entry points fail open by design).",
+  "direction": "max",
+  "value": 236,
+  "recorded": "2026-11-29"
+}

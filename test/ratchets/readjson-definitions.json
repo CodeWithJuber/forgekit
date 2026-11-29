@@ -1,0 +1,7 @@
+{
+  "metric": "readjson-definitions",
+  "rule": "Sum over tracked files under src/ of definitions named readJson: `function readJson` or `const|let|var readJson =` (export and async prefixes included).",
+  "direction": "max",
+  "value": 15,
+  "recorded": "2026-11-29"
+}
