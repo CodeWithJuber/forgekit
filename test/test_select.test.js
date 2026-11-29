@@ -1,11 +1,13 @@
 // Tests for `forge test-select` (src/test_select.js) — the tier contract as a command.
 import assert from "node:assert/strict";
 import { execFileSync, execSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { FORGEKIT_PROFILE } from "../scripts/smart-test-select.mjs";
 import { COMMANDS } from "../src/commands.js";
+import { profileOf } from "../src/repo_profile.js";
 import {
   blastRadius,
   classifyDeterministic,
@@ -37,9 +39,10 @@ test("medium: src-only → srcFiles for the impact leg", () => {
 });
 
 test("high: high-risk files always escalate", () => {
-  for (const f of ["package.json", "src/cli.js", "test/_setup.js", ".github/workflows/ci.yml"]) {
-    assert.equal(classifyDeterministic([f]).tier, "high", f);
+  for (const f of ["package.json", "test/_setup.js", ".github/workflows/ci.yml"]) {
+    assert.equal(classifyDeterministic([f], profileOf(ROOT)).tier, "high", f);
   }
+  assert.equal(classifyDeterministic(["src/cli.js"], FORGEKIT_PROFILE).tier, "high");
 });
 
 test("high: mixed types and empty detection both fail safe", () => {
@@ -84,7 +87,25 @@ const PINNED = [
 
 test("characterisation: forgekit change sets classify exactly as pinned", () => {
   for (const [files, expected] of PINNED)
-    assert.deepEqual(classifyDeterministic(files), expected, JSON.stringify(files));
+    assert.deepEqual(
+      classifyDeterministic(files, FORGEKIT_PROFILE),
+      expected,
+      JSON.stringify(files),
+    );
+});
+
+test("src/test_select.js holds no forgekit-specific path pattern", () => {
+  const text = readFileSync(join(ROOT, "src", "test_select.js"), "utf8");
+  for (const needle of [
+    "src/cli",
+    "global/hooks",
+    "global/guards",
+    "mintlify",
+    "landing",
+    "biome",
+    "^bin/",
+  ])
+    assert.ok(!text.includes(needle), `src/test_select.js must not contain ${needle}`);
 });
 
 // ── Tier 2: blast radius uses the real impact module (not the CLI) ──────────

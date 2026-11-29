@@ -27,9 +27,29 @@
 import { execSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { profileOf } from "../src/repo_profile.js";
 import { selectTests } from "../src/test_select.js";
 
 const ROOT = new URL("..", import.meta.url).pathname.replace(/\/$/, "");
+
+// forgekit's own layout, kept out of src/test_select.js: the derived profile knows what a
+// JavaScript repository looks like, this adds what only forgekit's tree has. The source
+// pattern is NARROWER than the derived one on purpose: only `src/` is source here, so the
+// guard folder and scripts stay "mixed change" (full suite), as the CI results always were.
+const base = profileOf(ROOT);
+/** @type {import("../src/repo_profile.js").RepoProfile} */
+export const FORGEKIT_PROFILE = {
+  src: [/^src\/.*\.(js|ts|mjs|cjs)$/],
+  test: [...base.test, /(^|\/)test\/.*\.test\.(js|ts|mjs|cjs)$/],
+  cosmetic: [...base.cosmetic, /^(docs|mintlify|landing)\//],
+  highRisk: [
+    ...base.highRisk,
+    /^biome\.json$/,
+    /^src\/cli\.js$/, // CLI entry — everything flows through it
+    /^global\/hooks\//, // guard hooks
+    /^bin\//,
+  ],
+};
 
 // ── Tier 3: OpenRouter classification (workspace-only refinement) ────────────
 
@@ -87,7 +107,7 @@ async function main() {
     }
   }
 
-  const plan = await selectTests({ root: ROOT, files });
+  const plan = await selectTests({ root: ROOT, files, profile: FORGEKIT_PROFILE });
 
   // Tier 3: LLM refinement for the medium tier only (workspace skill present?).
   // The deterministic + impact tiers already ran inside selectTests; the LLM can
