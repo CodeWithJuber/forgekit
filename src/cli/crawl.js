@@ -3,31 +3,10 @@
 // per page (provenance front matter) plus pages.jsonl; --json prints the whole result.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { parseArgs } from "node:util";
 import { BRAND, heading, paint } from "./shared.js";
 
-// Used only until the command has a strict COMMANDS entry; then checkArgs parses (and refuses
-// anything the help does not list) from that entry.
-/** @type {import("node:util").ParseArgsConfig["options"]} */
-const OPTIONS = {
-  goal: { type: "string" },
-  "max-pages": { type: "string" },
-  "max-depth": { type: "string" },
-  "delay-ms": { type: "string" },
-  out: { type: "string" },
-  external: { type: "boolean" },
-  json: { type: "boolean" },
-  verbose: { type: "boolean" },
-};
-
-/** @param {Record<string, any>} values @param {string} name @param {number} min @param {number} max */
-function intFlag(values, name, min, max) {
-  const v = values[name];
-  if (v === undefined) return undefined;
-  if (!/^\d+$/.test(String(v)) || Number(v) < min || Number(v) > max)
-    throw new Error(`--${name} must be a whole number from ${min} to ${max}, got "${v}"`);
-  return Number(v);
-}
+/** A whole-number flag; checkArgs has already enforced its range from the help entry. */
+const intFlag = (values, name) => (values[name] === undefined ? undefined : Number(values[name]));
 
 /** A file name for page `i`: its order, then host and path as a slug. */
 export function pageFileName(i, url) {
@@ -84,9 +63,7 @@ const flagLine = (page) =>
 
 export async function handleCrawl(argv) {
   const { checkArgs } = await import("./args.js");
-  const parsed =
-    checkArgs("crawl", argv) ??
-    parseArgs({ args: argv.slice(1), options: OPTIONS, strict: true, allowPositionals: true });
+  const parsed = checkArgs("crawl", argv);
   const values = /** @type {Record<string, any>} */ (parsed.values);
   const [url] = parsed.positionals;
   if (!url) throw new Error(`Name a start URL: ${BRAND.cli} crawl <url> [--goal "<terms>"]`);
@@ -94,9 +71,9 @@ export async function handleCrawl(argv) {
   const outDir = values.out ? resolve(String(values.out)) : null;
   const { crawl, UNTRUSTED_NOTICE } = await import("../crawl.js");
   const budgets = {
-    maxPages: intFlag(values, "max-pages", 1, 10000),
-    maxDepth: intFlag(values, "max-depth", 0, 20),
-    delayMs: intFlag(values, "delay-ms", 0, 600000),
+    maxPages: intFlag(values, "max-pages"),
+    maxDepth: intFlag(values, "max-depth"),
+    delayMs: intFlag(values, "delay-ms"),
   };
 
   if (!json) heading(`${BRAND.brand} crawl — ${url}\n`);

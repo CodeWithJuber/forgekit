@@ -3,7 +3,6 @@
 // status is passed through, so `forge squeeze -- npm test` fails exactly when the tests do.
 import { spawn } from "node:child_process";
 import { constants } from "node:os";
-import { parseArgs } from "node:util";
 import { BRAND, paint } from "./shared.js";
 
 const CAP = 20 * 1024 * 1024; // bytes of output captured
@@ -115,37 +114,17 @@ function footer(stats, code) {
   return `[${BRAND.cli} squeeze] ${parts.join(" · ")}`;
 }
 
-/** The flags `forge squeeze` reads, for when the COMMANDS entry is not strict (yet). */
-const OWN_FLAGS = {
-  budget: { type: "string" },
-  json: { type: "boolean" },
-  stdin: { type: "boolean" },
-  verbose: { type: "boolean" },
-};
-
 export async function handleSqueeze(argv) {
   const { checkArgs } = await import("./args.js");
   const { squeeze } = await import("../squeeze.js");
   // Everything after `--` is the command, untouched: its flags are not ours to check.
   const dd = argv.indexOf("--");
   const own = dd < 0 ? argv : argv.slice(0, dd);
-  const parsed =
-    checkArgs("squeeze", own) ??
-    parseArgs({
-      args: own.slice(1),
-      options: /** @type {any} */ (OWN_FLAGS),
-      strict: true,
-      allowPositionals: true,
-    });
+  const parsed = checkArgs("squeeze", own);
   const values = /** @type {{budget?: string, json?: boolean, stdin?: boolean}} */ (parsed.values);
   const command = dd < 0 ? parsed.positionals : argv.slice(dd + 1);
   const usage = `${BRAND.cli} squeeze [--budget <tokens>] [--json] -- <command> [args…]  |  ${BRAND.cli} squeeze --stdin`;
-  let budget;
-  if (values.budget !== undefined) {
-    budget = Number(values.budget);
-    if (!/^\d+$/.test(String(values.budget)) || budget < 1)
-      throw new Error(`--budget must be a whole number of tokens from 1, got "${values.budget}"`);
-  }
+  const budget = values.budget === undefined ? undefined : Number(values.budget); // checkArgs: ≥ 1
   if (values.stdin && command.length)
     throw new Error(`Give a command or --stdin, not both.\nusage: ${usage}`);
   if (!values.stdin && !command.length)

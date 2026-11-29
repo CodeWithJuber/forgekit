@@ -563,6 +563,78 @@ export const COMMANDS = {
       "forge research outcome example.com confirmed",
     ],
   },
+  crawl: {
+    summary:
+      "polite best-first crawler — robots.txt groups and longest-match rules, per-host Crawl-delay, a BM25 frontier toward --goal, main content by text density as Markdown, SimHash near-duplicates, and per-page provenance (status, final URL, SHA-256 of the bytes); a public crawl never requests a private or loopback address; page text is labelled untrusted and instruction-like spans are flagged",
+    usage:
+      'forge crawl <url> [--goal "<terms>"] [--max-pages <n>] [--max-depth <n>] [--delay-ms <ms>] [--out <dir>] [--external] [--json]',
+    strict: true,
+    flags: [
+      {
+        flag: '--goal "<terms>"',
+        desc: "what you are looking for: links whose anchor text and URL path best match it are fetched first (BM25 × 0.8^depth); without it the crawl is breadth-first",
+      },
+      {
+        flag: "--max-pages <n>",
+        int: { min: 1, max: 10000 },
+        desc: "stop after this many page fetches (default 50)",
+      },
+      {
+        flag: "--max-depth <n>",
+        int: { min: 0, max: 20 },
+        desc: "links from the start page and sitemap URLs are depth 1 (default 3)",
+      },
+      {
+        flag: "--delay-ms <ms>",
+        int: { min: 0, max: 600000 },
+        desc: "minimum gap between two requests to one host; robots.txt Crawl-delay raises it (default 1000)",
+      },
+      {
+        flag: "--out <dir>",
+        desc: "write one Markdown file per page with a provenance front-matter block, plus pages.jsonl",
+      },
+      {
+        flag: "--external",
+        desc: "follow links to other origins (default: the start page's origin only)",
+      },
+      {
+        flag: "--json",
+        desc: "print the whole result: pages with Markdown and provenance, skips, stats",
+      },
+    ],
+    examples: [
+      'forge crawl https://docs.example.com --goal "rate limits retry-after" --max-pages 20',
+      "forge crawl https://example.com/blog --max-depth 1 --out crawl/",
+      "forge crawl https://example.com --json",
+    ],
+  },
+  squeeze: {
+    summary:
+      "compress a command's output for an agent by deterministic rules — ANSI and progress redraws stripped, repeats and template lines folded, errors and failing tests kept with their report, ±2 context and up to 6 stack frames, passing tests folded to a count, JSON pruned but valid; the command's exit status passes through",
+    usage:
+      "forge squeeze [--budget <tokens>] [--json] -- <command> [args...] | forge squeeze --stdin [--budget <tokens>] [--json]",
+    strict: true,
+    flags: [
+      {
+        flag: "--budget <tokens>",
+        int: { min: 1 },
+        desc: "fit the output to this many tokens (ceil(bytes / 4)): errors, then summaries, warnings, head and tail, kept in their original order with [… N lines omitted] in each gap; the last line and the exit-status line are always kept",
+      },
+      { flag: "--stdin", desc: "squeeze piped output instead of running a command" },
+      { flag: "--json", desc: "machine-readable {command, exitCode, text, stats}" },
+    ],
+    exit: [
+      "N  the wrapped command's own exit status (128 + the signal number when a signal ended it)",
+      "0  --stdin output was squeezed",
+      "1  a usage error",
+      "127  the command could not be started",
+    ],
+    examples: [
+      "forge squeeze -- npm test",
+      "forge squeeze --budget 800 -- cargo build",
+      "pytest -v 2>&1 | forge squeeze --stdin --json",
+    ],
+  },
   guides: {
     summary:
       "earned guides — a failure proposes a scoped rule; a GUARD round admits the best candidate only when its gain on the gated buffer outweighs its regressions; mastered rules are pinned and only ratchet forward; admitted rules reach AGENTS.md on `forge sync`",
@@ -1311,6 +1383,8 @@ export const GROUPS = {
     "sprint",
     "guides",
     "research",
+    "crawl",
+    "squeeze",
     "advisor",
     "verify",
     "demo",

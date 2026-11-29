@@ -123,6 +123,38 @@ forge research recent "<topic>" [--days 30] [--items items.json] [--no-hn] [--js
 forge research outcome <domain> confirmed|contradicted
 ```
 
+## `forge crawl`
+
+A polite, best-first crawler:
+- It obeys robots.txt groups, longest-match rules and per-host `Crawl-delay`.
+- It fetches links ranked by BM25 against `--goal`, discounted by depth.
+- It extracts main content by text density as Markdown.
+- It skips SimHash near-duplicates.
+- Every page carries provenance: final URL, status and the SHA-256 of the bytes.
+- Page text is labelled untrusted, and instruction-like spans are flagged.
+- A crawl that starts on a public site never requests a private or loopback address.
+
+```bash
+forge crawl <url> [--goal "<terms>"] [--max-pages 50] [--max-depth 3] [--delay-ms 1000] [--out <dir>] [--external] [--json]
+```
+
+## `forge squeeze`
+
+Compresses a command's output for an agent by deterministic rules:
+- ANSI codes and progress redraws are stripped.
+- Repeated and template lines are folded.
+- Errors and failing tests are kept with their report and context.
+- Passing tests fold to a count.
+- JSON is pruned but stays valid.
+
+The command's exit status passes through. `--budget` fits a token limit, keeping errors first
+and the original order.
+
+```bash
+forge squeeze [--budget <tokens>] [--json] -- <command> [args...]
+forge squeeze --stdin [--budget <tokens>] [--json]
+```
+
 ## `forge orchestration`
 
 View and switch the agent-orchestration rule pack and the routing policy, per repo or
