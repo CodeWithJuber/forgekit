@@ -1182,6 +1182,46 @@ export const COMMANDS = {
       'forge meeting import notes.md --title "Release sync" --date 2026-11-28',
     ],
   },
+  gemini: {
+    summary:
+      "the Gemini API's media and research tools without leaving the terminal: images, speech, music, video, questions about files, transcripts and background Deep Research, through the Interactions API with Node's own fetch; every paid call shows a dated estimate and sends nothing until --yes, --max-usd caps it and a spent daily forge budget refuses it; outputs are written inside the repository, never over a file, each with a JSON sidecar, and background jobs are kept in .forge/gemini/jobs.jsonl so they resume after a restart",
+    usage:
+      'forge gemini image|tts|music|video|research "<prompt>" [--out <file>] [--model <id>] [--voice <name>] [--yes] [--max-usd <n>] [--dry-run] [--force] [--json]  |  forge gemini analyze -i <file>... "<question>"  |  forge gemini transcribe <file> [--format md|srt|json|text]  |  forge gemini result <id> [--wait] | cancel <id> | jobs | models  [--json]',
+    strict: false,
+    flags: [
+      {
+        flag: "--out <file>",
+        desc: "where to save the output, inside the repository (default a dated gemini-<kind>-… name)",
+      },
+      {
+        flag: "--model <id>",
+        desc: "use another model than the default (forge gemini models lists them)",
+      },
+      {
+        flag: "-i, --input <file>",
+        desc: "analyze: a file to send (repeatable): PDF, image, audio, video or text",
+      },
+      { flag: "--voice <name>", desc: "tts: a prebuilt voice name" },
+      { flag: "--format md|srt|json|text", desc: "transcribe: the transcript format (default md)" },
+      { flag: "--yes", desc: "spend the shown estimate; without it nothing is sent" },
+      { flag: "--max-usd <n>", desc: "refuse when the estimate's worst case is above n dollars" },
+      { flag: "--dry-run", desc: "print the request body and the estimate; send nothing" },
+      { flag: "--force", desc: "replace an existing output file" },
+      { flag: "--wait", desc: "result: poll until the job finishes, then save its output" },
+      { flag: "--json", desc: "machine-readable result" },
+    ],
+    exit: [
+      "0  done, or the estimate was shown (nothing sent without --yes)",
+      "1  refused by --max-usd or the daily budget, an API error, a failed job, or bad input",
+    ],
+    examples: [
+      'forge gemini image "a lighthouse at dawn, flat illustration" --out media/lighthouse.png',
+      'forge gemini analyze -i invoice.pdf "List the line items and the total" --yes',
+      "forge gemini transcribe standup.m4a --format srt --yes",
+      'forge gemini research "How do EU AI Act obligations apply to a hosting provider?" --yes',
+      "forge gemini result <id> --wait",
+    ],
+  },
   skill: {
     summary:
       "draft a skill from what this repository has actually learned: admitted guides, active lessons and fix or revert commits, filtered by a topic, each rule naming where it came from; the draft is scanned with the skill-gate rules and only written (to .claude/skills/<name>/SKILL.md) with --write, never over a critical finding",
@@ -2183,6 +2223,7 @@ export const GROUPS = {
     "peer",
     "release-check",
     "skill",
+    "gemini",
   ],
 };
 

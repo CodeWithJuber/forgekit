@@ -1,6 +1,6 @@
 ---
 title: "Labs commands"
-description: "Experimental commands for Anthropic's November 2026 Claude features: codemode, sheet, data, board, meeting, humanize, batch, loop, appstore, sdlc, aios, vault, standup, brief, gantt, discover-audit, peer, release-check, skill."
+description: "Experimental commands for Anthropic's November 2026 Claude features: codemode, sheet, data, board, meeting, humanize, batch, loop, appstore, sdlc, aios, vault, standup, brief, gantt, discover-audit, peer, release-check, skill, gemini."
 ---
 
 The Labs group brings the November 2026 Claude upgrades into forgekit where a CLI can do
@@ -314,3 +314,18 @@ It drafts a skill from what the repository has learned:
 - fix and revert commits.
 
 Every rule names its source. The draft is scanned, and it is saved only with `--write`.
+
+## `forge gemini`
+
+```bash
+forge gemini image "a lighthouse at dawn" --out media/lighthouse.png
+forge gemini analyze -i invoice.pdf "List the line items" --yes
+forge gemini video "waves at night" --yes && forge gemini result <id> --wait
+```
+
+Images, speech, music, video, questions about files, transcripts and background Deep Research
+through the Gemini Interactions API. It needs `GEMINI_API_KEY`.
+
+Every call shows a dated estimate first. Nothing is sent without `--yes`. `--max-usd` and the
+daily `forge budget` can refuse it. Outputs are written inside the repository, never over a file,
+each with a `.json` sidecar. Background jobs resume with `forge gemini result <id>`.

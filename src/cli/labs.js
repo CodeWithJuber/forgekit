@@ -8,6 +8,8 @@
 // agent session on one board). Dispatch and
 // presentation live here; the logic lives in the matching src/*.js module. cli.js registers
 // these into its dispatch table; nothing runs at import time.
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { BRAND, paint } from "./shared.js";
 
@@ -2135,5 +2137,263 @@ HANDLERS.skill = async (argv) => {
     return fail("skill", String(err?.message ?? err));
   }
 };
+
+const GEMINI_USAGE = `usage: ${BRAND.cli} gemini image|tts|music|video|research "<prompt>" [--out <file>] [--model <id>] [--voice <name>] [--size 1K|2K|4K] [--aspect 16:9] [--resolution 360p|720p] [--yes] [--max-usd <n>] [--dry-run] [--force] [--json]
+       ${BRAND.cli} gemini analyze -i <file> [-i <file>…] "<question>" [--out <file>]
+       ${BRAND.cli} gemini transcribe <file> [--format md|srt|json|text] [--out <file>]
+       ${BRAND.cli} gemini result <id> [--wait] [--timeout <minutes>] | cancel <id> | jobs | models  [--json]`;
+
+const GEMINI_SEND = ["image", "tts", "music", "video", "analyze", "transcribe", "research"];
+
+HANDLERS.gemini = async (argv) => {
+  const sub = argv[1];
+  const VALUE = [
+    "--out",
+    "--model",
+    "--voice",
+    "--format",
+    "--max-usd",
+    "--size",
+    "--aspect",
+    "--resolution",
+    "--timeout",
+  ];
+  const BOOL = ["--yes", "--dry-run", "--force", "--wait", "--json"];
+  /** @type {Record<string, any>} */
+  const opt = { input: [] };
+  const pos = [];
+  for (let i = 2; i < argv.length; i++) {
+    const x = argv[i];
+    const eq = x.indexOf("=");
+    const name = x.startsWith("--") && eq > 0 ? x.slice(0, eq) : x;
+    if (name === "-i" || name === "--input") {
+      const v = name !== x ? x.slice(eq + 1) : argv[++i];
+      if (!v) return fail("gemini", `${name} needs a file`, GEMINI_USAGE);
+      opt.input.push(v);
+    } else if (VALUE.includes(name)) {
+      const v = name !== x ? x.slice(eq + 1) : argv[++i];
+      if (v === undefined || v === "") return fail("gemini", `${name} needs a value`, GEMINI_USAGE);
+      opt[name.slice(2)] = v;
+    } else if (BOOL.includes(x)) opt[x.slice(2)] = true;
+    else if (x.startsWith("-")) return fail("gemini", `unknown flag ${x}`, GEMINI_USAGE);
+    else pos.push(x);
+  }
+  const G = await import("../gemini.js");
+  const St = await import("../gemini_store.js");
+  const root = process.cwd();
+  const out = (o) => console.log(JSON.stringify(o, null, 2));
+  try {
+    if (sub === "models") {
+      const rows = Object.entries(G.KINDS).map(([kind, k]) => ({
+        kind,
+        model: k.model ?? k.agent,
+        background: k.background,
+        // A sample per command: a short prompt, a one-page PDF, a minute of audio.
+        price: G.estimate(/** @type {any} */ (kind), {
+          prompt: "a short example prompt of about ten words for the estimate",
+          inputs:
+            kind === "analyze"
+              ? [{ mime: "application/pdf", bytes: 1, pages: 1 }]
+              : kind === "transcribe"
+                ? [{ mime: "audio/mpeg", bytes: 120000 }]
+                : [],
+        }).basis,
+      }));
+      if (opt.json)
+        return out({ checked: G.PRICES_CHECKED, source: G.PRICES_SOURCE, models: rows });
+      for (const r of rows)
+        console.log(`  ${r.kind.padEnd(10)} ${r.model.padEnd(32)} ${paint(r.price, "dim")}`);
+      console.log(paint(`  prices checked ${G.PRICES_CHECKED} against ${G.PRICES_SOURCE}`, "dim"));
+      return;
+    }
+    if (sub === "jobs") {
+      const jobs = St.readJobs(root);
+      if (opt.json) return out(jobs);
+      if (!jobs.length) return console.log("  no jobs yet");
+      for (const j of jobs)
+        console.log(
+          `  ${j.id}  ${String(j.kind ?? "").padEnd(10)} ${String(j.status ?? "").padEnd(12)} ${j.created ?? ""}${j.files?.length ? `  ${j.files.join(", ")}` : ""}`,
+        );
+      return;
+    }
+    if (sub === "cancel" || sub === "result") {
+      const id = pos[0];
+      if (!id || !/^[\w.:-]{1,200}$/.test(id))
+        return fail("gemini", `${sub} needs a job id`, GEMINI_USAGE);
+      const key = G.apiKey();
+      if (sub === "cancel") {
+        const j = await G.call({
+          method: "POST",
+          path: `/interactions/${encodeURIComponent(id)}/cancel`,
+          key,
+        });
+        St.logJob(root, { id, status: j.status ?? "cancelled" });
+        return opt.json
+          ? out({ id, status: j.status ?? "cancelled" })
+          : console.log(`  ${id}: ${j.status ?? "cancelled"}`);
+      }
+      const timeout = opt.timeout === undefined ? 15 : Number(opt.timeout);
+      if (!Number.isFinite(timeout) || timeout <= 0 || timeout > 120)
+        return fail("gemini", "--timeout is minutes, 1-120", GEMINI_USAGE);
+      const job = St.readJobs(root).find((j) => j.id === id) ?? { id };
+      const j = opt.wait
+        ? await G.waitFor(id, {
+            key,
+            timeoutMs: timeout * 60000,
+            onTick: (x) => {
+              if (!opt.json) process.stderr.write(paint(`  ${id}: ${x.status}\n`, "dim"));
+            },
+          })
+        : await G.call({ method: "GET", path: `/interactions/${encodeURIComponent(id)}`, key });
+      return geminiFinish(G, St, root, j, job, opt);
+    }
+    if (!GEMINI_SEND.includes(sub))
+      return fail("gemini", sub ? `unknown subcommand ${sub}` : "needs a subcommand", GEMINI_USAGE);
+    const kind = /** @type {keyof typeof G.KINDS} */ (sub);
+    const files = kind === "transcribe" ? pos.splice(0, 1) : opt.input;
+    if (kind === "analyze" && !files.length)
+      return fail("gemini", "analyze needs at least one -i <file>", GEMINI_USAGE);
+    if (kind === "transcribe" && !files.length)
+      return fail("gemini", "transcribe needs the recording", GEMINI_USAGE);
+    if (kind !== "analyze" && kind !== "transcribe" && opt.input.length)
+      return fail("gemini", `${kind} takes no -i files`, GEMINI_USAGE);
+    const format = opt.format ?? "md";
+    if (!["md", "srt", "json", "text"].includes(format))
+      return fail("gemini", "--format is md, srt, json or text", GEMINI_USAGE);
+    const prompt = pos.join(" ").trim();
+    if (!prompt && kind !== "transcribe")
+      return fail("gemini", `${kind} needs a prompt`, GEMINI_USAGE);
+    const maxUsd = opt["max-usd"] === undefined ? null : Number(opt["max-usd"]);
+    if (maxUsd !== null && !(Number.isFinite(maxUsd) && maxUsd > 0))
+      return fail("gemini", "--max-usd is a positive number of dollars", GEMINI_USAGE);
+    // A file in the way is refused before anything is spent, not after.
+    if (opt.out && !opt.force && existsSync(resolve(root, opt.out)))
+      return fail("gemini", `${opt.out} exists; pass --force to replace it, or --out another name`);
+    const inputs = files.map((f) => G.inputBlock(f));
+    const params = {
+      prompt,
+      model: opt.model,
+      voice: opt.voice,
+      size: opt.size,
+      aspect: opt.aspect,
+      resolution: opt.resolution,
+      inputs,
+    };
+    const body = G.buildRequest(kind, params);
+    const est = G.estimate(kind, params);
+    const model = body.model ?? body.agent;
+    const shown =
+      est.usd != null
+        ? `${G.usd(est.usd)}${est.high != null && est.high !== est.usd ? ` (up to ${G.usd(est.high)})` : ""}`
+        : est.high != null
+          ? `up to about ${G.usd(est.high)}`
+          : "unknown";
+    if (opt["dry-run"]) {
+      if (opt.json) return out({ model, estimate: est, body: G.redactBody(body) });
+      console.log(`  ${model}: estimated ${shown}. ${paint(est.basis, "dim")}`);
+      console.log(JSON.stringify(G.redactBody(body), null, 2));
+      return console.log(paint("  dry run: nothing sent", "dim"));
+    }
+    const { readBudget, readSpend } = await import("../budget.js");
+    const budget = readBudget(root);
+    const spent =
+      budget.daily != null ? (readSpend({ root }).amount ?? 0) + St.spentToday(root) : null;
+    const ok = G.consent({ estimate: est, yes: opt.yes, maxUsd, daily: budget.daily, spent });
+    if (!ok.ok) {
+      if (opt.json) return out({ sent: false, model, estimate: est, reason: ok.reason });
+      console.log(`  ${model}: estimated ${shown}. ${paint(est.basis, "dim")}`);
+      if (ok.needsYes) return console.log(paint(`  ${ok.reason}`, "warn"));
+      return fail("gemini", ok.reason);
+    }
+    if (!opt.json) console.log(paint(`  ${model}: sending (estimated ${shown})`, "dim"));
+    const j = await G.call({ method: "POST", path: "/interactions", body, key: G.apiKey() });
+    if (typeof j.id !== "string" || !j.id)
+      throw new Error("the Gemini API returned no interaction id");
+    const job = {
+      id: j.id,
+      kind,
+      model,
+      status: j.status,
+      estimateUsd: est.high ?? est.usd ?? 0,
+      basis: est.basis,
+      out: opt.out,
+      format,
+    };
+    St.logJob(root, job);
+    if (G.KINDS[kind].background && !G.TERMINAL.has(j.status)) {
+      if (opt.json) return out({ id: j.id, status: j.status });
+      console.log(`  started ${j.id} (${j.status}); it runs in the background`);
+      return console.log(`  fetch it with: ${BRAND.cli} gemini result ${j.id} --wait`);
+    }
+    return geminiFinish(G, St, root, j, job, opt);
+  } catch (err) {
+    return fail("gemini", String(err?.message ?? err));
+  }
+};
+
+/** Save or print what a finished interaction produced, and record it with its job. */
+function geminiFinish(G, St, root, j, job, opt) {
+  const status = String(j.status ?? "");
+  if (status !== "completed") {
+    if (opt.json) return console.log(JSON.stringify({ id: j.id, status }, null, 2));
+    if (G.TERMINAL.has(status)) {
+      St.logJob(root, { id: j.id, status });
+      return fail("gemini", `${j.id} ended as ${status}`);
+    }
+    if (G.NEEDS_PERSON.has(status))
+      return console.log(
+        `  ${j.id} is ${status}: it waits on you; open it in AI Studio to continue`,
+      );
+    return console.log(`  ${j.id} is ${status}; add --wait to poll until it finishes`);
+  }
+  const o = G.outputs(j);
+  const kind = job.kind ?? (o.media[0]?.type || "text");
+  const meta = {
+    tool: `${BRAND.cli} gemini`,
+    kind,
+    model: j.model ?? job.model,
+    id: j.id,
+    estimateUsd: job.estimateUsd,
+    basis: job.basis,
+    usage: j.usage ?? null,
+    saved: new Date().toISOString(),
+  };
+  const files = [];
+  o.media.forEach((m, i) => {
+    const data = m.type === "audio" ? G.toWav(m.data, m.mime) : m.data;
+    const ext = m.type === "audio" && data !== m.data ? "wav" : G.extFor(m.mime, m.type);
+    const name = job.out && i === 0 ? job.out : St.defaultName(root, kind, ext);
+    files.push(St.writeOutput(root, name, data, { ...meta, mime: m.mime }, { force: opt.force }));
+  });
+  let text = o.text;
+  if (kind === "transcribe" && text)
+    text = G.renderTranscript(G.parseSegments(text), job.format ?? "md");
+  const saveText = text && (job.out || kind === "research" || kind === "transcribe");
+  if (saveText && !o.media.length) {
+    const ext =
+      kind === "transcribe"
+        ? { md: "md", srt: "srt", json: "json", text: "txt" }[job.format ?? "md"]
+        : "md";
+    files.push(
+      St.writeOutput(root, job.out ?? St.defaultName(root, kind, ext), text, meta, {
+        force: opt.force,
+      }),
+    );
+  }
+  St.logJob(root, { id: j.id, status, files });
+  if (opt.json)
+    return console.log(
+      JSON.stringify(
+        { id: j.id, status, files, text: saveText ? undefined : text, uris: o.uris },
+        null,
+        2,
+      ),
+    );
+  if (text && !saveText) console.log(text);
+  for (const f of files) console.log(`  wrote ${f} (and ${f}.json)`);
+  for (const u of o.uris) console.log(`  the output is at ${G.clean(u, 300)} (not downloaded)`);
+  if (!files.length && !text && !o.uris.length)
+    console.log("  the interaction finished with no output");
+}
 
 export default HANDLERS;

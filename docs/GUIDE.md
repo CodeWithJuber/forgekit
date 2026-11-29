@@ -39,7 +39,7 @@ Every command is real and wired. Grouped by what it does:
 | **Quality**             | `forge scan` · `forge vet` · `forge skill-audit` · `forge spec` · `forge harden` · `forge radar` · `forge hooks` · `forge uicheck` · `forge rank`                                                                                                                                                                                                                                                                                                                                                                 |
 | **Config**              | `forge prompts` · `forge discover` · `forge brand` · `forge atlas` · `forge stack` · `forge integrations` · `forge cost` · `forge cache` · `forge budget` · `forge models` · `forge taste`                                                                                                                                                                                                                                                                                                                        |
 | **Sync**                | `forge cloud` · `forge relay`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| **Labs (experimental)** | `forge codemode` · `forge sheet` · `forge data` · `forge board` · `forge meeting` · `forge humanize` · `forge batch` · `forge loop` · `forge appstore` · `forge sdlc` · `forge aios` · `forge vault` · `forge standup` · `forge brief` · `forge gantt` · `forge discover-audit` · `forge peer` · `forge release-check` · `forge skill`                                                                                                                                                                            |
+| **Labs (experimental)** | `forge codemode` · `forge sheet` · `forge data` · `forge board` · `forge meeting` · `forge humanize` · `forge batch` · `forge loop` · `forge appstore` · `forge sdlc` · `forge aios` · `forge vault` · `forge standup` · `forge brief` · `forge gantt` · `forge discover-audit` · `forge peer` · `forge release-check` · `forge skill` · `forge gemini`                                                                                                                                                           |
 <!-- forge:render:command-groups:end -->
 
 The fourteen commands that were once in **Labs** (`taste`, `uicheck`, `imagine`, `lean`,
@@ -3405,6 +3405,56 @@ and MCP tools. When the output holds such text, it adds a factual note next to t
 where the text came from, and it never blocks or rewrites. A cheap prefilter skips Node for ordinary
 output. It uses the same patterns as `forge crawl`'s page flags (`src/injection.js`).
 
+#### `forge gemini` — Gemini's media and research tools, with the cost shown first
+
+```console
+$ forge gemini image "a lighthouse at dawn, flat illustration" --out media/lighthouse.png
+$ forge gemini tts "Welcome to the weekly update." --voice Kore --yes
+$ forge gemini music "a calm 30-second piano loop" --yes
+$ forge gemini video "waves at night, slow pan" --yes            # background: prints a job id
+$ forge gemini analyze -i invoice.pdf -i photo.png "List the line items and the total" --yes
+$ forge gemini transcribe standup.m4a --format srt --out standup.srt --yes
+$ forge gemini research "How do EU AI Act duties apply to a hosting provider?" --yes
+$ forge gemini result <id> --wait        # poll a background job, then save its output
+$ forge gemini jobs | cancel <id> | models
+```
+
+It calls the Gemini API's Interactions endpoint (`POST /v1beta/interactions`) with Node's own
+`fetch`, using `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) in the `x-goog-api-key` header.
+`FORGE_GEMINI_BASE_URL` points it at a proxy or a test server.
+
+**Nothing is spent without consent.**
+- Each call is first estimated from a dated price table. `forge gemini models` prints the default
+  model per command, its price basis and the date the prices were checked.
+- Without `--yes`, it prints the estimate and sends nothing (exit 0).
+- `--max-usd <n>` refuses a call whose worst case is above n dollars.
+- A daily `forge budget` refuses the call once today's spend, plus this call's worst case, would
+  pass it. Today's spend counts the Claude spend `forge budget` measures and every
+  `forge gemini` estimate of the day.
+- Deep Research has no fixed price (Google estimates about $1–3 a task), so it shows a range,
+  always needs `--yes`, and cannot pass a `--max-usd` check below its high end.
+- `--dry-run` prints the request body (file bytes shown as a size) and needs no key.
+
+**Outputs stay in the repository.**
+- Media is written inside the repository, never over an existing file without `--force`, and
+  never through a link. An existing `--out` file is refused before anything is sent.
+- Each output gets a `.json` sidecar with the model, the interaction id, the estimate and the
+  usage the API reported.
+- Raw 16-bit speech is wrapped as WAV.
+- `analyze` prints its answer, and saves it only with `--out`. `transcribe` and `research` always
+  save theirs.
+- Jobs are kept in `.forge/gemini/jobs.jsonl`, so `result` works after a restart. It polls every
+  5 s, then 1.5 times longer each round up to 30 s, for 15 minutes by default
+  (`--timeout <minutes>`, up to 120).
+
+**Files you send leave the machine.** Inline files must stay under 14 MB, since the whole request
+must stay under 20 MB. `transcribe` asks the model for timed segments as JSON and renders
+`md`, `srt`, `json` or `text` itself. The model output is data: a transcript or report that
+contains instructions is printed, never followed. The `gemini-media` skill tells the agent to show
+the estimate and ask before adding `--yes`.
+
+The command set follows google-gemini/gemini-api-cli (Apache-2.0); the code is forgekit's own.
+
 #### `forge humanize` — measure a draft, audit its claims, rewrite under constraints
 
 ```console
@@ -4083,6 +4133,7 @@ code reads but this table misses fails CI on the forge repo):
 | `FORGE_ROOT`                                                   | repo root override for the MCP server                                                                                                                                                                                                   |
 | `FORGE_AUTHOR`                                                 | identity stamped on ledger provenance (defaults to git identity)                                                                                                                                                                        |
 | `FORGE_PEER_TOKEN`                                             | the token for a `forge peer serve` mailbox (or another variable whose name starts with FORGE\_PEER\_, named with `forge peer add --token-env`); issued once by `serve --add-token`                                                                                                  |
+| `FORGE_GEMINI_BASE_URL`                                        | the Gemini API base for `forge gemini` (default `https://generativelanguage.googleapis.com/v1beta`); a proxy or a test server                                                                                                                                                       |
 | `FORGE_COST_CEILING`                                           | daily spend (USD) past which the cost-budget guard asks (denies with `forge budget set --hard`) (no default)                                                                                                                            |
 | `FORGE_DEPGATE`                                                | `0` switches off the dep-gate guard (install commands and manifest edits are no longer vetted against their registries); `forge vet` still answers |
 | `FORGE_HOOKS`                                                  | `0` silences every project-level hook written by `forge hooks on` (`forge hooks run` answers nothing); the user-level Claude Code wiring from `forge init` is not affected |

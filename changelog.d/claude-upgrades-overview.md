@@ -76,3 +76,15 @@
   - `forge release-check` reports a file or folder it cannot read instead of stopping, and shows a
     source map URL without its query.
   - `forge sdlc analyze` no longer counts a rule worded with "passes" as its own answer.
+- **`forge gemini`** (Labs): Gemini's media and research tools through its Interactions API,
+  with Node's own `fetch`.
+  - Commands: `image`, `tts`, `music`, `video`, `analyze -i <file>`, `transcribe` (md, srt, json
+    or text), `research` (Deep Research), and `result`, `cancel`, `jobs`, `models`.
+  - Each call is estimated from a price table checked on 2026-11-29. It sends nothing without
+    `--yes`; `--max-usd` and a spent daily `forge budget` refuse it; `--dry-run` prints the body.
+  - Outputs are written inside the repository, never over a file, each with a `.json` sidecar.
+    Background jobs are kept in `.forge/gemini/jobs.jsonl` and resume after a restart.
+  - `FORGE_GEMINI_BASE_URL` points it at a proxy or a test server. A `gemini-media` skill shows
+    the agent when to use it and to ask before spending.
+
+  The command set follows google-gemini/gemini-api-cli (Apache-2.0); the code is forgekit's own.
