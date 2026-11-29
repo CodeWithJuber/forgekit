@@ -116,6 +116,7 @@ const HANDLERS = {
   "skill-audit": async (argv) => (await import("./cli/skill_audit.js")).handleSkillAudit(argv),
   crawl: async (argv) => (await import("./cli/crawl.js")).handleCrawl(argv),
   squeeze: async (argv) => (await import("./cli/squeeze.js")).handleSqueeze(argv),
+  recap: async (argv) => (await import("./cli/recap.js")).handleRecap(argv),
   ...evidenceHandlers,
   ...memoryHandlers,
   ...claimHandlers,

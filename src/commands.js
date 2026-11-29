@@ -1319,6 +1319,43 @@ export const COMMANDS = {
       "forge report --json",
     ],
   },
+  recap: {
+    summary:
+      "a month of agent work counted from records on disk — spend, sessions, commits, verify verdicts, harness runs and trip wires, sprint grades, lessons, ledger claims, guides — each vs the window before (n/a when that window has no record); empty sources left out and listed; writes nothing but --out",
+    usage:
+      "forge recap [--month <YYYY-MM|this>] [--since <date> [--until <date>]] [--out <file.md>] [--json]",
+    strict: true,
+    flags: [
+      {
+        flag: "--month <YYYY-MM|this>",
+        desc: "calendar month, local time (default: last full month); `this` = month-to-date vs the same days of last month",
+      },
+      {
+        flag: "--since <date>",
+        desc: "custom window start: YYYY-MM-DD or ISO date-time; compared with the same length just before",
+      },
+      {
+        flag: "--until <date>",
+        requires: "--since",
+        desc: "custom window end (default now); a YYYY-MM-DD includes that day",
+      },
+      {
+        flag: "--out <file.md>",
+        desc: "also write the Markdown page; replaces an existing file only if it is a recap",
+      },
+      { flag: "--json", desc: "machine-readable {window, previous, metrics, sources}" },
+    ],
+    exit: [
+      "0  the recap was printed",
+      "1  a usage error: unknown flag, bad window, or an --out file that is not a recap",
+    ],
+    examples: [
+      "forge recap",
+      "forge recap --month 2026-10 --out recap-2026-10.md",
+      "forge recap --month this --json",
+      "forge recap --since 2026-10-05 --until 2026-10-20",
+    ],
+  },
   brand: "print the active brand token map",
   docs: {
     summary:
@@ -1398,6 +1435,7 @@ export const GROUPS = {
     "config",
     "dash",
     "report",
+    "recap",
   ],
   Substrate: [
     "substrate",
