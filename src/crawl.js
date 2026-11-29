@@ -25,6 +25,8 @@
 //   8. Page text is untrusted data — instruction-like spans are flagged with an excerpt.
 // Pure functions apart from crawl(), whose network goes through an injectable fetchImpl.
 import { createHash } from "node:crypto";
+import { lookup as dnsLookup } from "node:dns/promises";
+import { isIP } from "node:net";
 import { gunzipSync } from "node:zlib";
 import { BRAND } from "./brand.js";
 
@@ -1238,6 +1240,52 @@ function decodeBody(bytes, contentType) {
 const originOf = (url) => new URL(url).origin;
 
 /**
+ * Is this IP literal loopback, private, link-local, carrier-grade NAT, unspecified or
+ * multicast? IPv4-mapped IPv6 (`::ffff:7f00:1`, how the URL parser spells `::ffff:127.0.0.1`)
+ * is judged by its IPv4 address.
+ * @param {string} ip
+ */
+export function privateAddress(ip) {
+  const kind = isIP(ip);
+  if (kind === 4) {
+    const [a, b] = ip.split(".").map(Number);
+    return (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      a >= 224 ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      (a === 100 && b >= 64 && b <= 127)
+    );
+  }
+  if (kind !== 6) return false;
+  const s = ip.toLowerCase();
+  const mapped = s.match(/^::ffff:(?:(\d+\.\d+\.\d+\.\d+)|([0-9a-f]{1,4}):([0-9a-f]{1,4}))$/);
+  if (mapped) {
+    if (mapped[1]) return privateAddress(mapped[1]);
+    const hi = Number.parseInt(mapped[2], 16);
+    const lo = Number.parseInt(mapped[3], 16);
+    return privateAddress([hi >> 8, hi & 255, lo >> 8, lo & 255].join("."));
+  }
+  // ::, ::1, IPv4-compatible ::a.b.c.d (spelled ::xxxx:xxxx), fc00::/7, fe80::/10, ff00::/8.
+  return /^::(?:1|[0-9a-f]{1,4}:[0-9a-f]{1,4})?$/.test(s) || /^(?:f[cd]|fe[89ab]|ff)/.test(s);
+}
+
+const LOCAL_NAME = /(?:^|\.)(?:localhost|local|internal|home\.arpa)$/i;
+
+/**
+ * Does a URL's host name a private network target by itself, without DNS? The WHATWG URL
+ * parser has already turned decimal, hex and octal IPv4 forms into dotted quads.
+ * @param {string} hostname `new URL(u).hostname` (IPv6 in brackets)
+ */
+export function privateHost(hostname) {
+  const h = hostname.replace(/^\[|\]$/g, "");
+  return LOCAL_NAME.test(h) || privateAddress(h);
+}
+
+/**
  * Crawl from `startUrl`: robots.txt first, then the start page, sitemap URLs as depth-1 seeds,
  * then the best frontier link each step until a budget runs out. Same-origin unless
  * `external`. Network goes through `fetchImpl` (default: global fetch).
@@ -1245,7 +1293,8 @@ const originOf = (url) => new URL(url).origin;
  * @param {{goal?: string, maxPages?: number, maxDepth?: number, maxBytes?: number,
  *   delayMs?: number, timeBudgetMs?: number, requestTimeoutMs?: number, external?: boolean,
  *   sitemaps?: boolean, userAgent?: string, fetchImpl?: typeof fetch, now?: () => number,
- *   sleep?: (ms: number) => Promise<unknown>, onPage?: (page: any) => void}} [opts]
+ *   sleep?: (ms: number) => Promise<unknown>, onPage?: (page: any) => void,
+ *   lookup?: (host: string) => Promise<{address: string}[]>}} [opts]
  */
 export async function crawl(startUrl, opts = {}) {
   /** @type {any} */
@@ -1258,11 +1307,39 @@ export async function crawl(startUrl, opts = {}) {
   const start = normalizeUrl(startUrl);
   if (!start) throw new Error(`not an http(s) URL: ${startUrl}`);
   let home = originOf(start);
+  // Network policy: a crawl that starts on a public site never requests a private, loopback,
+  // link-local or metadata address, whether a link, a sitemap or a redirect points there (a
+  // hostile page cannot steer it at 169.254.169.254 or localhost). Host names are resolved
+  // first; a rebinding DNS server can still race that check, so it narrows the hole, it does
+  // not close it. A crawl the user starts on a private host is theirs and is not limited. A
+  // caller that supplies fetchImpl owns the transport, so names are not resolved unless it
+  // supplies lookup too.
+  const resolve = opts.lookup ?? (opts.fetchImpl ? null : (host) => dnsLookup(host, { all: true }));
+  /** @type {Map<string, Promise<boolean>>} */
+  const privateVerdict = new Map();
+  const isPrivate = (hostname) => {
+    let verdict = privateVerdict.get(hostname);
+    if (!verdict) {
+      verdict = (async () => {
+        if (privateHost(hostname)) return true;
+        if (!resolve || isIP(hostname.replace(/^\[|\]$/g, ""))) return false;
+        try {
+          return (await resolve(hostname)).some((a) => privateAddress(a.address));
+        } catch {
+          return false; // unresolvable: the request itself fails
+        }
+      })();
+      privateVerdict.set(hostname, verdict);
+    }
+    return verdict;
+  };
+  const localStart = await isPrivate(new URL(start).hostname);
+  const refused = async (url) => !localStart && (await isPrivate(new URL(url).hostname));
   const query = terms(o.goal ?? "");
   const t0 = now();
   const deadline = t0 + o.timeBudgetMs;
 
-  const skipped = { robots: 0, duplicate: 0, external: 0, budget: 0 };
+  const skipped = { robots: 0, duplicate: 0, external: 0, private: 0, budget: 0 };
   const stats = {
     requests: 0,
     fetched: 0,
@@ -1283,7 +1360,7 @@ export async function crawl(startUrl, opts = {}) {
   const lastHit = new Map();
   const seen = new Set(); // enqueued (or refused) URLs
   const visited = new Set(); // requested URLs, redirect hops included
-  const counted = { robots: new Set(), external: new Set(), deep: new Set() };
+  const counted = { robots: new Set(), external: new Set(), private: new Set(), deep: new Set() };
   /** @type {Map<string, any>} */
   const frontier = new Map();
   const corpus = { N: 0, total: 0, df: new Map() };
@@ -1299,6 +1376,8 @@ export async function crawl(startUrl, opts = {}) {
 
   /** One request, after waiting out the host's gap; the gap is timed from its end. */
   async function request(url, accept, gapMs, wantBody) {
+    if (await refused(url))
+      throw new Error(`refused: ${new URL(url).hostname} is a private or loopback address`);
     const host = new URL(url).host;
     const last = lastHit.get(host);
     const wait = last === undefined ? 0 : last + gapMs - now();
@@ -1377,6 +1456,7 @@ export async function crawl(startUrl, opts = {}) {
       chain.push(current);
       if (!next) return { error: "redirect to a non-http(s) URL", chain };
       if (!o.external && !anyOrigin && originOf(next) !== home) return { external: next, chain };
+      if (await refused(next)) return { private: next, chain };
       if (!(await robotsFor(originOf(next))).allowed(next)) return { robots: next, chain };
       if (visited.has(next)) return { alias: next, chain };
       visited.add(next);
@@ -1473,6 +1553,10 @@ export async function crawl(startUrl, opts = {}) {
         countOnce("external", url);
         continue;
       }
+      if (await refused(url)) {
+        countOnce("private", url);
+        continue;
+      }
       if (!(await robotsFor(originOf(url))).allowed(url)) {
         countOnce("robots", url);
         continue;
@@ -1520,6 +1604,7 @@ export async function crawl(startUrl, opts = {}) {
   /** Fetch one frontier item, record the page, expand its links. */
   async function visit(item, isStart) {
     if (visited.has(item.url)) return; // reached earlier as a redirect target
+    if (await refused(item.url)) return countOnce("private", item.url);
     if (!(await robotsFor(originOf(item.url))).allowed(item.url)) {
       countOnce("robots", item.url);
       return;
@@ -1536,6 +1621,7 @@ export async function crawl(startUrl, opts = {}) {
       return;
     }
     if (r.external) return countOnce("external", r.external);
+    if (r.private) return countOnce("private", r.private);
     if (r.robots) return countOnce("robots", r.robots);
     if (r.alias) return; // a redirect to a page already fetched
     if (r.error || r.status < 200 || r.status >= 300) {

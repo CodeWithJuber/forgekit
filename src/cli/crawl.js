@@ -147,7 +147,7 @@ export async function handleCrawl(argv) {
     `${paint(result.pages.length ? "✓" : "✗", result.pages.length ? "ok" : "err")} ${result.pages.length} page${result.pages.length === 1 ? "" : "s"} in ${(st.elapsedMs / 1000).toFixed(1)} s · ${st.requests} requests · stopped by ${st.stoppedBy}`,
   );
   console.log(
-    `  skipped: robots ${s.robots}, near-duplicate ${s.duplicate}, external ${s.external}, budget ${s.budget}`,
+    `  skipped: robots ${s.robots}, near-duplicate ${s.duplicate}, external ${s.external}, private address ${s.private}, budget ${s.budget}`,
   );
   for (const f of result.failed.slice(0, 5))
     console.log(`  ${paint("✗", "err")} ${f.url}: ${f.status ? `HTTP ${f.status}` : f.error}`);

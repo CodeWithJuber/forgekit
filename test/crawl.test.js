@@ -23,6 +23,8 @@ import {
   normalizeUrl,
   parseRobots,
   parseSitemap,
+  privateAddress,
+  privateHost,
   scanInjection,
   simhash,
   terms,
@@ -349,6 +351,91 @@ test("robots.txt 5xx means disallow all; 4xx means no rules; the start may chang
   );
   assert.ok(calls.includes("https://www.example.test/robots.txt"), "robots of the new origin");
   assert.equal(moved.skipped.external, 0);
+});
+
+test("privateAddress / privateHost: loopback, private, link-local, CGNAT, mapped IPv6, local names", () => {
+  for (const ip of ["127.0.0.1", "10.2.3.4", "172.16.0.1", "172.31.255.255", "192.168.1.1"])
+    assert.equal(privateAddress(ip), true, ip);
+  for (const ip of ["169.254.169.254", "100.64.0.1", "0.0.0.0", "224.0.0.1", "::1", "::"])
+    assert.equal(privateAddress(ip), true, ip);
+  for (const ip of ["fe80::1", "fd00::1", "fc00::2", "ff02::1", "::ffff:7f00:1", "::ffff:10.0.0.1"])
+    assert.equal(privateAddress(ip), true, ip);
+  for (const ip of ["8.8.8.8", "172.32.0.1", "100.128.0.1", "2606:4700::1", "::ffff:808:808"])
+    assert.equal(privateAddress(ip), false, ip);
+  assert.equal(privateAddress("example.com"), false, "a name is not an address");
+  // The URL parser folds decimal/hex/octal IPv4 into dotted quads before privateHost sees them.
+  for (const u of [
+    "http://2130706433/",
+    "http://0x7f.1/",
+    "http://[::1]/",
+    "http://[::ffff:127.0.0.1]/",
+  ])
+    assert.equal(privateHost(new URL(u).hostname), true, u);
+  for (const h of ["localhost", "a.localhost", "metadata.google.internal", "printer.local"])
+    assert.equal(privateHost(h), true, h);
+  assert.equal(privateHost("example.com"), false);
+  assert.equal(privateHost("localhost.example.com"), false);
+});
+
+test("a crawl started on a public site never requests a private address, however it is pointed there", async () => {
+  const calls = [];
+  const routes = {
+    "https://pub.example/": {
+      status: 200,
+      body: `<h1>Hub</h1><p>${TEXT.guide[0]}</p>
+        <a href="http://127.0.0.1:9/admin">admin</a>
+        <a href="http://169.254.169.254/latest/meta-data/">metadata</a>
+        <a href="http://[::1]/">v6 loopback</a>
+        <a href="http://2130706433/">decimal loopback</a>
+        <a href="https://rebind.example/">rebind</a>
+        <a href="https://pub.example/go">go</a>
+        <a href="https://other.example/ok">ok</a>`,
+    },
+    "https://pub.example/go": { status: 302, location: "http://10.0.0.5/secret" },
+    "https://pub.example/sitemap.xml": {
+      status: 200,
+      body: `<urlset><url><loc>http://localhost/x</loc></url></urlset>`,
+    },
+    "https://other.example/ok": { status: 200, body: `<p>${TEXT.about[0]}</p>` },
+  };
+  const fetchImpl = async (url) => {
+    calls.push(url);
+    const r = routes[url] ?? { status: 404, body: "" };
+    return new Response(r.body ?? "", {
+      status: r.status,
+      headers: { "content-type": "text/html", ...(r.location ? { location: r.location } : {}) },
+    });
+  };
+  const lookups = [];
+  const lookup = async (host) => {
+    lookups.push(host);
+    return [{ address: host === "rebind.example" ? "127.0.0.1" : "93.184.216.34" }];
+  };
+  const r = await crawl("https://pub.example/", { ...quick, external: true, fetchImpl, lookup });
+  const hosts = new Set(calls.map((u) => new URL(u).hostname));
+  for (const bad of [
+    "127.0.0.1",
+    "169.254.169.254",
+    "[::1]",
+    "rebind.example",
+    "10.0.0.5",
+    "localhost",
+  ])
+    assert.ok(!hosts.has(bad), `${bad} was requested`);
+  assert.equal(r.skipped.private, 7, "five links, one redirect target, one sitemap URL");
+  assert.ok(
+    r.pages.some((p) => p.finalUrl === "https://other.example/ok"),
+    "public hosts still crawl",
+  );
+  assert.ok(!lookups.includes("127.0.0.1"), "an IP literal is judged without DNS");
+  assert.equal(lookups.filter((h) => h === "rebind.example").length, 1, "one lookup per host");
+
+  // A crawl the user starts on a private host is theirs: no limit.
+  calls.length = 0;
+  routes["http://10.0.0.5/"] = { status: 200, body: `<p>${TEXT.about[0]}</p>` };
+  const local = await crawl("http://10.0.0.5/", { ...quick, fetchImpl, sitemaps: false });
+  assert.equal(local.pages.length, 1);
+  assert.equal(local.skipped.private, 0);
 });
 
 test("the CLI writes one Markdown file per page with provenance front matter, and pages.jsonl", async () => {
