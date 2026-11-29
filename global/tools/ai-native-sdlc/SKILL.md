@@ -82,15 +82,21 @@ One issue goes from idea to merged code. Each agent drafts, and a person approve
    reviews.
 
 Three checks keep the agents honest in CI:
-- **Fenced agents:** `forge sdlc fence --config fences.json --agent <name> --base origin/main`
-  fails when an agent's PR touches files outside its own folders. `fences.json` maps each agent
-  to its path globs.
-- **Living specs:** `forge sdlc living --config fences.json --base origin/main` fails when code
-  changed and no spec, design note or code map changed in the same PR. Every agent then starts
-  from the current truth.
+- **Fenced agents:** `forge sdlc fence` fails when an agent's PR touches files outside its own
+  folders, including the old path of a renamed file. `fences.json` maps each agent to path
+  globs, and `accounts` maps the account each agent opens PRs from to that agent.
+- **Living specs:** `forge sdlc living` fails when code changed and no spec, design note or code
+  map changed in the same PR. Every agent then starts from the current truth.
 - **Usage visible:** after each phase, `forge sdlc usage add --issue 67 --phase build --agent
   developer --tokens 3940000 --cost 0.98`. Then `forge sdlc usage report --issue 67` gives the
   tokens and cost per phase for the issue, or the PR comment.
+
+Run the checks with rules the PR cannot change:
+- Read `fences.json` from the base branch, not from the PR. Otherwise a PR can widen its own
+  fence.
+- Take the agent from the account that opened the PR, not from a branch name the author picks.
+  Give each agent its own bot account.
+- Pin the forgekit version you tested.
 
 ```yaml
 # .github/workflows/agent-fences.yml
@@ -101,17 +107,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
-      # Branch names come from the PR author: pass them as variables, never inline in run.
+      # PR-controlled values travel as variables, never inline in run; the rules come from base.
       - env:
-          AGENT: ${{ github.head_ref }}
+          ACCOUNT: ${{ github.event.pull_request.user.login }}
           BASE: origin/${{ github.base_ref }}
         run: |
-          npx -y -p @codewithjuber/forgekit forge sdlc fence --config fences.json --agent "$AGENT" --base "$BASE"
-          npx -y -p @codewithjuber/forgekit forge sdlc living --config fences.json --base "$BASE"
+          git show "$BASE:fences.json" > "$RUNNER_TEMP/fences.json"
+          npx -y -p @codewithjuber/forgekit@1.29.0 forge sdlc fence --config "$RUNNER_TEMP/fences.json" --account "$ACCOUNT" --base "$BASE"
+          npx -y -p @codewithjuber/forgekit@1.29.0 forge sdlc living --config "$RUNNER_TEMP/fences.json" --base "$BASE"
 ```
-
-Name each agent's branches after the agent, or pass `--agent` however your setup records which
-agent opened the PR.
 
 ## Measures
 

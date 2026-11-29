@@ -7,7 +7,15 @@
 // says what a model may then do.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { basename, join } from "node:path";
 import { cleanText } from "./loop.js";
 
@@ -452,9 +460,14 @@ export function globToRegExp(glob) {
   for (let i = 0; i < g.length; i++) {
     const c = g[i];
     if (c === "*" && g[i + 1] === "*") {
-      re += ".*";
-      i++;
-      if (g[i + 1] === "/") i++;
+      // "**/" is any number of whole folders (including none); a bare "**" is anything.
+      if (g[i + 2] === "/") {
+        re += "(?:.*/)?";
+        i += 2;
+      } else {
+        re += ".*";
+        i++;
+      }
     } else if (c === "*") re += "[^/]*";
     else if (c === "?") re += "[^/]";
     else re += c.replace(/[.+^${}()|[\]\\]/g, "\\$&");
@@ -474,9 +487,13 @@ export function changedSince(root, base) {
   if (git(root, ["rev-parse", "--verify", "--quiet", `${base}^{commit}`]) === null)
     throw new Error(`unknown base: ${base}`);
   const mb = git(root, ["merge-base", base, "HEAD"]) || base;
-  const tracked = git(root, ["diff", "--name-only", mb]) ?? "";
-  const untracked = git(root, ["ls-files", "--others", "--exclude-standard"]) ?? "";
-  return [...new Set(`${tracked}\n${untracked}`.split("\n").filter(Boolean))].sort();
+  // Paths are relative to the repository root, so globs mean the same from any subfolder.
+  // --no-renames lists both sides of a rename (moving a protected file is touching it),
+  // and -z keeps unusual file names unquoted.
+  const top = git(root, ["rev-parse", "--show-toplevel"]) || root;
+  const tracked = git(top, ["diff", "--name-only", "--no-renames", "-z", mb]) ?? "";
+  const untracked = git(top, ["ls-files", "--others", "--exclude-standard", "-z"]) ?? "";
+  return [...new Set(`${tracked}\0${untracked}`.split("\0").filter(Boolean))].sort();
 }
 
 /** Read and validate a fences config: {agents: {name: [globs]}, living?: {code, context}}. */
@@ -487,8 +504,16 @@ export function parseFences(text) {
   for (const [name, globs] of Object.entries(c.agents))
     if (!Array.isArray(globs) || !globs.length || globs.some((g) => typeof g !== "string"))
       throw new Error(`agents.${name} is a list of path globs`);
+  if (c.accounts !== undefined) {
+    if (!c.accounts || typeof c.accounts !== "object")
+      throw new Error('"accounts" maps an account login to an agent');
+    for (const [login, agent] of Object.entries(c.accounts))
+      if (!c.agents[String(agent)])
+        throw new Error(`accounts.${login} names an unknown agent "${agent}"`);
+  }
   return {
     agents: c.agents,
+    accounts: c.accounts ?? {},
     living: {
       code: c.living?.code ?? ["src/**", "app/**", "lib/**"],
       context: c.living?.context ?? ["specs/**", "design/**", "CODEMAP.md", "docs/code-map.md"],
@@ -497,6 +522,20 @@ export function parseFences(text) {
 }
 
 /** Does the agent's change stay inside its own folders? */
+/**
+ * The agent a pull request speaks for, from the account that opened it (which its author
+ * cannot change) through fences.json "accounts"; an explicit agent name is used as given.
+ */
+export function agentFor(fences, { agent, account }) {
+  if (agent) return agent;
+  const a = account ? fences.accounts[account] : undefined;
+  if (!a)
+    throw new Error(
+      `account "${account ?? ""}" is not mapped to an agent in fences.json "accounts"`,
+    );
+  return a;
+}
+
 export function fenceCheck(files, fences, agent) {
   const own = fences.agents[agent];
   if (!own)
@@ -539,8 +578,9 @@ export function usageAdd(root, { issue, phase, agent, tokens, cost, now = Date.n
   ].join(",");
   const file = usageFile(root);
   mkdirSync(join(file, ".."), { recursive: true });
-  const text = existsSync(file) ? readFileSync(file, "utf8") : `${USAGE_HEADER}\n`;
-  writeFileSync(file, `${text}${text.endsWith("\n") ? "" : "\n"}${row}\n`);
+  // Append, never rewrite: two phases logging at once must not lose a row.
+  if (!existsSync(file)) writeFileSync(file, `${USAGE_HEADER}\n`, { flag: "a" });
+  appendFileSync(file, `${row}\n`);
   return { file, row };
 }
 

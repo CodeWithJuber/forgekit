@@ -1086,7 +1086,7 @@ HANDLERS.appstore = async (argv) => {
   );
 };
 
-const SDLC_USAGE = `usage: ${BRAND.cli} sdlc intent "<title>" [--source idea|ticket|incident]  |  ${BRAND.cli} sdlc check <file>...  |  ${BRAND.cli} sdlc status  |  ${BRAND.cli} sdlc band --config <bands.json> --data <readings> [--write-intent]  |  ${BRAND.cli} sdlc fence --config <fences.json> --agent <name> [--base <ref>]  |  ${BRAND.cli} sdlc living --config <fences.json> [--base <ref>]  |  ${BRAND.cli} sdlc usage add|report  [--json]`;
+const SDLC_USAGE = `usage: ${BRAND.cli} sdlc intent "<title>" [--source idea|ticket|incident]  |  ${BRAND.cli} sdlc check <file>...  |  ${BRAND.cli} sdlc status  |  ${BRAND.cli} sdlc band --config <bands.json> --data <readings> [--write-intent]  |  ${BRAND.cli} sdlc fence --config <fences.json> --agent <name>|--account <login> [--base <ref>]  |  ${BRAND.cli} sdlc living --config <fences.json> [--base <ref>]  |  ${BRAND.cli} sdlc usage add|report  [--json]`;
 
 HANDLERS.sdlc = async (argv) => {
   const S = await import("../sdlc.js");
@@ -1103,6 +1103,7 @@ HANDLERS.sdlc = async (argv) => {
         "--config",
         "--data",
         "--agent",
+        "--account",
         "--base",
         "--issue",
         "--phase",
@@ -1161,8 +1162,9 @@ HANDLERS.sdlc = async (argv) => {
       const fences = S.parseFences(S.readInput(opt.config));
       const files = S.changedSince(root, opt.base ?? "HEAD~1");
       if (sub === "fence") {
-        if (!opt.agent) return fail("sdlc", "fence needs --agent <name>", SDLC_USAGE);
-        const r = S.fenceCheck(files, fences, opt.agent);
+        if (!opt.agent && !opt.account)
+          return fail("sdlc", "fence needs --agent <name> or --account <login>", SDLC_USAGE);
+        const r = S.fenceCheck(files, fences, S.agentFor(fences, { agent: opt.agent, account: opt.account }));
         if (!r.ok) process.exitCode = 1;
         return out(
           r,

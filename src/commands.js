@@ -1143,7 +1143,7 @@ export const COMMANDS = {
     summary:
       "the AI-native SDLC artifact chain from Anthropic's playbook: start a change as intent/<date>-<slug>/intent.md, hold intent.md, spec.md and plan.md to their required parts, read each change's stage and stage times from git, and run a deterministic control band (rolling mean and σ, Western Electric rules, tiers from bands.json) that writes a breach as the next intent.md; it never calls a model or acts",
     usage:
-      'forge sdlc intent "<title>" [--source idea|ticket|incident]  |  forge sdlc check <file>...  |  forge sdlc status  |  forge sdlc band --config <bands.json> --data <readings.csv|json> [--write-intent]  |  forge sdlc fence --config <fences.json> --agent <name> [--base <ref>]  |  forge sdlc living --config <fences.json> [--base <ref>]  |  forge sdlc usage add --issue <n> --phase <p> --agent <a> --tokens <n> --cost <usd>  |  forge sdlc usage report [--issue <n>]  [--json]',
+      'forge sdlc intent "<title>" [--source idea|ticket|incident]  |  forge sdlc check <file>...  |  forge sdlc status  |  forge sdlc band --config <bands.json> --data <readings.csv|json> [--write-intent]  |  forge sdlc fence --config <fences.json> --agent <name>|--account <login> [--base <ref>]  |  forge sdlc living --config <fences.json> [--base <ref>]  |  forge sdlc usage add --issue <n> --phase <p> --agent <a> --tokens <n> --cost <usd>  |  forge sdlc usage report [--issue <n>]  [--json]',
     strict: false,
     flags: [
       { flag: "--source <s>", desc: "intent: idea (default), ticket or incident" },
@@ -1159,6 +1159,10 @@ export const COMMANDS = {
       {
         flag: "--agent <name>",
         desc: "fence: the agent whose change is checked against its folders in fences.json; usage add: the agent of the phase",
+      },
+      {
+        flag: "--account <login>",
+        desc: 'fence: the account that opened the pull request; fences.json "accounts" maps it to an agent (its author cannot choose it, unlike a branch name)',
       },
       {
         flag: "--base <ref>",

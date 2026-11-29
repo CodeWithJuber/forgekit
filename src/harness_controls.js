@@ -4,7 +4,15 @@
 // that supervised runs obey, a reproducible sample for review, and one report of all eight
 // against the tiers in .forge/controls.json, naming each gap.
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { approvalStore } from "./harness_policy.js";
 import { privateWorkspaceFile } from "./workspace_preference.js";
@@ -27,11 +35,26 @@ const pauseFile = (root) => privateWorkspaceFile(root, "harness-pause");
 
 /** The pause record, or null when supervised runs may proceed. */
 export function harnessPaused(root) {
+  // Fail closed: a pause file that cannot be read or parsed, or a state folder that cannot be
+  // resolved, counts as paused. A kill switch that fails open is not a kill switch.
+  let f;
   try {
-    const f = pauseFile(root);
-    return existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : null;
+    f = pauseFile(root);
+  } catch (err) {
+    return {
+      paused: true,
+      reason: `pause state unreadable (${String(err?.message ?? err).slice(0, 120)})`,
+      at: "",
+    };
+  }
+  if (!existsSync(f)) return null;
+  try {
+    const rec = JSON.parse(readFileSync(f, "utf8"));
+    return rec && typeof rec === "object"
+      ? rec
+      : { paused: true, reason: "pause file unreadable", at: "" };
   } catch {
-    return null;
+    return { paused: true, reason: "pause file unreadable", at: "" };
   }
 }
 
@@ -45,7 +68,10 @@ export function pauseHarness(root, { by = "", reason = "", now = Date.now() } = 
     reason: String(reason).slice(0, 300),
     at: new Date(now).toISOString(),
   };
-  writeFileSync(f, JSON.stringify(rec), { mode: 0o600 });
+  // Write then rename, so a reader never sees half a file.
+  const tmp = `${f}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(rec), { mode: 0o600 });
+  renameSync(tmp, f);
   return rec;
 }
 
@@ -171,9 +197,7 @@ export function controlsReport(root, o = {}) {
   const row = (control, state, evidence, fix = "") =>
     rows.push({ control, state, evidence, ...(state === "gap" ? { fix } : {}) });
 
-  const approvalRules = profiles.some(
-    (p) => Object.values(p?.tools ?? {}).includes("approval") || (p?.stage ?? 9) <= 4,
-  );
+  const approvalRules = profiles.some((p) => Object.values(p?.tools ?? {}).includes("approval"));
   row(
     "approval gate",
     policy ? (approvalRules ? "ok" : "gap") : "gap",
@@ -246,19 +270,32 @@ export function controlsReport(root, o = {}) {
     "list escalation tiers with an owner each, and the triggers that hand a case up",
   );
 
-  const dual = profiles.some((p) => Array.isArray(p?.dual) && p.dual.length);
+  // Dual control counts only where it can bite: a listed tool must have the "approval" rule
+  // in that profile, or its calls never reach an approver. A string instead of a list is
+  // treated as a one-item list by the loop, and named here so it can be fixed.
+  const dualLists = profiles.map((p) => ({
+    p,
+    list: typeof p?.dual === "string" ? [p.dual] : p?.dual,
+  }));
+  const unreachable = dualLists.flatMap(({ p, list }) =>
+    Array.isArray(list) ? list.filter((t) => p?.tools?.[t] !== "approval") : [],
+  );
+  const dual =
+    dualLists.some(({ list }) => Array.isArray(list) && list.length) && !unreachable.length;
   const highTier = Object.entries(cfg?.tiers ?? {})
     .filter(([, t]) => (t?.controls ?? []).includes("dual"))
     .map(([k]) => k);
   const highActions = (cfg?.actions ?? []).filter((a) => highTier.includes(a?.tier));
   row(
     "dual control",
-    dual ? "ok" : highActions.length ? "gap" : "info",
-    dual
-      ? "a harness profile names tools that need two approvers"
-      : highActions.length
-        ? `${highActions.length} action(s) in a dual-control tier, but no profile requires two approvers`
-        : "not used; keep it for the top risk tier only",
+    unreachable.length ? "gap" : dual ? "ok" : highActions.length ? "gap" : "info",
+    unreachable.length
+      ? `dual is set for ${unreachable.join(", ")}, but its rule is not "approval", so no approver ever sees it`
+      : dual
+        ? "a harness profile names tools that need two approvers (names given with --by are not authenticated)"
+        : highActions.length
+          ? `${highActions.length} action(s) in a dual-control tier, but no profile requires two approvers`
+          : "not used; keep it for the top risk tier only",
     "add dual: [<tool>] to the profile in harness/policy.yaml",
   );
 
@@ -291,7 +328,7 @@ export function controlsReport(root, o = {}) {
     row(
       "kill switch",
       limits ? "ok" : "gap",
-      `rehearsed ${rehearsed}${limits ? `; limits ${Object.keys(limits).join(", ")}` : "; no cost, error or drift limits set"}`,
+      `rehearsed ${rehearsed}${limits ? `; limits ${Object.keys(limits).join(", ")} (enforced only by the monitor that runs forge harness pause)` : "; no cost, error or drift limits set"}`,
       "set killSwitch.limits and trip the pause from your monitor (forge sdlc band)",
     );
 

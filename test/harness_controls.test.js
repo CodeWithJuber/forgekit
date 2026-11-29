@@ -17,6 +17,7 @@ import {
 import { runHarness } from "../src/harness_loop.js";
 import { approvalStore, defaultHarnessPolicy } from "../src/harness_policy.js";
 import { createHarnessTools } from "../src/harness_tools.js";
+import { privateWorkspaceFile } from "../src/workspace_preference.js";
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "cli.js");
 const NOW = Date.parse("2026-11-29T12:00:00Z");
@@ -156,4 +157,33 @@ test("forge harness controls, pause, resume and approvals through the CLI", (t) 
   assert.equal(JSON.parse(cli("approvals", "grant", id, "--by", "Aisha").stdout).status, "pending");
   assert.equal(JSON.parse(cli("approvals", "grant", id, "--by", "Omar").stdout).status, "granted");
   assert.notEqual(cli("approvals", "grant", id, "--by").status, 0);
+});
+
+test("review fixes: a corrupt pause file counts as paused; dual must reach an approver; approval gate needs a rule", (t) => {
+  const root = workspace(t);
+  pauseHarness(root, { reason: "drill" });
+  // Corrupt the pause file in place: unreadable must read as paused, not as running.
+  writeFileSync(privateWorkspaceFile(root, "harness-pause"), "{half");
+  assert.equal(harnessPaused(root)?.reason, "pause file unreadable");
+  resumeHarness(root);
+  assert.equal(harnessPaused(root), null);
+
+  const config = {
+    tiers: { high: { controls: ["dual"] } },
+    actions: [{ name: "refund", tier: "high" }],
+  };
+  const notReached = controlsReport(root, {
+    now: NOW,
+    config,
+    policy: { profiles: { coder: { stage: 3, tools: { refund: "allowed" }, dual: ["refund"] } } },
+  });
+  const dual = notReached.controls.find((c) => c.control === "dual control");
+  assert.equal(dual?.state, "gap");
+  assert.match(dual?.evidence ?? "", /rule is not "approval"/);
+  const stageOnly = controlsReport(root, {
+    now: NOW,
+    config: null,
+    policy: { profiles: { coder: { stage: 2, tools: {} } } },
+  });
+  assert.equal(stageOnly.controls.find((c) => c.control === "approval gate")?.state, "gap");
 });

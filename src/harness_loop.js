@@ -830,7 +830,9 @@ export async function runHarness(options) {
             decision = { level: "denied", reason: "Unknown policy decision" };
           const args = decision.args ?? call.args;
           // Dual control: a profile can name tools whose calls need two different approvers.
-          const dual = policy.profiles?.[profile]?.dual;
+          // A single tool name given as a string still counts (fail closed, not open).
+          const listed = policy.profiles?.[profile]?.dual;
+          const dual = typeof listed === "string" ? [listed] : listed;
           const binding = {
             runId: id,
             profile,

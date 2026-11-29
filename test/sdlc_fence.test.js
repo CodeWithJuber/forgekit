@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
+  agentFor,
   changedSince,
   fenceCheck,
   globToRegExp,
@@ -139,4 +140,32 @@ test("forge sdlc fence, living and usage through the CLI", () => {
   );
   assert.match(cli("usage", "report").stdout, /issue 67: 1,290,000 tokens · \$0\.46/);
   assert.match(cli("fence", "--config", "fences.json").stderr, /needs --agent/);
+});
+
+test("review fixes: renames list both paths, odd names stay unquoted, accounts pick the agent, tight globs", () => {
+  const { root, git, put } = repo();
+  put("protected/rules.js", "1\n");
+  git("add", "-A");
+  git("commit", "-q", "-m", "protected file");
+  git("branch", "-f", "main");
+  mkdirSync(join(root, "src"), { recursive: true });
+  git("mv", "protected/rules.js", "src/rules.js");
+  put("src/café.js", "2\n");
+  const files = changedSince(root, "main");
+  assert.deepEqual(files, ["protected/rules.js", "src/café.js", "src/rules.js"]);
+  const fences = parseFences(JSON.stringify({ ...FENCES, accounts: { "dev-bot": "developer" } }));
+  assert.deepEqual(fenceCheck(files, fences, agentFor(fences, { account: "dev-bot" })).outside, [
+    "protected/rules.js",
+  ]);
+  assert.throws(() => agentFor(fences, { account: "someone" }), /not mapped to an agent/);
+  assert.throws(
+    () => parseFences(JSON.stringify({ ...FENCES, accounts: { x: "nobody" } })),
+    /unknown agent "nobody"/,
+  );
+  assert.ok(globToRegExp("**/foo.js").test("foo.js"));
+  assert.ok(globToRegExp("**/foo.js").test("a/b/foo.js"));
+  assert.ok(!globToRegExp("**/foo.js").test("afoo.js"));
+  // From a subfolder, paths stay relative to the repository root.
+  mkdirSync(join(root, "sub"), { recursive: true });
+  assert.deepEqual(changedSince(join(root, "sub"), "main"), files);
 });

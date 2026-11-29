@@ -52,6 +52,13 @@ switch. The higher the tier, the more people stand between a proposal and its ef
 
 ## Limits
 
+- `--by` names are not authenticated: one person typing two names gets both grants. Dual control
+  proves two names, not two people, unless approvals come through a channel that knows who is
+  acting.
+- The pause stops a supervised run at its next step. A tool already running finishes, and its
+  effects land. Anyone who can run `forge harness resume` can lift a pause, so keep that command
+  out of the agents' own tools.
+
 - The report checks that controls are configured and recent, not that people use them well. An
   approval queue that is always clicked through is a gate in name only. Watch approval times
   and denial rates.
