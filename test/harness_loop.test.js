@@ -206,6 +206,28 @@ test("cheap recap: the checkpoint step writes the running summary; the coding st
   assert.equal(r.events.filter((e) => e.type === "run.summarized").length, 1);
 });
 
+test("an almost-JSON checkpoint verdict is repaired, still validated, traced and counted", async (t) => {
+  const o = fixture(t);
+  for (let k = 1; k <= 2; k++) writeFileSync(join(o.root, `c${k}.txt`), `value ${k}\n`);
+  o.request.profile = "reviewer";
+  const reads = ["c1.txt", "c2.txt"];
+  const r = await runHarness({
+    ...o,
+    budget: { turns: 20, toolCalls: 12, tokens: 1_000_000, compactEvery: 1 },
+    model: async (x) => {
+      if (x.step === "checkpoint")
+        return final("```json\n{'verdict': 'continue', 'next': 'keep reading',}\n```");
+      const next = reads.shift();
+      return next ? batch(call("read_file", { path: next })) : final();
+    },
+  });
+  assert.equal(r.status, "done", r.reason);
+  const repaired = r.events.filter((e) => e.type === "json.repaired");
+  assert.ok(repaired.length >= 1, "the checkpoint verdict needed a repair");
+  assert.deepEqual(repaired[0].data.names, ["fence", "trailing_comma", "single_quote"]);
+  assert.equal(harnessRunStats(o.root).jsonRepairs, repaired.length);
+});
+
 test("bounded loop hard stops repeating calls and stops a paid or token-exhausted reply before tool execution", async (t) => {
   const o = fixture(t);
   let calls = 0;

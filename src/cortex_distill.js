@@ -3,7 +3,7 @@
 // and fail-safe: any failure returns null and the caller keeps the template. Zero deps — it
 // shells out to the `claude` CLI via the shared adjudicate runner (same primitive every other
 // faculty uses); the runner is injectable so the pure prompt/parse logic is testable without it.
-import { buildRunner } from "./adjudicate.js";
+import { adjudicate, buildRunner, extractJson } from "./adjudicate.js";
 import { hasSecret } from "./secrets.js";
 
 /**
@@ -23,15 +23,11 @@ Do not include secrets, tokens, keys, or PII. No text outside the JSON object.`;
 
 /** Pure: extract {whatWentWrong, correctedBehavior} from model output, or null if unusable. */
 export function parseDistilled(text) {
-  if (!text) return null;
-  const match = String(text).match(/\{[\s\S]*\}/);
-  if (!match) return null;
-  let obj;
-  try {
-    obj = JSON.parse(match[0]);
-  } catch {
-    return null;
-  }
+  const obj = extractJson(text);
+  return obj && lessonFields(obj);
+}
+
+function lessonFields(obj) {
   const whatWentWrong = String(obj.whatWentWrong ?? "")
     .trim()
     .slice(0, 200);
@@ -47,9 +43,5 @@ const claudeRun = (prompt, opts = {}) => buildRunner(opts)(prompt);
 
 /** Distill an episode into a lesson body. Returns null on any failure (caller keeps template). */
 export function distill(episode, { run = claudeRun } = {}) {
-  try {
-    return parseDistilled(run(buildPrompt(episode)));
-  } catch {
-    return null;
-  }
+  return adjudicate({ prompt: buildPrompt(episode), parse: lessonFields, run });
 }

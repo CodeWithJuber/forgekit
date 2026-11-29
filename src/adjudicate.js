@@ -11,7 +11,9 @@
 //   - ZERO-DEP. Access is a `claude -p` CLI shell-out; the runner is injectable so the pure
 //     prompt/parse/verify logic is fully testable without the CLI or the network.
 import { execFileSync, spawnSync } from "node:child_process";
+import { repairJson, strictJson } from "./json_repair.js";
 import { buildHttpRunner as httpRunner } from "./llm.js";
+import { record } from "./metrics.js";
 import { MODELS, resolveTierModel } from "./model_tiers.js";
 import { envModelOverride } from "./providers.js";
 import { hasSecret } from "./secrets.js";
@@ -87,52 +89,45 @@ export function buildRunner({ model = "haiku", timeoutMs = 20000 } = {}) {
  * with a stray brace in the prose around it ("the {config} object"), parsed as nothing at all
  * and the proposal was silently dropped. Brace counting is string-aware — a brace inside a JSON
  * string never opens or closes an object — and a candidate that does not parse is skipped, not
- * grown.
+ * grown. Only when NO candidate parses does `repairJson` (src/json_repair.js) try the named
+ * almost-JSON repairs; `repair: false` is the strict scan alone.
+ * @param {unknown} text
+ * @param {{repair?: boolean}} [opts]
  */
-export function extractJson(text) {
-  const s = String(text ?? "");
-  for (let i = s.indexOf("{"); i !== -1; i = s.indexOf("{", i + 1)) {
-    let depth = 0;
-    let inString = false;
-    let escaped = false;
-    for (let j = i; j < s.length; j++) {
-      const c = s[j];
-      if (inString) {
-        if (escaped) escaped = false;
-        else if (c === "\\") escaped = true;
-        else if (c === '"') inString = false;
-        continue;
-      }
-      if (c === '"') inString = true;
-      else if (c === "{") depth++;
-      else if (c === "}" && --depth === 0) {
-        try {
-          return JSON.parse(s.slice(i, j + 1));
-        } catch {
-          break; // not JSON after all — try the next opening brace
-        }
-      }
-    }
-  }
-  return null;
+export function extractJson(text, { repair = true } = {}) {
+  return findJson(text, repair)?.value ?? null;
+}
+
+function findJson(text, repair) {
+  const value = strictJson(text);
+  if (value !== null) return { value, repairs: [] };
+  return repair ? repairJson(text, { arrays: false }) : null;
 }
 
 /**
  * Run one adjudication: send `prompt`, parse+validate the reply, refuse secrets both ways.
  * The proposer half only — the caller must still verify the returned value against ground truth.
+ * A reply that needed a JSON repair is validated exactly like a clean one, and counted: one
+ * `json_repair` line in `<root>/.forge/metrics.jsonl` (outcome accepted / rejected, the repairs).
  * @template T
- * @param {{prompt:string, parse:(obj:any)=>(T|null), run?:(p:string)=>string}} spec
+ * @param {{prompt:string, parse:(obj:any)=>(T|null), run?:(p:string)=>string, root?:string}} spec
  * @returns {T|null} the validated proposal, or null on ANY failure (caller keeps deterministic).
  */
-export function adjudicate({ prompt, parse, run = buildRunner() }) {
+export function adjudicate({ prompt, parse, run = buildRunner(), root = process.cwd() }) {
   try {
     if (hasSecret(prompt)) return null; // never send a secret to the model
     const raw = run(prompt);
     if (hasSecret(raw)) return null; // never trust a reply that leaked one back
-    const obj = extractJson(raw);
-    if (obj == null) return null;
-    const parsed = parse(obj);
-    return parsed ?? null;
+    const found = findJson(raw, true);
+    if (found == null) return null;
+    const parsed = parse(found.value) ?? null;
+    if (found.repairs.length)
+      record(root, {
+        stage: "json_repair",
+        outcome: parsed == null ? "rejected" : "accepted",
+        repairs: found.repairs,
+      });
+    return parsed;
   } catch (err) {
     if (process.env.FORGE_DEBUG === "1")
       process.stderr.write(`forge adjudicate: ${err?.message ?? err}\n`);

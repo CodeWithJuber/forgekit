@@ -478,7 +478,8 @@ export function harnessRunStats(root) {
     repairCounts = {},
     profiles = Object.create(null);
   let costUsd = 0,
-    verified = 0;
+    verified = 0,
+    jsonRepairs = 0;
   const runs = records(root);
   for (const s of runs) {
     replay(s);
@@ -504,6 +505,7 @@ export function harnessRunStats(root) {
         const level = e.data?.level ?? "unknown";
         repairCounts[level] = (repairCounts[level] ?? 0) + 1;
       }
+      if (e.type === "json.repaired") jsonRepairs++;
     }
   }
   return {
@@ -516,6 +518,7 @@ export function harnessRunStats(root) {
     gateCounts,
     nativeDenials: readHarnessNativeAudit(root).denied,
     repairCounts,
+    jsonRepairs,
   };
 }
 

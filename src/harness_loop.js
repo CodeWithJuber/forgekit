@@ -17,6 +17,7 @@ import {
   harnessDigest,
   openHarnessRun,
 } from "./harness_trace.js";
+import { repairJson } from "./json_repair.js";
 import { hasSecret } from "./secrets.js";
 
 const DEFAULT_BUDGET = {
@@ -502,15 +503,15 @@ export async function runHarness(options) {
             JSON.stringify(pinned),
         },
       ]);
-      let check;
-      try {
-        check = JSON.parse(note.finalText);
-      } catch {}
+      // A small model's fenced or almost-JSON verdict is repaired, still validated, and traced.
+      const parsed = repairJson(note.finalText, { arrays: false });
+      const check = parsed?.value;
       if (
         !["continue", "correct", "stop"].includes(check?.verdict) ||
         typeof check.next !== "string"
       )
         throw statusError("checkpoint_failed", "Invalid checkpoint verdict");
+      if (parsed.repairs.length) log("evaluate", "json.repaired", { names: parsed.repairs });
       if (check.verdict === "stop") throw statusError("drift", evidenceText(check.next, 1200));
       // An older checkpoint model may omit the summary: keep the last one rather than fail.
       if (typeof check.summary === "string" && check.summary.trim()) {
