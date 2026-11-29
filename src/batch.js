@@ -10,6 +10,7 @@ import { createHash } from "node:crypto";
 import {
   copyFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   statSync,
@@ -107,12 +108,23 @@ export function plan(root, change, opts = {}) {
   const importers = new Map(files.map((f) => [f, 0]));
   for (const f of files)
     for (const t of imports(f)) if (touched.has(t)) importers.set(t, importers.get(t) + 1);
-  const contract = files.filter((f) => importers.get(f) >= 2);
+  // With room for one unit only, there is no separate contract unit: everything is one unit.
+  const contract = maxUnits > 1 ? files.filter((f) => importers.get(f) >= 2) : [];
   const rest = files.filter((f) => !contract.includes(f));
 
   // Groups: connected components of the import graph restricted to the remaining files.
+  // Iterative find with path compression, so a long import chain cannot overflow the stack.
   const parent = new Map(rest.map((f) => [f, f]));
-  const find = (f) => (parent.get(f) === f ? f : find(parent.get(f)));
+  const find = (f) => {
+    let r = f;
+    while (parent.get(r) !== r) r = parent.get(r);
+    for (let x = f; parent.get(x) !== r; ) {
+      const next = parent.get(x);
+      parent.set(x, r);
+      x = next;
+    }
+    return r;
+  };
   for (const f of rest) for (const t of imports(f)) if (parent.has(t)) parent.set(find(f), find(t));
   const groups = new Map();
   for (const f of rest) {
@@ -280,12 +292,12 @@ function worktreeIncludes(root) {
     .map((l) => l.trim())
     .filter((l) => l && !l.startsWith("#") && !l.startsWith("!"))
     .map((l) => l.replace(/^\/+/, ""))
-    .filter(
-      (l) =>
-        !l.split("/").includes("..") &&
-        existsSync(join(root, l)) &&
-        statSync(join(root, l)).isFile(),
-    );
+    .filter((l) => {
+      if (l.split("/").includes("..") || !existsSync(join(root, l))) return false;
+      // A regular file only: a symlink could point anywhere on the machine.
+      const st = lstatSync(join(root, l));
+      return st.isFile() && !st.isSymbolicLink();
+    });
 }
 
 /**
@@ -318,11 +330,20 @@ export function isolate(root, id, { setup = undefined, portBase = 4100 } = {}) {
     const port = portBase + i;
     if (!existsSync(path)) {
       mkdirSync(dirname(path), { recursive: true });
-      git(root, ["worktree", "add", "-b", branch, path, p.base]);
+      // After `clean` the branch is kept with its commits; reuse it rather than fail.
+      let exists = false;
+      try {
+        git(root, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]);
+        exists = true;
+      } catch {}
+      git(root, ["worktree", "add", ...(exists ? [path, branch] : ["-b", branch, path, p.base])]);
     }
     for (const f of includes) {
-      mkdirSync(dirname(join(path, f)), { recursive: true });
-      copyFileSync(join(root, f), join(path, f));
+      const dest = join(path, f);
+      mkdirSync(dirname(dest), { recursive: true });
+      // Never write through a symlink that already sits at the destination.
+      if (existsSync(dest) && lstatSync(dest).isSymbolicLink()) continue;
+      copyFileSync(join(root, f), dest);
     }
     writeFileSync(join(path, UNIT_ENV), `UNIT=${u.id}\nBATCH=${id}\nPORT=${port}\n`);
     let setupResult = null;
@@ -508,6 +529,8 @@ export function changedFiles(path, base) {
  */
 export function checkUnits(root, id, { unit = undefined } = {}) {
   const p = loadPlan(root, id);
+  // The checks are shell commands from plan.json; run only the ones a person approved.
+  if (!isApproved(root, id)) throw new Error(`batch "${id}" is not approved as it stands`);
   const state = readJson(join(batchDir(root, id), "state.json"), { units: {} });
   const results = readJson(join(batchDir(root, id), "checks.json"), {});
   for (const u of p.units) {
@@ -587,6 +610,7 @@ export function status(root, id) {
  */
 export function integrate(root, id, { check = undefined } = {}) {
   const p = loadPlan(root, id);
+  if (!isApproved(root, id)) throw new Error(`batch "${id}" is not approved as it stands`);
   const state = readJson(join(batchDir(root, id), "state.json"), { units: {} });
   const path = worktreeDir(root, id, "_integration");
   if (existsSync(path)) git(root, ["worktree", "remove", "--force", path]);
@@ -617,14 +641,17 @@ export function integrate(root, id, { check = undefined } = {}) {
         st.branch,
       ]);
       merged.push(u.id);
-    } catch {
+    } catch (err) {
       const files = git(path, ["diff", "--name-only", "--diff-filter=U"])
         .split("\n")
         .filter(Boolean);
       try {
         git(path, ["merge", "--abort"]);
       } catch {}
-      conflict = { unit: u.id, files };
+      // No conflicted file means the merge failed for another reason; say which.
+      conflict = files.length
+        ? { unit: u.id, files }
+        : { unit: u.id, files, error: tail(String(err?.stderr ?? err?.message ?? err)).trim() };
       break;
     }
   }
@@ -658,9 +685,16 @@ export function clean(root, id) {
   for (const u of p.units) {
     const st = state.units[u.id];
     if (!st || !existsSync(st.path)) continue;
+    // Only a worktree this batch made is removed: state.json is a file anyone could edit.
+    const home = resolve(root, ".forge", "worktrees", id);
+    const rel = relative(home, resolve(st.path));
+    if (!rel || rel.startsWith("..") || isAbsolute(rel)) {
+      kept.push({ unit: u.id, reason: `its path is outside .forge/worktrees/${id}` });
+      continue;
+    }
     const dirty = git(st.path, ["status", "--porcelain", "--untracked-files=all"])
       .split("\n")
-      .filter((l) => l && !l.endsWith(UNIT_ENV));
+      .filter((l) => l && l.slice(3) !== UNIT_ENV);
     if (dirty.length) {
       kept.push({ unit: u.id, reason: `${dirty.length} uncommitted change(s)` });
       continue;

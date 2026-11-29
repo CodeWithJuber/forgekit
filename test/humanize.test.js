@@ -2,7 +2,7 @@
 // the voice profile, and the rewrite loop, where a model only proposes and code decides.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -26,6 +26,7 @@ import {
   rhythmScore,
   score,
   sentenceUnits,
+  stem,
   voiceDistance,
   writeProfile,
 } from "../src/humanize.js";
@@ -433,6 +434,46 @@ test("a failing gate sends the rewrite back for another pass", () => {
   assert.match(prompts[1], /GATE banned failed/);
   assert.equal(r.gate.pass, false);
   assert.equal(r.gate.checks.find((c) => c.id === "banned").hits.length, 1);
+});
+
+test("a corrupt project list is refused, never overwritten or ignored", () => {
+  const root = mkdtempSync(join(tmpdir(), "forge-humanize-corrupt-"));
+  mkdirSync(join(root, ".forge", "humanize"), { recursive: true });
+  const file = join(root, ".forge", "humanize", "taboo.json");
+  writeFileSync(file, "{ broken");
+  assert.throws(() => addTaboo(root, "circle back"), /not valid JSON/);
+  assert.equal(readFileSync(file, "utf8"), "{ broken", "the file is untouched");
+  assert.throws(
+    () => score("Booking takes two clicks for the team now.", { root }),
+    /not valid JSON/,
+  );
+  writeFileSync(file, JSON.stringify({ phrases: "nope" }));
+  assert.throws(() => readTaboo(root), /no "phrases" list/);
+});
+
+test("an edit that passes another gate check is accepted only when J does not rise", () => {
+  // Five sentences of nine words each: flat rhythm, so the readability check fails. Merging the
+  // first two changes nothing J measures and makes the lengths vary.
+  const s = (w) => `The team checks the ${w} room calendar every single morning.`;
+  const draft = [s("blue"), s("red"), s("green"), s("north"), s("south")].join(" ");
+  const facts = "The team checks the room calendar every morning.";
+  // 20 words then three of 10: the rhythm now varies (score 8), and J stays at 1.
+  const merged =
+    "The team checks the blue room calendar every single morning, and the red room calendar every single morning as well.";
+  const replies = [JSON.stringify([{ op: "merge", sentence: 1, text: merged }]), "[]"];
+  const r = rewrite(draft, { facts, ...NO_ROOT, runner: () => replies.shift() ?? "[]" });
+  const before = check(draft, draft, { facts, ...NO_ROOT });
+  assert.equal(before.checks.find((c) => c.id === "readability").pass, false);
+  assert.equal(r.accepted.length, 1, JSON.stringify(r.rejected));
+  assert.match(r.accepted[0].reason, /gate checks \d→\d of 4/);
+  assert.ok(r.after.J <= r.before.J);
+});
+
+test("stems meet across plural forms", () => {
+  assert.equal(stem("caches"), stem("cache"));
+  assert.equal(stem("sizes"), stem("size"));
+  assert.equal(stem("switches"), stem("switch"));
+  assert.equal(stem("tools"), stem("tool"));
 });
 
 // ── CLI ─────────────────────────────────────────────────────────────────────

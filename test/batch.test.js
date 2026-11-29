@@ -3,7 +3,14 @@
 // that reports conflicts, cleanup that keeps dirty work, and the paid run's refusals.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -68,7 +75,11 @@ test("plan: a shared file becomes the contract unit; others own disjoint files",
   const c = p.units.find((u) => u.owns.includes("lib/c.js"));
   assert.deepEqual(c.dependsOn, [], "a unit that does not import the contract need not wait");
   assert.equal(unitOrder(p)[0].id, "u00-contract");
-  assert.equal(plan(root, "x", { files: FILES, maxUnits: 1, id: "t1b" }).units.length, 2);
+  assert.equal(
+    plan(root, "x", { files: FILES, maxUnits: 1, id: "t1b" }).units.length,
+    1,
+    "--max-units 1 is one unit, contract included",
+  );
   assert.throws(() => plan(root, "x", { files: ["nope.js"] }), /no such file/);
   assert.throws(() => plan(root, "x", { files: ["../escape.js"] }), /outside the repository/);
   assert.throws(() => plan(root, "  ", { files: FILES }), /say what the change is/);
@@ -160,6 +171,51 @@ test("isolate, check, integrate and clean: the whole loop on a real repo", () =>
   assert.ok(cleaned.removed.includes("u00-contract"));
   assert.ok(!existsSync(contract.path));
   assert.match(git(root, "branch", "--list", "batch/t3/u00-contract"), /u00-contract/);
+});
+
+test("check and integrate run only approved commands; clean stays inside its worktrees", () => {
+  const root = repo();
+  plan(root, "rename v", { files: FILES, check: "node -e 0", id: "t7" });
+  assert.throws(() => checkUnits(root, "t7"), /not approved/);
+  assert.throws(() => integrate(root, "t7"), /not approved/);
+  approve(root, "t7");
+  isolate(root, "t7");
+  // A state file pointing outside the batch's worktrees is never removed.
+  const stateFile = join(root, ".forge", "batch", "t7", "state.json");
+  const state = JSON.parse(readFileSync(stateFile, "utf8"));
+  const outside = mkdtempSync(join(tmpdir(), "forge-batch-outside-"));
+  git(outside, "init", "-q");
+  state.units["u00-contract"].path = outside;
+  writeFileSync(stateFile, JSON.stringify(state));
+  const r = clean(root, "t7");
+  assert.ok(existsSync(outside));
+  assert.match(r.kept.find((k) => k.unit === "u00-contract").reason, /outside \.forge\/worktrees/);
+});
+
+test("isolate after clean reuses the kept branch; .worktreeinclude never copies a symlink", {
+  skip: process.platform === "win32" && "symlinks need privileges on Windows",
+}, () => {
+  const root = repo();
+  const target = join(mkdtempSync(join(tmpdir(), "forge-batch-target-")), "private-note.txt");
+  writeFileSync(target, "not for worktrees");
+  symlinkSync(target, join(root, "local.link"));
+  writeFileSync(join(root, ".worktreeinclude"), ".env.local\nlocal.link\n");
+  plan(root, "rename v", { files: ["lib/c.js"], check: "node -e 0", id: "t8" });
+  approve(root, "t8");
+  const st = isolate(root, "t8");
+  const unit = Object.keys(st.units)[0];
+  const path = st.units[unit].path;
+  assert.ok(existsSync(join(path, ".env.local")));
+  assert.ok(!existsSync(join(path, "local.link")), "the symlink is skipped");
+  writeFileSync(join(path, "lib", "c.js"), "export const c = 7;\n");
+  git(path, "commit", "-qam", "work");
+  clean(root, "t8");
+  const again = isolate(root, "t8");
+  assert.match(
+    readFileSync(join(again.units[unit].path, "lib", "c.js"), "utf8"),
+    /c = 7/,
+    "the branch's commit is back",
+  );
 });
 
 test("the brief names the unit's files, its order and when it is done", () => {

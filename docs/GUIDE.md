@@ -2701,7 +2701,8 @@ change touches and their imports: a file two or more others import is a shared i
 gets a first contract unit that the units importing it wait for; the rest are grouped so files
 that import each other stay together, up to 30 units. Each unit owns its files exclusively and
 has a done check (from `test-select`'s mapping, or `--check`). `approve` records a hash of the
-plan, so nothing runs on a plan that changed since it was read. `isolate` makes one git worktree
+plan, so nothing runs on a plan that changed since it was read: `isolate`, `check`, `integrate`
+and `run` all refuse an unapproved plan, because its checks are shell commands. `isolate` makes one git worktree
 and branch per unit from the plan's base commit. `check` fails a unit that changed a file it
 does not own, and `integrate` merges the branches in dependency order into a throwaway worktree,
 stops at the first conflict and names its files, then runs the combined check. forgekit never
@@ -2758,7 +2759,9 @@ Presets are `general` and `blog` (8–25 words, rhythm above 4, drift at most 60
 `references/rubric.md`: six scored, two for you to judge. In `rewrite`, a failing gate sends the
 text back for another pass with the failures in the prompt, and an edit that makes another
 check pass is accepted when it does not raise J. `taboo add` records a new AI tell in
-`.forge/humanize/taboo.json`, and `score`, `check` and `rewrite` count it from then on.
+`.forge/humanize/taboo.json`, and `score`, `check` and `rewrite` count it from then on. A
+`taboo.json` that does not parse is reported as an error and never overwritten, so the gate
+cannot pass by silently dropping the project's phrases.
 
 No score proves a text is human, and this is not a way past AI detectors; the author approves
 the final text.

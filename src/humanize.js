@@ -150,6 +150,8 @@ export function stem(w) {
   // "switches", "fixes", "passes": the plural adds -es after a sibilant.
   else if (s.length > 4 && /(?:ch|sh|x|ss|z)es$/.test(s)) s = s.slice(0, -2);
   else if (s.length > 3 && s.endsWith("s") && !s.endsWith("ss")) s = s.slice(0, -1);
+  // …and "cache"/"size" lose the same -e, so they meet "caches"/"sizes" ("cach", "siz").
+  else if (s.length > 3 && /(?:ch|sh|x|z)e$/.test(s)) s = s.slice(0, -1);
   return s;
 }
 
@@ -239,8 +241,9 @@ const DATE_RES = [
   /\b\d{1,2}:\d{2}(?:\s?[ap]m)?\b/gi, // 10:30, 9:00 am
   new RegExp(`\\b\\d{1,2}(?:st|nd|rd|th)?\\s+(?:${MONTH})\\b(?:\\s+\\d{4})?`, "g"), // 5 March 2026
   new RegExp(`\\b(?:${MONTH})\\s+\\d{1,2}(?:st|nd|rd|th)?\\b(?:,?\\s+\\d{4})?`, "g"), // March 5
-  // A capitalised day name, or a month name other than the ambiguous May and March.
-  new RegExp(`(?<!^)\\b(?:${DAY}|${MONTH.replace(/\|?(?:March|May)\b/g, "")})\\b`, "g"),
+  // A capitalised day name, or a month name other than the ambiguous May and March, anywhere in
+  // the sentence ("Monday works for me." locks Monday).
+  new RegExp(`\\b(?:${DAY}|${MONTH.replace(/\|?(?:March|May)\b/g, "")})\\b`, "g"),
 ];
 
 /** Dates and times a sentence states; each is a fact to keep. */
@@ -399,20 +402,30 @@ const TRIAD_RE = /\b([\p{L}-]+),\s+([\p{L}-]+),?\s+(?:and|or)\s+([\p{L}-]+)\b/u;
 export const tabooPath = (root) => join(root, ".forge", "humanize", "taboo.json");
 const MAX_PHRASE = 120;
 
+/** The raw phrase list, or [] when there is no file. A file that exists but does not parse is an
+ *  error: ignoring it would let the banned check pass without the project's phrases. */
+function loadTabooFile(root) {
+  const file = tabooPath(root);
+  if (!existsSync(file)) return [];
+  let j;
+  try {
+    j = JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    throw new Error(`${file} is not valid JSON; fix it or delete it`);
+  }
+  if (!Array.isArray(j?.phrases))
+    throw new Error(`${file} has no "phrases" list; fix it or delete it`);
+  return j.phrases;
+}
+
 /** @returns {{phrase: string, category: string}[]} */
 export function readTaboo(root) {
-  try {
-    const j = JSON.parse(readFileSync(tabooPath(root), "utf8"));
-    if (!Array.isArray(j?.phrases)) return [];
-    return j.phrases
-      .filter((p) => p && typeof p.phrase === "string" && p.phrase.trim())
-      .map((p) => ({
-        phrase: clean(p.phrase).trim().toLowerCase().slice(0, MAX_PHRASE),
-        category: clean(String(p.category ?? "custom")).slice(0, 40) || "custom",
-      }));
-  } catch {
-    return [];
-  }
+  return loadTabooFile(root)
+    .filter((p) => p && typeof p.phrase === "string" && p.phrase.trim())
+    .map((p) => ({
+      phrase: clean(p.phrase).trim().toLowerCase().slice(0, MAX_PHRASE),
+      category: clean(String(p.category ?? "custom")).slice(0, 40) || "custom",
+    }));
 }
 
 /** Add one phrase to the project's list; a phrase already there is left alone. */
@@ -425,10 +438,8 @@ export function addTaboo(root, phrase, category = "custom") {
   if (p.length > MAX_PHRASE) throw new Error(`a phrase is at most ${MAX_PHRASE} characters`);
   const cat = clean(String(category)).trim().slice(0, 40) || "custom";
   const file = tabooPath(root);
-  let phrases = [];
-  try {
-    phrases = JSON.parse(readFileSync(file, "utf8")).phrases ?? [];
-  } catch {}
+  // A corrupt list is refused, never overwritten: the phrases in it would be lost.
+  const phrases = loadTabooFile(root);
   if (phrases.some((x) => String(x?.phrase ?? "").toLowerCase() === p))
     return { path: file, added: false, count: phrases.length };
   phrases.push({ phrase: p, category: cat, added: new Date().toISOString().slice(0, 10) });
@@ -1181,7 +1192,7 @@ export function rewrite(draft, ctx) {
         continue;
       }
       const g = gate(candText);
-      const gateGain = passing(g) > passing(cur.g) && s.J <= cur.s.J + o.epsilon;
+      const gateGain = passing(g) > passing(cur.g) && s.J <= cur.s.J;
       if (!(ub < cur.unbacked || s.J < cur.s.J - o.epsilon || gateGain)) {
         rejected.push({ ...tag, reason: "does not lower J or pass another gate check" });
         continue;
@@ -1200,12 +1211,14 @@ export function rewrite(draft, ctx) {
     }
     passes.push({ pass, proposed: edits.length, accepted: n, gate: cur.g.pass });
     cur.units = cur.units.filter((u) => u.text);
-    // A failing gate sends the text back for another pass, with the failures in the prompt.
-    if (!cur.g.pass && pass < o.passes) continue;
     if (!n) {
-      stopReason = "no proposed edit passed the conditions";
+      stopReason = cur.g.pass
+        ? "no proposed edit passed the conditions"
+        : "no proposed edit passed the conditions, and the gate still fails";
       break;
     }
+    // A failing gate sends the text back for another pass, with the failures in the prompt.
+    if (!cur.g.pass && pass < o.passes) continue;
     if (touched.size / Math.max(live, 1) < o.minChange) {
       stopReason = "the last pass changed fewer than one sentence in ten";
       break;
