@@ -1,6 +1,6 @@
 ---
 title: "Labs commands"
-description: "Experimental commands for Anthropic's November 2026 Claude features: codemode, ship, sheet, data, board, meeting, humanize, batch, loop, appstore, sdlc, aios, vault, standup."
+description: "Experimental commands for Anthropic's November 2026 Claude features: codemode, ship, sheet, data, board, meeting, humanize, batch, loop, appstore, sdlc, aios, vault, standup, brief."
 ---
 
 The Labs group brings the November 2026 Claude upgrades into forgekit where a CLI can do
@@ -221,3 +221,16 @@ forge standup watch
 It reads only the agents' own session files on this machine. Statuses are inferred, because the
 formats are internal. `forge dash` shows the same board on its Standup page, and a VS Code task can
 keep `forge standup watch` open in a panel.
+
+## `forge brief`
+
+```bash
+forge brief new "write the Q4 board memo" --files context.md,numbers.md
+forge brief check brief.md
+```
+
+`new` writes the eight-part prompt for a deliverable as a file to fill: the task and what
+success means, the context files, a reference with Always/Never rules, a success brief, the
+rules, questions first, a plan of at most 5 steps, and alignment. `check` exits 1 and lists
+each part that is missing, empty or still a placeholder. The `prompt-anatomy` skill explains
+each part.

@@ -1164,7 +1164,11 @@ HANDLERS.sdlc = async (argv) => {
       if (sub === "fence") {
         if (!opt.agent && !opt.account)
           return fail("sdlc", "fence needs --agent <name> or --account <login>", SDLC_USAGE);
-        const r = S.fenceCheck(files, fences, S.agentFor(fences, { agent: opt.agent, account: opt.account }));
+        const r = S.fenceCheck(
+          files,
+          fences,
+          S.agentFor(fences, { agent: opt.agent, account: opt.account }),
+        );
         if (!r.ok) process.exitCode = 1;
         return out(
           r,
@@ -1480,6 +1484,53 @@ HANDLERS.standup = async (argv) => {
   };
   tick();
   await new Promise(() => setInterval(tick, every));
+};
+
+const BRIEF_USAGE = `usage: ${BRAND.cli} brief new "<task>" [--files a.md,b.md] [--reference ref.md] [--out brief.md]  |  ${BRAND.cli} brief check <brief.md> [--json]`;
+
+HANDLERS.brief = async (argv) => {
+  const B = await import("../brief.js");
+  const sub = argv[1];
+  const opt = {};
+  const pos = [];
+  for (let i = 2; i < argv.length; i++) {
+    const x = argv[i];
+    const eq = x.indexOf("=");
+    const name = x.startsWith("--") && eq > 0 ? x.slice(0, eq) : x;
+    if (["--files", "--reference", "--out"].includes(name)) {
+      const v = name !== x ? x.slice(eq + 1) : argv[++i];
+      if (v === undefined || v === "") return fail("brief", `${name} needs a value`, BRIEF_USAGE);
+      opt[name.slice(2)] = v;
+    } else if (x === "--json") opt.json = true;
+    else if (x.startsWith("--")) return fail("brief", `unknown flag ${x}`, BRIEF_USAGE);
+    else pos.push(x);
+  }
+  try {
+    if (sub === "new") {
+      const r = B.newBrief(pos.join(" "), {
+        files: opt.files ? opt.files.split(",").map((s) => s.trim()) : [],
+        reference: opt.reference,
+        out: opt.out ?? "brief.md",
+      });
+      return console.log(
+        `  wrote ${r.file}: fill every <fill: …>, then ${BRAND.cli} brief check ${r.file}`,
+      );
+    }
+    if (sub === "check") {
+      if (pos.length !== 1) return fail("brief", "check takes one brief file", BRIEF_USAGE);
+      const r = B.checkBrief(pos[0]);
+      if (!r.ok) process.exitCode = 1;
+      if (opt.json) return console.log(JSON.stringify(r, null, 2));
+      console.log(`  ${r.ok ? paint("✓", "ok") : paint("✗", "err")} ${r.file}`);
+      for (const p of r.problems) console.log(`      ${p}`);
+      for (const p of r.placeholders.slice(0, 10))
+        console.log(paint(`      line ${p.line}: ${p.text}`, "dim"));
+      return;
+    }
+  } catch (err) {
+    return fail("brief", String(err?.message ?? err));
+  }
+  return fail("brief", sub ? `unknown subcommand ${sub}` : "needs new or check", BRIEF_USAGE);
 };
 
 export default HANDLERS;

@@ -39,7 +39,7 @@ Every command is real and wired. Grouped by what it does:
 | **Quality**             | `forge scan` · `forge vet` · `forge skill-audit` · `forge spec` · `forge harden` · `forge radar` · `forge hooks` · `forge uicheck` · `forge rank`                                                                                                                                                                                                                                                                                                                                                  |
 | **Config**              | `forge prompts` · `forge discover` · `forge brand` · `forge atlas` · `forge stack` · `forge integrations` · `forge cost` · `forge budget` · `forge models` · `forge taste`                                                                                                                                                                                                                                                                                                                         |
 | **Sync**                | `forge cloud` · `forge relay`                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| **Labs (experimental)** | `forge codemode` · `forge ship` · `forge sheet` · `forge data` · `forge board` · `forge meeting` · `forge humanize` · `forge batch` · `forge loop` · `forge appstore` · `forge sdlc` · `forge aios` · `forge vault` · `forge standup`                                                                                                                                                                                                                                                              |
+| **Labs (experimental)** | `forge codemode` · `forge ship` · `forge sheet` · `forge data` · `forge board` · `forge meeting` · `forge humanize` · `forge batch` · `forge loop` · `forge appstore` · `forge sdlc` · `forge aios` · `forge vault` · `forge standup` · `forge brief`                                                                                                                                                                                                                                              |
 <!-- forge:render:command-groups:end -->
 
 The fourteen commands that were once in **Labs** (`taste`, `uicheck`, `imagine`, `lean`,
@@ -2953,6 +2953,29 @@ For VS Code, add a task that keeps the board open in a terminal panel. In `.vsco
 ```
 
 `--json` gives the same data to any extension or script.
+
+#### `forge brief` — the eight-part prompt for a deliverable
+
+```console
+$ forge brief new "write the Q4 board memo" --files context.md,numbers.md --reference last-memo.md
+$ forge brief check brief.md        # exit 1 with each gap listed
+```
+
+`new` writes `brief.md` (or `--out`; it never overwrites) with eight parts to fill:
+1. the task and what success means ("so that …");
+2. the context files to read completely first, each with what it holds;
+3. the reference, with what makes it work written as "Always…" and "Never…" rules;
+4. the success brief: type and length, the reader's reaction, what it must not sound like, and
+   what success means;
+5. the rules, kept in the context file, with an instruction to stop before breaking one;
+6. clarifying questions before any execution;
+7. the 3 rules that matter most and a plan of at most 5 steps;
+8. alignment before work.
+
+`check` fails a brief with a part missing or empty, a task with no success criteria, a reference
+with no Always or Never rule, an unanswered success-brief question, a plan over 5 steps, or a
+placeholder left (outside code blocks and comments). The `prompt-anatomy` skill says when the
+full structure is worth its length and when one clear line is better.
 
 #### `forge humanize` — measure a draft, audit its claims, rewrite under constraints
 

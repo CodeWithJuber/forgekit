@@ -1076,6 +1076,33 @@ export const COMMANDS = {
       'forge meeting import notes.md --title "Release sync" --date 2026-11-28',
     ],
   },
+  brief: {
+    summary:
+      "the anatomy of a strong prompt for a deliverable: write the eight-part brief to fill (task and what success means, context files to read first, a reference with its patterns as Always/Never rules, a success brief, rules, ask before executing, the three rules that matter most and a plan of at most five steps, alignment before work), and check a filled brief in code",
+    usage:
+      'forge brief new "<task>" [--files a.md,b.md] [--reference ref.md] [--out brief.md]  |  forge brief check <brief.md> [--json]',
+    strict: false,
+    flags: [
+      {
+        flag: "--files <list>",
+        desc: "new: context files the model must read first, comma separated",
+      },
+      { flag: "--reference <file>", desc: "new: the reference to match" },
+      {
+        flag: "--out <file>",
+        desc: "new: where to write the brief (default brief.md; never overwrites)",
+      },
+      { flag: "--json", desc: "check: machine-readable result" },
+    ],
+    exit: [
+      "0  written, or the brief passes every check",
+      "1  a part is missing or unfilled, or bad input",
+    ],
+    examples: [
+      'forge brief new "write the Q4 board memo" --files context.md,numbers.md',
+      "forge brief check brief.md",
+    ],
+  },
   standup: {
     summary:
       "every local coding-agent session on one board: Claude Code, Codex and Mistral Vibe, with who is working, who waits for you, who is blocked or stalled, each session's sub-agents, and the sessions of past days; it reads the agents' own session files (head and tail only), sends nothing and spends no tokens; statuses are inferred and say why",
@@ -1882,6 +1909,7 @@ export const GROUPS = {
     "aios",
     "vault",
     "standup",
+    "brief",
   ],
 };
 
