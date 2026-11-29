@@ -1076,6 +1076,37 @@ export const COMMANDS = {
       'forge meeting import notes.md --title "Release sync" --date 2026-11-28',
     ],
   },
+  gantt: {
+    summary:
+      "a JSON plan to an interactive Gantt chart: the schedule computed in code (working days with holidays, dependencies, the critical path by CPM with each task's slack), written as one self-contained HTML page with no network where bars drag to move and resize, arrow keys move them, successors reschedule, and the edited plan exports as JSON; also from a forge batch plan or the intent/ changes",
+    usage:
+      "forge gantt <plan.json> [--out gantt.html] [--json] [--today YYYY-MM-DD]  |  forge gantt --from batch <id>|sdlc [--out gantt.html] [--json]",
+    strict: false,
+    flags: [
+      {
+        flag: "--out <file>",
+        desc: "the page to write (default gantt.html; replaces only a page this command wrote)",
+      },
+      {
+        flag: "--json",
+        desc: "print the computed schedule instead of writing the page (unless --out is also given)",
+      },
+      {
+        flag: "--from batch <id>|sdlc",
+        desc: "build the plan from a forge batch plan, or from the intent/ changes",
+      },
+      { flag: "--today <date>", desc: "the date to anchor a plan with no start (default: today)" },
+    ],
+    exit: [
+      "0  written or printed",
+      "1  bad plan (unknown dependency, cycle, bad date) or bad input",
+    ],
+    examples: [
+      "forge gantt plan.json",
+      "forge gantt plan.json --json",
+      "forge gantt --from batch migrate-logger-1a2b --out batch.html",
+    ],
+  },
   brief: {
     summary:
       "the anatomy of a strong prompt for a deliverable: write the eight-part brief to fill (task and what success means, context files to read first, a reference with its patterns as Always/Never rules, a success brief, rules, ask before executing, the three rules that matter most and a plan of at most five steps, alignment before work), and check a filled brief in code",
@@ -1910,6 +1941,7 @@ export const GROUPS = {
     "vault",
     "standup",
     "brief",
+    "gantt",
   ],
 };
 

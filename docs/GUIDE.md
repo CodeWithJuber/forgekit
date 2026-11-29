@@ -39,7 +39,7 @@ Every command is real and wired. Grouped by what it does:
 | **Quality**             | `forge scan` · `forge vet` · `forge skill-audit` · `forge spec` · `forge harden` · `forge radar` · `forge hooks` · `forge uicheck` · `forge rank`                                                                                                                                                                                                                                                                                                                                                  |
 | **Config**              | `forge prompts` · `forge discover` · `forge brand` · `forge atlas` · `forge stack` · `forge integrations` · `forge cost` · `forge budget` · `forge models` · `forge taste`                                                                                                                                                                                                                                                                                                                         |
 | **Sync**                | `forge cloud` · `forge relay`                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| **Labs (experimental)** | `forge codemode` · `forge ship` · `forge sheet` · `forge data` · `forge board` · `forge meeting` · `forge humanize` · `forge batch` · `forge loop` · `forge appstore` · `forge sdlc` · `forge aios` · `forge vault` · `forge standup` · `forge brief`                                                                                                                                                                                                                                              |
+| **Labs (experimental)** | `forge codemode` · `forge ship` · `forge sheet` · `forge data` · `forge board` · `forge meeting` · `forge humanize` · `forge batch` · `forge loop` · `forge appstore` · `forge sdlc` · `forge aios` · `forge vault` · `forge standup` · `forge brief` · `forge gantt`                                                                                                                                                                                                                              |
 <!-- forge:render:command-groups:end -->
 
 The fourteen commands that were once in **Labs** (`taste`, `uicheck`, `imagine`, `lean`,
@@ -2976,6 +2976,49 @@ $ forge brief check brief.md        # exit 1 with each gap listed
 with no Always or Never rule, an unanswered success-brief question, a plan over 5 steps, or a
 placeholder left (outside code blocks and comments). The `prompt-anatomy` skill says when the
 full structure is worth its length and when one clear line is better.
+
+#### `forge gantt` — a JSON plan to an interactive Gantt chart
+
+```console
+$ forge gantt plan.json                     # writes gantt.html and prints the critical path
+$ forge gantt plan.json --json              # the computed schedule, for scripts
+$ forge gantt --from batch <id>             # a forge batch plan: one day per unit, its dependencies
+$ forge gantt --from sdlc                   # the intent/ changes: when each stage was committed
+```
+
+A plan is JSON:
+
+```json
+{ "title": "Website relaunch", "start": "2026-11-30",
+  "workdays": ["mon", "tue", "wed", "thu", "fri"], "holidays": ["2026-12-02"],
+  "tasks": [
+    { "id": "brief", "name": "Brief and goals", "days": 2, "owner": "Juber", "progress": 100, "group": "Plan" },
+    { "id": "design", "days": 5, "deps": ["brief"] },
+    { "id": "launch", "days": 0, "deps": ["design"] } ] }
+```
+
+`days` counts working days, and `0` makes a milestone. Without `days`, `start` and `end` set the
+length. A task's `start` means "not before". The schedule is computed in code:
+- the working-day calendar skips weekends and holidays;
+- each task starts after its dependencies finish;
+- CPM gives each task its early and late start and its slack;
+- the tasks with no slack form the critical path.
+
+A plan that is impossible fails with the reason: an unknown dependency, a cycle (with its tasks
+named), a date that does not exist, or a task that ends before it starts.
+
+The page is one HTML file with no network and no dependency. Its Content-Security-Policy allows
+only its own script and style. In it you can:
+- drag a bar to move it, or drag its right edge to resize it;
+- with a bar focused, move it with the arrow keys, or change its length with Shift and the arrow
+  keys;
+- open the fields with Enter or a click, to set the start, length and progress without dragging.
+
+The dependent tasks reschedule as you edit, with the same `computeSchedule` the CLI runs. A task
+cannot be moved before its dependencies finish. The page also has dependency arrows, the critical
+path in a second colour and marked in the task list, a today line, day and week zoom, group
+rows, progress fill, undo (Ctrl+Z), Export JSON, light and dark themes, and no motion under
+reduced motion. `--out` replaces only a page that `forge gantt` wrote.
 
 #### `forge humanize` — measure a draft, audit its claims, rewrite under constraints
 

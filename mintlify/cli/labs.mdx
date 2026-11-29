@@ -1,6 +1,6 @@
 ---
 title: "Labs commands"
-description: "Experimental commands for Anthropic's November 2026 Claude features: codemode, ship, sheet, data, board, meeting, humanize, batch, loop, appstore, sdlc, aios, vault, standup, brief."
+description: "Experimental commands for Anthropic's November 2026 Claude features: codemode, ship, sheet, data, board, meeting, humanize, batch, loop, appstore, sdlc, aios, vault, standup, brief, gantt."
 ---
 
 The Labs group brings the November 2026 Claude upgrades into forgekit where a CLI can do
@@ -234,3 +234,19 @@ success means, the context files, a reference with Always/Never rules, a success
 rules, questions first, a plan of at most 5 steps, and alignment. `check` exits 1 and lists
 each part that is missing, empty or still a placeholder. The `prompt-anatomy` skill explains
 each part.
+
+## `forge gantt`
+
+```bash
+forge gantt plan.json
+forge gantt plan.json --json
+forge gantt --from batch migrate-logger-1a2b
+```
+
+It turns a JSON plan into a schedule and an interactive chart. The tasks carry `id`, `days`
+(working days, `0` for a milestone), `deps`, `start`, `progress`, `group` and `owner`. The
+schedule uses a working-day calendar with holidays, and CPM gives the slack and the critical
+path. The page is a single HTML file that makes no network requests:
+- drag or resize the bars, or move them with the keyboard;
+- dependent tasks reschedule as you edit;
+- undo, and export the edited plan as JSON.

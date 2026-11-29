@@ -1533,4 +1533,69 @@ HANDLERS.brief = async (argv) => {
   return fail("brief", sub ? `unknown subcommand ${sub}` : "needs new or check", BRIEF_USAGE);
 };
 
+const GANTT_USAGE = `usage: ${BRAND.cli} gantt <plan.json> [--out gantt.html] [--json] [--today YYYY-MM-DD]  |  ${BRAND.cli} gantt --from batch <id>|sdlc [--out gantt.html] [--json]`;
+
+HANDLERS.gantt = async (argv) => {
+  const G = await import("../gantt.js");
+  const { readFileSync, writeFileSync } = await import("node:fs");
+  const opt = {};
+  const pos = [];
+  for (let i = 1; i < argv.length; i++) {
+    const x = argv[i];
+    const eq = x.indexOf("=");
+    const name = x.startsWith("--") && eq > 0 ? x.slice(0, eq) : x;
+    if (["--out", "--from", "--today"].includes(name)) {
+      const v = name !== x ? x.slice(eq + 1) : argv[++i];
+      if (v === undefined || v === "") return fail("gantt", `${name} needs a value`, GANTT_USAGE);
+      opt[name.slice(2)] = v;
+    } else if (x === "--json") opt.json = true;
+    else if (x.startsWith("--")) return fail("gantt", `unknown flag ${x}`, GANTT_USAGE);
+    else pos.push(x);
+  }
+  const now = new Date();
+  const today =
+    opt.today ??
+    `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  let plan;
+  try {
+    if (opt.from === "batch") {
+      if (pos.length !== 1) return fail("gantt", "--from batch takes one batch id", GANTT_USAGE);
+      plan = await G.fromBatch(process.cwd(), pos[0], today);
+    } else if (opt.from === "sdlc") {
+      if (pos.length) return fail("gantt", "--from sdlc takes no file", GANTT_USAGE);
+      plan = await G.fromSdlc(process.cwd(), today);
+    } else if (opt.from)
+      return fail("gantt", `--from is batch or sdlc, not ${opt.from}`, GANTT_USAGE);
+    else {
+      if (pos.length !== 1) return fail("gantt", "needs one plan file", GANTT_USAGE);
+      try {
+        plan = JSON.parse(readFileSync(pos[0], "utf8"));
+      } catch (err) {
+        return fail(
+          "gantt",
+          `${pos[0]}: ${err?.code === "ENOENT" ? "no such file" : `not JSON (${err?.message})`}`,
+        );
+      }
+    }
+    const s = G.computeSchedule(plan, { today });
+    if (opt.json) console.log(JSON.stringify(s, null, 2));
+    if (opt.json && !opt.out) return;
+    const out = opt.out ?? "gantt.html";
+    if (!G.mayWrite(out))
+      return fail(
+        "gantt",
+        `${out} exists and was not written by ${BRAND.cli} gantt; choose another --out`,
+      );
+    writeFileSync(out, G.toHtml(plan, { today }));
+    if (opt.json) return;
+    console.log(
+      `  wrote ${out}: ${s.tasks.length} task${s.tasks.length === 1 ? "" : "s"}, ${s.start} → ${s.end}, ${s.workingDays} working days`,
+    );
+    console.log(`  critical path: ${s.criticalPath.join(" → ") || "none"}`);
+    for (const w of s.warnings) console.log(paint(`  ! ${w}`, "warn"));
+  } catch (err) {
+    return fail("gantt", String(err?.message ?? err));
+  }
+};
+
 export default HANDLERS;
