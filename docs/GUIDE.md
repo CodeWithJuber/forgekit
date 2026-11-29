@@ -3421,7 +3421,8 @@ $ forge gemini jobs | cancel <id> | models
 
 It calls the Gemini API's Interactions endpoint (`POST /v1beta/interactions`) with Node's own
 `fetch`, using `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) in the `x-goog-api-key` header.
-`FORGE_GEMINI_BASE_URL` points it at a proxy or a test server.
+`FORGE_GEMINI_BASE_URL` points it at a proxy or a test server; the key is sent only over https,
+or to this machine.
 
 **Nothing is spent without consent.**
 - Each call is first estimated from a dated price table. `forge gemini models` prints the default
@@ -3430,14 +3431,19 @@ It calls the Gemini API's Interactions endpoint (`POST /v1beta/interactions`) wi
 - `--max-usd <n>` refuses a call whose worst case is above n dollars.
 - A daily `forge budget` refuses the call once today's spend, plus this call's worst case, would
   pass it. Today's spend counts the Claude spend `forge budget` measures and every
-  `forge gemini` estimate of the day.
+  `forge gemini` estimate of the day. A call with no price on file (another `--model`) is refused
+  while a daily budget is set.
+- `--size`, `--resolution`, `--aspect` and `--format` take only the values the API lists.
 - Deep Research has no fixed price (Google estimates about $1–3 a task), so it shows a range,
   always needs `--yes`, and cannot pass a `--max-usd` check below its high end.
 - `--dry-run` prints the request body (file bytes shown as a size) and needs no key.
 
 **Outputs stay in the repository.**
 - Media is written inside the repository, never over an existing file without `--force`, and
-  never through a link. An existing `--out` file is refused before anything is sent.
+  never through a link. Where `--out` points (outside the repository, through a symlinked folder,
+  onto an existing file or sidecar) is checked before anything is sent.
+- `result <id> --out <file>` saves under another name; a job already saved is not written again
+  without `--force`. A transcript reply that is not timed segments is kept as plain text.
 - Each output gets a `.json` sidecar with the model, the interaction id, the estimate and the
   usage the API reported.
 - Raw 16-bit speech is wrapped as WAV.

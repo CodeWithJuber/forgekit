@@ -42,6 +42,29 @@ const RESEARCH_USD = {
   "deep-research-max-preview-04-2026": [3, 7],
 };
 
+/** A table's own entry, never an inherited one ("constructor", "toString"). */
+const own = (table, key) => (Object.hasOwn(table, key) ? table[key] : undefined);
+
+/** The values each flag may take, as the API reference lists them. */
+export const ALLOWED = {
+  size: ["512", "1K", "2K", "4K"],
+  resolution: ["360p", "720p", "1080p", "4k"],
+  format: ["md", "srt", "json", "text"],
+};
+const ASPECT = /^\d{1,2}:\d{1,2}$/;
+
+/**
+ * Check the flag values a command takes; returns the first problem, or "".
+ * @param {{size?: string, resolution?: string, format?: string, aspect?: string}} o
+ */
+export function badFlag(o) {
+  for (const k of /** @type {const} */ (["size", "resolution", "format"]))
+    if (o[k] !== undefined && !ALLOWED[k].includes(o[k]))
+      return `--${k} is one of ${ALLOWED[k].join(", ")}`;
+  if (o.aspect !== undefined && !ASPECT.test(o.aspect)) return "--aspect is a ratio such as 16:9";
+  return "";
+}
+
 /** Input tokens per unit of media (Gemini 4 and 3 defaults). */
 const TOKENS = { image: 1120, pdfPage: 560, audioSecond: 32, videoSecond: 102 };
 
@@ -212,7 +235,7 @@ export function buildRequest(kind, o = {}) {
         { type: "text", text: TRANSCRIBE_PROMPT },
         ...(o.inputs ?? []).map((i) => i.block),
       ];
-      body.generation_config = { max_output_tokens: 65536 };
+      body.generation_config = { max_output_tokens: TRANSCRIBE_MAX_OUTPUT };
       break;
     case "research":
       body.input = prompt;
@@ -224,6 +247,8 @@ export function buildRequest(kind, o = {}) {
   }
   return body;
 }
+
+export const TRANSCRIBE_MAX_OUTPUT = 65536;
 
 export const TRANSCRIBE_PROMPT =
   "Transcribe this recording verbatim. Reply with JSON only: an array of segments, each " +
@@ -249,7 +274,7 @@ export function estimate(kind, o = {}, day = new Date().toISOString().slice(0, 1
   switch (kind) {
     case "image": {
       const size = o.size || "1K";
-      const p = IMAGE_PRICE[size];
+      const p = own(IMAGE_PRICE, size);
       if (p == null || model !== KINDS.image.model)
         return { usd: null, high: null, basis: `no price on file for ${model} at ${size}` };
       return { usd: p, high: p, basis: `one ${size} image at ${usd(p)}` };
@@ -268,13 +293,13 @@ export function estimate(kind, o = {}, day = new Date().toISOString().slice(0, 1
       };
     }
     case "music": {
-      const p = MUSIC_PRICE[model];
+      const p = own(MUSIC_PRICE, model);
       if (p == null) return { usd: null, high: null, basis: `no price on file for ${model}` };
       return { usd: p, high: p, basis: `one track at ${usd(p)}` };
     }
     case "video": {
       const res = o.resolution || "720p";
-      const tps = VIDEO_TOKENS_PER_SECOND[res];
+      const tps = own(VIDEO_TOKENS_PER_SECOND, res);
       if (!tps || model !== KINDS.video.model)
         return { usd: null, high: null, basis: `no price on file for ${model} at ${res}` };
       const per = tps * VIDEO_USD_PER_TOKEN;
@@ -290,14 +315,16 @@ export function estimate(kind, o = {}, day = new Date().toISOString().slice(0, 1
         return { usd: null, high: null, basis: `no price on file for ${model}` };
       const r = at(FLASH, day);
       const inTokens = promptTokens + mediaTokens(o.inputs ?? []) + 100;
-      const outHigh =
+      // The worst case is what the request allows (max_output_tokens); the typical case for a
+      // transcript is about 12 tokens a second of the longest the recording can be.
+      const outHigh = kind === "analyze" ? KINDS.analyze.maxOutput : TRANSCRIBE_MAX_OUTPUT;
+      const outTypical =
         kind === "analyze"
-          ? KINDS.analyze.maxOutput
+          ? 1500
           : Math.min(
-              65536,
+              TRANSCRIBE_MAX_OUTPUT,
               Math.ceil((o.inputs ?? []).reduce((s, i) => s + audioSecondsHigh(i.bytes), 0) * 12),
             );
-      const outTypical = kind === "analyze" ? 1500 : Math.ceil(outHigh / 3);
       const cost = (out) => (inTokens * r.input + out * r.output) / 1e6;
       return {
         usd: cost(outTypical),
@@ -306,7 +333,7 @@ export function estimate(kind, o = {}, day = new Date().toISOString().slice(0, 1
       };
     }
     case "research": {
-      const range = RESEARCH_USD[model];
+      const range = own(RESEARCH_USD, model);
       return {
         usd: null,
         high: range ? range[1] : null,
@@ -330,7 +357,8 @@ export function estimate(kind, o = {}, day = new Date().toISOString().slice(0, 1
  * @returns {{ok: boolean, needsYes?: boolean, reason: string}}
  */
 export function consent({ estimate: e, yes = false, maxUsd = null, daily = null, spent = null }) {
-  const worst = e.high ?? e.usd;
+  const raw = e.high ?? e.usd;
+  const worst = typeof raw === "number" && Number.isFinite(raw) && raw >= 0 ? raw : null;
   if (maxUsd != null) {
     if (worst == null)
       return {
@@ -340,7 +368,16 @@ export function consent({ estimate: e, yes = false, maxUsd = null, daily = null,
     if (worst > maxUsd)
       return { ok: false, reason: `the estimate ${usd(worst)} is above --max-usd ${usd(maxUsd)}` };
   }
-  if (daily != null && spent != null && (spent >= daily || spent + (worst ?? 0) > daily))
+  if (daily != null && worst == null)
+    return {
+      ok: false,
+      reason: `this call has no price on file, and a ${usd(daily)} daily budget is set (forge budget): use a priced model, or clear the budget`,
+    };
+  if (
+    daily != null &&
+    spent != null &&
+    (spent >= daily || spent + /** @type {number} */ (worst) > daily)
+  )
     return {
       ok: false,
       reason: `today's spend ${usd(spent)} plus this call's ${worst == null ? "unknown cost" : usd(worst)} passes the ${usd(daily)} daily budget (forge budget)`,
@@ -378,6 +415,12 @@ export async function call({
   timeoutMs = 10 * 60000,
 }) {
   if (!key) throw new Error("set GEMINI_API_KEY (or GOOGLE_API_KEY) to call the Gemini API");
+  const url = new URL(`${base}${path}`);
+  const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && loopback))
+    throw new Error(
+      `the API key is sent only over https (or to this machine), not to ${url.origin}`,
+    );
   const res = await fetchImpl(`${base}${path}`, {
     method,
     headers: { "x-goog-api-key": key, "content-type": "application/json" },
@@ -392,15 +435,22 @@ export async function call({
     } catch {}
     throw new Error(`Gemini API ${res.status}: ${clean(msg, 300)}`);
   }
+  let j;
   try {
-    return text ? JSON.parse(text) : {};
+    j = text ? JSON.parse(text) : {};
   } catch {
     throw new Error("the Gemini API returned no JSON");
   }
+  if (!j || typeof j !== "object" || Array.isArray(j))
+    throw new Error("the Gemini API returned something other than an object");
+  return j;
 }
 
 /** Printable text from the API: no control, bidi or invisible characters, capped. */
 export const clean = (s, max = 1_000_000) => cleanText(String(s ?? ""), max);
+
+/** What a job id may look like before it is stored, printed or put in a URL. */
+export const JOB_ID = /^[\w.:-]{1,200}$/;
 
 export const TERMINAL = new Set([
   "completed",

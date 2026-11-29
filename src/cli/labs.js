@@ -8,8 +8,6 @@
 // agent session on one board). Dispatch and
 // presentation live here; the logic lives in the matching src/*.js module. cli.js registers
 // these into its dispatch table; nothing runs at import time.
-import { existsSync } from "node:fs";
-import { resolve } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { BRAND, paint } from "./shared.js";
 
@@ -2235,13 +2233,17 @@ HANDLERS.gemini = async (argv) => {
       const timeout = opt.timeout === undefined ? 15 : Number(opt.timeout);
       if (!Number.isFinite(timeout) || timeout <= 0 || timeout > 120)
         return fail("gemini", "--timeout is minutes, 1-120", GEMINI_USAGE);
-      const job = St.readJobs(root).find((j) => j.id === id) ?? { id };
+      // --out on result replaces the name given at the start (say it was taken meanwhile).
+      if (opt.out) St.checkOutput(root, opt.out, { force: opt.force });
+      const found = St.readJobs(root).find((j) => j.id === id) ?? { id };
+      const job = opt.out ? { ...found, out: opt.out } : found;
       const j = opt.wait
         ? await G.waitFor(id, {
             key,
             timeoutMs: timeout * 60000,
             onTick: (x) => {
-              if (!opt.json) process.stderr.write(paint(`  ${id}: ${x.status}\n`, "dim"));
+              if (!opt.json)
+                process.stderr.write(paint(`  ${id}: ${G.clean(String(x.status), 40)}\n`, "dim"));
             },
           })
         : await G.call({ method: "GET", path: `/interactions/${encodeURIComponent(id)}`, key });
@@ -2266,9 +2268,15 @@ HANDLERS.gemini = async (argv) => {
     const maxUsd = opt["max-usd"] === undefined ? null : Number(opt["max-usd"]);
     if (maxUsd !== null && !(Number.isFinite(maxUsd) && maxUsd > 0))
       return fail("gemini", "--max-usd is a positive number of dollars", GEMINI_USAGE);
-    // A file in the way is refused before anything is spent, not after.
-    if (opt.out && !opt.force && existsSync(resolve(root, opt.out)))
-      return fail("gemini", `${opt.out} exists; pass --force to replace it, or --out another name`);
+    const flagProblem = G.badFlag({
+      size: opt.size,
+      resolution: opt.resolution,
+      format: opt.format,
+      aspect: opt.aspect,
+    });
+    if (flagProblem) return fail("gemini", flagProblem, GEMINI_USAGE);
+    // Where the output goes is checked before anything is spent, not after.
+    if (opt.out) St.checkOutput(root, opt.out, { force: opt.force });
     const inputs = files.map((f) => G.inputBlock(f));
     const params = {
       prompt,
@@ -2307,22 +2315,22 @@ HANDLERS.gemini = async (argv) => {
     }
     if (!opt.json) console.log(paint(`  ${model}: sending (estimated ${shown})`, "dim"));
     const j = await G.call({ method: "POST", path: "/interactions", body, key: G.apiKey() });
-    if (typeof j.id !== "string" || !j.id)
-      throw new Error("the Gemini API returned no interaction id");
+    if (typeof j.id !== "string" || !G.JOB_ID.test(j.id))
+      throw new Error("the Gemini API returned no usable interaction id");
     const job = {
       id: j.id,
       kind,
       model,
-      status: j.status,
-      estimateUsd: est.high ?? est.usd ?? 0,
+      status: G.clean(String(j.status ?? ""), 40),
+      estimateUsd: est.high ?? est.usd ?? null,
       basis: est.basis,
       out: opt.out,
       format,
     };
     St.logJob(root, job);
     if (G.KINDS[kind].background && !G.TERMINAL.has(j.status)) {
-      if (opt.json) return out({ id: j.id, status: j.status });
-      console.log(`  started ${j.id} (${j.status}); it runs in the background`);
+      if (opt.json) return out({ id: j.id, status: job.status });
+      console.log(`  started ${j.id} (${job.status}); it runs in the background`);
       return console.log(`  fetch it with: ${BRAND.cli} gemini result ${j.id} --wait`);
     }
     return geminiFinish(G, St, root, j, job, opt);
@@ -2333,7 +2341,17 @@ HANDLERS.gemini = async (argv) => {
 
 /** Save or print what a finished interaction produced, and record it with its job. */
 function geminiFinish(G, St, root, j, job, opt) {
-  const status = String(j.status ?? "");
+  const status = G.clean(String(j.status ?? ""), 40);
+  if (typeof j.id !== "string" || !G.JOB_ID.test(j.id))
+    return fail("gemini", "the Gemini API returned no usable interaction id");
+  // A job already saved is not written again (a second `result` would collide with its own
+  // files); --force writes it again.
+  if (status === "completed" && job.status === "completed" && job.files?.length && !opt.force) {
+    if (opt.json)
+      return console.log(JSON.stringify({ id: j.id, status, files: job.files }, null, 2));
+    for (const f of job.files) console.log(`  already saved: ${f}`);
+    return;
+  }
   if (status !== "completed") {
     if (opt.json) return console.log(JSON.stringify({ id: j.id, status }, null, 2));
     if (G.TERMINAL.has(status)) {
@@ -2366,14 +2384,23 @@ function geminiFinish(G, St, root, j, job, opt) {
     files.push(St.writeOutput(root, name, data, { ...meta, mime: m.mime }, { force: opt.force }));
   });
   let text = o.text;
+  let format = job.format ?? "md";
   if (kind === "transcribe" && text)
-    text = G.renderTranscript(G.parseSegments(text), job.format ?? "md");
+    try {
+      text = G.renderTranscript(G.parseSegments(text), format);
+    } catch (err) {
+      // The reply is paid for: keep it as plain text rather than lose it.
+      process.exitCode = 1;
+      console.error(
+        paint(`  the transcript was not timed segments (${err.message}); saved as text`, "warn"),
+      );
+      format = "text";
+      if (job.out) job = { ...job, out: `${job.out}.txt` };
+    }
   const saveText = text && (job.out || kind === "research" || kind === "transcribe");
   if (saveText && !o.media.length) {
     const ext =
-      kind === "transcribe"
-        ? { md: "md", srt: "srt", json: "json", text: "txt" }[job.format ?? "md"]
-        : "md";
+      kind === "transcribe" ? { md: "md", srt: "srt", json: "json", text: "txt" }[format] : "md";
     files.push(
       St.writeOutput(root, job.out ?? St.defaultName(root, kind, ext), text, meta, {
         force: opt.force,

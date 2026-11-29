@@ -473,7 +473,12 @@ export function converge(root, change, { base = "HEAD", write = true } = {}) {
     if (!id) continue;
     const text = line.replace(/^\s*[-*]?\s*\**\s*FR-\d{3,}\**\s*:?\s*/, "").trim();
     if (!served.has(id)) uncovered.push({ id, text });
-    for (const f of filesIn(line)) if (deleted.has(f)) contradicted.push({ id, file: f });
+    for (const f of filesIn(line))
+      if (
+        deleted.has(f) &&
+        !list.some((t) => t.text.includes(`Reconcile ${id} `) && t.text.includes(f))
+      )
+        contradicted.push({ id, file: f });
   }
   const mentioned = (item) => {
     const key = item.toLowerCase().replace(/\s+/g, " ").slice(0, 60);

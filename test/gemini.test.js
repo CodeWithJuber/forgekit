@@ -10,6 +10,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
+  badFlag,
   buildRequest,
   call,
   consent,
@@ -172,12 +173,12 @@ test("call: the key goes in a header, never into an error; no key is refused", a
       path: "/interactions",
       body: {},
       key: "k-secret",
-      base: "http://x",
+      base: "https://x",
       fetchImpl,
     }),
     (err) => /Gemini API 400: bad model/.test(err.message) && !err.message.includes("k-secret"),
   );
-  assert.equal(seen.url, "http://x/interactions");
+  assert.equal(seen.url, "https://x/interactions");
   assert.equal(seen.init.headers["x-goog-api-key"], "k-secret");
   await assert.rejects(call({ method: "GET", path: "/x", key: "" }), /set GEMINI_API_KEY/);
 });
@@ -188,7 +189,7 @@ test("waitFor polls with a growing delay until the job ends or needs the person"
   const fetchImpl = async () => new Response(JSON.stringify({ id: "j", status: states.shift() }));
   const j = await waitFor("j", {
     key: "k",
-    base: "http://x",
+    base: "https://x",
     fetchImpl,
     sleep: async (ms) => void naps.push(ms),
   });
@@ -196,7 +197,7 @@ test("waitFor polls with a growing delay until the job ends or needs the person"
   assert.deepEqual(naps, [5000, 7500]);
   const held = await waitFor("j", {
     key: "k",
-    base: "http://x",
+    base: "https://x",
     fetchImpl: async () => new Response(JSON.stringify({ id: "j", status: "requires_action" })),
     sleep: async () => {},
   });
@@ -418,6 +419,128 @@ test("cli: transcribe renders the requested format and saves it", async () => {
       readFileSync(join(root, "rec.srt"), "utf8"),
       "1\n00:00:00,000 --> 00:00:01,500\nSpeaker 1: Hello team.\n",
     );
+  } finally {
+    api.close();
+  }
+});
+
+// ── Review fixes: the spend gate, output paths, and what the API sends back ─────
+
+test("a price lookup never reads an inherited key, and a non-finite estimate is unknown", () => {
+  assert.equal(estimate("video", { resolution: "constructor" }).usd, null);
+  assert.equal(estimate("image", { size: "toString" }).usd, null);
+  assert.equal(
+    badFlag({ resolution: "constructor" }),
+    "--resolution is one of 360p, 720p, 1080p, 4k",
+  );
+  assert.equal(badFlag({ aspect: "wide" }), "--aspect is a ratio such as 16:9");
+  assert.equal(badFlag({ size: "2K", aspect: "9:16", format: "srt" }), "");
+  const nan = { usd: Number.NaN, high: Number.NaN };
+  assert.equal(consent({ estimate: nan, yes: true, maxUsd: 0.001 }).ok, false);
+  assert.equal(consent({ estimate: nan, yes: true, daily: 1, spent: 0.99 }).ok, false);
+});
+
+test("transcribe's worst case is what the request allows, whatever the input", () => {
+  const e = estimate("transcribe", { inputs: [{ mime: "text/plain", bytes: 100 }] }, "2026-12-01");
+  assert.ok(/** @type {number} */ (e.high) >= (65536 * 3.75) / 1e6, `high ${e.high}`);
+  assert.equal(buildRequest("transcribe", {}).generation_config.max_output_tokens, 65536);
+});
+
+test("an unpriced call under a daily budget is refused, even with --yes", () => {
+  const r = consent({ estimate: { usd: null, high: null }, yes: true, daily: 5, spent: 0 });
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /no price on file/);
+  assert.equal(consent({ estimate: { usd: null, high: null }, yes: true }).ok, true);
+});
+
+test("call: the key goes only over https or to this machine; a non-object reply is an error", async () => {
+  const fetchImpl = async () => new Response("null");
+  await assert.rejects(
+    call({ method: "GET", path: "/x", key: "k", base: "http://example.test/v1beta", fetchImpl }),
+    /only over https/,
+  );
+  await assert.rejects(
+    call({ method: "GET", path: "/x", key: "k", base: "http://127.0.0.1:9/v1beta", fetchImpl }),
+    /something other than an object/,
+  );
+});
+
+test("cli: an --out outside the repository is refused before anything is sent", async () => {
+  const api = await fakeApi([completedImage("int-9")]);
+  const root = mkdtempSync(join(tmpdir(), "forge-gemini-cli-"));
+  try {
+    const r = await run(
+      root,
+      { FORGE_GEMINI_BASE_URL: api.base, GEMINI_API_KEY: "test-key" },
+      "image",
+      "x",
+      "--out",
+      "../x.png",
+      "--yes",
+    );
+    assert.equal(r.code, 1);
+    assert.match(r.stderr + r.stdout, /outside the repository/);
+    assert.equal(api.requests.length, 0);
+  } finally {
+    api.close();
+  }
+});
+
+test("cli: an id with control characters from the API is refused, never printed", async () => {
+  const esc = String.fromCharCode(27);
+  const api = await fakeApi([[200, { id: `x${esc}[2J; rm -rf ~`, status: "in_progress" }]]);
+  const root = mkdtempSync(join(tmpdir(), "forge-gemini-cli-"));
+  try {
+    const r = await run(
+      root,
+      { FORGE_GEMINI_BASE_URL: api.base, GEMINI_API_KEY: "test-key" },
+      "video",
+      "x",
+      "--yes",
+    );
+    assert.equal(r.code, 1);
+    assert.match(r.stderr + r.stdout, /no usable interaction id/);
+    assert.ok(!(r.stdout + r.stderr).includes(esc));
+    assert.equal(existsSync(join(root, ".forge", "gemini", "jobs.jsonl")), false);
+  } finally {
+    api.close();
+  }
+});
+
+test("cli: a transcript that is not timed segments is kept as text; a saved job is not written twice", async () => {
+  const api = await fakeApi([
+    [
+      200,
+      {
+        id: "tr-2",
+        status: "completed",
+        steps: [
+          { type: "model_output", content: [{ type: "text", text: "Hello, no JSON here." }] },
+        ],
+      },
+    ],
+    [
+      200,
+      {
+        id: "tr-2",
+        status: "completed",
+        steps: [
+          { type: "model_output", content: [{ type: "text", text: "Hello, no JSON here." }] },
+        ],
+      },
+    ],
+  ]);
+  const root = mkdtempSync(join(tmpdir(), "forge-gemini-cli-"));
+  writeFileSync(join(root, "rec.mp3"), Buffer.alloc(16000));
+  const env = { FORGE_GEMINI_BASE_URL: api.base, GEMINI_API_KEY: "test-key" };
+  try {
+    const r = await run(root, env, "transcribe", "rec.mp3", "--out", "rec.srt", "--yes");
+    assert.equal(r.code, 1);
+    assert.match(r.stderr, /saved as text/);
+    assert.equal(readFileSync(join(root, "rec.srt.txt"), "utf8"), "Hello, no JSON here.");
+    const again = await run(root, env, "result", "tr-2");
+    assert.equal(again.code, 0, again.stderr);
+    assert.match(again.stdout, /already saved: rec\.srt\.txt/);
   } finally {
     api.close();
   }

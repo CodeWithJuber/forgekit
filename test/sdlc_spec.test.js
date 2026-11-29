@@ -405,4 +405,6 @@ test("converge: a requirement no task serves, an unchecked spec item, a requirem
   // Converging again adds nothing new for what the first pass already listed.
   const again = converge(root, "claims", { write: false });
   assert.deepEqual(again.unchecked, []);
+  assert.deepEqual(again.uncovered, []);
+  assert.deepEqual(again.contradicted, [], "the reconcile task is not added twice");
 });

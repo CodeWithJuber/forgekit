@@ -23,6 +23,41 @@ function inside(root, p) {
 }
 
 /**
+ * Whether an output can be written at `file`, checked before anything is spent: inside the
+ * repository on real paths (the deepest folder that exists already, so a symlinked folder cannot
+ * lead out and nothing is created outside first), and neither the file nor its sidecar in the way
+ * unless `force`, and never a link or other non-plain file. Throws with the reason.
+ * @param {string} root
+ * @param {string} file
+ * @param {{force?: boolean}} [o]
+ */
+export function checkOutput(root, file, { force = false } = {}) {
+  const realRoot = realpathSync(root);
+  const target = resolve(realRoot, file);
+  if (!inside(realRoot, target)) throw new Error(`${file} is outside the repository`);
+  let dir = dirname(target);
+  while (!lstatSync(dir, { throwIfNoEntry: false }) && dirname(dir) !== dir) dir = dirname(dir);
+  let realDir;
+  try {
+    realDir = realpathSync(dir);
+  } catch {
+    throw new Error(`${file}: ${relative(realRoot, dir)} is a link that leads nowhere`);
+  }
+  if (!inside(realRoot, realDir)) throw new Error(`${file} is outside the repository`);
+  for (const p of [target, `${target}.json`]) {
+    const st = lstatSync(p, { throwIfNoEntry: false });
+    if (!st) continue;
+    if (!force)
+      throw new Error(
+        `${relative(realRoot, p)} exists; pass --force to replace it, or --out another name`,
+      );
+    if (!st.isFile())
+      throw new Error(`${relative(realRoot, p)} is not a plain file; it is not replaced`);
+  }
+  return { realRoot, target };
+}
+
+/**
  * Write one output file inside the repository. The parent folder is created; the file is written
  * with the wx flag (never over an existing file) unless `force`. A JSON sidecar `<file>.json`
  * records where it came from.
@@ -33,9 +68,7 @@ function inside(root, p) {
  * @param {{force?: boolean}} [o]
  */
 export function writeOutput(root, file, data, meta, { force = false } = {}) {
-  const realRoot = realpathSync(root);
-  const target = resolve(realRoot, file);
-  if (!inside(realRoot, target)) throw new Error(`${file} is outside the repository`);
+  const { realRoot, target } = checkOutput(root, file, { force });
   mkdirSync(dirname(target), { recursive: true });
   // The folder now exists: check its real path too, so a symlinked folder cannot point out.
   const realDir = realpathSync(dirname(target));
