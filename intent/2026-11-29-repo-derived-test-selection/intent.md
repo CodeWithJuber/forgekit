@@ -31,6 +31,7 @@ repository. Forgekit's CI keeps its own patterns through `scripts/smart-test-sel
 - The exported functions keep working for existing callers: `src/development.js`,
   `src/ship.js`, `src/batch.js`, `src/cli/verification.js` and `scripts/smart-test-select.mjs`.
 - No new dependency. Stack detection reuses `detectStack` in `src/stack.js`.
+- A repository's own config must never lower the risk of its own change.
 
 ## Open questions
 none

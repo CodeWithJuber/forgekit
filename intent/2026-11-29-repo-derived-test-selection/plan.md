@@ -2,7 +2,7 @@
 
 ## Files that change
 
-- `src/repo_profile.js` — new: `profileOf(root)` and the default profile.
+- `src/repo_profile.js` — new: `profileOf(root)` (from the detected stack) and the default profile.
 - `src/test_select.js` — the classifier reads its patterns from a profile; forgekit paths removed.
 - `src/development.js` — passes the repository's profile to the classifier.
 - `scripts/smart-test-select.mjs` — keeps forgekit's own patterns for forgekit's CI.
