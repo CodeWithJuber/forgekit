@@ -784,6 +784,10 @@ test("git never sees the caller's GIT_DIR, GIT_CONFIG_PARAMETERS or GIT_CONFIG_*
   const next = fx.commit({ "skills/alpha/references/more.md": "# More\n" });
   const decoy = mkdtempSync(join(tmpdir(), "forge-decoy-"));
   git(decoy, "init", "-q");
+  // No background maintenance: git may start it after the commit below and write
+  // .git/objects/maintenance.lock while the test compares bytes (seen on macOS runners).
+  git(decoy, "config", "maintenance.auto", "false");
+  git(decoy, "config", "gc.auto", "0");
   writeFileSync(join(decoy, "mine.txt"), "my work\n");
   git(decoy, "add", "-A");
   git(decoy, "commit", "-qm", "mine");
