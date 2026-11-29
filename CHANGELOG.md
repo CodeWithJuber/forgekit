@@ -6,6 +6,321 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.30.0] - 2026-11-29
+
+### Added
+
+- **Advisor-executor for supervised runs: a cheap executor runs the loop, and a strong advisor
+  is consulted at the moments that matter, within a budget.** Off unless `harness/policy.yaml`
+  has `"advisor": {model, provider?, maxCalls, maxTokens, triggers}` (defaults: `maxCalls` 3,
+  `maxTokens` 12000, all five triggers). The model must be served by a route that takes the
+  `advisor` step. Loading the controls refuses an unknown key, a value out of range, an
+  ambiguous route or an ineligible one. There are five triggers. With `ask`, the executor calls the
+  internal `ask_advisor` tool with `{question, context?}`; the loop answers it without the
+  gate's executor path, and a step records it with `via: "advisor"`. Once `maxCalls` are used,
+  the tool returns a clear refusal. `failure` fires when the same tool fails twice in a row.
+  `loop` fires on the third identical call (tool and argument digest), before the fourth
+  stops the run. `checkpoint` fires on a `correct` verdict. `final` reviews a draft answer
+  before verification. Its `revise` sends fixes back for another round, and its `accept` only
+  passes the draft to the verifier, which still decides. The advisor reads a compact brief:
+  the task, criteria, summary, last 12 step notes, trigger reason and question or draft, and
+  never a full tool output. It answers `{assessment, nextSteps[], risks[], stop?}` or
+  `{verdict, reasons[], fixes[]}`. The answer is validated, repaired if almost-JSON, retried
+  once if malformed, then dropped and logged. Advice reaches the executor as a labelled,
+  untrusted message that grants nothing. A test shows that advice claiming to allow a tool
+  changes no gate decision. Advisor spend is counted in the run totals and in
+  `usage.advisorCalls`, `usage.advisorTokens` and `usage.advisorCostUsd`, and stays within the
+  run's budget. Each consultation logs `advisor.consulted` with trigger, outcome, tokens, cost
+  and ms. `forge harness stats` adds `advisorCalls`, `advisorTokens`, `advisorCostUsd`,
+  `advisorCostShare`, `advisorTriggers` and `advisorFinal`, and `forge harness status` shows
+  `advisor`. With no advisor configured, runs are unchanged, and a test pins an existing
+  scenario's event sequence.
+- **`forge cache [report]`: prompt-cache efficiency from this project's Claude Code logs.** Over
+  `--days N` (default 7) it reports, per session and in total: the hit ratio, cache reads over
+  all input tokens (reads + writes + uncached); the dollars paid against the same tokens priced
+  uncached, and the difference saved; and the prefill/decode split, input-side against output
+  tokens, as shares of tokens and of cost. Prices are the published per-token rates with the
+  existing cache ratios (write 1.25× input for 5 minutes, 2× for 1 hour, read 0.1×); a model no
+  price list knows is counted in tokens and left out of every dollar figure. Subagent
+  transcripts count with their session, but their turns form chains of their own.
+- **Cache-busting turns, each with a likely cause.** A turn is a bust when it writes more than
+  max(2× the chain's running median write, 5,000 tokens) and reads less than half of what the
+  cache held after the turn before (that turn's reads plus writes). Each bust is reported with
+  its time, turn number, the tokens re-written, what they cost, how much more that is than
+  reading them back, and its cause: a compaction (Claude Code's `compact_boundary` line, the
+  `isCompactSummary` message or the older `summary` line), a model switch, a pause longer than
+  the TTL of the last cache write, or else an unexplained prefix change, which points to
+  `forge cache prefix`.
+- **`forge cache prefix`: a stable-prefix check of the instruction files sync writes.** It plans
+  AGENTS.md, CLAUDE.md and Continue's managed rules copy byte for byte as `forge sync` would
+  write them, splits them at headings, and marks a section volatile when two renders on the same
+  day differ, when it changes with the date alone (rendered for the next day and a week on), when
+  it is learned text (earned guides, project memory, lessons), or when it holds a timestamp, a
+  date, relative time, "recent commits", a commit hash or a running count. It reports each file's
+  stable-prefix bytes (≈ tokens) and hash, and keeps them in `.forge/cache/prefix.json` so the
+  next run says whether the prefix changed and which sections did.
+- **`forge_cache` MCP tool**: the report, or the prefix check with `form: "prefix"`, as JSON.
+  Both CLI forms take `--json`.
+- **More of MCP revision 2026-07-28 in forge-cortex**, on top of its skills, tasks and check-ins:
+  - **Tool annotations.** Every tool now has a `title` and `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint`, so hosts can run read-only calls in parallel.
+  - **`forge_harness_run` asks first and can run as a task.** A client that can show forms gets a check-in naming the task and its acceptance checks before a run that can edit files. A client that opts into tasks gets the run back as a task, which runs in the server's own process; `tasks/cancel` stops it at its next checkpoint.
+  - **No check-in for Claude Code.** Its own permission prompt and `--allowedTools` already decide each MCP call, and in `claude -p` it declares forms but refuses each one, which blocked a tool the person had explicitly allowed.
+  - **No skills-as-prompts for Claude Code.** It loads the skills from the plugin already, so its handshake no longer advertises `prompts`; other handshake-era hosts still get each skill as a prompt.
+- **`forge_batch` MCP tool** runs up to ten read-only forge-cortex tools in one call and refuses write tools.
+- **Claude Code Code Mode support.**
+  - **`forge codemode [status|on|off]`** (Labs) reports whether Code Mode would start here, naming the documented blockers, and writes `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE` in `~/.claude/settings.json` with a backup.
+  - **`secret-redact` now matches `REPL`**, Code Mode's tool. When it redacts a script's output it also drops `uncutOutputNote`, the path to the untruncated output.
+  - **`protect-paths` checks a Code Mode script's shell commands** (`` $`…` `` templates) before the script runs.
+  - **The prompt hooks ignore `poll_event` deliveries**, which is how Claude Code before v2.1.328 passed background code output to `UserPromptSubmit`.
+  - **The crew agents list `REPL`** in their tools, so they use Code Mode when it is on.
+- **`forge advisor test`** makes one live Messages API call with the configured main/advisor pair and the advisor tool (beta `advisor-tool-2026-03-01`). It reports `ok`, `refused` (exit 1) or `unverified`.
+- **A steward skill for Claude Code's `/ship`.** `forge sync` writes `.claude/skills/steward/SKILL.md` (forge-owned between markers) asking `/ship`, `/steward` and PR Steward watches to run `forge verify` and `forge precommit` before each push, since watch pushes skip git hooks. The `ship` skill sends Claude Code 2.1.330+ to `/ship` and every other host to `forge ship`.
+- **`forge sheet export`** (Labs) writes a forgekit dataset (months, sessions, spend, verify, ledger, decisions) as RFC 4180 CSV or TSV for Claude Sheets, Google Sheets or Excel. Text cells that look like formulas get a leading `'`.
+- **`forge data`** (Labs) keeps named views over those datasets (count, sum or average per group over a recent window) in `.forge/data-views.json`. `certify` records who approved a view and a hash of its spec, and any change drops the badge. `forge dash` has a new **Data views** page that computes them live.
+- **`forge board`** (Labs) turns the impact graph of a symbol or file, or the decision log, into JSON Canvas 1.0 or a Mermaid flowchart.
+- **`forge dash` is installable as a desktop app.** It serves a web app manifest and 192/512 px icons drawn in code, its CSP allows `manifest-src 'self'`, and the page shows **Install app** when the browser can install it. No service worker caches the token-bearing page.
+- **`forge meeting import`** (Labs) reads a WebVTT, SRT, Markdown or text transcript (such as a Claude Meetings export), finds decisions and action items, and records each as an unratified ledger claim citing its file, line and speaker. A new `meeting-ledger` skill does the same through the Claude Meetings connector.
+- **Five method packs, 32 methods, ship as plugin skills.** `writing-voice` (humanizer and voice with its measurable design, messages and talks, replies for limited attention), `work-method` (eleven methods from clarifying a request to sizing the process), `change-safety` (security issues with a scanners table, impact analysis, breaking changes in stages), `ai-limits` (hallucination, memory, tokens, context) and `founder-methods` (eleven methods from role fit to choosing where to build). Each `SKILL.md` routes a situation to one method file and names the forge command that does the mechanical part; each method has principles, limits, tagged steps, a checklist, failure modes and an example. A test checks the links and structure and keeps the wording generic.
+- **`forge humanize`** (Labs) measures a draft against the humanizer method: decoration, idle sentences, claim backing against a facts file, reader fit and distance from the author's own voice. `audit` lists each claim as backed or not, with questions for the author; `calibrate` stores the author's profile in `.forge/voice-profile.json`; `rewrite` runs up to three passes where a model proposes typed edits and code accepts only those that add no claim, keep the backed ones and do not lengthen the text. Load uses the `FORGE_EMBED` provider when set, else term-frequency cosine; claim backing is lexical unless `--llm`.
+- **`forge doctor` reports the optional security scanners** (Trivy, TruffleHog, Semgrep, SkillSpector, Nuclei) with their versions, and warns on Trivy 0.69.4–0.69.6, the malicious builds of the March 2026 compromise (CVE-2026-33634), and on a SkillSpector install that carries the telemetry module of the malicious PyPI repackage (OSV MAL-2026-6561). Neither is executed to check it.
+- **`forge scan` runs NVIDIA's SkillSpector on a skill file when it is on PATH**, static analysis only, and adds a DO_NOT_INSTALL (critical), CAUTION or incomplete scan (high) to the heuristic and snyk-agent-scan findings. It fails closed: a compromised copy, or an install whose files it cannot locate to check (it looks in the launcher's environment and the `pip --user` site), is never run, and an installed scanner that gives no verdict counts as a high finding, not a clean pass. `FORGE_SKILLGATE_NOEXTERNAL=1` turns it off with the other external scanner.
+- **Direct LLM calls can carry the advisor tool.** `buildHttpRunner({ advisor })` and `callWithAdvisor()` in `src/llm.js` resume a `pause_turn`, and fall back to a plain call when the API refuses the pair.
+- **Code Mode for supervised runs: one script instead of many tool round trips.** With
+  `"codeMode": true` in `harness/policy.yaml` (off by default), a run offers `run_script`. The
+  model sends an ES module whose default export is `async (tools) => result`; `tools` has one async
+  function per tool the run's policy shows, plus `read_step` and `tools.log`, and the system prompt
+  lists a JSDoc signature for each, generated from its `inputSchema`. Every call the script makes
+  travels to the harness over stdio and takes the direct-call path: input hook, policy gate and
+  profile, the `toolCalls` budget, output hook and a step file marked `via: "run_script"` with
+  `scriptStep`. A refused call rejects inside the script, which can catch it and carry on; a call
+  that needs human approval is refused instead of pausing the run; `run_script` cannot call
+  itself; at most 4 calls run at once, numbered in the order they started. The script runs in a
+  realm of its own (never a contextified host object, so no prototype chain reaches the host's
+  `Function`) with no Node.js globals, no imports and no code generation from strings, inside a
+  permission-model process with no file access, child processes, workers or environment, a 128 MB
+  heap and a time limit; that process also drops `fetch`, `WebSocket` and its module loaders
+  before the script runs, since Node 20–24 do not confine sockets. A regression test proves a
+  script cannot reach `process` or open a socket. Only the script's status, a one-line ledger of its calls, its
+  log lines and its returned JSON reach the model, within `scriptMaxOutputBytes`; the full outputs
+  stay in the step files. New budget keys: `scriptTimeoutMs` (default 30000), `scriptMaxCalls`
+  (50) and `scriptMaxOutputBytes` (20000). Each script logs a `codemode.script` event, and
+  `forge harness stats` adds `scripts` and `scriptTokensSaved`, estimated as
+  ceil(innerOutputBytes/4) − ceil(returnedBytes/4). In the test fixture, a script that read 8 log
+  files and returned their 2 error lines kept 28,244 bytes of tool output out of the window for a
+  404-byte result: an estimated 6,960 tokens (99%). `forge harness status` shows `codeMode`.
+- **The embeddings cache stores int8 vectors, so it holds 13–15× more of them.** Each line of `.forge/embed-cache.jsonl` is now `{k, q, s}`: `q` is the base64 of an Int8Array and `s` one float32 scale (absmax/127). Old `{k, v}` float lines are still read, so an existing cache keeps working; new writes are quantized. Every vector a query gets is the dequantized one, whether it came from the provider or from disk, so a score never depends on whether the cache was warm.
+  - **Error,** measured by `node bench/embed_quant.mjs` against float64 cosines on seeded unit vectors (a pool of 2,000, 200 queries, d=384 and d=1024): mean absolute cosine error 2.4e-4 to 4.2e-4 and at most 2.7e-3. With four dimensions 8× larger than the rest, the worst shape for absmax scaling, the mean was 7.3e-4 to 1.0e-3 and the maximum 7.7e-3. The top 10 agreed with the float top 10 on 98.0–99.6% of entries, and no query kept fewer than 9 of its 10.
+  - **Capacity:** a line is 618 B at d=384 and 1,474 B at d=1024, against 8.1 KB and 21.8 KB for a float line. A 4 MB cache now holds 3,394–6,789 vectors at d=384 (it held 258–516) and 1,422–2,845 at d=1024 (it held 96–192). The range runs from just after a truncation to the cap.
+- **`FORGE_EMBED_CACHE_MB` sets the cache cap; the default is now 16 MB.** At 16 MB the cache holds 13,579–27,158 vectors at d=384 and 5,691–11,383 at d=1024, so a 5,000-candidate pool fits at both. Values above 256 MB are clamped. The trade-off: every query reads the whole file. A full 16 MB cache costs 47 ms (d=384) or 54 ms (d=1024) for a 5,000-text lookup, against 21 ms or 19 ms for a full 4 MB float cache. A smaller cap reads faster and calls the provider more often.
+- **The HNSW index (`src/hnsw.js`) is wired into `forge ledger query`, the MCP `forge_ledger_query` and `forge reuse query` above 5,000 candidates.** A query's `sim:` line reads `embed(cmd)+hnsw` (or `embed(http)+hnsw`) when the index served it.
+  - **What it does.** It shortlists the top 200 candidates by cosine. Ledger retrieval asks for an exact cosine only for the shortlist and for claims whose Eq. 3 score at the shortlist's 200th cosine could still make the result. Reuse lookup skips unlisted candidates only when that cosine is below the 0.7 adapt bar. Every returned score is the exact one, and the results equal the exhaustive ones whenever the shortlist is the true top 200, which HNSW does not prove. The tests require the top 8 and top 10 to match the exhaustive ranking on at least 7 of 8 and 9 of 10, and `bench/hnsw.mjs` measured 8 of 8 on every query at 5,000. Below 5,000 candidates nothing changes.
+  - **When it engages.** All four must hold: more than 5,000 candidates; every one embedded; `FORGE_EMBED_ANN` is not `0`; and `.forge/embed-hnsw-<provider-id>.json` already holds every candidate.
+  - **Who builds the index.** Only the MCP server, which is long-lived and keeps the index in memory, builds it for `forge_ledger_query`. Any process run with `FORGE_EMBED_ANN=1` builds it too, and that is the only way a `forge reuse query` index gets built: reuse compares artifact specs, not the claim texts the server indexes. Each query spends at most 3 s adding vectors, then persists the index. A query that runs out of time answers exhaustively, and the next one carries on. Building 5,000 vectors took 9.8 s at d=384 and 24 s at d=1024 on a 4-core 2.3 GHz Xeon, so the index covers such a pool after about 4 or 9 server queries. A one-shot CLI query never builds. It uses an index only when that index already covers every candidate, and otherwise stays exhaustive and writes nothing. `FORGE_EMBED_ANN=0` turns the path off everywhere.
+  - **The index stores float32 vectors,** the dequantized cache vectors normalized by `src/hnsw.js`. The graph, its 200th-cosine ceiling and the exact scores then all use the same vectors, and differ only by float32 rounding (about 1e-7). Storing the int8 codes would make the file smaller, but would change a tested, benchmarked index for a file the server loads once.
+- **The honest limits.** At 5,000 candidates a resident index cuts the similarity work from 8.6 ms to 1.9 ms at d=384, and from 25 ms to 4.8 ms at d=1024. Reading a full 16 MB cache for that lookup costs more (47 ms at d=384, 54 ms at d=1024), so the embedding part of a server query (cache read plus cosines) is about 12% faster at d=384 and 25% faster at d=1024, not 4–6×. The ledger scoring around it is unchanged. A one-shot CLI query that loads a complete index is slower than the exhaustive pass: the load costs 16 ms at 5k/d=384 and 54 ms at 5k/d=1024, more than the 7 ms and 20 ms of cosines it saves. The index never shrinks: entries for claims that left the pool stay in the file, and each query fetches that many extra neighbours.
+- **`forge sources search` is hybrid when an embedding provider is configured (`FORGE_EMBED`).** BM25 and the embedding cosine rank the same chunks, reciprocal rank fusion (Cormack et al. 2009, k = 60) fuses the two rankings, and maximal marginal relevance (Carbonell & Goldstein 1998, λ = 0.9) orders the top 64 so near-duplicate passages do not fill the budget. The result is packed into the existing token budget, at most 12 hits.
+  - **Chunks:** every snapshot passage is re-split by `chunkText` (headings first, then paragraphs, then sentences; at most 300 estimated tokens, 40 of overlap).
+  - **Citations:** each hybrid line reads `["source", "path:start-end", cachedAt] "text"`, and the span is the lines of exactly the text shown. For local text and code, the passage is replayed against the current file (only files that pass the same version and ignore checks as lexical hits), so trimmed blank lines and a file's final newline never shift a line number. Remote records count lines within the record, and PDF pages cite `path#page=N:start-end`.
+  - **`--json`** adds `mode: "hybrid"`, `fusion` (`method`, `k`, `mmrLambda`, `chunks`, `embedded`) and, per hit, `lexicalRank`, `semanticRank` (1-based; null when that ranking lacks the chunk), `fusedScore` and `cite` / `lineStart` / `lineEnd`.
+  - **Privacy:** chunk vectors are cached beside the private source state, outside the working tree.
+  - **Unchanged without a provider:** with no provider, or with the new `--lexical` flag, the output is byte-identical to the previous release. `test/sources_hybrid.test.js` checks this against output recorded from the old implementation. When a provider is set but cannot embed the query, the same lexical result comes back with one warning line.
+- **`forge ledger query --hybrid`** is a separate ranking mode, `rrf(eq3 lexical, eq3 embed)`. It fuses two complete Eq. 3 rankings by RRF: one uses MinHash/coverage as relevance, the other the embedding cosine. Recency, validity and scope therefore count in both. Eq. 3 is untouched, and so is the default query.
+  - **Why a separate mode:** fusing relevance-only rankings would drop validity, so a contradicted claim could outrank a verified one. Writing an RRF value into `rel` would make a claim's score depend on the rest of the pool.
+  - **`--json`** adds `rank` and, per result, `lexicalRank`, `semanticRank`, `lexicalScore` and `semanticScore`.
+  - **Without an embedding for every claim,** it ranks exactly like the default query and says so.
+- **`src/retrieval.js`: the shared, pure retrieval math.** It holds `bm25`, `rrf`, `mmr`, `chunkText` and `cosine` (which `embed.js` re-exports).
+  - **One BM25:** sources' private index and crawl's frontier now both score through it. Sources' weights are bit-for-bit the old ones, checked on 50,000 seeded cases.
+  - **Crawl:** its sum is now computed as idf·(tf-part) rather than (idf·tf·(k1+1))/denominator. That can move the unrounded priority by one floating-point step, but never its printed 4-decimal value or the frontier's order. This was checked on 400 seeded corpora, and the crawl tests are unchanged.
+- **`node bench/retrieval.mjs`** measures recall@5 / nDCG@10 on a seeded, labelled synthetic corpus: 48 documents and 72 queries, split evenly into paraphrases BM25 cannot see, bare identifiers that a stand-in embedding conflates within their family, and both mixed. Results (seed 20261129):
+
+  | system | paraphrase | identifier | mixed | all 72 |
+  | --- | --- | --- | --- | --- |
+  | BM25 alone | 0.000 / 0.000 | 1.000 / 1.000 | 1.000 / 0.962 | 0.667 / 0.654 |
+  | embeddings alone | 1.000 / 0.987 | 0.604 / 0.443 | 1.000 / 1.000 | 0.868 / 0.810 |
+  | RRF | 1.000 / 0.880 | 0.896 / 0.863 | 1.000 / 0.997 | 0.965 / 0.913 |
+  | RRF + MMR (λ = 0.9) | 0.979 / 0.851 | 0.938 / 0.874 | 1.000 / 0.993 | 0.972 / 0.906 |
+  | `sources search` end to end, hybrid | 0.979 / 0.851 | 0.958 / 0.876 | 1.000 / 0.990 | 0.979 / 0.906 |
+
+  - **The hybrid beats both single rankings on the full set,** and did so on seeds 1–3 as well.
+  - **λ was chosen by measurement.** At λ = 0.7, MMR cost recall: 0.896 against 0.965 for plain RRF, because a third of the facts have a second relevant document that restates the first. A sweep over λ ∈ {0.7, 0.8, 0.85, 0.9, 0.95, 1.0} on seeds 20261129, 1 and 2 put λ = 0.9 best overall. End to end it reached recall@5 0.97–0.99 and nDCG@10 0.91–0.93, against 0.90–0.94 and 0.88–0.90 at 0.7. It stays within about 0.01 nDCG of no diversity at all (λ = 1) and still demotes a passage that repeats one already chosen.
+  - **The embedding is a deterministic stand-in, not a model,** so these numbers measure fusion on a constructed split, not a real model's quality.
+- **forge-cortex serves skills, prompts and resources.** The skills the package ships
+  (`global/tools/<name>/SKILL.md`) and the project's `.claude/skills` are listed through the MCP
+  skills extension (`io.modelcontextprotocol/skills`: `skills/list`, `skills/get`), each with its
+  frontmatter and a manifest of every file's `skill://<name>/<path>` URI, sha256 digest and size.
+  `resources/read` returns a file and `resources/list` lists them all; every skill is also a
+  prompt whose message is the SKILL.md body, with an optional `task` argument appended as the
+  goal. Reads stay inside the skill folder: `..`, empty segments, absolute paths and symlinks
+  that leave the folder are refused with -32602. Handshake-era clients get the same methods, with
+  the extension declared under `experimental`.
+- **Long forge-cortex tools run as MCP tasks** for a client that declares the
+  `io.modelcontextprotocol/tasks` extension: `predict_impact`, `substrate_check`,
+  `preflight_check`, `rank_code`, `scope_files`, `collide_check`, `dep_check`, and
+  `forge_evidence`/`forge_develop` when given `web` terms. The call returns a task at once and
+  the tool runs in a worker thread (two at a time); `tasks/get` polls it, `tasks/cancel` stops it,
+  and it expires 30 minutes after creation. The task's record (never its arguments or result) is
+  written to `.forge/mcp-tasks/` before the handle is sent, so a restarted server reports an
+  unfinished task as failed instead of unknown. Other clients get the synchronous answer, as
+  before.
+- **Check-ins before durable writes.** For a client that declares form elicitation,
+  `forge_remember`, `forge_ledger_ratify`, `forge_ledger_retract` and `forge_tool_install` first
+  answer `input_required` with a form that shows exactly what would be written. Accepting writes
+  it; declining or cancelling writes nothing and returns an `isError` result. The `requestState`
+  is HMAC-signed with a per-process key, bound to the tool, the exact arguments and the client,
+  expires after ten minutes and is single-use, so a forged or replayed one is refused with
+  -32602. Clients that do not declare elicitation, and every handshake-era client, keep the
+  previous behaviour.
+- **`forge ship`: one resumable flow from a working tree to a green pull request.** It runs
+  preflight → gate → commit → push → pr → review → ci → fix and records one status word per
+  stage (done, skipped, blocked, failed, needs-fix, waiting) in `.forge/ship/state.json`. A
+  re-run resumes where the last one stopped, and a stage whose input has not changed (the gate
+  for the same tree, the push for the same HEAD, an open PR) is not repeated. `forge ship status`
+  prints the stages, `--json` prints the state, and `--dry-run` prints what each stage would do
+  and changes nothing. Exit 0 when shipped, 2 while CI is still running at `--timeout`, else 1.
+- **Preflight and gate.** On the default branch ship creates `ship/<slug>` (or `--branch`)
+  instead of shipping there, and it refuses a missing `origin`, a merge, rebase, cherry-pick or
+  revert in progress, and a detached HEAD. The gate runs `ship.checks` from the forge config, or
+  the detected checks (package scripts `check`, `lint`, `typecheck`, the repo's test runner —
+  npm/pnpm/yarn, pytest, cargo, go — and a forgekit-managed repo's own `docs check`), without a
+  shell and through `forge squeeze`, stopping on the first failure with its squeezed evidence.
+  It refuses to ship a credential: the commit gate's blocking secret test runs over every
+  commit on the branch (a key added and removed again is still in the pushed history), the
+  uncommitted changes and the untracked files, and a staged secret-shaped path is refused.
+- **Commit, push and PR.** Uncommitted changes are committed only with `--commit "<message>"`
+  or `--commit-auto`, whose conventional subject comes from the change's changelog.d fragment
+  (Added → `feat`, Fixed → `fix`) or its paths, plus the `ship.attribution` lines when set.
+  Files git ignores and secret-shaped paths (`.env`, keys) are never staged, and the staged
+  result passes `forge precommit` before the commit. The push is `git push -u origin <branch>`,
+  never forced: when origin's branch has commits this one lacks, ship stops and says so. The PR
+  is opened with `gh pr create` (draft unless `--ready`), titled from the commit subjects, with a
+  body from the branch's changelog.d fragments, the gate results and the files changed, under
+  the headings of `.github/PULL_REQUEST_TEMPLATE.md` when the repo has one. Without `gh`, or
+  unauthenticated, ship prints the exact command and the body file, and stops.
+- **Review, CI and fix.** The review stage runs `forge verify` on the branch's diff (`verify
+  --deep` with `FORGE_LLM=1`) into `.forge/ship/review.md`; failing or weakened tests block
+  before CI. CI is polled with `gh pr checks` every `--interval` seconds (default 30) for up to
+  `--timeout` minutes (default 30). A failure's job log (`gh run view --log-failed`) is squeezed
+  into `.forge/ship/ci-failure.md` with the command that reproduces it locally. With `--fix`
+  (at most `--max-fixes` attempts, default 2) the failure goes to `forge harness run` as
+  "make <check> pass", accepted when that command exits 0; then the gate runs again, the change
+  is committed as `fix(ci): …` and pushed, and CI is watched again. With no model provider
+  configured the fix brief is printed and the stage stops with needs-fix.
+- **The test-tampering guard.** Before a fix is committed, its diff is refused when it deletes a
+  test file, adds `.skip`/`.only`/`xit`/`@pytest.mark.skip`/`t.Skip`/`#[ignore]`, adds
+  `--testPathIgnorePatterns`, `--passWithNoTests`, a pytest deselection, `continue-on-error:
+  true` or `|| true` after a check, or removes assertions (the test-integrity comparison
+  `forge verify` uses). The refused change is left uncommitted and reported in
+  `.forge/ship/fix-refused.md`.
+- **The `forge-ship` skill** (`global/tools/forge-ship/SKILL.md`) tells an agent when to run
+  `forge ship` and how to act on each stopped stage, and on Claude Code 2.1.330+ points to the
+  built-in `/ship` instead. It is not named `ship`, because the built-in `/ship` overrides a
+  custom skill of that name.
+- **`forge squeeze` knows what a command's output means: a filter per command, before the
+  generic rules.** The command is detected from its argv (through `npx`, `python -m`, `uv run`,
+  `bundle exec`, and git/kubectl/docker global options). git `status` (grouped by state, with
+  counts), `log` (hash, author, subject), `diff`/`show` (one line of context, no index or mode
+  headers, `+/-` counts per file, lockfile hunks omitted), `add`/`commit`/`push`/`pull`/`fetch`
+  (one confirmation line, every error and its first hints), `stash list` and `ls-tree`; gh
+  `pr view`, `issue view`, `pr checks` (failures first, with their link) and `run list`; cargo
+  test/build/check/clippy (compile lines counted, a repeated diagnostic reduced to its
+  locations), jest/vitest, pytest, go test/build, rspec, tsc, mypy and ruff (by file), eslint,
+  golangci-lint and rubocop (by rule), dotnet build, make; npm/pnpm/yarn/bun/pip/poetry/uv/cargo
+  installs (packages and errors only), pnpm list/outdated; docker ps/images, docker/compose/
+  kubectl logs (repeats folded to their latest instance, last 80 lines and earlier errors),
+  kubectl get, helm list, terraform plan (changed attributes only); ls, find, tree, grep/rg,
+  diff, wc, cat/head/tail (passed through up to 400 lines); curl (body only), psql (rows without
+  decoration) and aws (JSON with empty values dropped, then pruned). Measured on the realistic
+  fixtures in `test/_squeeze_fixtures.js` (tokens = ceil(bytes/4)):
+
+  | family | fixtures | tokens in → out | saved |
+  | --- | --- | --- | --- |
+  | git | 11 | 3,279 → 1,085 | 67% |
+  | gh | 4 | 991 → 558 | 44% |
+  | builds | 4 | 1,797 → 650 | 64% |
+  | test runners | 4 | 1,593 → 515 | 68% |
+  | linters and type checkers | 6 | 1,590 → 795 | 50% |
+  | package installs and lists | 10 | 1,569 → 432 | 72% |
+  | containers, clusters, terraform | 6 | 4,834 → 346 | 93% |
+  | files | 7 | 14,008 → 5,638 | 60% |
+  | curl, psql, aws | 3 | 3,085 → 794 | 74% |
+  | all | 55 | 32,746 → 10,813 | 67% |
+
+- **Guarantees, each pinned by a test.** A result is kept only if it cuts at least 20%;
+  otherwise the command's output is printed exactly as it was, with no footer added. What
+  `forge squeeze` prints, pointer and footer included, is never longer than what the command
+  printed. A filter that throws falls back to the generic rules, and those to the raw output.
+  The exit status passes through. A mutation test removes the never-worse check and confirms
+  the suite fails.
+- **`forge squeeze recall <id>`.** When output was cut, the full text is saved to
+  `.forge/squeeze/raw/<sha256-12>.log` (the newest 200 files, at most 50 MB; the folder has its
+  own `.gitignore`) and one line says `[full output: forge squeeze recall <id>]`. The text is
+  passed through the secret redactor the commit gate uses before it is written, so a credential
+  that was on screen is stored as `[REDACTED]`.
+- **`forge squeeze gain [--daily] [--history] [--json]`.** Every run appends
+  `{at, cmd, inTokens, outTokens, exit}` to `.forge/squeeze/gain.jsonl`: the program and a known
+  subcommand, never an argument or any output. `gain` prints the totals, a per-command
+  breakdown and a 30-day ASCII sparkline; `--daily` adds the daily table, `--history` the last
+  20 runs.
+- **An opt-in agent hook that routes shell commands through `forge squeeze`
+  (`FORGE_SQUEEZE_HOOK=1`).** A plain command whose program has a filter is rewritten to
+  `forge squeeze -- <command>`: in Claude Code with PreToolUse `hookSpecificOutput.updatedInput`
+  (from the plugin's dep-gate guard and from `forge hooks run claude PreToolUse`), in Gemini CLI
+  with BeforeTool `hookSpecificOutput.tool_input`, and in OpenCode by the plugin assigning the
+  reply's `args`. Pipelines, `&&`/`;` lists, redirections, subshells, variables, globs, quotes,
+  environment assignments, programs given by path, help flags and streaming or interactive
+  commands (`tail -f`, `kubectl logs -f`, `git add -p`, psql without a query) are never
+  rewritten. The host's own permission rules are read first, so a rewrite never carries a
+  command past a rule written for it: a Claude Code deny or ask rule (user, project, local,
+  managed or `CLAUDE_CONFIG_DIR` settings) naming the program, a Gemini CLI shell rule or policy
+  file, or an OpenCode `permission.bash` pattern leaves the command alone. Claude Code gets
+  `permissionDecision: "allow"` only for a local read-only inspection or a command an allow rule
+  already allows; anything else carries no decision and meets the normal permission prompt.
+  Codex, Cursor, Copilot, Kimi and Devin are not rewritten. `forge squeeze rewrite "<command>"`
+  prints the rewrite (exit 1 when the command is left alone), and `forge squeeze discover`
+  reads this project's Claude Code session logs, counts the Bash commands the hook would have
+  rewritten and squeezes their recorded output to estimate the missed savings.
+- **`trust-principles` skill** (`global/tools/trust-principles/SKILL.md`). Nine working rules for an agent people can rely on, each tied to the forgekit check that enforces it:
+  1. verify what you relay;
+  2. claim only what you checked;
+  3. write agreements down before the work;
+  4. hand back what you were trusted with;
+  5. report against yourself;
+  6. consult before a high-stakes step;
+  7. keep the balance, neither exceeding nor falling short;
+  8. say only what you did;
+  9. never blend true and unverified.
+
+  It ends with a five-question check to run on a draft before handing work back. The skill costs about 118 always-on tokens a turn (`forge skill-audit`).
+
+### Changed
+
+- **AGENTS.md keeps its stable rules ahead of what the repo learns.** Earned guides now follow
+  the legacy `.forge/rules.json` and `config.rules` sections, before project memory and lessons.
+  The `forge:sync:<hash>` marker in each generated header (AGENTS.md block, CLAUDE.md, Continue's
+  rules copy, `.aider.conf.yml`, `.gemini/settings.json`) now hashes the rule sections only, so a
+  learned fact or lesson changes the end of AGENTS.md and leaves the header, CLAUDE.md and the
+  other marker files as they were. In a repo with learned text the next sync rewrites that header
+  line once.
+- **The lessons in AGENTS.md are listed by id.** The top lessons are still chosen by confidence,
+  but a confirmation that only reorders them leaves AGENTS.md byte-identical. The session-start
+  block still lists them by confidence.
+- **Handshake-era MCP clients also see the additions.** `tools/list` now includes `forge_batch` and annotations on every tool for every client, and hosts other than Claude Code get the `prompts` capability. Tool behaviour for those clients is otherwise unchanged.
+
+- **The spend estimate reads Claude Code's transcripts from `CLAUDE_CONFIG_DIR`** when it is set, as Claude Code does, instead of always `~/.claude`.
+
+- **The fable tier is now Claude Fable 5.2** (`claude-fable-5-2`, $8/$40 per million tokens, from Anthropic's pricing page on 2026-11-28).
+- **The advisor pairing table matches Claude Code's of 2026-11-28.** It adds Fable 5.2 and Mythos 5.2, and Haiku 5.5, which ranks with Sonnet 5 and can advise by its full id. The `haiku` and `mythos` aliases are refused as an advisor, since Claude Code accepts only `sonnet`, `opus` and `fable`.
+- **`forge advisor set fable`** now prints the usage-credits note: on some plans Claude Code runs without a Fable advisor until `/model fable` is accepted once.
+- **`.forge/ship/` is private state.** `forge init` now lists it in `.forge/.gitignore` with the
+  other per-machine files, and ship never stages forgekit's own state files.
+
+### Fixed
+
+- **The log-based spend estimate counts subagent spend.** `estimateSpendFromLogs`, the fallback
+  behind `forge cost`, `forge budget`, `forge recap` and sprint spend, read only each project
+  folder's session files and missed the subagent transcripts Claude Code writes under
+  `<session>/subagents/`. It now counts them with their session.
+
 ## [1.29.0] - 2026-11-29
 
 ### Added
@@ -4272,7 +4587,8 @@ consolidate` reconciles deletions into tombstones. `putClaim` repairs corrupt/tr
   check; coverage + type-checking (`tsc --checkJs`); 2026 production-standard rules;
   OWASP-LLM / NIST SSDF / SLSA control mapping.
 
-[Unreleased]: https://github.com/CodeWithJuber/forgekit/compare/v1.29.0...HEAD
+[Unreleased]: https://github.com/CodeWithJuber/forgekit/compare/v1.30.0...HEAD
+[1.30.0]: https://github.com/CodeWithJuber/forgekit/compare/v1.29.0...v1.30.0
 [1.29.0]: https://github.com/CodeWithJuber/forgekit/compare/v1.28.0...v1.29.0
 [1.28.0]: https://github.com/CodeWithJuber/forgekit/compare/v1.27.0...v1.28.0
 [1.27.0]: https://github.com/CodeWithJuber/forgekit/compare/v1.26.0...v1.27.0
