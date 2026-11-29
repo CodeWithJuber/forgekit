@@ -16,7 +16,7 @@ test("every row validates", () => {
 });
 
 test("deleting any required field fails validation", () => {
-  assert.equal(REQUIRED_FIELDS.length, 10);
+  assert.equal(REQUIRED_FIELDS.length, 11);
   for (const row of DRIVERS)
     for (const field of REQUIRED_FIELDS) {
       const copy = { ...row };
@@ -37,6 +37,9 @@ test("wrong field types and an unknown auth mode fail validation", () => {
   assert.notDeepEqual(validateRow({ ...base, parser: "nope" }), []);
   assert.notDeepEqual(validateRow({ ...base, argv: ["-p"] }), []);
   assert.notDeepEqual(validateRow({ ...base, docs: { url: "http://x", read: "today" } }), []);
+  assert.notDeepEqual(validateRow({ ...base, extraFlags: { "--model": "yes" } }), []);
+  assert.notDeepEqual(validateRow({ ...base, extraFlags: { "--sandbox": [] } }), []);
+  assert.notDeepEqual(validateRow({ ...base, refuse: "" }), []);
   assert.deepEqual(validateRow(null), ["row is not an object"]);
 });
 

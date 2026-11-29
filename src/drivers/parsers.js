@@ -80,15 +80,37 @@ function json(line) {
   }
 }
 
+/**
+ * The event of last resort: built from literals only, without the context or the mapper that
+ * just failed, so producing it cannot throw again.
+ * @returns {DriverEvent}
+ */
+function fallback(line) {
+  return {
+    v: 1,
+    run: null,
+    seq: null,
+    at: new Date().toISOString(),
+    driver: null,
+    kind: "raw",
+    phase: null,
+    tool: null,
+    summary: typeof line === "string" ? cap(line) : "",
+    usage: null,
+  };
+}
+
 /** Wrap a mapper so any surprise becomes a `raw` event instead of an exception. */
 function safe(map) {
   return (line, ctx) => {
-    const raw = () => event(ctx, { kind: "raw", summary: typeof line === "string" ? line : "" });
     try {
       const msg = json(line);
-      return (msg && map(msg, ctx)) || raw();
+      return (
+        (msg && map(msg, ctx)) ||
+        event(ctx, { kind: "raw", summary: typeof line === "string" ? line : "" })
+      );
     } catch {
-      return raw();
+      return fallback(line);
     }
   };
 }
@@ -105,15 +127,16 @@ export const parseClaudeCode = safe((m, ctx) => {
   if (m.type === "assistant") {
     const content = Array.isArray(m.message?.content) ? m.message.content : [];
     const call = content.find((b) => b?.type === "tool_use");
+    const text = content.filter((b) => b?.type === "text" && str(b.text)).map((b) => b.text);
+    // Text that comes with a tool call is kept as the summary, not dropped.
     if (call)
       return event(ctx, {
         kind: "tool",
         phase: "start",
         tool: str(call.name),
-        summary: str(call.name),
+        summary: text.length ? text.join(" ") : str(call.name),
       });
     if (str(m.error)) return event(ctx, { kind: "error", summary: m.error });
-    const text = content.filter((b) => b?.type === "text" && str(b.text)).map((b) => b.text);
     if (text.length) return event(ctx, { kind: "text", summary: text.join(" ") });
     return null;
   }
@@ -229,9 +252,14 @@ export const parseGemini = safe((m, ctx) => {
 /** Kimi `--output-format text`: no documented JSON stream, so a non-blank line is text. */
 export function parseKimi(line, ctx) {
   try {
-    if (typeof line === "string" && line.trim()) return event(ctx, { kind: "text", summary: line });
-  } catch {}
-  return event(ctx, { kind: "raw", summary: typeof line === "string" ? line : "" });
+    const text = typeof line === "string" && line.trim();
+    return event(ctx, {
+      kind: text ? "text" : "raw",
+      summary: typeof line === "string" ? line : "",
+    });
+  } catch {
+    return fallback(line);
+  }
 }
 
 /** Parser name (a driver row's `parser`) → function. */

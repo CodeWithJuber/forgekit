@@ -15,9 +15,13 @@ import { PARSERS } from "./parsers.js";
  * @property {string[]} scrub key variables removed from the child env in subscription mode
  * @property {(prompt: string, opts?: object) => string[]} argv
  * @property {string} parser a key of PARSERS
- * @property {string[]} forbiddenFlags permission-bypass flags (or bypass values) never passed
+ * @property {Record<string, boolean|string[]>} extraFlags the ONLY flags a caller may add:
+ *   `true` takes one free value, `false` takes none, a list names the permitted values
+ * @property {string[]} forbiddenFlags permission-bypass flags (or bypass values) never passed;
+ *   a second check over the final argument list, behind the `extraFlags` allow-list
  * @property {Observable[]} observes what the output stream reports
  * @property {{url: string, read: string, unverified?: boolean, note?: string}} docs
+ * @property {string} [refuse] when set, the row is not launchable and this is the reason
  */
 
 export const AUTH_MODES = Object.freeze(["subscription-cli", "api-key"]);
@@ -30,6 +34,7 @@ export const REQUIRED_FIELDS = Object.freeze([
   "scrub",
   "argv",
   "parser",
+  "extraFlags",
   "forbiddenFlags",
   "observes",
   "docs",
@@ -48,6 +53,7 @@ export const DRIVERS = Object.freeze([
     scrub: ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"],
     argv: (prompt) => ["-p", prompt, "--output-format", "stream-json", "--verbose"],
     parser: "claude-code",
+    extraFlags: { "--model": true, "--max-turns": true },
     // --bare never reads OAuth credentials, so it cannot use the subscription login.
     forbiddenFlags: [
       "--bare",
@@ -66,14 +72,21 @@ export const DRIVERS = Object.freeze([
     scrub: ["CODEX_API_KEY", "OPENAI_API_KEY"],
     argv: (prompt) => ["exec", "--json", prompt],
     parser: "codex",
+    extraFlags: { "--model": true, "--sandbox": ["read-only", "workspace-write"] },
     // A bare value matches inside any argument, so `--sandbox=…` and `-c sandbox_mode=…` count.
-    forbiddenFlags: ["danger-full-access", "--dangerously-bypass-approvals-and-sandbox"],
+    // `--yolo` is the CLI reference's alias of the approvals-and-sandbox bypass.
+    forbiddenFlags: [
+      "danger-full-access",
+      "--dangerously-bypass-approvals-and-sandbox",
+      "--yolo",
+      "--dangerously-bypass-hook-trust",
+    ],
     observes: ["tokens"],
     docs: {
       url: "https://developers.openai.com/codex/noninteractive.md",
       read: READ,
       unverified: true,
-      note: "versionArgv is not on the non-interactive or CLI reference page",
+      note: "flags also from https://developers.openai.com/codex/cli/reference (rendered flag table); versionArgv is on neither page",
     },
   },
   {
@@ -85,6 +98,7 @@ export const DRIVERS = Object.freeze([
     scrub: [],
     argv: (prompt) => ["-p", prompt, "--output-format", "stream-json"],
     parser: "gemini",
+    extraFlags: { "--model": true },
     forbiddenFlags: ["--yolo", "-y", "--approval-mode=yolo"],
     observes: ["tokens", "model"],
     docs: {
@@ -102,8 +116,11 @@ export const DRIVERS = Object.freeze([
     scrub: ["KIMI_MODEL_API_KEY"],
     argv: (prompt) => ["--prompt", prompt, "--output-format", "text"],
     parser: "kimi",
+    extraFlags: {},
     forbiddenFlags: ["--yolo", "-y", "--yes", "--auto-approve"],
     observes: [],
+    refuse:
+      "Kimi print mode (`--prompt`) auto-approves regular tool calls and offers no way to turn that off, which is a permission bypass by default.",
     docs: {
       url: "https://raw.githubusercontent.com/MoonshotAI/kimi-code/main/docs/en/reference/kimi-command.md",
       read: READ,
@@ -145,6 +162,20 @@ export function validateRow(row) {
   if (has("argv") && typeof row.argv !== "function") problems.push("argv must be a function");
   if (has("parser") && !Object.hasOwn(PARSERS, row.parser))
     problems.push(`parser must be one of: ${Object.keys(PARSERS).join(", ")}`);
+  if (has("extraFlags")) {
+    const x = row.extraFlags;
+    const ok =
+      typeof x === "object" &&
+      !Array.isArray(x) &&
+      Object.entries(x).every(
+        ([flag, rule]) =>
+          /^--?[A-Za-z0-9][A-Za-z0-9-]*$/.test(flag) &&
+          (typeof rule === "boolean" || (isStrings(rule) && rule.length > 0)),
+      );
+    if (!ok) problems.push("extraFlags must map flags to true, false or a list of values");
+  }
+  if (row.refuse !== undefined && (typeof row.refuse !== "string" || !row.refuse.trim()))
+    problems.push("refuse must be a reason string");
   if (has("forbiddenFlags") && (!isStrings(row.forbiddenFlags) || !row.forbiddenFlags.length))
     problems.push("forbiddenFlags must be a non-empty list of strings");
   if (

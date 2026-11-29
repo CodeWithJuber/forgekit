@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, join, relative } from "node:path";
+import { delimiter, isAbsolute, join, relative } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { buildSpec, launch } from "../src/drivers/launch.js";
@@ -21,6 +21,12 @@ import { DRIVERS, driver } from "../src/drivers/table.js";
 const posixOnly = { skip: process.platform === "win32" && "fake CLIs are shell scripts" };
 const FIXTURES = fileURLToPath(new URL("./fixtures/drivers/", import.meta.url));
 const key = (...parts) => parts.join("_");
+const FIXTURE = {
+  "claude-code": "claude-code.jsonl",
+  codex: "codex.jsonl",
+  gemini: "gemini.jsonl",
+  kimi: "kimi.txt",
+};
 
 /** A fake vendor CLI that records its environment variable NAMES and prints a fixture. */
 function fakeCli(dir, name, fixture) {
@@ -39,19 +45,21 @@ const binDir = () => realpathSync(mkdtempSync(join(tmpdir(), "forge-drv-bin-")))
 const envWith = (bin, extra = {}) => ({ PATH: `${bin}${delimiter}${process.env.PATH}`, ...extra });
 const under = (root, p) => !relative(root, p).startsWith("..");
 
+/** The exact argument list each launchable row builds for the prompt "hello". */
+const EXPECTED_ARGS = {
+  "claude-code": ["-p", "hello", "--output-format", "stream-json", "--verbose"],
+  codex: ["exec", "--json", "hello"],
+  gemini: ["-p", "hello", "--output-format", "stream-json"],
+};
+
 test(
   "subscription mode: the child env lacks the scrub variables the parent had",
   posixOnly,
   async () => {
     const root = project();
-    for (const id of ["claude-code", "codex", "kimi"]) {
+    for (const id of ["claude-code", "codex"]) {
       const row = driver(id);
-      const fixture = {
-        "claude-code": "claude-code.jsonl",
-        codex: "codex.jsonl",
-        kimi: "kimi.txt",
-      }[id];
-      const bin = fakeCli(binDir(), row.bin, fixture);
+      const bin = fakeCli(binDir(), row.bin, FIXTURE[id]);
       const secrets = Object.fromEntries(row.scrub.map((k) => [k, "placeholder"]));
       assert.ok(row.scrub.length > 0);
       const env = envWith(bin, { ...secrets, KEEP_ME: "1" });
@@ -70,7 +78,7 @@ test(
       assert.equal(spec.env.KEEP_ME, "1");
       assert.equal(spec.file, join(bin, row.bin));
       assert.ok(!under(root, spec.file), "binary resolves outside the project root");
-      for (const f of ["--bare", ...row.forbiddenFlags]) assert.ok(!spec.args.includes(f));
+      assert.deepEqual(spec.args, EXPECTED_ARGS[id]);
 
       const events = [];
       const code = await launch(spec, {
@@ -94,9 +102,47 @@ test(
   },
 );
 
+test("key variables are scrubbed whatever their case", posixOnly, () => {
+  const root = project();
+  const bin = fakeCli(binDir(), "claude", FIXTURE["claude-code"]);
+  const lower = key("anthropic", "api", "key");
+  const mixed = key("Anthropic", "Auth", "Token");
+  const spec = buildSpec(driver("claude-code"), {
+    prompt: "hello",
+    cwd: root,
+    mode: "subscription-cli",
+    env: envWith(bin, { [lower]: "placeholder", [mixed]: "placeholder" }),
+    projectRoot: root,
+  });
+  assert.ok(!(lower in spec.env) && !(mixed in spec.env));
+});
+
+test("without an env argument the scrub applies to the process environment", posixOnly, () => {
+  const root = project();
+  const bin = fakeCli(binDir(), "codex", FIXTURE.codex);
+  const name = key("OPENAI", "API", "KEY");
+  const saved = { PATH: process.env.PATH, [name]: process.env[name] };
+  process.env[name] = "placeholder";
+  process.env.PATH = `${bin}${delimiter}${saved.PATH}`;
+  try {
+    const spec = buildSpec(driver("codex"), {
+      prompt: "hello",
+      cwd: root,
+      mode: "subscription-cli",
+      projectRoot: root,
+    });
+    assert.ok(!(name in spec.env));
+    assert.equal(spec.file, join(bin, "codex"));
+  } finally {
+    process.env.PATH = saved.PATH;
+    if (saved[name] === undefined) delete process.env[name];
+    else process.env[name] = saved[name];
+  }
+});
+
 test("api-key mode keeps the key variable for the vendor to read", posixOnly, () => {
   const root = project();
-  const bin = fakeCli(binDir(), "gemini", "gemini.jsonl");
+  const bin = fakeCli(binDir(), "gemini", FIXTURE.gemini);
   const name = key("GEMINI", "API", "KEY");
   const spec = buildSpec(driver("gemini"), {
     prompt: "hello",
@@ -106,12 +152,13 @@ test("api-key mode keeps the key variable for the vendor to read", posixOnly, ()
     projectRoot: root,
   });
   assert.equal(spec.env[name], "placeholder");
+  assert.deepEqual(spec.args, EXPECTED_ARGS.gemini);
 });
 
 test("a binary inside the project root is refused", posixOnly, () => {
   const root = project();
-  const planted = fakeCli(join(root, "node_modules", ".bin"), "claude", "claude-code.jsonl");
-  const outside = fakeCli(binDir(), "claude", "claude-code.jsonl");
+  const planted = fakeCli(join(root, "node_modules", ".bin"), "claude", FIXTURE["claude-code"]);
+  const outside = fakeCli(binDir(), "claude", FIXTURE["claude-code"]);
   const opts = { prompt: "hello", cwd: root, mode: "subscription-cli", projectRoot: root };
   assert.throws(
     () =>
@@ -133,55 +180,89 @@ test("a binary inside the project root is refused", posixOnly, () => {
   );
 });
 
-test("forbidden flags, disallowed modes and flag-like prompts are refused", posixOnly, () => {
+test("the child PATH drops empty, relative and in-project entries", posixOnly, () => {
+  const root = project();
+  // An npm-installed CLI starts with `#!/usr/bin/env node`; a planted `node` must not win.
+  const planted = join(root, "node_modules", ".bin");
+  mkdirSync(planted, { recursive: true });
+  writeFileSync(join(planted, "node"), "#!/bin/sh\nexit 0\n");
+  chmodSync(join(planted, "node"), 0o755);
+  const outside = fakeCli(binDir(), "claude", FIXTURE["claude-code"]);
+  const PATH = [planted, ".", "", "bin", root, outside, "/usr/bin"].join(delimiter);
+  const spec = buildSpec(driver("claude-code"), {
+    prompt: "hello",
+    cwd: root,
+    mode: "subscription-cli",
+    env: { PATH },
+    projectRoot: root,
+  });
+  const entries = spec.env.PATH.split(delimiter);
+  assert.ok(!entries.includes(planted));
+  assert.ok(entries.every((d) => d && isAbsolute(d) && !under(root, realpathSync(d))));
+  assert.ok(entries.includes(outside));
+});
+
+test("extra arguments come only from the row's allow-list", posixOnly, () => {
   const root = project();
   const bin = binDir();
-  for (const row of DRIVERS) fakeCli(bin, row.bin, "kimi.txt");
+  for (const row of DRIVERS) fakeCli(bin, row.bin, FIXTURE[row.id]);
   const base = { prompt: "hello", cwd: root, env: envWith(bin), projectRoot: root };
-  for (const row of DRIVERS) {
-    const mode = row.auth[0];
-    assert.ok(buildSpec(row, { ...base, mode }).args.includes("hello"));
-    for (const f of row.forbiddenFlags)
-      assert.throws(
-        () => buildSpec(row, { ...base, mode, extraArgs: [f] }),
-        /bypasses/,
-        `${row.id} ${f}`,
-      );
-    assert.throws(() => buildSpec(row, { ...base, mode: "proxy" }), /does not allow mode/);
-    assert.throws(() => buildSpec(row, { ...base, mode, prompt: "--yolo" }), /must not start/);
-  }
   const claude = driver("claude-code");
+  const codex = driver("codex");
+  const sub = { ...base, mode: "subscription-cli" };
+
+  // The reviewer's case: a prompt equal to a forbidden value no longer exempts that value.
   assert.throws(
     () =>
-      buildSpec(claude, {
-        ...base,
-        mode: "subscription-cli",
-        extraArgs: ["--permission-mode", "bypassPermissions"],
+      buildSpec(codex, {
+        ...sub,
+        prompt: "danger-full-access",
+        extraArgs: ["-s", "danger-full-access"],
       }),
-    /bypasses/,
+    /Refusing/,
   );
-  const codex = driver("codex");
   for (const extra of [
     ["--sandbox", "danger-full-access"],
     ["--sandbox=danger-full-access"],
     ["-c", 'sandbox_mode="danger-full-access"'],
+    ["--sandbox"],
+    ["--sandbox", "--model"],
   ])
     assert.throws(
-      () => buildSpec(codex, { ...base, mode: "subscription-cli", extraArgs: extra }),
-      /bypasses/,
+      () => buildSpec(codex, { ...sub, extraArgs: extra }),
+      /Refusing/,
+      extra.join(" "),
     );
-  // The prompt text itself may mention a value without tripping the check.
-  assert.ok(
-    buildSpec(codex, {
-      ...base,
-      mode: "subscription-cli",
-      prompt: "why is danger-full-access risky?",
-    }),
+  for (const extra of [
+    ["--settings", '{"permissions":{"defaultMode":"bypassPermissions"}}'],
+    ["--permission-mode", "bypassPermissions"],
+    ["--permissionMode=bypassPermissions"],
+    ["-pv"],
+    ["--model=x", "extra-positional"],
+  ])
+    assert.throws(
+      () => buildSpec(claude, { ...sub, extraArgs: extra }),
+      /Refusing/,
+      extra.join(" "),
+    );
+
+  assert.deepEqual(buildSpec(claude, { ...sub, extraArgs: ["--model", "x"] }).args, [
+    ...EXPECTED_ARGS["claude-code"],
+    "--model",
+    "x",
+  ]);
+  assert.deepEqual(
+    buildSpec(claude, { ...sub, extraArgs: ["--model=x", "--max-turns", "3"] }).args.slice(-3),
+    ["--model=x", "--max-turns", "3"],
   );
-  assert.throws(
-    () => buildSpec(driver("gemini"), { ...base, mode: "subscription-cli" }),
-    /does not allow mode/,
+  assert.deepEqual(
+    buildSpec(codex, { ...sub, extraArgs: ["--sandbox", "workspace-write", "--model", "x"] }).args,
+    [...EXPECTED_ARGS.codex, "--sandbox", "workspace-write", "--model", "x"],
   );
+  assert.ok(buildSpec(codex, { ...sub, extraArgs: ["--sandbox=read-only"] }));
+  // A prompt that merely mentions a value is fine when no argument uses it.
+  assert.ok(buildSpec(codex, { ...sub, prompt: "why is danger-full-access risky?" }));
+  assert.ok(buildSpec(driver("gemini"), { ...base, mode: "api-key", extraArgs: ["--model", "x"] }));
   assert.throws(
     () =>
       buildSpec(driver("gemini"), {
@@ -189,7 +270,49 @@ test("forbidden flags, disallowed modes and flag-like prompts are refused", posi
         mode: "api-key",
         extraArgs: ["--approval-mode", "yolo"],
       }),
-    /bypasses/,
+    /Refusing/,
+  );
+});
+
+test("forbidden flags, disallowed modes and flag-like prompts are refused", posixOnly, () => {
+  const root = project();
+  const bin = binDir();
+  for (const row of DRIVERS) fakeCli(bin, row.bin, FIXTURE[row.id]);
+  const base = { prompt: "hello", cwd: root, env: envWith(bin), projectRoot: root };
+  for (const row of DRIVERS.filter((r) => !r.refuse)) {
+    const mode = row.auth[0];
+    assert.deepEqual(buildSpec(row, { ...base, mode }).args, EXPECTED_ARGS[row.id]);
+    for (const f of row.forbiddenFlags)
+      assert.throws(
+        () => buildSpec(row, { ...base, mode, extraArgs: [f] }),
+        /Refusing/,
+        `${row.id} ${f}`,
+      );
+    assert.throws(() => buildSpec(row, { ...base, mode: "proxy" }), /does not allow mode/);
+    assert.throws(() => buildSpec(row, { ...base, mode, prompt: "--yolo" }), /must not start/);
+  }
+  assert.ok(driver("codex").forbiddenFlags.includes("--yolo"));
+  assert.throws(
+    () => buildSpec(driver("gemini"), { ...base, mode: "subscription-cli" }),
+    /does not allow mode/,
+  );
+});
+
+test("a row with a refuse reason is not launchable", posixOnly, () => {
+  const root = project();
+  const bin = fakeCli(binDir(), "kimi", FIXTURE.kimi);
+  const kimi = driver("kimi");
+  assert.equal(typeof kimi.refuse, "string");
+  assert.throws(
+    () =>
+      buildSpec(kimi, {
+        prompt: "hello",
+        cwd: root,
+        mode: "subscription-cli",
+        env: envWith(bin),
+        projectRoot: root,
+      }),
+    (e) => e instanceof Error && e.message.includes(kimi.refuse),
   );
 });
 

@@ -107,3 +107,35 @@ test("a long line is capped in the summary", () => {
   const e = PARSERS.kimi("x".repeat(5000), {});
   assert.equal(e.summary.length, SUMMARY_MAX);
 });
+
+test("a context whose fields throw still yields a raw event, never an exception", () => {
+  const hostile = new Proxy(
+    {},
+    {
+      get() {
+        throw new Error("boom");
+      },
+    },
+  );
+  for (const parse of Object.values(PARSERS)) {
+    const e = parse('{"type":"result"}', /** @type {any} */ (hostile));
+    assert.deepEqual(Object.keys(e).sort(), KEYS);
+    assert.equal(e.kind, "raw");
+  }
+});
+
+test("an assistant message with text and a tool call keeps both", () => {
+  const line = JSON.stringify({
+    type: "assistant",
+    message: {
+      content: [
+        { type: "text", text: "Listing the files first." },
+        { type: "tool_use", id: "toolu_09", name: "Bash", input: { command: "ls" } },
+      ],
+    },
+  });
+  const e = PARSERS["claude-code"](line, {});
+  assert.equal(e.kind, "tool");
+  assert.equal(e.tool, "Bash");
+  assert.equal(e.summary, "Listing the files first.");
+});
