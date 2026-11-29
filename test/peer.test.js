@@ -40,7 +40,9 @@ test("init: one identity per home, owner-only, with a fingerprint over both keys
   const h = tmp();
   const r = P.init(h, { name: "juber" });
   assert.match(r.fp, /^[0-9a-f]{32}$/);
-  assert.equal(statSync(join(h, "identity.json")).mode & 0o777, 0o600);
+  // Windows has no POSIX file modes (chmod does nothing there); the profile ACL protects it.
+  if (process.platform !== "win32")
+    assert.equal(statSync(join(h, "identity.json")).mode & 0o777, 0o600);
   const id = P.loadIdentity(h);
   assert.equal(P.fingerprint(id.x.pub, id.e.pub), r.fp);
   assert.throws(() => P.init(h, { name: "again" }), /already exists/);
@@ -69,7 +71,8 @@ test("add: both sides see the same safety number; transports are checked", () =>
   const { a, b, A, B, ab, ba } = pair();
   assert.equal(ab.safety, ba.safety);
   assert.match(ab.safety, /^\d{5}( \d{5}){5}$/);
-  assert.equal(statSync(join(a, "peers.json")).mode & 0o777, 0o600);
+  if (process.platform !== "win32")
+    assert.equal(statSync(join(a, "peers.json")).mode & 0o777, 0o600);
   assert.throws(() => P.addPeer(a, P.inviteCode(A), { folder: tmp() }), /own invite code/);
   assert.throws(
     () => P.addPeer(a, P.inviteCode(B), { name: "other", folder: tmp() }),

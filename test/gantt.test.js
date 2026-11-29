@@ -32,6 +32,14 @@ const PLAN = {
 };
 const get = (s, id) => s.tasks.find((t) => t.id === id);
 
+/** The text between the first `open` and the next `close` in our own generated page. */
+const between = (s, open, close) => {
+  const from = s.indexOf(open);
+  const to = s.indexOf(close, from + open.length);
+  assert.ok(from >= 0 && to > from, `${open} block`);
+  return s.slice(from + open.length, to);
+};
+
 test("CPM on working days: dates skip weekends and holidays, slack and the critical path", () => {
   const s = computeSchedule(PLAN, { today: TODAY });
   const row = (id) => {
@@ -159,15 +167,15 @@ test("progress is clamped to 0..100 and deps may be a comma list", () => {
 
 test("the page runs the same scheduler: its source is embedded verbatim", () => {
   const html = toHtml(PLAN, { today: TODAY });
-  assert.ok(html.includes(computeSchedule.toString()));
+  assert.ok(html.includes(computeSchedule.toString().replace(/\r\n/g, "\n")));
   const embedded = new Function(`return (${computeSchedule.toString()})`)();
   assert.deepEqual(embedded(PLAN, { today: TODAY }), computeSchedule(PLAN, { today: TODAY }));
 });
 
 test("the page is self-contained: a CSP that allows only its own script and style", () => {
   const html = toHtml(PLAN, { today: TODAY });
-  const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
-  const style = html.match(/<style>([\s\S]*?)<\/style>/)[1];
+  const script = between(html, "<script>", "</script>");
+  const style = between(html, "<style>", "</style>");
   const hash = (s) => `'sha256-${createHash("sha256").update(s).digest("base64")}'`;
   const csp = html.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)[1];
   assert.match(csp, /^default-src 'none';/);
@@ -315,9 +323,9 @@ test("a trailing milestone is inside the project's end", () => {
 
 test("the page's hashes are over LF-only text, whatever the checkout's line endings", () => {
   const html = toHtml(PLAN, { today: TODAY });
-  const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+  const script = between(html, "<script>", "</script>");
   assert.ok(!script.includes("\r"), "no CR in the hashed script");
-  assert.ok(!html.match(/<style>([\s\S]*?)<\/style>/)[1].includes("\r"));
+  assert.ok(!between(html, "<style>", "</style>").includes("\r"));
 });
 
 test("the page compares task ids trimmed, as the schedule does", () => {

@@ -3,7 +3,7 @@
 // endpoint. No real model is called.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -322,7 +322,7 @@ test("forge loop --backend http runs the loop on a provider, with the named mode
     // A model named on the command line beats the env override; replies may run past 1,024 tokens.
     assert.deepEqual([...new Set(seen.map((b) => b.model))].sort(), ["p-model", "w-model"]);
     assert.ok(seen.every((b) => b.max_tokens === 4096));
-    assert.ok(existsSync(out.file) && out.file.startsWith(cwd));
+    assert.ok(existsSync(out.file) && out.file.startsWith(realpathSync(cwd)));
   } finally {
     server.close();
   }

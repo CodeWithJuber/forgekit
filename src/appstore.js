@@ -22,6 +22,7 @@ import {
   THIRD_PARTY_LOGIN,
 } from "./appstore_rules.js";
 import { cleanText } from "./loop.js";
+import { toPosix } from "./util.js";
 
 export { RULES };
 
@@ -187,7 +188,7 @@ function dependencies(files, root) {
 /** What kind of project this is and which store platforms it builds for. */
 export function detect(root) {
   const files = walk(root);
-  const rel = (f) => relative(root, f);
+  const rel = (f) => toPosix(relative(root, f));
   const names = files.map(rel);
   const deps = dependencies(files, root);
   const appJson = files.find((f) => /^app(\.config)?\.json$/.test(rel(f)));
@@ -238,7 +239,7 @@ function firstHit(files, re, root, code = false) {
   for (const f of files) {
     const text = code ? stripComments(read(f)) : read(f);
     const m = re.exec(text);
-    if (m) return { file: relative(root, f), line: lineOf(text, m.index) };
+    if (m) return { file: toPosix(relative(root, f)), line: lineOf(text, m.index) };
   }
   return null;
 }
@@ -246,7 +247,7 @@ function firstHit(files, re, root, code = false) {
 function iosFindings(ctx, root) {
   const out = [];
   const { files, deps, expo, plists } = ctx;
-  const rel = (f) => relative(root, f);
+  const rel = (f) => toPosix(relative(root, f));
   const appFiles = files.filter((f) => !TEST_PATH.test(rel(f)));
   const nativeIos = ctx.kinds.includes("native-ios");
   const native = appFiles.filter(
@@ -495,7 +496,7 @@ function targetSdk(ctx, root) {
   const app = gradle.filter((g) => APP_MODULE.test(code(g)));
   const at = (f, text, m, value) => ({
     value,
-    file: relative(root, f),
+    file: toPosix(relative(root, f)),
     line: lineOf(text, m.index),
   });
   for (const g of app) {
@@ -531,7 +532,7 @@ function targetSdk(ctx, root) {
 
 function androidFindings(ctx, root) {
   const out = [];
-  const rel = (f) => relative(root, f);
+  const rel = (f) => toPosix(relative(root, f));
   const sdk = targetSdk(ctx, root);
   // Wear OS, Automotive and TV apps have lower minimums; the manifest's uses-feature says which.
   const features = ctx.manifests.map((m) => read(m)).join("\n");

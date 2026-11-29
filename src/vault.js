@@ -209,8 +209,8 @@ export function load(dir) {
   const notes = files.map((file) => {
     const text = readFileSync(file, "utf8");
     const { fm, body } = frontMatter(text);
-    const rel = relative(root, file);
-    const kind = rel.includes(sep) ? rel.split(sep)[0] : "root";
+    const rel = relative(root, file).split(sep).join("/");
+    const kind = rel.includes("/") ? rel.split("/")[0] : "root";
     const heading = body.match(/^#\s+(.+)$/m)?.[1]?.trim();
     const date = /^\d{4}-\d{2}-\d{2}/.test(String(fm.date ?? ""))
       ? Date.parse(fm.date.slice(0, 10))
@@ -650,7 +650,7 @@ export function digest(kind, root, o = {}) {
         "",
       );
     mkdirSync(dirname(file), { recursive: true });
-    out.file = relative(root, file);
+    out.file = relative(root, file).split(sep).join("/");
     out.written = !existsSync(file);
     if (out.written) writeFileSync(file, lines.join("\n"), { flag: "wx" });
   }
