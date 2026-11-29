@@ -994,7 +994,8 @@ export function toSarif(r, tool = "forge scan --config") {
  * @param {{files: AuditedFile[], findings: Finding[], counts: Record<Severity, number>, verdict: string, grade: string}} r
  */
 export function toMarkdown(r) {
-  const cell = (s) => String(s).replace(/\|/g, "\\|").replace(/\n/g, " ");
+  // Backslashes first, so a value ending in "\\" cannot cancel the escape of the next pipe.
+  const cell = (s) => String(s).replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/\n/g, " ");
   const c = r.counts;
   return [
     "# Agent configuration audit",

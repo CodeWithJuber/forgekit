@@ -175,3 +175,26 @@ test("text after a closed fence is read again, and a longer fence needs a long c
   );
   assert.deepEqual(ids(r), ["instructions.injection@CLAUDE.md"]);
 });
+
+test("toMarkdown escapes backslashes before pipes, so a cell cannot break the table", () => {
+  const md = toMarkdown({
+    files: [],
+    findings: [
+      {
+        id: "x",
+        severity: "high",
+        file: "a.md",
+        pointer: "",
+        evidence: "ends with a backslash \\",
+        why: "w",
+        fix: "a | pipe",
+      },
+    ],
+    counts: { critical: 0, high: 1, medium: 0, low: 0 },
+    verdict: "warn",
+    grade: "C",
+  });
+  const row = md.split("\n").find((l) => l.includes("backslash"));
+  assert.ok(row?.includes("ends with a backslash \\\\"), row);
+  assert.ok(row?.includes("a \\| pipe"), row);
+});
