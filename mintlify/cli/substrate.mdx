@@ -150,9 +150,18 @@ Compresses a command's output for an agent by deterministic rules:
 The command's exit status passes through. `--budget` fits a token limit, keeping errors first
 and the original order.
 
+Each command first gets its own filter: git, gh, cargo, the test runners, tsc/eslint, package
+installs, docker/kubectl/terraform, ls/grep and curl/psql/aws. On 55 fixtures this saved 67%.
+A result is kept only if it cuts 20% or more, and squeezed output is never longer than the raw
+output. Cut output can be recalled, with secrets redacted, and savings are logged.
+
+`FORGE_SQUEEZE_HOOK=1` has the agent run plain shell commands through squeeze. It never
+rewrites a command past a permission rule.
+
 ```bash
 forge squeeze [--budget <tokens>] [--json] -- <command> [args...]
-forge squeeze --stdin [--budget <tokens>] [--json]
+forge squeeze --stdin [--cmd "<command line>"] [--budget <tokens>] [--json]
+forge squeeze recall <id> | gain [--daily] [--history] | rewrite "<command>" | discover
 ```
 
 ## `forge orchestration`

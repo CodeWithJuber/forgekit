@@ -55,6 +55,8 @@ test("rewriteDecision rewrites a plain command whose program has a filter", () =
     "grep -rn TODO src",
     "terraform plan -out=plan.bin",
     "pytest -q tests/test_parser.py",
+    "ls -lh src", // -h is human-readable here, not help
+    "ls -h",
   ]) {
     const d = rewriteDecision(cmd);
     assert.equal(d.rewrite, `forge squeeze -- ${cmd}`, cmd);
@@ -86,7 +88,7 @@ test("rewriteDecision leaves pipelines, lists, redirections, subshells, quotes a
     "./node_modules/.bin/jest": /program given by path/,
     "forge squeeze -- git status": /already squeezed/,
     "git log --help": /help flag/,
-    "ls -h": /help flag/,
+    "git log -h": /help flag/,
     "tail -f server.log": /streams or waits/,
     "kubectl logs -f web-1": /streams or waits/,
     "kubectl get pods -w": /streams or waits/,

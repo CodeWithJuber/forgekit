@@ -604,6 +604,54 @@ kept, and gaps are marked `[… N lines omitted]`. No model is involved, so the 
 gives the same output. On Windows, name `npm.cmd` rather than `npm`, since there is no shell to
 resolve the shim.
 
+**A filter per command.** Before the generic rules, squeeze applies the command's own filter:
+- git status, log, diff, show, add, commit, push and stash;
+- gh pr, run and issue;
+- cargo, jest/vitest, pytest, go, tsc, eslint, ruff/mypy, rspec, dotnet and make;
+- package installs;
+- docker, kubectl, helm and terraform;
+- ls, find, tree, grep/rg, diff and wc;
+- curl, psql and aws.
+
+On 55 fixtures this saved 67% overall:
+
+| command family | saved |
+| --- | --- |
+| git | 67% |
+| test runners | 68% |
+| installs | 72% |
+| docker/kubectl/helm/terraform | 93% |
+
+**Three guarantees.**
+- A result is kept only if it cuts at least 20%; otherwise the output prints exactly as the
+  command printed it.
+- Squeezed output is never longer than the raw output.
+- A filter that fails falls back to the generic rules, then to the raw output.
+
+**Getting the full output back.** Whenever output was cut, the raw text is saved under
+`.forge/squeeze/raw/` after secret redaction, keeping the newest 200 files and at most 50 MB.
+`forge squeeze recall <id>` prints it.
+
+**Measuring the savings.** `forge squeeze gain [--daily] [--history]` reads
+`.forge/squeeze/gain.jsonl`, which records counts only: no arguments and no output.
+
+**The agent hook.** `FORGE_SQUEEZE_HOOK=1` makes Claude Code, Gemini CLI and OpenCode run a
+plain shell command through squeeze. Only a command with a filter is rewritten. Pipelines,
+quotes, `&&`, redirections and help requests are never rewritten.
+
+The hook never gets a command past a permission rule. A command that your deny or ask rules
+name is left alone. An auto-approval is sent only for a local read-only command, or for one
+that an allow rule already allows. `forge squeeze rewrite "<command>"` shows what the hook
+would do, and `forge squeeze discover` scans this project's Claude Code logs for the savings the
+hook would have made.
+
+```bash
+forge squeeze -- git diff
+git log -50 | forge squeeze --stdin --cmd "git log"
+forge squeeze recall 3f2a1b0c9d8e
+forge squeeze gain --daily
+```
+
 ### `forge orchestration` — rules for a lead running many agents
 
 `forge sync` emits an **Agent orchestration** section into `AGENTS.md` (and so into every tool):
@@ -3245,6 +3293,8 @@ code reads but this table misses fails CI on the forge repo):
 | `FORGE_EMBED_CACHE_MB`                                         | cap on `.forge/embed-cache.jsonl` in MB (default 16, clamped at 256); a bigger cap keeps more int8 vectors, and a one-shot query reads the whole file                                                                                      |
 | `FORGE_EMBED_ANN`                                              | HNSW shortlist above 5,000 candidates: `1` lets any process build the index, `0` turns it off; unset, only the MCP server builds it                                                                                                       |
 | `FORGE_HOME`                                                   | override `~/.forge` (recall store location)                                                                                                                                                                                             |
+| `FORGE_SQUEEZE_HOOK`                                           | `1` turns on the agent hook that rewrites a plain shell command that has a squeeze filter to `forge squeeze -- <command>` (Claude Code, Gemini CLI, OpenCode); off by default                                                              |
+| `CLAUDE_CONFIG_DIR`                                            | Claude Code's settings folder (default `~/.claude`); the squeeze hook reads its permission rules there                                                                                                                                 |
 | `FORGE_BASH`                                                   | explicit bash for the hook guards (the `global/guards/run.mjs` launcher). Resolution order: this, `CLAUDE_CODE_GIT_BASH_PATH`, then on Windows the Git for Windows install that owns `git` on `PATH`, the standard install dirs, a non-WSL `bash.exe` on `PATH`; POSIX uses `bash` from `PATH` |
 | `CLAUDE_CODE_GIT_BASH_PATH`                                    | Claude Code's own Git Bash location — honored by the hook launcher when `FORGE_BASH` is unset                                                                                                                                           |
 | `FORGE_ROOT`                                                   | repo root override for the MCP server                                                                                                                                                                                                   |

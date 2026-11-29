@@ -737,16 +737,16 @@ from the tree it describes.
 ```mermaid
 %%{init: {'theme':'base','themeVariables':{'primaryColor':'#201a15','primaryTextColor':'#f2ede7','primaryBorderColor':'#372c22','lineColor':'#f26430','secondaryColor':'#272019','tertiaryColor':'#171310','edgeLabelBackground':'#201a15','clusterBkg':'#171310','clusterBorder':'#4a3b2e','fontFamily':'ui-sans-serif, system-ui, sans-serif','fontSize':'14px'},'flowchart':{'curve':'basis','padding':10,'nodeSpacing':36,'rankSpacing':44}}}%%
 flowchart LR
-  _claude[".claude<br/>2690+ files"]
+  _claude[".claude<br/>2700+ files"]
   src["src<br/>290+ files"]
-  test["test<br/>250+ files"]
+  test["test<br/>260+ files"]
   landing["landing<br/>60+ files"]
   research["research<br/>30+ files"]
   scripts["scripts<br/>18 files"]
   bench["bench<br/>10 files"]
   global["global<br/>6 files"]
   docs["docs<br/>1 file"]
-  test -- 610+ --> src
+  test -- 620+ --> src
   bench -- 20+ --> src
   scripts -- 17 --> src
   test -- 9 --> global
@@ -754,6 +754,6 @@ flowchart LR
   src -- 6 --> global
   test -- 6 --> scripts
   scripts -- 4 --> test
-  global --> src
+  global -- 2 --> src
 ```
 <!-- forge:render:repo-map:end -->

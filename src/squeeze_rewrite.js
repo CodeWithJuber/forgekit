@@ -5,7 +5,8 @@
 // What is rewritten: one simple command whose program has a dedicated squeeze filter, every
 // word plain (letters, digits and `_@%+=:,./^-`). What is never rewritten: pipelines,
 // redirections, `&&` / `;` lists, subshells, variables, globs, quotes, environment
-// assignments, a program given by path, help flags (forge's CLI would answer `--help` itself),
+// assignments, a program given by path, help requests (`--help`, or `-h` where it means help —
+// they often open a pager; `ls -h` / `du -h` mean human-readable and are rewritten),
 // and commands that stream or prompt (`tail -f`, `kubectl logs -f`, `git add -p`, psql without
 // a query). A rewritten command keeps the shell's own parsing: the original text follows `--`
 // verbatim.
@@ -49,6 +50,9 @@ const STREAMING = {
  * @param {string} command
  * @returns {{rewrite: string|null, reason: string, argv: string[], key: string}}
  */
+/** Programs where `-h` means human-readable sizes, not help. */
+const HUMAN_READABLE_H = new Set(["ls", "du", "df", "free", "sort"]);
+
 export function rewriteDecision(command) {
   const text = String(command ?? "").trim();
   const no = (reason, argv = [], key = "") => ({ rewrite: null, reason, argv, key });
@@ -60,8 +64,8 @@ export function rewriteDecision(command) {
     return no("shell syntax (pipe, redirection, list, subshell, variable, glob or quote)", argv);
   if (argv[0].includes("=")) return no("environment assignment", argv);
   if (/[/\\]/.test(argv[0])) return no("program given by path", argv);
-  if (argv.slice(1).some((w) => w === "-h" || w === "--help"))
-    return no("help flag (forge's CLI would answer it)", argv);
+  if (argv.slice(1).some((w) => w === "--help" || (w === "-h" && !HUMAN_READABLE_H.has(argv[0]))))
+    return no("help flag (a help request is for a person, often in a pager)", argv);
   const det = detectCommand(argv);
   if (!det?.filter) return no("no dedicated filter", argv, det?.key ?? "");
   const stream = STREAMING[det.tool];

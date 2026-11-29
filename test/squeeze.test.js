@@ -3,7 +3,7 @@
 // the contract: evidence survives, savings are real, budgets hold, order is kept.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -832,6 +832,27 @@ test("forge squeeze -- <command> passes the command's exit code through", () => 
   ]);
   assert.equal(big.status, 3, big.stderr);
   assert.match(big.stdout, /squeeze\] exit 3 · /);
+});
+
+test("the dispatcher leaves -h / --help after `--` to the wrapped command", () => {
+  // Regression: src/cli.js caught `-h` anywhere in argv and printed squeeze's own help.
+  const CLI = new URL("../src/cli.js", import.meta.url).pathname;
+  const echo = join(PROJECT, "echo-args.mjs");
+  writeFileSync(echo, "console.log('ARGS ' + process.argv.slice(2).join(' '));\n");
+  for (const flag of ["-h", "--help"]) {
+    const r = spawnSync(process.execPath, [CLI, "squeeze", "--", process.execPath, echo, flag], {
+      cwd: PROJECT,
+      encoding: "utf8",
+    });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout, `ARGS ${flag}\n`, flag);
+  }
+  // Before `--`, the flag is still squeeze's own.
+  const help = spawnSync(process.execPath, [CLI, "squeeze", "--help"], {
+    cwd: PROJECT,
+    encoding: "utf8",
+  });
+  assert.match(help.stdout, /compress a command's output/);
 });
 
 test("forge squeeze captures stdout and stderr, squeezes, and reports stats as JSON", () => {
