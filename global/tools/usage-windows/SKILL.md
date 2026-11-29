@@ -36,7 +36,7 @@ says how full each window is, when it resets, and when it runs out at the curren
 
 - `forge quota release <id> --done`. The plan learns what tasks of that size really cost.
 - Gemini and Kimi only show their quota inside the CLI. After `/stats` (Gemini) or `/usage`
-  (Kimi), record it: `forge quota note gemini day 62 --resets +5h`.
+  (Kimi), record it with the reset time it shows: `forge quota note gemini day 62 --resets +5h`.
 
 ## When the person wants work to go on without them
 

@@ -14,7 +14,9 @@
     Fable is kept for hard tasks within its weekly share. Costs are learned from finished tasks.
   - `claim` and `release` keep sessions off each other's tasks.
   - `autopilot` runs the most important approved task in its own worktree, in the agent's normal
-    permission mode. It is a dry run unless `--go`, and it never pushes or merges.
+    permission mode. It is a dry run unless `--go`, and it never pushes or merges. Approvals
+    live in the user's state folder, not in the repository; it decides only on readings from the
+    last 30 minutes; a failed run releases its claim; a rerun continues its branch.
 - **The status line shows the usage windows** (`5h 87% 7d 41%`) and keeps each change for
   `forge quota`.
 - **A `quota-watch` guard** adds one factual note per band (70, 85, 95%) as a Claude window

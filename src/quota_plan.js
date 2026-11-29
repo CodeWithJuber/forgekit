@@ -9,9 +9,18 @@
 //   - a task another session holds a live claim on is left alone.
 // Costs start as size-class guesses (labelled as such) and are replaced by what finished tasks
 // actually used once three of a size are on record.
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { createHash } from "node:crypto";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { priceOf } from "./model_tiers.js";
+import { userStateDir } from "./util.js";
 
 export const WRAP_AT = 85;
 export const STOP_AT = 95;
@@ -50,16 +59,49 @@ export function defaultAgents() {
 
 const QUEUE = join(".forge", "quota", "queue.json");
 const CLAIMS = join(".forge", "quota", "claims.jsonl");
+/** A task id: q and digits. Ids become a branch name and a folder, so nothing else is accepted. */
+export const TASK_ID = /^q\d{3,6}$/;
 
 /** @typedef {{id: string, title: string, value: number, size: "S"|"M"|"L", hard: boolean,
- *   approved: boolean, done: boolean, agent?: string, notes?: string, added: string,
+ *   done: boolean, agent?: string, notes?: string, added: string,
  *   status?: string, branch?: string, ran?: string}} Task */
+
+/**
+ * One task from queue.json, checked: the file is repository content, so a task with an id,
+ * size, value or agent forge did not write is dropped, and text is capped.
+ * @returns {Task|null}
+ */
+function validTask(t) {
+  if (!t || typeof t !== "object" || typeof t.id !== "string" || !TASK_ID.test(t.id)) return null;
+  if (typeof t.title !== "string" || !t.title.trim()) return null;
+  if (!(Number.isInteger(t.value) && t.value >= 1 && t.value <= 5)) return null;
+  if (!["S", "M", "L"].includes(t.size)) return null;
+  if (
+    t.agent !== undefined &&
+    !(typeof t.agent === "string" && Object.hasOwn(defaultAgents(), t.agent))
+  )
+    return null;
+  return {
+    id: t.id,
+    title: t.title.replace(/\s+/g, " ").trim().slice(0, 300),
+    value: t.value,
+    size: t.size,
+    hard: t.hard === true,
+    done: t.done === true,
+    ...(t.agent ? { agent: t.agent } : {}),
+    ...(typeof t.notes === "string" && t.notes ? { notes: t.notes.slice(0, 2000) } : {}),
+    added: typeof t.added === "string" ? t.added.slice(0, 40) : "",
+    ...(typeof t.status === "string" ? { status: t.status.slice(0, 20) } : {}),
+    ...(typeof t.branch === "string" ? { branch: t.branch.slice(0, 120) } : {}),
+    ...(typeof t.ran === "string" ? { ran: t.ran.slice(0, 40) } : {}),
+  };
+}
 
 /** @returns {Task[]} */
 export function readQueue(root) {
   try {
     const q = JSON.parse(readFileSync(join(root, QUEUE), "utf8"));
-    return Array.isArray(q?.tasks) ? q.tasks : [];
+    return (Array.isArray(q?.tasks) ? q.tasks : []).map(validTask).filter((t) => t !== null);
   } catch {
     return [];
   }
@@ -72,10 +114,55 @@ function writeQueue(root, tasks) {
 }
 
 const nextId = (tasks) =>
-  `q${String(tasks.reduce((m, t) => Math.max(m, Number(t.id.slice(1)) || 0), 0) + 1).padStart(3, "0")}`;
+  `q${String(tasks.reduce((m, t) => Math.max(m, Number(t.id.slice(1))), 0) + 1).padStart(3, "0")}`;
+
+// ── Approvals: kept by the person, not by the repository ───────────────────
+
+/** Approvals live in the user's own state folder: a queue file a repository ships cannot approve. */
+const approvalsFile = () => join(userStateDir(), "quota", "approvals.jsonl");
+
+const realRoot = (root) => {
+  try {
+    return realpathSync(root);
+  } catch {
+    return resolve(root);
+  }
+};
+
+/** What an approval covers: this repository, this task id, and exactly this title and these notes. */
+export function approvalKey(root, task) {
+  return createHash("sha256")
+    .update(JSON.stringify([realRoot(root), task.id, task.title, task.notes ?? ""]))
+    .digest("hex");
+}
+
+/** Approve a task for the autopilot. Changing its title or notes later voids the approval. */
+export function approve(root, task, { file = approvalsFile() } = {}) {
+  mkdirSync(dirname(file), { recursive: true });
+  appendFileSync(
+    file,
+    `${JSON.stringify({ at: new Date().toISOString(), key: approvalKey(root, task), repo: realRoot(root), task: task.id })}\n`,
+  );
+}
+
+/** A predicate: whether the person approved this task as it reads now. */
+export function approvals(root, { file = approvalsFile() } = {}) {
+  const keys = new Set();
+  try {
+    for (const line of readFileSync(file, "utf8").split("\n")) {
+      try {
+        const k = JSON.parse(line)?.key;
+        if (typeof k === "string") keys.add(k);
+      } catch {}
+    }
+  } catch {}
+  /** @param {Task} task */
+  return (task) => keys.has(approvalKey(root, task));
+}
 
 /**
- * Add a task. Not approved unless asked: the autopilot runs only approved tasks.
+ * Add a task. It is approved for the autopilot only when asked, and the approval is kept
+ * outside the repository.
  * @param {string} root
  * @param {string} title
  * @param {{value?: number, size?: string, hard?: boolean, approved?: boolean, agent?: string, notes?: string}} [o]
@@ -97,7 +184,6 @@ export function addTask(root, title, o = {}) {
     value,
     size: /** @type {"S"|"M"|"L"} */ (size),
     hard: Boolean(o.hard),
-    approved: Boolean(o.approved),
     done: false,
     ...(o.agent ? { agent: o.agent } : {}),
     ...(o.notes ? { notes: String(o.notes).slice(0, 2000) } : {}),
@@ -105,10 +191,11 @@ export function addTask(root, title, o = {}) {
   };
   tasks.push(task);
   writeQueue(root, tasks);
+  if (o.approved) approve(root, task);
   return task;
 }
 
-/** Set fields on one task (approve, done, value...). */
+/** Set fields on one task (done, status...). */
 export function updateTask(root, id, patch) {
   const tasks = readQueue(root);
   const t = tasks.find((x) => x.id === id);
@@ -141,6 +228,7 @@ export function importTasks(root, open) {
 export function claim(root, task, by, state = "claimed", { now = Date.now(), usage = null } = {}) {
   if (!["claimed", "released", "done", "checkpointed"].includes(state))
     throw new Error(`bad claim state ${state}`);
+  if (!TASK_ID.test(task)) throw new Error(`not a task id: ${task}`);
   const file = join(root, CLAIMS);
   mkdirSync(dirname(file), { recursive: true });
   appendFileSync(
@@ -149,43 +237,61 @@ export function claim(root, task, by, state = "claimed", { now = Date.now(), usa
   );
 }
 
-/** The live claims: the latest event per task, when it is an unexpired claim. */
-export function liveClaims(root, now = Date.now()) {
-  /** @type {Map<string, any>} */
-  const last = new Map();
-  if (!existsSync(join(root, CLAIMS))) return last;
+/** Every claim event, in order. A torn line is skipped. */
+function claimEvents(root) {
+  const out = [];
+  if (!existsSync(join(root, CLAIMS))) return out;
   for (const line of readFileSync(join(root, CLAIMS), "utf8").split("\n")) {
     if (!line) continue;
     try {
       const e = JSON.parse(line);
-      if (typeof e.task === "string") last.set(e.task, e);
+      if (e && typeof e.task === "string") out.push(e);
     } catch {}
   }
+  return out;
+}
+
+/** The live claims: the latest event per task, when it is a claim whose lease has not ended. */
+export function liveClaims(root, now = Date.now()) {
+  /** @type {Map<string, any>} */
+  const last = new Map();
+  for (const e of claimEvents(root)) last.set(e.task, e);
+  // A lease with no valid end time counts as ended, so a torn record cannot hold a task forever.
   for (const [k, e] of last)
-    if (e.state !== "claimed" || Date.parse(e.until) <= now) last.delete(k);
+    if (e.state !== "claimed" || !(Date.parse(e.until) > now)) last.delete(k);
   return last;
 }
 
 /**
  * What finished tasks actually used, per agent, window and size: the median of the recorded
- * usage deltas once there are three, else null.
+ * usage deltas once there are three. Read once, and looked up as often as the plan needs.
+ * @returns {(agent: string, window: string, size: string) => number|null}
  */
-export function learnedCost(root, agent, window, size) {
-  if (!existsSync(join(root, CLAIMS))) return null;
+export function learnedCosts(root) {
   const sizes = new Map(readQueue(root).map((t) => [t.id, t.size]));
-  const deltas = [];
-  for (const line of readFileSync(join(root, CLAIMS), "utf8").split("\n")) {
-    try {
-      const e = JSON.parse(line);
-      const d = e?.usage?.[agent]?.[window];
-      if (e.state === "done" && sizes.get(e.task) === size && Number.isFinite(d) && d >= 0)
-        deltas.push(d);
-    } catch {}
+  /** @type {Map<string, number[]>} */
+  const byKey = new Map();
+  for (const e of claimEvents(root)) {
+    if (e.state !== "done" || !e.usage || typeof e.usage !== "object") continue;
+    const size = sizes.get(e.task);
+    if (!size) continue;
+    for (const [agent, ws] of Object.entries(e.usage))
+      for (const [window, d] of Object.entries(ws ?? {}))
+        if (Number.isFinite(d) && d >= 0) {
+          const k = `${agent}|${window}|${size}`;
+          byKey.set(k, [...(byKey.get(k) ?? []), /** @type {number} */ (d)]);
+        }
   }
-  if (deltas.length < 3) return null;
-  deltas.sort((a, b) => a - b);
-  return deltas[Math.floor(deltas.length / 2)];
+  return (agent, window, size) => {
+    const d = byKey.get(`${agent}|${window}|${size}`);
+    if (!d || d.length < 3) return null;
+    const sorted = [...d].sort((a, b) => a - b);
+    return sorted[Math.floor(sorted.length / 2)];
+  };
 }
+
+/** One lookup of learnedCosts (kept for callers that ask once). */
+export const learnedCost = (root, agent, window, size) => learnedCosts(root)(agent, window, size);
 
 // ── The decision ───────────────────────────────────────────────────────────
 
@@ -195,7 +301,8 @@ const fmtTime = (t) => (t ? new Date(t).toISOString().slice(11, 16) : "?");
  * Plan the queue against the windows. Pure: everything it reads is passed in.
  * @param {{windows: any[], tasks: Task[], claims?: Map<string, any>, now?: number,
  *   agents?: Record<string, {model: string, capability: number, weight: number, fable?: boolean}[]>,
- *   me?: string, approvedOnly?: boolean, cost?: (agent: string, window: string, size: string) => number|null}} o
+ *   me?: string, approvedOnly?: boolean, approved?: (task: Task) => boolean,
+ *   cost?: (agent: string, window: string, size: string) => number|null}} o
  */
 export function planQuota({
   windows,
@@ -205,6 +312,8 @@ export function planQuota({
   agents = defaultAgents(),
   me = "",
   approvedOnly = false,
+  // Nothing is approved unless the caller shows it is: approvals live outside the repository.
+  approved = () => false,
   cost,
 }) {
   /** @type {Record<string, any[]>} */
@@ -247,7 +356,7 @@ export function planQuota({
   };
   // A task whose run waits for review is not run again; one a run left partly done comes first.
   const open = tasks.filter(
-    (t) => !t.done && t.status !== "review" && (!approvedOnly || t.approved),
+    (t) => !t.done && t.status !== "review" && (!approvedOnly || approved(t)),
   );
   const scored = [];
   const skipped = [];
@@ -265,7 +374,7 @@ export function planQuota({
     const why = [];
     for (const agent of t.agent ? [t.agent] : offered) {
       const ws = (byAgent[agent] ?? []).filter((w) => w.window !== "7d fable" && w.used !== null);
-      for (const m of (agents[agent] ?? [])
+      for (const m of (Object.hasOwn(agents, agent) ? agents[agent] : [])
         .filter((x) => x.capability >= need)
         .sort((x, y) => x.weight - y.weight)) {
         if (m.fable && !(t.hard && t.value >= 4)) continue;
@@ -318,7 +427,9 @@ export function planQuota({
   // Hand out in order, taking each task's cost from the room left.
   const assigned = [];
   for (const s of scored) {
-    const m = (agents[s.agent] ?? []).find((x) => x.model === s.model);
+    const m = (Object.hasOwn(agents, s.agent) ? agents[s.agent] : []).find(
+      (x) => x.model === s.model,
+    );
     const ws = (byAgent[s.agent] ?? []).filter((w) => w.window !== "7d fable" && w.used !== null);
     let fits = true;
     for (const w of ws) {

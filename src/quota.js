@@ -40,7 +40,7 @@ const SAME_VALUE_EVERY_MS = 10 * 60000;
 /** Transcripts and rollouts are read only this far back, and only their last bytes for limits. */
 const LOOKBACK_MS = 8 * DAY;
 const TAIL_BYTES = 512 * 1024;
-const MAX_TRANSCRIPT_BYTES = 400 * 1024 * 1024;
+const MAX_TRANSCRIPT_BYTES = 150 * 1024 * 1024;
 
 /** Where forge keeps usage snapshots: the account's limits are per user, not per repo. */
 export const usageDir = () => join(userStateDir(), "usage");
@@ -161,7 +161,9 @@ export function noteSnapshot(
   // A value read off a CLI's own screen: 0 to 100.
   if (!(Number.isFinite(used) && used >= 0 && used <= 100))
     throw new Error("used is a percentage, 0 to 100");
-  if (resetsAt !== null && !(Number.isFinite(resetsAt) && resetsAt > now))
+  // A value with no reset time would read as current forever; the CLI shows the time, so ask.
+  if (resetsAt === null) throw new Error("say when the window resets (--resets)");
+  if (!(Number.isFinite(resetsAt) && resetsAt > now))
     throw new Error("the reset time is in the past");
   appendBounded(
     join(dir, "reported.jsonl"),

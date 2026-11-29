@@ -37,32 +37,53 @@ export function namedCommands(text) {
   const out = [];
   for (const raw of spans) {
     const s = raw.trim().replace(/^\$\s+/, "");
-    let m = s.match(/^(npm|pnpm|bun) run ([\w:.-]+)/);
+    let m = s.match(/^(npm|pnpm|bun|yarn) run ([\w:.-]+)/);
     if (m) out.push({ tool: "npm", name: m[2], text: s });
     else if ((m = s.match(/^(npm|pnpm|yarn|bun) (test|start)\b/)))
       out.push({ tool: "npm", name: m[2], text: s });
-    else if (
-      (m = s.match(/^(pnpm|yarn) ([\w:.-]+)$/)) &&
-      !["install", "add", "dlx", "i"].includes(m[2])
-    )
+    else if ((m = s.match(/^(pnpm|yarn) ([\w:.-]+)$/)) && !BUILTINS.has(m[2]))
       out.push({ tool: "npm", name: m[2], text: s });
-    else if ((m = s.match(/^make ([\w.-]+)/))) out.push({ tool: "make", name: m[1], text: s });
+    else if ((m = s.match(/^make\b((?:\s+-\S+(?:\s+(?=-)|\s+\S+(?=\s))?)*)\s+([A-Za-z_][\w.-]*)/)))
+      // Flags (-j4, -C dir) are skipped; the first plain word after them is the target.
+      out.push({ tool: "make", name: m[2], text: s });
   }
   return out.filter((c, i, a) => a.findIndex((x) => x.tool === c.tool && x.name === c.name) === i);
 }
 
+/** pnpm and yarn commands that are the tool's own, not a package script. */
+const BUILTINS = new Set(
+  "install i add remove dlx exec update upgrade audit init create cache config link unlink outdated why list ls pack publish store env dedupe prune rebuild patch import fetch help version workspace workspaces info login logout set plugin".split(
+    " ",
+  ),
+);
+
+/** Every package.json script in the repository root and its workspace packages. */
+function allScripts(root) {
+  const names = new Set();
+  const add = (file) => {
+    try {
+      for (const k of Object.keys(JSON.parse(read(file) ?? "{}").scripts ?? {})) names.add(k);
+    } catch {}
+  };
+  add(join(root, "package.json"));
+  // Workspace packages (npm, yarn, pnpm): the usual folders, one level down.
+  for (const dir of ["packages", "apps", "libs", "services"]) {
+    let entries = [];
+    try {
+      entries = readdirSync(join(root, dir));
+    } catch {}
+    for (const e of entries.slice(0, 200)) add(join(root, dir, e, "package.json"));
+  }
+  return names;
+}
+
 /** Whether a named command exists: a package.json script, or a Makefile target. */
 function commandExists(root, c) {
-  if (c.tool === "npm") {
-    try {
-      const pkg = JSON.parse(read(join(root, "package.json")) ?? "{}");
-      return Object.hasOwn(pkg.scripts ?? {}, c.name);
-    } catch {
-      return false;
-    }
-  }
+  if (c.tool === "npm") return allScripts(root).has(c.name);
   const mk = read(join(root, "Makefile")) ?? read(join(root, "makefile")) ?? "";
-  return new RegExp(`^${c.name.replace(/[.*+?^${}()|[\]\\-]/g, "\\$&")}\\s*:`, "m").test(mk);
+  // A target may share its line with others ("build test: deps").
+  const name = c.name.replace(/[.*+?^${}()|[\]\\-]/g, "\\$&");
+  return new RegExp(`^(?:[^:#\\n=]*\\s)?${name}(?:\\s[^:#\\n=]*)?:(?!=)`, "m").test(mk);
 }
 
 /** The agents besides Claude Code that work in this repository, from forge's config or their files. */

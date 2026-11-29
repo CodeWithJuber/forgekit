@@ -60,7 +60,8 @@
               "${CLAUDE_PLUGIN_ROOT}/global/guards/run.mjs",
               "--event",
               "UserPromptSubmit",
-              "${CLAUDE_PLUGIN_ROOT}/global/guards/quota-watch.sh"
+              "${CLAUDE_PLUGIN_ROOT}/global/guards/quota-watch.sh",
+              "prompt"
             ]
           }
         ]
@@ -217,7 +218,8 @@
               "${CLAUDE_PLUGIN_ROOT}/global/guards/run.mjs",
               "--event",
               "PostToolUse",
-              "${CLAUDE_PLUGIN_ROOT}/global/guards/quota-watch.sh"
+              "${CLAUDE_PLUGIN_ROOT}/global/guards/quota-watch.sh",
+              "tool"
             ]
           }
         ]

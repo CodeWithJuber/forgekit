@@ -3652,7 +3652,7 @@ $ forge quota autopilot --go --max-minutes 60
 - **Codex** writes `rate_limits.primary` and `secondary` (`used_percent`, `window_minutes`,
   `resets_at`) into its session rollouts; the newest is read.
 - **Gemini CLI and Kimi** fetch their quota over the network only (`/stats`, `/usage`), so a value
-  read there is recorded with `forge quota note` and shown as reported.
+  read there is recorded with `forge quota note`, with its reset time, and shown as reported.
 
 Nothing is fetched, and no private endpoint is called. With two readings in the last hour, each
 window also shows its burn rate, when it runs out, and how much would be left at the reset.
@@ -3680,13 +3680,20 @@ blocks. `FORGE_QUOTA_WATCH=0` turns it off.
 
 **The autopilot.** Left alone, `forge quota autopilot` takes the most important approved task
 that fits, and runs it on the agent and model the plan chose:
-- only tasks a person approved run;
+- only tasks a person approved run. Approvals are kept in your own state folder, tied to the
+  repository, the task id and its exact title and notes, so a queue file a repository ships
+  cannot approve itself, and editing a task voids its approval. Tasks in `queue.json` with an id,
+  size, value or agent forge did not write are dropped;
+- it decides only on readings from the last 30 minutes, since a window that reset while nobody
+  watched may already be in use elsewhere;
 - it is a dry run unless `--go`;
 - the run happens in its own git worktree (`.forge/autopilot/<id>`, branch `autopilot/<id>`), in
   the agent's normal permission mode: `claude -p`, `codex exec --sandbox workspace-write` or
   `gemini -p`. Kimi, or any other agent, runs from a command template you configure;
-- the task is claimed first. Afterwards it is marked for review, or partly done (a partly done
-  task comes first next time);
+- the task is claimed first, and the claim is released if the run fails. Afterwards it is marked
+  for review, or partly done; a partly done task comes first next time and continues on its
+  branch, which is never reset;
+- a time limit stops the agent and everything it started;
 - what the run used of each window is recorded, so the plan's estimates improve;
 - it never pushes, merges or deploys.
 

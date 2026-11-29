@@ -125,3 +125,16 @@ test("cli: exit 0 when the chain holds, 1 otherwise; --json", () => {
     1,
   );
 });
+
+test("review fixes: tool built-ins, make flags, multi-target lines and workspace scripts", () => {
+  const r = mdChain(
+    repo({
+      "package.json": JSON.stringify({ workspaces: ["packages/*"], scripts: {} }),
+      "packages/web/package.json": JSON.stringify({ scripts: { build: "vite build" } }),
+      Makefile: "build test: deps\n\tnode x\n",
+      "AGENTS.md":
+        "# Rules\n\n`pnpm exec tsc`, `yarn upgrade`, `pnpm build`, `make -j4 build`, `make -C sub test`.\n",
+    }),
+  );
+  assert.deepEqual(row(r, "AGENTS.md").findings, [], "no false positives");
+});

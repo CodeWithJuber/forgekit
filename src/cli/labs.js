@@ -2456,6 +2456,7 @@ HANDLERS.quota = async (argv) => {
   const Q = await import("../quota.js");
   const P = await import("../quota_plan.js");
   const root = process.cwd();
+  const isApproved = P.approvals(root);
   const out = (o) => console.log(JSON.stringify(o, null, 2));
   // Who holds a claim: --by names the session; by default the user on this machine. Several
   // sessions on one machine pass --by with their own name.
@@ -2489,7 +2490,8 @@ HANDLERS.quota = async (argv) => {
         claims: P.liveClaims(root),
         me,
         approvedOnly: sub === "next" || opt.approved,
-        cost: (a, w, s) => P.learnedCost(root, a, w, s),
+        approved: isApproved,
+        cost: P.learnedCosts(root),
       });
       if (sub === "next") {
         if (opt.json) return out({ next: plan.next, advice: plan.advice });
@@ -2506,11 +2508,11 @@ HANDLERS.quota = async (argv) => {
         console.log("  the queue is empty: add tasks with `forge quota queue add`");
       for (const a of plan.assigned)
         console.log(
-          `  ${a.task.id} ${a.task.approved ? " " : paint("?", "warn")} ${a.agent}/${a.model} ${a.when.padEnd(14)} ${a.task.title.slice(0, 70)}${paint(`  (${a.why}; ${a.estimate})`, "dim")}`,
+          `  ${a.task.id} ${isApproved(a.task) ? " " : paint("?", "warn")} ${a.agent}/${a.model} ${a.when.padEnd(14)} ${a.task.title.slice(0, 70)}${paint(`  (${a.why}; ${a.estimate})`, "dim")}`,
         );
       for (const s of plan.skipped)
         console.log(paint(`  ${s.task.id}   waits: ${s.why}  ${s.task.title.slice(0, 60)}`, "dim"));
-      if (plan.assigned.some((a) => !a.task.approved))
+      if (plan.assigned.some((a) => !isApproved(a.task)))
         console.log(
           paint(
             "  ? = not approved yet: the autopilot runs approved tasks only (`forge quota queue approve <id>`)",
@@ -2532,15 +2534,17 @@ HANDLERS.quota = async (argv) => {
         });
         return opt.json
           ? out(t)
-          : console.log(`  added ${t.id}${t.approved ? " (approved)" : ""}: ${t.title}`);
+          : console.log(`  added ${t.id}${opt.approve ? " (approved)" : ""}: ${t.title}`);
       }
       if (verb === "approve" || verb === "done") {
         if (!pos[1]) return fail("quota", `queue ${verb} needs a task id`, QUOTA_USAGE);
-        const t = P.updateTask(
-          root,
-          pos[1],
-          verb === "approve" ? { approved: true } : { done: true },
-        );
+        const t =
+          verb === "approve"
+            ? P.readQueue(root).find((x) => x.id === pos[1])
+            : P.updateTask(root, pos[1], { done: true });
+        if (!t) return fail("quota", `no task ${pos[1]} in the queue`);
+        // The approval is kept in your own state folder, tied to this title and these notes.
+        if (verb === "approve") P.approve(root, t);
         return opt.json
           ? out(t)
           : console.log(`  ${t.id}: ${verb === "approve" ? "approved" : "done"}`);
@@ -2564,7 +2568,7 @@ HANDLERS.quota = async (argv) => {
         if (!tasks.length) return console.log("  the queue is empty");
         for (const t of tasks)
           console.log(
-            `  ${t.id} ${t.done ? paint("done", "dim") : t.approved ? paint("ok  ", "ok") : paint("?   ", "warn")} v${t.value} ${t.size}${t.hard ? " hard" : "     "} ${t.title.slice(0, 80)}${t.status ? paint(`  [${t.status}${t.branch ? ` ${t.branch}` : ""}]`, "dim") : ""}`,
+            `  ${t.id} ${t.done ? paint("done", "dim") : isApproved(t) ? paint("ok  ", "ok") : paint("?   ", "warn")} v${t.value} ${t.size}${t.hard ? " hard" : "     "} ${t.title.slice(0, 80)}${t.status ? paint(`  [${t.status}${t.branch ? ` ${t.branch}` : ""}]`, "dim") : ""}`,
           );
         return;
       }
@@ -2589,6 +2593,12 @@ HANDLERS.quota = async (argv) => {
       const [agent, window, pct] = pos;
       if (!agent || !window || pct === undefined)
         return fail("quota", "note needs an agent, a window and a percent", QUOTA_USAGE);
+      if (!opt.resets)
+        return fail(
+          "quota",
+          "note needs --resets: when the window resets (an ISO time, or +90m)",
+          QUOTA_USAGE,
+        );
       let resetsAt = null;
       if (opt.resets) {
         const rel = String(opt.resets).match(/^\+(\d+)(m|h)$/);
