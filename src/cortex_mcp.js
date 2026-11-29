@@ -129,6 +129,15 @@ export async function callTool(name, args = {}, host = undefined) {
     return JSON.stringify(d, null, 2);
   }
   if (name === "forge_cost") return JSON.stringify(costReport(root), null, 2);
+  if (name === "forge_cache") {
+    if (args.form === "prefix") {
+      const { prefixCheck } = await import("./cache_prefix.js");
+      return JSON.stringify(prefixCheck({ root }), null, 2);
+    }
+    const { cacheReport } = await import("./cache_report.js");
+    const days = Number.isInteger(args.days) && args.days >= 1 && args.days <= 365 ? args.days : 7;
+    return JSON.stringify(cacheReport({ root, days }), null, 2);
+  }
   if (name === "forge_dash_data") return JSON.stringify(dashData(root), null, 2);
   if (name === "forge_dash_summary") return JSON.stringify(dashSummary(root), null, 2);
   if (name === "forge_brain") {

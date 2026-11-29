@@ -68,11 +68,16 @@ const END_RE = wholeLine(BLOCK_END);
  *  the same and which no longer matches a whole-line marker. */
 const MARKER_LINE_RE = new RegExp(`^(?:${BLOCK_BEGIN}|${BLOCK_END})\\r?$`, "gm");
 
+/** Body text as it sits inside the block: each marker-like line indented one space. Works
+ *  line by line, so escaping the pieces of a body one at a time gives the same bytes.
+ *  @param {string} text */
+export const escapeMarkerLines = (text) => text.replace(MARKER_LINE_RE, " $&");
+
 /** The exact bytes of the managed block: begin marker, the generated header (it carries the
  *  `forge:sync:<hash>` marker), the body, end marker. The writer and every drift check build
  *  their expectation through this one helper, as with managedContent (RA-16). */
 export const managedBlock = (header, body) =>
-  `${BLOCK_BEGIN}\n${header}\n${body.replace(MARKER_LINE_RE, " $&").replace(/\n*$/, "\n")}${BLOCK_END}\n`;
+  `${BLOCK_BEGIN}\n${header}\n${escapeMarkerLines(body).replace(/\n*$/, "\n")}${BLOCK_END}\n`;
 
 /**
  * Locate the managed block. null when there is none; `{damaged: true}` when only one marker

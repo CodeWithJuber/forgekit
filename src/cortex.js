@@ -17,7 +17,7 @@ import {
   selectForInjection,
 } from "./lessons.js";
 import { appendEpisode, load, readEpisodes, save } from "./lessons_store.js";
-import { ledgerOnly, slug } from "./util.js";
+import { epochDay, ledgerOnly, slug } from "./util.js";
 
 // The lesson set the confirm-vs-create dedup compares against. Normally the legacy
 // files (canonical local state); under FORGE_LEDGER_ONLY there are none, so the ledger's
@@ -205,17 +205,25 @@ export function recordServedLessons(root, lessons, { via, t }) {
 /** Repo-wide top active lessons — what a SessionStart hook injects (no file context yet).
  *  Merged view: a teammate's outcome-confirmed lesson surfaces here too. `record` logs the
  *  shown lessons as served; only the hook sets it (AGENTS.md emission is not a use).
+ *  `order: "id"` lists the chosen lessons by id instead of by confidence (cortexBlock).
  *  @param {string} root
  *  @param {number} [nowDay]
  *  @param {number} [budget]
- *  @param {{record?: boolean}} [opts] */
-export function startupBlock(root, nowDay = 0, budget = 8, { record = false } = {}) {
+ *  @param {{record?: boolean, order?: "confidence"|"id"}} [opts] */
+export function startupBlock(
+  root,
+  nowDay = 0,
+  budget = 8,
+  { record = false, order = "confidence" } = {},
+) {
   const active = mergedLessons(root, nowDay).filter((l) => l.status === "active");
   if (!active.length) return "";
   const ranked = active
     .map((l) => ({ lesson: l, conf: confidenceOf(l, nowDay) }))
     .sort((a, b) => b.conf - a.conf);
   const shown = ranked.slice(0, budget);
+  if (order === "id")
+    shown.sort((a, b) => (a.lesson.id < b.lesson.id ? -1 : a.lesson.id > b.lesson.id ? 1 : 0));
   if (record)
     recordServedLessons(
       root,
@@ -288,9 +296,14 @@ export function applyDistillation(root, lessonId, distilled) {
   return ok;
 }
 
-/** The lessons block to inline into AGENTS.md so non-Claude tools see them (empty if none). */
-export function cortexBlock(targetRoot = process.cwd()) {
-  return startupBlock(targetRoot, Math.floor(Date.now() / 86400000));
+/** The lessons block to inline into AGENTS.md so non-Claude tools see them (empty if none).
+ *  The top lessons are chosen by confidence but listed by id: a confirmation that only
+ *  reorders them leaves AGENTS.md byte-identical, so it does not rewrite the file every agent
+ *  loads (and its prompt-cache prefix). The session-start block keeps the confidence order.
+ *  @param {string} [targetRoot]
+ *  @param {number} [nowDay] the day confidence is computed on (default today) */
+export function cortexBlock(targetRoot = process.cwd(), nowDay = epochDay()) {
+  return startupBlock(targetRoot, nowDay, undefined, { order: "id" });
 }
 
 /** Auditable snapshot for `forge cortex status` — merged view, like every read surface. */
