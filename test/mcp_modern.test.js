@@ -248,7 +248,8 @@ test("the plugin's skills are listed and read over the Skills extension", async 
     params: { _meta: meta(), uri: "skill://atlas/SKILL.md" },
   });
   assert.equal(read.result.contents[0].mimeType, "text/markdown");
-  assert.match(read.result.contents[0].text, /^---\nname: atlas/);
+  // \r?: a Windows checkout (core.autocrlf) delivers the skill file with CRLF line ends.
+  assert.match(read.result.contents[0].text, /^---\r?\nname: atlas/);
   const missing = await handle({
     jsonrpc: "2.0",
     id: "m",
