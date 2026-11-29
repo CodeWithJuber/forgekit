@@ -655,7 +655,8 @@ forgekit/
     replay/               # replay engine (library, not wired into a command): request + trace generalization, provenance closure, prefix tree, evidence gate (docs/MATH-CORE.md)
     mathcore/             # decision mathematics (library, not wired): exact and anytime-valid evidence bounds, change detector, canary test, merge batching, flaky-test inference, evidence packing, rival-statement removal, vulnerability order under unknown reachability, clickable area
     router/cascade.js     # exact cascade order over attempt sets; returns what router/policy.js `choose` returns
-    embed.js              # optional embeddings tier (ADR-0005): FORGE_EMBED=cmd:<cmd>|http:<url>, swaps MinHash/Jaccard for cosine in `reuse query`/`ledger query`, disk-cached at .forge/embed-cache.jsonl, silent fallback to MinHash
+    embed.js              # optional embeddings tier (ADR-0005): FORGE_EMBED=cmd:<cmd>|http:<url>, swaps MinHash/Jaccard for cosine in `reuse query`/`ledger query`, disk-cached int8-quantized at .forge/embed-cache.jsonl (cap FORGE_EMBED_CACHE_MB, default 16), silent fallback to MinHash
+    hnsw.js               # HNSW approximate nearest neighbours (Malkov & Yashunin), pure JS, cosine; claimSim's top-200 shortlist above ANN_MIN_CANDIDATES, persisted per provider at .forge/embed-hnsw-<id>.json, built only by the MCP server or under FORGE_EMBED_ANN=1 (bench/hnsw.mjs, bench/embed_quant.mjs)
     context.js            # budgeted context assembly + completeness gate: R(edit) coverage, compression ladder, computed missing-set
     diagnose.js           # doom-loop diagnosis: normalized failure signatures; 3× = diagnosis claim + one-tier escalation
     imagine.js            # consequence simulation (Eq. 4): predicted breaks + minimal dry-run suite via greedy set cover

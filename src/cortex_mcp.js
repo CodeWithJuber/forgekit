@@ -127,7 +127,10 @@ async function callTool(name, args = {}, host = undefined) {
       const dir = repoLedger(root);
       const q = String(args.query ?? "");
       const claims = loadClaims(dir);
-      const sim = claimSim(root, q, claims, claimText);
+      // This server is long-lived, so it may build the embeddings tier's ANN index (in
+      // bounded slices, embed.js ANN_BUILD_BUDGET_MS) and keeps it in memory between calls.
+      // A one-shot `forge ledger query` only uses an index that is already complete.
+      const sim = claimSim(root, q, claims, claimText, { buildIndex: true });
       const ranked = retrieve(q, claims, { nowDay: today(), budget: 8, sim });
       recordUse(
         dir,

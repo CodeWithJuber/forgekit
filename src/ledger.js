@@ -771,10 +771,13 @@ function scoreParts(query, claim, { nowDay = 0, weights = EQ3_WEIGHTS, sim } = {
  *  cosine only when the provider embedded every candidate, lexical for all otherwise —
  *  dense cosines sit at 0.4–0.6 for unrelated same-domain text while Jaccard sits near 0,
  *  so a partially embedded ledger used to rank every embedded claim above every lexical one.
+ *  A sim carrying embed.js's ANN hints (`ceiling`, `shortlisted` — big pools, every claim
+ *  embedded) is asked only where its answer can still matter: see the branch below.
  *  @param {*} query
  *  @param {any[]} claims
  *  @param {{nowDay?:number, budget?:number, weights?:{a:number,b:number,g:number,s?:number},
- *           sim?:((query:any, claim:any)=>number|null)|null}} [opts]
+ *           sim?:(((query:any, claim:any)=>number|null)
+ *                 & {ceiling?:number, shortlisted?:(claim:any)=>boolean})|null}} [opts]
  *  @returns {{claim:any, score:number, rel:number}[]} */
 export function retrieve(
   query,
@@ -784,6 +787,28 @@ export function retrieve(
   const q = String(query);
   const rq = relQuery(q);
   const live = claims.filter((c) => !c.tombstone && !isDormant(c, nowDay));
+  if (sim?.ceiling !== undefined && live.length) {
+    // A claim off the ANN shortlist has cosine ≤ sim.ceiling — as far as the shortlist IS
+    // the true top-C, which HNSW does not prove (embed.js shortlist()). Score the shortlist
+    // exactly; anyone else is asked for its cosine only if its score AT the ceiling could
+    // still reach the budget-th exact score. Otherwise that upper bound stands in — the claim
+    // stays below the cut either way — so the rows are the exhaustive ones whenever the
+    // shortlist is right, and every row returned carries its exact score.
+    const at = (c, s) => {
+      const p = scoreParts(rq, c, { nowDay, weights, sim: () => s });
+      return { claim: c, score: p.score, rel: p.rel };
+    };
+    const rows = live.map((c) => (sim.shortlisted(c) ? at(c, sim(q, c)) : null));
+    const cut = rows.flatMap((r) => (r ? [r.score] : [])).sort((a, b) => b - a)[budget - 1];
+    for (let i = 0; i < live.length; i++) {
+      if (rows[i]) continue;
+      const upper = at(live[i], sim.ceiling);
+      rows[i] = cut === undefined || upper.score >= cut ? at(live[i], sim(q, live[i])) : upper;
+    }
+    return rows
+      .sort((a, b) => b.score - a.score || (a.claim.id < b.claim.id ? -1 : 1))
+      .slice(0, budget);
+  }
   let boundSim;
   if (sim && live.length) {
     const sims = live.map((c) => sim(q, c));
