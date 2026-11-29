@@ -36,7 +36,7 @@ Every command is real and wired. Grouped by what it does:
 | **Core**                | `forge init` · `forge sync` · `forge doctor` · `forge tools` · `forge catalog` · `forge docs` · `forge update` · `forge config` · `forge dash` · `forge report` · `forge recap`                                                                                                                                                                                                                                                                                                                                                   |
 | **Substrate**           | `forge substrate` · `forge preflight` · `forge evidence` · `forge team` · `forge develop` · `forge sources` · `forge impact` · `forge scope` · `forge context` · `forge route` · `forge orchestration` · `forge harness` · `forge steer` · `forge sprint` · `forge guides` · `forge research` · `forge crawl` · `forge squeeze` · `forge advisor` · `forge verify` · `forge demo` · `forge precommit` · `forge test-select` · `forge ship` · `forge imagine` · `forge lean` · `forge anchor` · `forge diagnose` · `forge collide` |
 | **Memory**              | `forge hikmah` · `forge cortex` · `forge memory` · `forge recall` · `forge remember` · `forge brain` · `forge ledger` · `forge claim` · `forge handoff` · `forge decide` · `forge know` · `forge deja` · `forge reuse`                                                                                                                                                                                                                                                                                                            |
-| **Quality**             | `forge scan` · `forge vet` · `forge skill-audit` · `forge spec` · `forge harden` · `forge radar` · `forge hooks` · `forge uicheck` · `forge rank`                                                                                                                                                                                                                                                                                                                                                                                 |
+| **Quality**             | `forge scan` · `forge vet` · `forge skill-audit` · `forge skills` · `forge spec` · `forge harden` · `forge radar` · `forge hooks` · `forge uicheck` · `forge rank`                                                                                                                                                                                                                                                                                                                                                                |
 | **Config**              | `forge prompts` · `forge discover` · `forge brand` · `forge atlas` · `forge stack` · `forge integrations` · `forge cost` · `forge cache` · `forge budget` · `forge models` · `forge taste`                                                                                                                                                                                                                                                                                                                                        |
 | **Sync**                | `forge cloud` · `forge relay`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | **Labs (experimental)** | `forge codemode` · `forge sheet` · `forge data` · `forge board` · `forge meeting` · `forge humanize` · `forge batch` · `forge loop` · `forge appstore` · `forge sdlc` · `forge aios` · `forge vault` · `forge standup` · `forge brief` · `forge gantt` · `forge discover-audit` · `forge peer` · `forge release-check` · `forge skill` · `forge gemini`                                                                                                                                                                           |
@@ -1865,6 +1865,121 @@ forge skill-audit
 forge skill-audit .claude/skills --body-budget 2000
 ```
 
+### `forge skills` — skill packs, pinned and scanned
+
+`forge skills add` installs Agent Skills from a git repository into every coding agent this
+repo is wired for. The first curated pack is Google's
+[gemini-skills](https://github.com/google-gemini/gemini-skills) (Apache-2.0):
+`forge skills add gemini` means `google-gemini/gemini-skills@c4d0c62c1240e08a90546186bf320600ab6a039a`,
+the default-branch head on 18 November 2026. The repository has no release tags, so the pin
+is a commit. It holds four skills: `gemini-api-dev`, `gemini-api-cli`, `gemini-live-api-dev`
+and `gemini-omni-flash-api`.
+
+```bash
+forge skills add gemini                                   # every skill, every wired agent
+forge skills add gemini --skill gemini-api-dev --host claude
+forge skills add gemini --accept-risk gemini-api-cli      # after reading its install line
+forge skills add owner/repo@<40-character commit>         # any pack; @<branch> resolves to a commit
+forge skills list                                         # what is installed, and any drift
+forge skills update gemini                                # the files a new pin would change; writes nothing
+forge skills update gemini --yes                          # …and apply them
+forge skills remove gemini-api-dev
+```
+
+**What it installs, and where.** Every folder holding a `SKILL.md` under `skills/` (or at the
+repository root). Each one is copied, never linked, into the project skills folder of each
+agent the repo is wired for. The agents are the tools `forge init` recorded, else the hook
+hosts, else the agents whose files the repo already has; `--host` narrows the list.
+Claude Code reads `.claude/skills/<name>/`. Codex, Gemini CLI, Cursor, GitHub Copilot,
+OpenCode, Pi, Kimi Code and Hermes Agent all read the shared `.agents/skills/<name>/`, so they
+get one copy between them. Pi, Hermes and Gemini CLI load a project's skills only once you
+trust the project. The upstream `LICENSE` goes into each skill folder, with a short
+`SOURCE.md` naming the repository, commit, path and licence.
+
+**The pin.** `git` makes a shallow, blobless fetch of exactly that commit into a temp dir,
+with prompts, hooks and submodules off and only the source's own https transport allowed.
+Git runs apart from your own git setup. It inherits only `PATH`, `HOME`, the temp dir, the
+locale, the Windows basics, the proxy variables and the CA-bundle variables (`SSL_CERT_FILE`,
+`SSL_CERT_DIR`, `GIT_SSL_CAINFO`, `GIT_SSL_CAPATH`), which a proxied or TLS-inspecting network
+needs and which only add trust anchors. Every other `GIT_*` variable is dropped: a `GIT_DIR`
+set by a git hook or wrapper would otherwise aim these commands at your own repository. The
+system and global gitconfig are not read, so no `url.*.insteadOf`, credential helper or
+filter of yours applies, and the credential helper, attributes file and LFS filter are off on
+the command line too.
+It checks out the skill folders only and requires `git rev-parse HEAD` to equal the pin. Then
+it checks that every checked-out file hashes to the commit's own blob, so no smudge filter or
+line-ending rule changed a byte. A moving branch is never followed unless you write
+`@<branch>`, and then the commit it named is what is recorded. Only `github.com` is fetched
+unless `--allow-host <host>` names another https host. An abbreviated or upper-case commit is
+refused rather than read as a branch name. `list` and `remove` never touch the network.
+
+**The checks before anything is written.** The owner, repository and ref are matched against
+strict patterns and passed to `git` as an argument array, never through a shell. A skill is
+refused when:
+
+- its frontmatter breaks the Agent Skills rules: `name` must be lowercase letters, digits and
+  single hyphens, at most 64 characters, and match its folder; `description` is required, at
+  most 1,024 characters;
+- it holds a symbolic link or a submodule;
+- two of its paths differ only in case (`Notes.md` and `notes.md`, `Ref/` and `ref/`), which
+  would land in one file or folder on macOS and Windows.
+
+The whole pack is refused when:
+
+- a path in a skill folder could leave it (`..`, a backslash, a control character);
+- its skills total more than 10 MB or 2,000 files.
+
+**The scan.** Every file is scanned by the skill-gate before it is installed, the same gate as
+`forge scan`. Each `SKILL.md` goes through the full gate, external scanners included when
+installed; every other text file goes through its heuristic. A rule that fires on several
+lines is one finding per line. A critical finding blocks the skill, and the finding is printed
+with its file and line. Two kinds can be accepted per skill once you have read them:
+
+- an install line that pipes a remote script into a shell (`curl … | bash`, `wget … | sh`),
+  with `--accept-risk <skill>`;
+- a binary file, which the scan cannot read, with `--accept-risk <skill>:binary`. A binary is
+  never installed executable; a text script keeps its exec bit.
+
+The lock records each acceptance with the SHA-256 of the exact line, or of the binary file. A
+new piped script, or a changed one, asks again, even in a file you accepted before. Prompt
+injection, credential exfiltration and encoded payloads cannot be accepted. A scan with no
+finding is not a safety certification: read what a skill tells the agent to do.
+
+**The lock.** `.forge/skills.lock.json` is meant to be committed and reviewed. For each skill
+it records the source repository, ref, commit and path; the licence (the skill's own
+`license`, else `plugin.json` or `package.json`, else the `LICENSE` text); the hosts and
+folders it went into; the SHA-256 of every installed file; any accepted risk and high
+findings; and the install time. The lock is checked on every read, since an edit to a
+committed file is easy to slip into a pull request. An entry whose folder is not
+`<a skills folder>/<name>`, or whose host, repository, commit, paths or digests break the same
+strict rules, is refused. `update` rebuilds the source from the lock under the same rules as a
+typed one, so another host still needs `--allow-host`. `forge skills list` re-hashes every copy and reports a changed,
+added or deleted file as drift, exiting 1. `forge skills update` re-fetches at a new pin: the
+curated pin for a pack, `--to <commit|branch>`, or the branch a skill was added from. It
+prints the files that would change (`~` changed, `+` added, `-` removed) and the new scan
+findings, and applies them only with `--yes`, or after a yes at an interactive terminal.
+Without either it writes nothing and exits 1, naming `--yes`; `--dry-run` writes nothing and
+exits 0. Just before writing, it checks again for local changes, and it never overwrites them.
+A skill new upstream is named, not installed. `forge skills remove <name>` deletes only the folders the
+lock says it installed. A skill you wrote yourself has no lock entry and is never touched, and
+a folder with local changes is kept unless `--force`.
+
+**The alternatives.** Vercel's skills CLI (`npx skills add google-gemini/gemini-skills`),
+Context7's (`npx ctx7 skills install`) and the per-host plugin marketplaces install the same
+skills. ForgeKit's way adds three things: a pin to one reviewed commit instead of whatever the
+branch holds today, the skill-gate scan before any file lands, and one install that reaches
+every agent the repo is wired for, with a lock that makes later drift visible.
+
+**Before you use the Gemini skills.**
+
+- `gemini-omni-flash-api` ships Python scripts (`scripts/upload_file.py`,
+  `scripts/video/*.py`) that read `GEMINI_API_KEY` and send your prompts, images and videos to
+  Google's API. Running them is billed to that key's project.
+- `gemini-api-cli` tells the agent to install its CLI with
+  `curl -fsSL https://raw.githubusercontent.com/google-gemini/gemini-api-cli/main/scripts/install.sh | bash`.
+  That pipes an unpinned script from a moving branch into a shell. It is why the skill waits
+  for `--accept-risk gemini-api-cli`. Read the script before you, or an agent, run it.
+
 ### `forge update` — self-update
 
 No more manual "am I on the latest?". `forge update --check` reports whether a newer
@@ -3562,6 +3677,7 @@ the final text.
 | `forge cost`                     | Real per-day spend (via `ccusage`) + the cost ceiling; `--stages` for the measured report.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `forge budget`                   | Cost governance: `set --daily 10 --per-task 2 [--alert-at 0.8] [--hard\|--soft]` writes budgets to `.forge/forge.config.json`; `status` is the spend meter; the cost guard alerts at the threshold and, over budget, asks (soft, default) or blocks (`--hard`, opt-in circuit breaker); `clear` removes budgets.                                                                                                                                                                                                                                                                                                                                                                     |
 | `forge scan <target>`            | Vet a skill/MCP (SKILL.md/.mcp.json) for injection/RCE/exfil before install; `--config` audits the agent configuration already in use. When NVIDIA's `skillspector` is on PATH it also runs (static only, `--no-llm`) and its DO_NOT_INSTALL, CAUTION or incomplete verdict joins the findings; a copy matching the malicious PyPI repackage (OSV MAL-2026-6561), or one whose files cannot be located to check, is never run, and no verdict counts as a high finding. |
+| `forge skills add <pack>`        | Install a skill pack pinned to one commit (`gemini` is Google's Gemini API pack) into every wired agent's project skills folder, each file scanned by the skill-gate first and recorded with its SHA-256 in `.forge/skills.lock.json`; `list` / `update` / `remove` (see the section above). |
 | `forge vet <pkg…>`               | Vet a package before it is added (dep-gate), in nine ecosystems (`ecosystem:name[@version]`): on its registry? listed malicious? how new and thin? `--cmd "<install command>"` vets a whole command line; `--json` prints the evidence. |
 | `forge hooks [on\|off\|status]`   | Run the guards by themselves in every agent: `on` writes project-level hook files for Claude Code, Codex, Gemini CLI, Cursor, Copilot and OpenCode (a generated JavaScript plugin; `--hosts a,b` narrows, `--bootstrap` installs forge at session start on a machine without it); `off` removes exactly what forge wrote; `run <host> <event>` is what the agents call. |
 | `forge harden`                   | Wire the pre-commit gate (gitleaks-if-present + `forge precommit`) + sandbox settings; never clobbers a user-authored hook.                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
@@ -4246,7 +4362,7 @@ code reads but this table misses fails CI on the forge repo):
 | `FORGE_VERIFY_TIMEOUT_MS`                                      | verify test-run timeout per suite (default 600000 on 4+ CPUs, scaled up to 3× on fewer)                                                                                                                                                 |
 | `FORGE_RADAR`                                                  | `0` disables the pre-edit dependency-currency advisory                                                                                                                                                                                  |
 | `FORGE_RADAR_TTL_H`                                            | `forge radar` cache TTL in hours (default 24)                                                                                                                                                                                           |
-| `FORGE_SKILLGATE_NOEXTERNAL`                                   | `1` skips the external scanners in `forge scan` (snyk-agent-scan and skillspector; heuristic only)                                                                                                                                                                         |
+| `FORGE_SKILLGATE_NOEXTERNAL`                                   | `1` skips the external scanners in `forge scan` and `forge skills` (snyk-agent-scan and skillspector; heuristic only)                                                                                                                                                      |
 | `ENABLE_CORTEX_DISTILL`                                        | `1` distills new lessons into prose via a cheap model call                                                                                                                                                                              |
 | `FORGE_STOPGATE`                                               | `0` disables the Stop completion gate (code-without-docs block)                                                                                                                                                                         |
 | `FORGE_SESSION_ID`                                             | the agent session a CLI/MCP call belongs to; `forge anchor`/`forge lean`/`forge substrate` then measure only that session's changes (see `CLAUDE_CODE_SESSION_ID`)                                                                       |
