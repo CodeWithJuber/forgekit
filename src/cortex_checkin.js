@@ -17,12 +17,14 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypt
 import { canonicalize } from "./ledger.js";
 import { hasSecret } from "./secrets.js";
 
-/** The tools whose calls write durable state another session will read, so they ask first. */
+/** The tools whose calls write durable state another session will read, or change the
+ *  project (a supervised run edits files), so they ask first. */
 export const CHECKIN_TOOLS = Object.freeze([
   "forge_remember",
   "forge_ledger_ratify",
   "forge_ledger_retract",
   "forge_tool_install",
+  "forge_harness_run",
 ]);
 
 export const CONFIRM_KEY = "confirm";
@@ -237,6 +239,19 @@ export async function preview(root, tool, args = {}) {
           "",
           `Claim: ${claimLine(claim, claimText)}`,
           `Reason: ${shown(reason)}`,
+        ].join("\n"),
+      };
+    }
+    if (tool === "forge_harness_run") {
+      const accept = Array.isArray(a.acceptance)
+        ? a.acceptance.map((c) => `- ${shown(String(c))}`)
+        : [];
+      return {
+        message: [
+          "Run this task through the project harness? It can edit files in this project, within the harness policy and budgets.",
+          "",
+          `Task: ${shown(String(a.task ?? ""))}`,
+          ...(accept.length ? ["Accepted when:", ...accept] : []),
         ].join("\n"),
       };
     }

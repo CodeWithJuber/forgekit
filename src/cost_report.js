@@ -7,11 +7,11 @@
 // module's output. The white paper's 62 % routing saving (§9) is cited only as REFUTED: the
 // held-out replication (research/empirical-refutation) measured −20.2 % on total spend.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { read, record } from "./metrics.js";
 import { fetchPriceCatalog } from "./model_catalog.js";
 import { MODELS, resolveModelPrice } from "./model_tiers.js";
+import { claudeProjectsDir } from "./transcripts.js";
 import { contentHash } from "./util.js";
 
 /** Saving weight per cache-hit tier — must stay consistent with reuse.js savedEstimate
@@ -298,7 +298,7 @@ const listDir = (dir) => {
  * @returns {{path: string, folder: string, subagent: boolean}[]}
  */
 export function claudeLogFiles({ home, project } = {}) {
-  const projectsDir = join(home ?? homedir(), ".claude", "projects");
+  const projectsDir = home !== undefined ? join(home, ".claude", "projects") : claudeProjectsDir();
   const only = project ? claudeLogFolder(project) : null;
   const out = [];
   for (const folder of listDir(projectsDir)) {
@@ -343,7 +343,7 @@ export function* readLogEntries(path, needle) {
 
 /**
  * Fallback spend estimation from Claude's native JSONL session logs when ccusage
- * is unavailable. Scans ~/.claude/projects/ for session files and computes cost
+ * is unavailable. Scans Claude Code's projects folder (CLAUDE_CONFIG_DIR, else ~/.claude) and computes cost
  * from token counts x each logged model's price — uncached input and output at the model's
  * rates, cache writes and reads at CACHE_PRICE_RATIO of its input rate. A model is priced by
  * model_tiers.resolveModelPrice: OpenRouter's live catalog for that exact id, else the shipped
@@ -373,7 +373,8 @@ export function estimateSpendFromLogs({
   home,
 } = {}) {
   try {
-    const projectsDir = join(home ?? homedir(), ".claude", "projects");
+    const projectsDir =
+      home !== undefined ? join(home, ".claude", "projects") : claudeProjectsDir();
     if (!existsSync(projectsDir)) return null;
     const byModel = {};
     const seen = new Set();

@@ -28,7 +28,8 @@ export const HARNESS_MCP_TOOLS = [
     },
   },
 ];
-export async function harnessMcp(root, name, args, host = undefined) {
+/** @param {{ signal?: AbortSignal }} [options] a signal cancels a run started as an MCP task */
+export async function harnessMcp(root, name, args, host = undefined, options = {}) {
   const { sourceWorkspaceRoot } = await import("./sources.js");
   const { loadHarnessConfig, nativeHarnessPolicy } = await import("./harness_config.js");
   root = nativeHarnessPolicy(root)?.root ?? sourceWorkspaceRoot(root);
@@ -43,7 +44,7 @@ export async function harnessMcp(root, name, args, host = undefined) {
       actor: "host",
       profile: config.policy.nativeProfile,
     });
-    result = await runProjectHarness(root, request, { host });
+    result = await runProjectHarness(root, request, { host, signal: options.signal });
   } else {
     const { readHarnessRun } = await import("./harness_trace.js");
     result = readHarnessRun(root, args.id);

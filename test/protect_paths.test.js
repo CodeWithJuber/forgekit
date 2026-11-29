@@ -20,6 +20,7 @@ import {
   globMatchesSecret,
   npmrcHasToken,
   protectPathsDecision,
+  replShellCommands,
   secretKind,
   secretShellAccess,
   shellSegments,
@@ -715,4 +716,34 @@ test("a real .env inside a temp repo: Read blocked, .env.example allowed (end to
   } finally {
     rmSync(repo, { recursive: true, force: true });
   }
+});
+
+// ── Code Mode: the REPL tool's script is checked for the shell commands it spells out.
+
+const BT = "`";
+const INTERP = ["$", "{files.trim()}"].join("");
+
+test("replShellCommands pulls each shell template out of a Code Mode script", () => {
+  const code = [
+    `const files = await $${BT}rg -l retryPolicy src${BT}.text();`,
+    `await $${BT}cat ${INTERP}${BT};`,
+    `const s = ${BT}not a shell${BT};`,
+    `await $${BT}echo \\${BT}x\\${BT}${BT};`,
+  ].join("\n");
+  assert.deepEqual(replShellCommands(code), ["rg -l retryPolicy src", "cat __expr__", "echo `x`"]);
+  assert.deepEqual(replShellCommands(""), []);
+});
+
+test("a Code Mode script that reads a secret through the shell is refused", () => {
+  const blocked = hook({
+    tool_name: "REPL",
+    tool_input: { code: `const t = await $${BT}cat .env${BT}.text(); t` },
+  });
+  assert.equal(blocked.code, 2);
+  assert.match(blocked.err, /Code Mode script/);
+  const allowed = hook({
+    tool_name: "REPL",
+    tool_input: { code: `({ tests: await $${BT}npm test${BT}.nothrow() })` },
+  });
+  assert.equal(allowed.code, 0);
 });

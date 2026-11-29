@@ -41,9 +41,9 @@
     }
   ],
   "ranking": {
-    "verified": "2026-10-03",
+    "verified": "2026-11-28",
     "source": "https://code.claude.com/docs/en/advisor#choose-an-advisor-model",
-    "note": "Claude Code ranks models by capability for the advisor role; an advisor must rank at or above the session's main model. Rows are the models the pairing table names, lowest rank first; the Mythos rows mirror the API's compatibility table (Mythos and Fable of one version rank equal). A family alias (sonnet, opus, fable) stands for that family's newest row. Haiku can call the advisor but never act as one.",
+    "note": "Claude Code ranks models by capability for the advisor role; an advisor must rank at or above the session's main model. Rows are the models the pairing table names, lowest rank first; the Mythos rows mirror the API's compatibility table (Mythos and Fable of one version rank equal). A family alias (sonnet, opus, fable) stands for that family's newest row. Haiku 4.5 can call the advisor but never act as one; Haiku 5.5 ranks with Sonnet 5 and can advise.",
     "rows": [
       {
         "family": "haiku",
@@ -69,6 +69,12 @@
         "version": "5",
         "rank": 3,
         "label": "Sonnet 5"
+      },
+      {
+        "family": "haiku",
+        "version": "5.5",
+        "rank": 3,
+        "label": "Haiku 5.5"
       },
       {
         "family": "opus",
@@ -113,6 +119,12 @@
         "label": "Fable 5.1"
       },
       {
+        "family": "fable",
+        "version": "5.2",
+        "rank": 9,
+        "label": "Fable 5.2"
+      },
+      {
         "family": "mythos",
         "version": "5",
         "rank": 7,
@@ -123,6 +135,12 @@
         "version": "5.1",
         "rank": 8,
         "label": "Mythos 5.1"
+      },
+      {
+        "family": "mythos",
+        "version": "5.2",
+        "rank": 9,
+        "label": "Mythos 5.2"
       }
     ],
     "suggest": {

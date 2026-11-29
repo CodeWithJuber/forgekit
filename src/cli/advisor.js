@@ -1,4 +1,4 @@
-// forge CLI — `advisor status|set|off|reset|rule|pairings|check`: Claude Code's advisor tool
+// forge CLI — `advisor status|set|off|reset|rule|pairings|check|test`: Claude Code's advisor tool
 // (a stronger second model consulted at decision points), configured once in Forge's config
 // and emitted into Claude Code's settings, with the main/advisor pairing checked before Claude
 // Code has to refuse it. Dispatch and presentation here; resolution, validation and writes live
@@ -17,6 +17,7 @@ const USAGE = [
   `       ${BRAND.cli} advisor rule on|off <rule-id|all> [--global]`,
   `       ${BRAND.cli} advisor pairings [<main-model>] [--json]`,
   `       ${BRAND.cli} advisor check <main-model> <advisor-model> [--json]`,
+  `       ${BRAND.cli} advisor test [--json]`,
 ].join("\n");
 
 const fail = (msg) => {
@@ -153,6 +154,48 @@ async function pairings(main, json) {
   );
 }
 
+/** A family alias or id → the concrete model id the Messages API takes. */
+async function concreteModel(raw, root) {
+  const { rankModel } = await import("../advisor.js");
+  const { resolveTierModel } = await import("../model_tiers.js");
+  const r = rankModel(raw);
+  if (r.status !== "alias") return String(raw);
+  return resolveTierModel(r.family, { root })?.id ?? String(raw);
+}
+
+// One real Messages API call with the configured main/advisor pair, so a refused pair or a
+// missing beta shows up here instead of as a silently advisor-less session.
+async function liveTest(root, json, settingsPath) {
+  const { resolveAdvisor } = await import("../advisor.js");
+  const { callWithAdvisor } = await import("../llm.js");
+  const state = resolveAdvisor(root, { settingsPath });
+  if (!state.model) return fail("no advisor is configured — `forge advisor set <model>` first");
+  const advisor = await concreteModel(state.model, root);
+  const main = state.main.model ? await concreteModel(state.main.model, root) : undefined;
+  let r;
+  try {
+    r = callWithAdvisor(
+      "Consult the advisor once about whether 2 + 2 = 4, then answer with the single word OK.",
+      { model: main, advisor },
+    );
+  } catch (err) {
+    return fail(`live call failed — ${String(err?.message ?? err).slice(0, 300)}`);
+  }
+  const verdict = r.fellBack ? "refused" : r.advisorCalls > 0 ? "ok" : "not-consulted";
+  if (json) console.log(JSON.stringify({ verdict, main: r.model, advisor, ...r }, null, 2));
+  else if (verdict === "ok")
+    console.log(`  ${paint("ok", "ok")} — ${r.model} consulted ${advisor} ${r.advisorCalls}×`);
+  else if (verdict === "refused")
+    console.log(
+      `  ${paint("refused", "err")} — the API refused ${advisor} as the advisor of ${r.model} (or this key has no advisor beta access)`,
+    );
+  else
+    console.log(
+      `  ${paint("unverified", "warn")} — the call worked but ${r.model} did not consult ${advisor}`,
+    );
+  if (verdict === "refused") process.exitCode = 1;
+}
+
 HANDLERS.advisor = async (argv) => {
   const root = process.cwd();
   const global = argv.includes("--global");
@@ -163,6 +206,7 @@ HANDLERS.advisor = async (argv) => {
   const settingsPath = process.env.FORGE_SETTINGS_PATH || undefined;
   if (sub === "status" || sub === "list" || sub === "show") return status(root, json, settingsPath);
   if (sub === "pairings") return pairings(rest[0], json);
+  if (sub === "test") return liveTest(root, json, settingsPath);
   if (sub === "check") {
     const [main, advisor] = rest;
     if (!main || !advisor) return fail("check needs <main-model> <advisor-model>");
@@ -182,6 +226,9 @@ HANDLERS.advisor = async (argv) => {
     if (res.ok === false) return fail(res.reason);
     console.log(`  advisor = ${res.model ?? "off"} (${scope}) — written to ${res.path}`);
     if (res.note) console.log(`  ${paint("!", "warn")} ${res.note}`);
+    const { fableConsentNote } = await import("../advisor.js");
+    const consent = fableConsentNote(res.model);
+    if (consent) console.log(`  ${paint("!", "warn")} ${consent}`);
     const state = resolveAdvisor(root, { settingsPath });
     if (res.model && state.pairing && state.pairing.ok === false)
       console.log(

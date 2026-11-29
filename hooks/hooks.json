@@ -157,7 +157,7 @@
         ]
       },
       {
-        "matcher": "Bash|Read|Grep|WebFetch|NotebookEdit|mcp__.*",
+        "matcher": "Bash|Read|Grep|WebFetch|NotebookEdit|REPL|mcp__.*",
         "hooks": [
           {
             "type": "command",

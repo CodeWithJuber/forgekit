@@ -29,7 +29,13 @@ import {
   skillPrompts,
   skillResources,
 } from "./cortex_skills.js";
-import { runsAsTask, TASKS_EXTENSION, TaskTable, tasksDeclared } from "./cortex_tasks.js";
+import {
+  runInWorker,
+  runsAsTask,
+  TASKS_EXTENSION,
+  TaskTable,
+  tasksDeclared,
+} from "./cortex_tasks.js";
 import { report as costReport } from "./cost_report.js";
 import { dashData, dashSummary } from "./dash.js";
 import { diagnose } from "./diagnose.js";
@@ -55,7 +61,7 @@ const today = epochDay;
 
 // The tool registry lives in mcp_tools.js as pure data — docs_check.js reconciles
 // docs against it without importing this server. Re-exported for compatibility.
-import { TOOLS } from "./mcp_tools.js";
+import { isReadOnlyTool, TOOLS } from "./mcp_tools.js";
 
 export { TOOLS };
 
@@ -67,16 +73,49 @@ async function listedTools() {
     : TOOLS;
 }
 
+/** Cap on one result inside a forge_batch reply, so ten big answers can't flood the host. */
+const BATCH_RESULT_CAP = 20_000;
+
 /** Run one tool and return its text, or null for a name no tool has. Exported for the task
- *  worker (cortex_task_worker.js), which runs a long call off the main thread. */
-export async function callTool(name, args = {}, host = undefined) {
+ *  worker (cortex_task_worker.js), which runs a long call off the main thread. `options.signal`
+ *  cancels a supervised run started as a task. */
+export async function callTool(name, args = {}, host = undefined, options = {}) {
   if (name === "forge_harness_run" || name === "forge_harness_status") {
     const { harnessMcp } = await import("./harness_mcp.js");
-    return harnessMcp(root, name, args, host);
+    return harnessMcp(root, name, args, host, options);
   }
   const { nativeHarnessPolicy } = await import("./harness_config.js");
   if (nativeHarnessPolicy(root))
     throw new Error("Supervised project: use forge_harness_run or forge_harness_status");
+  if (name === "forge_batch") {
+    // Code Mode's "one step, many tool calls" for hosts that lack it — limited to tools
+    // that change nothing, so a batch can never hide a write from the host's prompt.
+    const calls = Array.isArray(args.calls) ? args.calls : [];
+    if (calls.length === 0 || calls.length > 10) throw new Error("forge_batch takes 1 to 10 calls");
+    const results = await Promise.all(
+      calls.map(async (call) => {
+        const tool = String(call?.name ?? "");
+        if (!isReadOnlyTool(tool))
+          return { name: tool, ok: false, error: "refused: not a read-only forge-cortex tool" };
+        try {
+          const out = await callTool(tool, call.arguments ?? {}, host);
+          if (out === null) return { name: tool, ok: false, error: "unknown tool" };
+          const text = String(out);
+          return {
+            name: tool,
+            ok: true,
+            output:
+              text.length > BATCH_RESULT_CAP
+                ? `${text.slice(0, BATCH_RESULT_CAP)}\n… [truncated ${text.length - BATCH_RESULT_CAP} chars — call ${tool} alone for all of it]`
+                : text,
+          };
+        } catch (err) {
+          return { name: tool, ok: false, error: String(err?.message ?? err).slice(0, 300) };
+        }
+      }),
+    );
+    return JSON.stringify({ results }, null, 2);
+  }
   if (EVIDENCE_TOOLS.some((tool) => tool.name === name)) return evidenceTool(root, name, args);
   if (name === "forge_memory_decide") {
     const { jevMemoryTool } = await import("./jev_memory_tools.js");
@@ -341,9 +380,11 @@ const serverCapabilities = () => ({
   resources: { subscribe: false, listChanged: false },
   extensions: { [SKILLS_EXTENSION]: {}, [TASKS_EXTENSION]: {} },
 });
-const legacyCapabilities = () => ({
+// Claude Code already loads these skills from the plugin, so offering them again as prompts
+// would list every skill twice there; other handshake-era hosts get them as prompts.
+const legacyCapabilities = (host) => ({
   tools: {},
-  prompts: { listChanged: false },
+  ...(host === "claude" ? {} : { prompts: { listChanged: false } }),
   resources: { subscribe: false, listChanged: false },
   experimental: { [SKILLS_EXTENSION]: {} },
 });
@@ -359,9 +400,22 @@ const SKILL_METHODS = new Set([
 ]);
 const TASK_METHODS = new Set(["tasks/get", "tasks/update", "tasks/cancel"]);
 
+/** How a task runs. A supervised run stays in this process and stops at its next checkpoint
+ *  when cancelled: terminating a worker would orphan the subprocesses the run started. Every
+ *  other long tool runs in a worker thread. */
+const taskRunner = (call) => {
+  if (call.tool !== "forge_harness_run") return runInWorker(call);
+  const stop = new AbortController();
+  const promise = callTool(call.tool, call.args, call.host, { signal: stop.signal }).then((text) =>
+    String(text ?? ""),
+  );
+  return { promise, cancel: () => stop.abort() };
+};
+
 let defaultTasks;
 /** The task table of this server process: the session's, or one shared by in-process callers. */
-const taskTable = (session) => session.tasks ?? (defaultTasks ??= new TaskTable({ root }));
+const taskTable = (session) =>
+  session.tasks ?? (defaultTasks ??= new TaskTable({ root, run: taskRunner }));
 
 /** A supervised project answers only the harness pair, so nothing else becomes a task there. */
 async function supervised() {
@@ -407,7 +461,17 @@ async function toolsCall(ctx) {
   const name = params?.name;
   const args = params?.arguments;
   // A supervised project refuses these tools anyway: nobody is asked about a call that fails.
-  if (modern && CHECKIN_TOOLS.includes(name) && !(await supervised())) {
+  // The harness run is the exception, the one tool such a project serves. Claude Code is left
+  // out: its own permission prompt and `--allowedTools` already decide every MCP tool call, and
+  // in `claude -p` it declares forms but refuses each one, which would override a tool the
+  // person explicitly allowed. Like not declaring forms, skipping it grants nothing new.
+  const harnessRun = name === "forge_harness_run";
+  if (
+    modern &&
+    host !== "claude" &&
+    CHECKIN_TOOLS.includes(name) &&
+    (harnessRun || !(await supervised()))
+  ) {
     const elicit = formElicitation(caps);
     const hasState = params?.requestState !== undefined;
     // Answers count even from a client that stopped declaring elicitation: a retry carrying a
@@ -454,7 +518,12 @@ async function toolsCall(ctx) {
       }
     }
   }
-  if (modern && tasksDeclared(caps) && runsAsTask(name, args) && !(await supervised())) {
+  if (
+    modern &&
+    tasksDeclared(caps) &&
+    runsAsTask(name, args) &&
+    (harnessRun || !(await supervised()))
+  ) {
     const table = taskTable(session);
     const task = table.create(name, args ?? {}, host);
     if (task) return reply({ resultType: "task", ...table.view(task) });
@@ -592,7 +661,7 @@ export async function handle(msg, session = { host: undefined }) {
     const asked = params?.protocolVersion;
     return reply({
       protocolVersion: LEGACY_VERSIONS.includes(asked) ? asked : LEGACY_FALLBACK,
-      capabilities: legacyCapabilities(),
+      capabilities: legacyCapabilities(session.host),
       serverInfo: { name: "forge-cortex", version: PKG_VERSION },
       ...(instructions ? { instructions } : {}),
     });
@@ -620,7 +689,7 @@ export async function handle(msg, session = { host: undefined }) {
 
 export function serve(input = process.stdin, output = process.stdout) {
   const rl = createInterface({ input });
-  const session = { host: undefined, tasks: new TaskTable({ root }) };
+  const session = { host: undefined, tasks: new TaskTable({ root, run: taskRunner }) };
   // With the client gone nobody can poll a task, so running ones stop and are recorded failed.
   rl.on("close", () => session.tasks.shutdown());
   rl.on("line", (line) => {

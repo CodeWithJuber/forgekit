@@ -12,6 +12,7 @@ import claimHandlers from "./cli/claim.js";
 // Domain command handlers live in their own modules (review A03); the presentation helpers
 // every handler shares are defined once in ./cli/shared.js.
 import evidenceHandlers from "./cli/evidence.js";
+import labsHandlers from "./cli/labs.js";
 import memoryHandlers from "./cli/memory.js";
 import orchestrationHandlers from "./cli/orchestration.js";
 import routingHandlers from "./cli/routing.js";
@@ -117,6 +118,7 @@ const HANDLERS = {
   crawl: async (argv) => (await import("./cli/crawl.js")).handleCrawl(argv),
   squeeze: async (argv) => (await import("./cli/squeeze.js")).handleSqueeze(argv),
   recap: async (argv) => (await import("./cli/recap.js")).handleRecap(argv),
+  ship: async (argv) => (await import("./cli/ship.js")).handleShip(argv),
   cache: async (argv) => (await import("./cli/cache.js")).handleCache(argv),
   ...evidenceHandlers,
   ...memoryHandlers,
@@ -126,6 +128,7 @@ const HANDLERS = {
   ...budgetHandlers,
   ...orchestrationHandlers,
   ...advisorHandlers,
+  ...labsHandlers,
 };
 
 async function run(argv) {

@@ -47,10 +47,12 @@ import { IGNORE_DIRS } from "./util.js";
 // grammars, PEM, entropy tokens, opaque assigned literals — never a code expression):
 // one source of truth (secrets.js), calibrated to the verb (mizan).
 /**
+ * Exported for `forge ship`, which runs this same blocking test over a branch's whole diff.
  * @param {string} text
  * @param {{entropy?: boolean}} [opts]
  */
-const lineBlockSecret = (text, opts) => hasSecret(text, opts) && redactSecrets(text, opts) !== text;
+export const lineBlockSecret = (text, opts) =>
+  hasSecret(text, opts) && redactSecrets(text, opts) !== text;
 
 // Exact bytes, no trim — same discipline as gate.js's gitRaw. `gitStrict` THROWS on a git
 // error or an over-large output (ENOBUFS) — the secret scan turns that into an unscanned
@@ -253,11 +255,12 @@ export function stagedBinaryFiles(root) {
 }
 
 /**
- * Parse a `--unified=0` diff into the added lines of each file.
+ * Parse a `--unified=0` diff into the added lines of each file. Several `diff --git` blocks
+ * for one path (a `git log -p` range) accumulate under that path. Exported for `forge ship`.
  * @param {string} raw
  * @returns {Map<string, string[]>}
  */
-function parseAddedLines(raw) {
+export function parseAddedLines(raw) {
   const byFile = new Map();
   let file = null;
   // A `+++ ` line is the file header ONLY between `diff --git` and the first `@@`; once

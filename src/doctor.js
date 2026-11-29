@@ -34,6 +34,7 @@ import { verify as ledgerVerify, repoLedger } from "./ledger_store.js";
 import { PRICING_VERIFIED } from "./model_tiers.js";
 import { activeProvider, envModelOverride } from "./providers.js";
 import { readForgeConfig } from "./repo_config.js";
+import { scannerStatus } from "./scanners.js";
 import { agentsMdStatus, canonicalParts, strandedAgentsBackup, sync } from "./sync.js";
 import { updateStatus } from "./update.js";
 
@@ -247,6 +248,26 @@ function checkTooling(out) {
           "not found — LLM proposer falls back to direct HTTP (needs ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN, OPENAI_API_KEY, or GEMINI_API_KEY)",
         ),
   );
+}
+
+// Optional security scanners: none is required, so their absence is "na", but a known-bad
+// install (Trivy's compromised builds, the malicious PyPI skillspector) is a warning.
+function checkScanners(out) {
+  const status = scannerStatus();
+  const found = status.filter((s) => s.path && !s.warning);
+  const missing = status.filter((s) => !s.path).map((s) => s.bin);
+  out.push(
+    found.length
+      ? ok(
+          "security scanners",
+          `${found.map((s) => `${s.bin} ${s.version ?? "?"}`).join(", ")}${missing.length ? `; not installed: ${missing.join(", ")}` : ""}`,
+        )
+      : na(
+          "security scanners",
+          `none installed — optional: ${missing.join(", ")} (the change-safety skill says what each is for)`,
+        ),
+  );
+  for (const s of status) if (s.warning) out.push(warn(s.bin, s.warning));
 }
 
 // Every guard the manifests reference must exist and be executable, or a hook silently no-ops.
@@ -900,6 +921,7 @@ function runChecks(targetRoot, settingsPath, { forgeHome, guardsDir } = {}) {
   checkGuardsExecutable(results);
   checkPluginCompatibility(results);
   checkTooling(results);
+  checkScanners(results);
   checkRedaction(results, guardsDir);
   checkInstall(results, forgeHome);
   checkDrift(results, targetRoot, tools);

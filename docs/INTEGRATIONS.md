@@ -74,17 +74,19 @@ A client that declares the `io.modelcontextprotocol/tasks` extension on a reques
 instead of a wait from the tools that can run long: `predict_impact`, `substrate_check` and
 `preflight_check` (each builds the atlas when it is missing or stale), `rank_code`,
 `scope_files` and `collide_check` (each walks the project's import graph), `dep_check` (registry
-and OSV lookups), and `forge_evidence` and `forge_develop` when they are given `web` terms. The
-tool runs in a worker thread of the server, two at a time; poll it with `tasks/get` and stop it
-with `tasks/cancel`. A task is kept for 30 minutes from its creation. Its record, without the
+and OSV lookups), `forge_evidence` and `forge_develop` when they are given `web` terms, and
+`forge_harness_run`. The tool runs in a worker thread of the server, two at a time; poll it with
+`tasks/get` and stop it with `tasks/cancel`. `forge_harness_run` is the exception: it runs in the
+server's own process, and `tasks/cancel` stops the run at its next checkpoint. A task is kept for 30 minutes from its creation. Its record, without the
 arguments or the result, is written to `.forge/mcp-tasks/` before the task is returned, so a
 restarted server reports an unfinished task as failed rather than unknown. A client that did not
 declare the extension gets the synchronous answer, as before, and error -32021 from `tasks/*`
 (-32601 for a handshake-era client, which is never given a task).
 
 A client that declares form `elicitation` is asked before `forge_remember`,
-`forge_ledger_ratify`, `forge_ledger_retract` or `forge_tool_install` writes durable state. The
-call returns `input_required` with a form that shows exactly what would be written, and a
+`forge_ledger_ratify`, `forge_ledger_retract` or `forge_tool_install` writes durable state, and
+before `forge_harness_run` starts a run that can edit the project's files. The call returns
+`input_required` with a form that shows exactly what would be written or run, and a
 `requestState` that is signed for this server process, bound to the tool, the exact arguments
 and the client, valid for ten minutes and usable once. Retrying the call with `accept` and the box
 checked writes it; `decline` or `cancel` writes nothing and returns an `isError` result. A
@@ -92,7 +94,19 @@ checked writes it; `decline` or `cancel` writes nothing and returns an `isError`
 or by another client is refused with -32602, and nothing is written. Text that looks like a
 credential is never put in a form: `forge_remember` refuses it as it always has, and a retraction
 reason that looks like one is refused. A client that does not declare elicitation, including
-every handshake-era client, writes as before.
+every handshake-era client, writes as before. Claude Code is never sent a check-in, because its
+own permission prompt already asks before each of these tools runs.
+
+Every tool carries MCP annotations: a `title` and `readOnlyHint`, `destructiveHint`,
+`idempotentHint` and `openWorldHint`. A host can run the read-only ones in parallel and ask before
+the rest. `forge_batch` runs up to ten read-only tools in one call, for hosts that have no Code
+Mode of their own. It refuses any tool that changes something, so a batch can never hide a write
+from the host's permission prompt, and it caps each result at 20,000 characters.
+
+Claude Code already loads the shipped skills from the plugin, so a Claude Code handshake does not
+advertise the `prompts` capability; every other handshake-era host gets each skill as a prompt.
+
+MCP has no file-upload primitive yet, only an experimental extension, so forge-cortex offers none.
 
 For a host that reads project instructions, use the
 shared `AGENTS.md` or export the instructions with `forge prompts show master --profile engineering`.

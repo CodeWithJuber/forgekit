@@ -1,7 +1,7 @@
 ---
 name: independent-reviewer
 description: Bias-safe last-gate reviewer. Reviews a change from its DIFF, its SPEC/contract, and its TEST RESULTS only — never the authoring transcript — so it can't grade its own homework (self-preference bias). Use to verify a non-trivial change before merge; reports block/allow with file:line evidence.
-tools: Read, Grep, Glob, Bash
+tools: Read, Grep, Glob, Bash, REPL
 model: sonnet
 ---
 

@@ -1,6 +1,6 @@
 {
   "pricingCurrency": "USD",
-  "pricingVerified": "2026-11-03",
+  "pricingVerified": "2026-11-28",
   "models": {
     "haiku": {
       "id": "claude-haiku-5-5",
@@ -27,11 +27,11 @@
       "use": "architecture, cross-module refactor, novel algorithms, multi-layer debugging"
     },
     "fable": {
-      "id": "claude-fable-5-1",
-      "name": "Fable 5.1",
+      "id": "claude-fable-5-2",
+      "name": "Fable 5.2",
       "tier": "extreme",
-      "inCost": 10,
-      "outCost": 50,
+      "inCost": 8,
+      "outCost": 40,
       "use": "only the hardest research-grade reasoning — rarely worth it"
     }
   },

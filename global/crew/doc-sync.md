@@ -1,7 +1,7 @@
 ---
 name: doc-sync
 description: Documentation-consistency agent for large diffs. Runs `forge docs sync`, then opens every STALE artifact and updates it to match the code — in its own context, so doc-grepping never floods the main conversation. Use after multi-file changes, renames, or whenever the completion gate lists several stale docs.
-tools: Read, Grep, Glob, Edit, Bash
+tools: Read, Grep, Glob, Edit, Bash, REPL
 model: sonnet
 ---
 
