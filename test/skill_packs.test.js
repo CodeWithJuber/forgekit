@@ -59,6 +59,33 @@ const skillMd = (name, description = `Does ${name} things. Use when testing ${na
 
 const MIT = "MIT License\n\nPermission is hereby granted, free of charge, to any person…\n";
 
+/**
+ * Put every fixture path into git's index, even where the file system kept only one of two paths
+ * that differ in case (macOS and Windows are case-insensitive), so the pack holds the same tree on
+ * every OS. `git add -A` has already added what is on disk; the rest goes in by content.
+ */
+function indexAll(work, files) {
+  const listed = new Set(git(work, "ls-files").split("\n"));
+  for (const [path, value] of Object.entries(files)) {
+    if (listed.has(path)) continue;
+    const content = typeof value === "string" ? value : value.content;
+    const sha = execFileSync("git", ["hash-object", "-w", "--stdin"], {
+      cwd: work,
+      input: content,
+      encoding: "utf8",
+    }).trim();
+    git(
+      work,
+      "-c",
+      "core.ignorecase=false",
+      "update-index",
+      "--add",
+      "--cacheinfo",
+      `100644,${sha},${path}`,
+    );
+  }
+}
+
 /** Write files into a work tree: path → content (a string) or {content, mode}. */
 function writeTree(dir, files) {
   for (const [path, v] of Object.entries(files)) {
@@ -81,6 +108,7 @@ function packRepo(files) {
   git(work, "init", "-q");
   writeTree(work, files);
   git(work, "add", "-A");
+  indexAll(work, files);
   git(work, "commit", "-qm", "one");
   git(base, "clone", "-q", "--bare", work, bare);
   git(bare, "config", "uploadpack.allowFilter", "true");
