@@ -158,7 +158,7 @@ export function orientationBlock(env = process.env, { source = "" } = {}) {
   const tools = toolHints(TOOLS.map((t) => t.name));
   return [
     `## ${BRAND.brand} active (${BRAND.pkg})`,
-    "- Explore → plan → code → verify; plan first only for multi-file or unfamiliar work.",
+    "- Plan & Discover → Build → Verify (read the FULL output, vs the task) → Fix.",
     "- Never claim done without a check you ran; show the command and its result.",
     "- Fix root causes; never suppress an error to pass a check. Ask before destructive or production actions.",
     `- Delegate: ${ORIENT_CREW.map(([name, when]) => `${name} (${when})`).join(", ")}.`,

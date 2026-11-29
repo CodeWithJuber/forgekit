@@ -3,7 +3,8 @@
 // commands from the developer. Signal detection is PURE (over a normalized event log) so
 // it's unit-testable; the shell hooks just append events and call processSession on Stop.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { BRAND } from "./brand.js";
 import { recordContradiction, recordMistake } from "./cortex.js";
 import { redactSecrets } from "./secrets.js";
 import { contentHash, slug } from "./util.js";
@@ -128,12 +129,82 @@ function outputSignature(text) {
   return norm ? contentHash(norm).slice(0, 12) : "";
 }
 
+/** The tools that change one file: they count together for the edit-loop nudge. */
+export const EDIT_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
+
+/**
+ * A failed shell call (Claude Code's PostToolUseFailure, which is the ONLY place a non-zero
+ * Bash exit arrives there) as the same `bash` event a capture logs, or null. Without it the
+ * session log never held a Claude Code failure, so the identical-failure check and the
+ * fail → edit → pass lesson signal were blind on that host. An interrupt or a refused
+ * permission says nothing about the command, so it is not logged.
+ * @param {any} hook
+ */
+export function failureEvent(hook) {
+  if (hook?.tool_name !== "Bash" || hook.is_interrupt === true) return null;
+  if (hook.failure_type === "permission_denied") return null;
+  const res = hook.tool_response;
+  const text = [
+    typeof hook.error === "string" ? hook.error : hook.error?.message,
+    typeof res === "string" ? res : res?.stderr,
+    typeof res === "object" ? res?.stdout : "",
+  ]
+    .filter((x) => typeof x === "string" && x)
+    .join("\n");
+  const code = [hook.exitCode, res?.exitCode, res?.exit_code].find((x) => typeof x === "number");
+  const parsed = /\b(?:exit code|exited with code)\s+(\d+)/i.exec(text);
+  const exitCode = code ?? (parsed ? Number(parsed[1]) : 1);
+  return {
+    type: "bash",
+    command: String(hook.tool_input?.command ?? ""),
+    exitCode: exitCode === 0 ? 1 : exitCode,
+    ...(text ? { outputSig: outputSignature(text) } : {}),
+  };
+}
+
+// One spelling per file, so `src/a.js`, `./src/a.js` and `/repo/src/a.js` are one file.
+const fileKey = (root, file) => (root ? resolve(root, String(file)) : String(file));
+const shownPath = (root, file) => {
+  if (!root) return String(file);
+  const rel = relative(root, resolve(root, String(file)));
+  return rel && !rel.startsWith(`..${sep}`) && rel !== ".." && !isAbsolute(rel)
+    ? rel.split(sep).join("/")
+    : String(file);
+};
+
+/**
+ * The edit-loop nudge (LangChain's LoopDetectionMiddleware): how often THIS session has
+ * edited `file`, counted from the session events, where Edit, MultiEdit, Write and
+ * NotebookEdit of one path count together and shell calls never dilute the count. It speaks
+ * on every `threshold`-th edit (4, 8, …) and is silent in between, so each crossing is said
+ * once with no state beyond the log itself. Pure; `threshold` 0 turns it off.
+ * @param {{type?: string, file?: string}[]} events the session log, this edit included
+ * @param {string} file the file just edited
+ * @param {{threshold?: number, root?: string}} [opts]
+ */
+export function editLoopAdvisory(events, file, { threshold = 4, root = "" } = {}) {
+  const t = Number.isFinite(threshold) && threshold >= 0 ? Math.floor(threshold) : 4;
+  if (!t || !file) return "";
+  const key = fileKey(root, file);
+  const n = events.filter(
+    (e) => e?.type === "edit" && e.file && fileKey(root, e.file) === key,
+  ).length;
+  if (n < t || n % t !== 0) return "";
+  return `${BRAND.brand} loop check — You have edited ${shownPath(root, file)} ${n} times in this session. Consider reconsidering your approach: re-read the error and the task, and change approach rather than make another small variation.`;
+}
+
+/** The edit-loop threshold from FORGE_LOOP_THRESHOLD: default 4, `0` off, junk → 4. */
+export function loopThreshold(env = process.env) {
+  const raw = String(env.FORGE_LOOP_THRESHOLD ?? "").trim();
+  return /^\d+$/.test(raw) ? Number(raw) : 4;
+}
+
 /** Normalize a raw hook payload into a compact event, or null if it carries no signal. */
 export function classifyEvent(hook) {
   const tool = hook.tool_name;
   const inp = hook.tool_input ?? {};
-  if (tool === "Edit" || tool === "Write" || tool === "MultiEdit") {
-    return { type: "edit", file: inp.file_path ?? "" };
+  if (EDIT_TOOLS.has(tool)) {
+    return { type: "edit", file: inp.file_path ?? inp.notebook_path ?? "" };
   }
   if (tool === "Bash") {
     const exitCode = hook.exitCode;

@@ -3,10 +3,14 @@
 // FAIL-SAFE BY CONSTRUCTION: any error is swallowed and the process exits 0, so Cortex can
 // never block or break a tool call or a session. It is advisory memory, nothing more.
 //
-//   modes:  capture         (PostToolUse Edit|Write|Bash) — log a signal event + the session trail
-//           prompt          (UserPromptSubmit)            — log a user-utterance event
+//   modes:  capture         (PostToolUse Edit|Write|Bash) — log a signal event + the session trail;
+//                                                           the edit-loop, budget and steering nudges
+//           prompt          (UserPromptSubmit)            — log a user-utterance event (+ the first request)
+//           failure         (PostToolUseFailure)          — log a failed shell run; evidence for the failure
 //           preflight       (UserPromptSubmit)            — inject the substrate pre-action advisory
 //           pre-edit        (PreToolUse Edit|Write)       — advise on lessons/risk before an edit
+//           diagnostics     (format-on-edit, after it)    — the edited file's lint/type/syntax findings
+//           pre-compact     (PreCompact)                  — write the compaction snapshot into state.md
 //           stop            (Stop)                        — distill the session into lessons
 //           stop-gate       (Stop, synchronous)           — completion gate: block once if code moved but no doc/state did
 //           session-start   (SessionStart)               — inject the orientation + learned lessons as context
@@ -21,6 +25,10 @@ import {
   classifyEvent,
   clearSession,
   doomLoopAdvisory,
+  EDIT_TOOLS,
+  editLoopAdvisory,
+  failureEvent,
+  loopThreshold,
   processSession,
   readSession,
 } from "./cortex_hook.js";
@@ -66,6 +74,10 @@ async function enrichCreated(root, results) {
   }
 }
 
+// A subagent's hand-back and a background-task notice arrive through UserPromptSubmit like a
+// typed prompt. They are reports, not requests.
+const HARNESS_PROMPT = /^\s*(<(agent-message|task-notification)\b|\[SYSTEM NOTIFICATION\b)/;
+
 async function readStdin() {
   const chunks = [];
   for await (const chunk of process.stdin) chunks.push(chunk);
@@ -89,9 +101,10 @@ async function main() {
   if ((mode === "prompt" || mode === "preflight") && hook.source === "poll_event") return;
 
   if (mode === "capture" || mode === "prompt") {
-    const edit = mode === "capture" && ["Edit", "Write", "MultiEdit"].includes(hook.tool_name);
+    const edit = mode === "capture" && EDIT_TOOLS.has(hook.tool_name);
     if (edit && failureQuery(hook)) return;
-    appendSessionEvent(root, sid, classifyEvent(hook));
+    const event = classifyEvent(hook);
+    appendSessionEvent(root, sid, event);
     // The session trail: what THIS session touched (edit targets, the paths a Bash command
     // names, passing e2e runs). It outlives the Stop-time clear of the event log, so the
     // completion gate can tell this session's changes from another agent's.
@@ -101,14 +114,44 @@ async function main() {
         recordTrail(root, sid, hook);
       } catch {}
     }
-    if (edit) {
-      const { editReview } = await import("./edit_review.js");
-      const review = editReview(root, hook);
-      if (review) emit("PostToolUse", review);
+    // The task the completion gate checks the work against: the first prompt that asks for
+    // something (not "thanks", not a question, not a subagent's report), kept once.
+    if (mode === "prompt" && hook.session_id && typeof hook.prompt === "string") {
+      try {
+        const { isDialogueTurn } = await import("./intent.js");
+        const text = hook.prompt.trim();
+        if (text && !HARNESS_PROMPT.test(text) && !isDialogueTurn(text, hook.intent)) {
+          const { recordFirstRequest } = await import("./session.js");
+          recordFirstRequest(root, sid, text);
+        }
+      } catch {}
+    }
+    if (mode === "capture") {
+      const notes = await toolEventNotes(root, sid, hook);
+      // The edit-loop nudge: the Nth edit of one file this session (Edit, MultiEdit, Write and
+      // NotebookEdit together; shell calls never dilute it), said once per threshold crossing.
+      if (edit && event?.file)
+        notes.push(
+          editLoopAdvisory(readSession(root, sid), event.file, {
+            threshold: loopThreshold(),
+            root,
+          }),
+        );
+      if (edit && hook.tool_name !== "NotebookEdit") {
+        const { editReview } = await import("./edit_review.js");
+        notes.push(editReview(root, hook));
+      }
+      const combined = notes.filter(Boolean).join("\n\n");
+      if (combined) emit("PostToolUse", combined);
     }
   } else if (mode === "failure") {
+    // Claude Code reports a non-zero shell exit HERE, never as PostToolUse: log it like a
+    // captured run so the identical-failure check and the snapshot see it.
+    appendSessionEvent(root, sid, failureEvent(hook));
+    const notes = await toolEventNotes(root, sid, hook);
     const text = await hookEvidence(root, toolEvidenceQuery(hook, hook.pending_query, true));
-    if (text) emit("PostToolUseFailure", text);
+    const combined = [...notes, text].filter(Boolean).join("\n\n");
+    if (combined) emit("PostToolUseFailure", combined);
   } else if (mode === "stop") {
     const events = readSession(root, sid);
     if (events.length) {
@@ -163,6 +206,9 @@ async function main() {
       pruneSessions(root);
       recordBaseline(root, sid);
       if (hook.session_id) openTrail(root, sid);
+      // The wall clock FORGE_SESSION_MINUTES measures from (written once; a resume keeps it).
+      const { startClock } = await import("./session_budget.js");
+      if (hook.session_id) startClock(root, sid);
     } catch {}
     // Orientation first — the one block a fresh repo also gets, so a plugin install never
     // starts silent (FORGE_ORIENT=0 hides it). Skipped on resume: the resumed transcript
@@ -179,18 +225,49 @@ async function main() {
     const { rehydrationBlock } = await import("./session.js");
     const { activePromptProfile, showDevelopmentPrompt } = await import("./development_profile.js");
     const profile = activePromptProfile(root);
-    const block = [
+    const ahead = [
       nativeHarnessInstruction(hook),
       orientation,
       profile === "off" ? "" : showDevelopmentPrompt("master", profile).prompt,
       startupBlock(root, today, undefined, { record: true }),
       goalBlock(root),
       stateBlock(root),
-      rehydrationBlock(root),
-    ]
-      .filter(Boolean)
-      .join("\n");
+    ];
+    const history = rehydrationBlock(root);
+    // The local context (stack, directory map, tool versions) ranks below the handoff
+    // snapshot: it gets only the room the blocks above it leave under the SessionStart cap.
+    let local = "";
+    try {
+      const { loadBudget } = await import("../global/guards/run.mjs");
+      const cap = loadBudget().events.SessionStart ?? 12000;
+      const used = Buffer.byteLength(
+        JSON.stringify({
+          hookSpecificOutput: {
+            hookEventName: "SessionStart",
+            additionalContext: [...ahead, history].filter(Boolean).join("\n"),
+          },
+        }),
+      );
+      const { localContext } = await import("./local_context.js");
+      local = await localContext(root, sid, { source: hook.source, room: cap - used - 64 });
+    } catch {}
+    const block = [...ahead, local, history].filter(Boolean).join("\n");
     if (block) emit("SessionStart", block);
+  } else if (mode === "diagnostics") {
+    // After an edit, once format-on-edit has formatted the file: its lint/type/syntax
+    // findings, the first 40 lines, as context. Silent when clean or no tool is installed.
+    if (!EDIT_TOOLS.has(hook.tool_name) || failureQuery(hook)) return;
+    const { editDiagnostics } = await import("./edit_diagnostics.js");
+    const text = await editDiagnostics(root, hook);
+    if (text) emit("PostToolUse", text);
+  } else if (mode === "pre-compact") {
+    // Before compaction: write what the session knows into state.md, which SessionStart
+    // (compact) re-injects. Silent on purpose — Claude Code reads this hook's stdout as
+    // instructions for the summary.
+    if (!/^(0|false|off|no)$/i.test(String(process.env.FORGE_COMPACT_SNAPSHOT ?? "").trim())) {
+      const { writeCompactSnapshot } = await import("./compact_snapshot.js");
+      writeCompactSnapshot(root, sid, { transcriptPath: hook.transcript_path });
+    }
   } else if (mode === "pre-edit") {
     // A doom loop (the same failure recurring) is the loudest thing to say — it means "stop",
     // so it takes precedence over lesson/risk advice.
@@ -205,7 +282,9 @@ async function main() {
     const currency = await currencyAdvisory(root, hook.tool_input?.file_path);
     const { preEditReuse } = await import("./duplicate_gate.js");
     const reuseAdvice = preEditReuse(root, hook.tool_input);
-    const combined = [advice, docs, currency, reuseAdvice].filter(Boolean).join("\n\n");
+    // A steering message is the person's own word: it leads.
+    const steer = await steerNote(root, hook);
+    const combined = [steer, advice, docs, currency, reuseAdvice].filter(Boolean).join("\n\n");
     if (combined) emit("PreToolUse", combined);
   } else if (mode === "preflight") {
     // Ambient cognitive substrate: assumption gate + (when an atlas is already cached)
@@ -213,8 +292,11 @@ async function main() {
     // allowBuild:false keeps it cheap and never writes .forge/ from a hook; advisory only.
     // A subagent's hand-back and a background-task notice go through UserPromptSubmit like a
     // typed prompt. They are reports, not requests: no advisory, no card, no lookups.
-    const harness = /^\s*(<(agent-message|task-notification)\b|\[SYSTEM NOTIFICATION\b)/;
-    if (typeof hook.prompt === "string" && hook.prompt.trim() && !harness.test(hook.prompt)) {
+    if (
+      typeof hook.prompt === "string" &&
+      hook.prompt.trim() &&
+      !HARNESS_PROMPT.test(hook.prompt)
+    ) {
       const { intentCard, isDialogueTurn } = await import("./intent.js");
       if (isDialogueTurn(hook.prompt, hook.intent)) {
         const instruction = nativeHarnessInstruction(hook);
@@ -327,6 +409,33 @@ async function main() {
       if (combined) emit("UserPromptSubmit", combined);
     }
   }
+}
+
+// `context_dropped`: `forge hooks run` marks a payload whose event cannot carry context on its
+// host (Cursor's preToolUse, Kimi's post-tool events). A queued steering message or a budget
+// nudge is then left for the next event that can show it, instead of being spent unseen.
+
+/** The person's queued steering messages, taken once — or "" (none, or not deliverable here). */
+async function steerNote(root, hook) {
+  if (hook.context_dropped === true) return "";
+  try {
+    const { steerContext } = await import("./steer.js");
+    return steerContext(root);
+  } catch {
+    return "";
+  }
+}
+
+/** What every tool event says before its own advice: steering first, then the budget. */
+async function toolEventNotes(root, sid, hook) {
+  const notes = [await steerNote(root, hook)];
+  // A budget is per session: with no session id every run would share the "default" count.
+  if (hook.session_id)
+    try {
+      const { sessionBudget } = await import("./session_budget.js");
+      notes.push(sessionBudget(root, sid, { deliver: hook.context_dropped !== true }));
+    } catch {}
+  return notes.filter(Boolean);
 }
 
 function emit(hookEventName, additionalContext) {

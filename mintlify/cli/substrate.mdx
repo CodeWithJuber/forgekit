@@ -307,6 +307,19 @@ forge anchor show
 forge anchor clear
 ```
 
+## `forge steer`
+
+Redirect a running agent from another terminal: the message is queued for this project, and
+the next tool call the agent makes here (an edit's PreToolUse or any PostToolUse) receives it
+once, labelled `[The person added while you worked]`. A message that looks like a credential is
+refused. `FORGE_STEER=0` stops delivery.
+
+```bash
+forge steer "use the v2 endpoint, the v1 one is being removed"
+forge steer --list
+forge steer --clear
+```
+
 ## `forge diagnose`
 
 Doom-loop check — record a failure; the same signature 3× mints a diagnosis + escalation.

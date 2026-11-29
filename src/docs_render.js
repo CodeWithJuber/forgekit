@@ -174,6 +174,7 @@ export function renderHostHooks() {
       matching((e) => e.as === "UserPromptSubmit" && e.context),
       matching((e) => e.as === "PreToolUse"),
       matching((e) => e.as === "PostToolUseFailure" && e.context),
+      matching((e) => e.as === "PreCompact"),
     ];
   });
   return mdTable(
@@ -182,6 +183,7 @@ export function renderHostHooks() {
       "Adds context at prompt submission",
       "Checks tools before execution",
       "Adds context after a tool failure",
+      "Snapshots state before compaction",
     ],
     rows,
   );
