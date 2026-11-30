@@ -1,0 +1,130 @@
+[
+  {
+    "schemaVersion": 1,
+    "id": "example-first-time-shopper",
+    "fictional": true,
+    "identity": {
+      "role": "first-time online shopper",
+      "context": "Fictional persona. Opens the store on a phone while commuting, has never bought anything online, wants a gift."
+    },
+    "goals": [
+      { "id": "find-gift", "text": "find a gift under a fixed budget", "status": "active" },
+      { "id": "pay-safely", "text": "pay without being charged twice", "status": "active" }
+    ],
+    "beliefs": [
+      { "id": "pay-is-risky", "claim": "paying on a website is risky", "confidence": 0.7 },
+      { "id": "help-exists", "claim": "there is a help button if something goes wrong", "confidence": 0.4 }
+    ],
+    "knowledge": "novice",
+    "emotion": { "state": "anxious", "intensity": 0.5 },
+    "constraints": { "device": "phone", "accessibility": [], "timeBudgetMinutes": 15, "patience": 5 },
+    "rules": [
+      { "on": "error", "emotion": { "to": "anxious", "intensity": 0.9 }, "patienceDelta": -2, "belief": { "id": "pay-is-risky", "delta": 0.2 } },
+      { "on": "confusing-copy", "emotion": { "to": "confused", "intensity": 0.7 }, "patienceDelta": -1 },
+      { "on": "delay", "emotion": { "to": "anxious", "intensity": 0.8 }, "patienceDelta": -1 },
+      { "on": "success", "emotion": { "to": "calm", "intensity": 0.6 }, "belief": { "id": "pay-is-risky", "delta": -0.15 }, "goal": "complete-top" }
+    ]
+  },
+  {
+    "schemaVersion": 1,
+    "id": "example-hurried-expert",
+    "fictional": true,
+    "identity": {
+      "role": "operations lead who uses dashboards all day",
+      "context": "Fictional persona. Has three minutes between meetings and wants one number from a report."
+    },
+    "goals": [
+      { "id": "export-report", "text": "export last week's report as CSV", "status": "active" }
+    ],
+    "beliefs": [
+      { "id": "has-export", "claim": "every table has an export option", "confidence": 0.9 },
+      { "id": "shortcuts", "claim": "keyboard shortcuts exist", "confidence": 0.6 }
+    ],
+    "knowledge": "expert",
+    "emotion": { "state": "confident", "intensity": 0.6 },
+    "constraints": { "device": "desktop", "accessibility": [], "timeBudgetMinutes": 3, "patience": 2 },
+    "rules": [
+      { "on": "error", "emotion": { "to": "frustrated", "intensity": 0.9 }, "patienceDelta": -2, "goal": "abandon-top" },
+      { "on": "delay", "emotion": { "to": "frustrated", "intensity": 0.7 }, "patienceDelta": -1 },
+      { "on": "confusing-copy", "emotion": { "to": "frustrated", "intensity": 0.6 }, "patienceDelta": -1, "belief": { "id": "has-export", "delta": -0.2 } },
+      { "on": "success", "emotion": { "to": "confident", "intensity": 0.8 }, "goal": "complete-top" }
+    ]
+  },
+  {
+    "schemaVersion": 1,
+    "id": "example-screen-reader-user",
+    "fictional": true,
+    "identity": {
+      "role": "accountant who is blind",
+      "context": "Fictional persona. Works on a laptop with a screen reader and no mouse, pays a supplier invoice through the app."
+    },
+    "goals": [
+      { "id": "pay-invoice", "text": "pay one supplier invoice", "status": "active" },
+      { "id": "save-receipt", "text": "save the receipt", "status": "active" }
+    ],
+    "beliefs": [
+      { "id": "labels-read", "claim": "every button and field has a spoken label", "confidence": 0.5 },
+      { "id": "errors-announced", "claim": "form errors are read aloud", "confidence": 0.5 }
+    ],
+    "knowledge": "intermediate",
+    "emotion": { "state": "calm", "intensity": 0.4 },
+    "constraints": { "device": "laptop", "accessibility": ["screen-reader", "keyboard-only"], "timeBudgetMinutes": 20, "patience": 6 },
+    "rules": [
+      { "on": "inaccessible", "emotion": { "to": "frustrated", "intensity": 0.9 }, "patienceDelta": -3, "belief": { "id": "labels-read", "delta": -0.3 } },
+      { "on": "error", "emotion": { "to": "confused", "intensity": 0.7 }, "patienceDelta": -1, "belief": { "id": "errors-announced", "delta": -0.2 } },
+      { "on": "delay", "emotion": { "to": "anxious", "intensity": 0.5 }, "patienceDelta": -1 },
+      { "on": "success", "emotion": { "to": "calm", "intensity": 0.6 }, "belief": { "id": "labels-read", "delta": 0.1 }, "goal": "complete-top" }
+    ]
+  },
+  {
+    "schemaVersion": 1,
+    "id": "example-low-vision-retiree",
+    "fictional": true,
+    "identity": {
+      "role": "retired bus driver with low vision and a hand tremor",
+      "context": "Fictional persona. Uses a tablet at 200 percent zoom to renew a library membership and finds small tap targets hard to hit."
+    },
+    "goals": [
+      { "id": "renew-card", "text": "renew the library membership", "status": "active" }
+    ],
+    "beliefs": [
+      { "id": "text-readable", "claim": "text can be enlarged without breaking the page", "confidence": 0.5 },
+      { "id": "mistakes-undoable", "claim": "a wrong tap can be undone", "confidence": 0.3 }
+    ],
+    "knowledge": "novice",
+    "emotion": { "state": "curious", "intensity": 0.3 },
+    "constraints": { "device": "tablet", "accessibility": ["low-vision", "motor-impairment"], "timeBudgetMinutes": 30, "patience": 7 },
+    "rules": [
+      { "on": "inaccessible", "emotion": { "to": "frustrated", "intensity": 0.8 }, "patienceDelta": -2, "belief": { "id": "text-readable", "delta": -0.3 } },
+      { "on": "error", "emotion": { "to": "anxious", "intensity": 0.8 }, "patienceDelta": -2, "belief": { "id": "mistakes-undoable", "delta": -0.2 } },
+      { "on": "confusing-copy", "emotion": { "to": "confused", "intensity": 0.6 }, "patienceDelta": -1 },
+      { "on": "success", "emotion": { "to": "delighted", "intensity": 0.5 }, "goal": "complete-top" }
+    ]
+  },
+  {
+    "schemaVersion": 1,
+    "id": "example-skeptical-returning-customer",
+    "fictional": true,
+    "identity": {
+      "role": "returning customer who distrusts hidden fees",
+      "context": "Fictional persona. Compares prices on a phone with reduced motion on, and checks the final total before paying."
+    },
+    "goals": [
+      { "id": "check-total", "text": "see the full price including fees before paying", "status": "active" },
+      { "id": "reorder", "text": "reorder the same plan as last year", "status": "active" }
+    ],
+    "beliefs": [
+      { "id": "hidden-fees", "claim": "the final price will be higher than the listed price", "confidence": 0.8 },
+      { "id": "renewal-easy", "claim": "renewing takes one click", "confidence": 0.5 }
+    ],
+    "knowledge": "intermediate",
+    "emotion": { "state": "calm", "intensity": 0.3 },
+    "constraints": { "device": "phone", "accessibility": ["reduced-motion", "color-blindness"], "timeBudgetMinutes": 10, "patience": 4 },
+    "rules": [
+      { "on": "confusing-copy", "emotion": { "to": "frustrated", "intensity": 0.7 }, "patienceDelta": -2, "belief": { "id": "hidden-fees", "delta": 0.2 } },
+      { "on": "error", "emotion": { "to": "frustrated", "intensity": 0.8 }, "patienceDelta": -2, "goal": "abandon-top" },
+      { "on": "inaccessible", "emotion": { "to": "frustrated", "intensity": 0.7 }, "patienceDelta": -2 },
+      { "on": "success", "emotion": { "to": "confident", "intensity": 0.6 }, "belief": { "id": "hidden-fees", "delta": -0.3 }, "goal": "complete-top" }
+    ]
+  }
+]
