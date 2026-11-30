@@ -105,11 +105,21 @@ forge appstore rules --platform android
 
 It reads files only: purpose strings, the privacy manifest and Apple's five required-reason API
 categories (the ITMS-91053 rejection), tracking, account deletion, login options, placeholder
-text, Google Play's target API level (36), restricted permissions, debuggable and cleartext
-builds, and the permissions to cover in Data safety. Every finding cites Apple's or Google's own
+text, a restore path for In-App Purchase (3.1.1), Google Play's target API level (36),
+restricted permissions, debuggable and cleartext builds, and the permissions to cover in Data
+safety. Every finding cites Apple's or Google's own
 page and the date it was checked. It exits 1 on an error-level finding. `--with "<command>"`
 also runs a checker you installed yourself. A clean scan is not an approval. The
 `appstore-review` skill walks the whole submission.
+
+`ios.restore-purchases` warns when the app uses In-App Purchase and no restore call is found
+(guideline 3.1.1: "you should make sure you have a restore mechanism for any restorable in-app
+purchases"). The fix is a Restore Purchases control that calls `AppStore.sync()` (StoreKit 2),
+`restoreCompletedTransactions` (StoreKit 1), or the library's `restorePurchases` or
+`getAvailablePurchases`. Consumables-only apps are skipped. An API name inside a string still
+counts as a restore path; StoreKit's `SubscriptionStoreView` and RevenueCat paywalls are not
+recognised, and expo-in-app-purchases restoring through `getPurchaseHistoryAsync` gets the
+warning. A person confirms in App Store Connect which products are restorable.
 
 ## `forge humanize`
 

@@ -3174,14 +3174,31 @@ its comments. It makes no network call and runs no build.
   declared (the ITMS-91053 rejection) or declared without an approved reason, for all five of
   Apple's categories; App Tracking Transparency and the manifest disagreeing; account creation
   without in-app deletion (5.1.1(v)); a third-party login without an equivalent option (4.8);
-  placeholder text (2.1); no in-app privacy policy link (5.1.1(i)). Notes: a payment SDK (3.1.1),
-  and App Transport Security turned off.
+  placeholder text (2.1); no in-app privacy policy link (5.1.1(i)); In-App Purchase with no
+  restore path (`ios.restore-purchases`, below). Notes: a payment SDK (3.1.1), and App Transport
+  Security turned off.
 - **Android.** `targetSdk` below 36, Google Play's requirement for new apps and updates since
   2026-08-31 (35 for Wear OS and Automotive, 34 for TV; only the app module counts, and a
   variable is followed to where it is assigned); QUERY_ALL_PACKAGES, background
   location, READ_MEDIA_IMAGES/VIDEO and SMS or Call Log permissions, which need a declaration;
   `android:debuggable` in the main manifest; cleartext traffic; and the sensitive permissions to
   cover in the Data safety form.
+
+`ios.restore-purchases` is a warning that rests on guideline 3.1.1: "you should make sure you have
+a restore mechanism for any restorable in-app purchases". It fires when the code uses In-App
+Purchase (StoreKit 2 or 1, RevenueCat, react-native-iap, expo-iap, expo-in-app-purchases, Flutter
+`in_app_purchase`, cordova-plugin-purchase) and no restore call is found. The fix is a Restore
+Purchases control that calls `AppStore.sync()` in StoreKit 2 (only after a user action, as Apple
+says), `restoreCompletedTransactions` in StoreKit 1, or the library's `restorePurchases` or
+`getAvailablePurchases`. An app that sells only consumables is skipped, since consumables cannot be
+restored. Its limits:
+- an API name inside a string literal still counts as a restore path;
+- built-in restore UI, such as StoreKit's `SubscriptionStoreView` or a RevenueCat paywall, is not
+  recognised, so an app that relies on it can get the warning;
+- an expo-in-app-purchases app that restores through `getPurchaseHistoryAsync` gets the warning.
+
+Which products are restorable is set in App Store Connect, which the scan cannot read: a person
+confirms the product types there.
 
 Every finding names its file and line where it has one, a fix, and the Apple or Google page it
 rests on, checked on 2026-11-29. A rule whose current wording could not be confirmed is `info`.
