@@ -7,7 +7,6 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
 import {
   HARNESS_MODEL_PROFILES,
   harnessModelProfile,
@@ -570,7 +569,9 @@ test("a model-id pattern matches in linear time, however many stars it has", () 
   // A regex built from the pattern backtracks exponentially on a long id that does not match
   // (`a*a*…*b` against `aaa…`), which would hang every run's start. Run it in a child process
   // with a time limit, so a regression fails instead of hanging the suite.
-  const config = fileURLToPath(new URL("../src/harness_config.js", import.meta.url));
+  // A file:// URL, not a path: on Windows an absolute path such as D:\… is not a URL
+  // import() accepts.
+  const config = new URL("../src/harness_config.js", import.meta.url).href;
   const script = `
     const { harnessModelProfile } = await import(${JSON.stringify(config)});
     const policy = { modelProfiles: [{ name: "stars", match: ["${"a*".repeat(30)}b"] }] };
