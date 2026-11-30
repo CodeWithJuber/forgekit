@@ -744,10 +744,11 @@ test("pillarReport: five headings with counts, findings under their pillar, pain
 });
 
 test("the discovery-visibility skill is written around the five pillars", () => {
+  // A Windows checkout may turn LF into CRLF; the frontmatter and line checks expect LF.
   const md = readFileSync(
     join(here, "..", "global", "tools", "discovery-visibility", "SKILL.md"),
     "utf8",
-  );
+  ).replace(/\r\n/g, "\n");
   const fm = md.match(/^---\n([\s\S]*?)\n---\n/)?.[1] ?? "";
   assert.match(fm, /^name: discovery-visibility$/m);
   assert.match(fm, /^description: .{40,}$/m);
