@@ -175,11 +175,17 @@ function tooLong(text, max, errors) {
   return false;
 }
 
-/** Whether the first tag of `text` is `name=value` (the version tag of most mail records). */
+/**
+ * Whether the first tag of `text` is `name=value` (the version tag of most mail records). The
+ * tag name is matched without case, as tagList() reads it: in RFC 9989's ABNF `"v"` is a quoted
+ * string, which ABNF matches case-insensitively, while the value `%s"DMARC1"` is case-sensitive.
+ */
 const firstTag = (text, name, value) => {
   const head = String(text).slice(0, 64).split(";")[0];
   const at = head.indexOf("=");
-  return at > 0 && head.slice(0, at).trim() === name && head.slice(at + 1).trim() === value;
+  return (
+    at > 0 && head.slice(0, at).trim().toLowerCase() === name && head.slice(at + 1).trim() === value
+  );
 };
 
 // ── Parsers ─────────────────────────────────────────────────────────────────
@@ -554,7 +560,11 @@ async function checkMx(a) {
       priority: Number(m?.priority),
     }))
     .sort((x, y) => x.priority - y.priority);
-  const nulls = list.filter((m) => m.host === "");
+  // RFC 7505 §3: a null MX is preference 0 with exchange "." (node:dns gives ""). An empty
+  // exchange at another preference is not one; it is reported on its own below.
+  const empty = list.filter((m) => m.host === "");
+  const nulls = empty.filter((m) => m.priority === 0);
+  const misplaced = empty.filter((m) => m.priority !== 0);
   if (nulls.length && list.length === 1) {
     a.summary.mx.nullMx = true;
     a.add(
@@ -571,6 +581,13 @@ async function checkMx(a) {
       SOURCES.nullMx,
     );
   }
+  if (misplaced.length)
+    a.add(
+      "warn",
+      "mx",
+      `${a.domain} has an MX record with an empty exchange (".") at preference ${misplaced.map((m) => (Number.isFinite(m.priority) ? m.priority : "?")).join(", ")}; that is not a null MX, which RFC 7505 §3 defines as a single MX of preference 0 with exchange ".". Set the preference to 0 to say the domain accepts no mail, or remove the record.`,
+      SOURCES.nullMx,
+    );
   a.mxHosts = [...new Set(list.filter((m) => m.host).map((m) => m.host))].slice(0, MAX_MX_HOSTS);
   a.summary.mx.hosts = a.mxHosts.map(show);
   return true;
@@ -927,6 +944,14 @@ async function checkDkim(a) {
 }
 
 const POLICIES = ["none", "quarantine", "reject"];
+/**
+ * A DMARC reporting URI receivers can use: RFC 9989 §4.10.1 asks for "at least one
+ * syntactically valid reporting URI" in rua (read 2026-11-30). Here that is a mailto: with an
+ * address, or an https: URI. The "!size" suffix of RFC 7489 is accepted, as RFC 9989's ABNF still
+ * lists the obsolete form. Each class excludes the character that ends it, so the match is linear.
+ */
+const REPORT_URI =
+  /^(?:mailto:[^\s@,;!]+@[^\s@,;!]+|https:\/\/[^\s,;!/][^\s,;!]*)(?:!\d+[kmgt]?)?$/i;
 
 async function checkDmarc(a) {
   const name = `_dmarc.${a.domain}`;
@@ -977,12 +1002,22 @@ async function checkDmarc(a) {
   const pct = d.pct !== null && /^\d{1,3}$/.test(d.pct) ? Number(d.pct) : null;
   s.record = show(records[0]);
   s.p = pOk ? d.p : null;
-  s.rua = d.rua.length > 0;
+  s.rua = d.rua.some((u) => REPORT_URI.test(u));
   s.pct = pct;
   s.testing = d.t === "y";
   s.adkim = d.adkim === "s" ? "s" : "r";
   s.aspf = d.aspf === "s" ? "s" : "r";
   a.result.dmarc = { usable: pOk || s.rua, p: pOk ? d.p : s.rua ? "none" : null, pct };
+
+  // The parser's own errors, such as a repeated tag: this audit reads the first value, and RFC
+  // 9989 does not say which one a receiver uses.
+  for (const e of d.errors)
+    a.add(
+      "warn",
+      "dmarc",
+      `the DMARC record at ${name}: ${e}; this audit read the first value, and receivers may read another, so keep one.`,
+      SOURCES.dmarcTags,
+    );
 
   if (!pOk)
     a.add(
@@ -990,7 +1025,7 @@ async function checkDmarc(a) {
       "dmarc",
       s.rua
         ? `the DMARC record at ${name} has no valid p= tag; with a rua= present, receivers act as if it said p=none (RFC 9989 §4.10.1).`
-        : `the DMARC record at ${name} has no valid p= tag and no rua=; RFC 9989 §4.10.1 says receivers then apply no DMARC processing.`,
+        : `the DMARC record at ${name} has no valid p= tag and no rua= with a valid mailto: or https: URI; RFC 9989 §4.10.1 says receivers then apply no DMARC processing.`,
       SOURCES.dmarcNoPolicy,
     );
   else if (d.p === "none")
@@ -1012,7 +1047,7 @@ async function checkDmarc(a) {
     a.add(
       "warn",
       "dmarc",
-      `the DMARC record at ${name} has no rua=, so receivers send no aggregate reports (RFC 9989 §4.7); Yahoo "strongly recommends" a rua tag and Google recommends DMARC reports.`,
+      `the DMARC record at ${name} has ${d.rua.length ? `rua=${show(d.rua.join(","))} but no valid mailto: address or https: URI in it` : "no rua="}, so receivers send no aggregate reports (RFC 9989 §4.7); Yahoo "strongly recommends" a rua tag and Google recommends DMARC reports.`,
       SOURCES.dmarcTags,
     );
   if (d.pct !== null && pct !== 100)
@@ -1078,10 +1113,12 @@ function checkSenders(a) {
       `${bulk} a DMARC record (p=none is enough; Yahoo: "at least p=none"); ${a.domain} has none that receivers can use.`,
       SOURCES.yahoo,
     );
+  // Google lists "Use a TLS connection for transmitting email." under the requirements for all
+  // senders and for 5,000 or more messages a day (support.google.com/a/answer/81126, 2026-11-30).
   a.add(
     "info",
     "senders",
-    "DNS cannot show the rest of Google's and Yahoo's requirements: From: domain alignment with the SPF or DKIM domain (a property of each message), valid forward and reverse DNS for the sending IPs, a spam rate below 0.3%, and one-click unsubscribe for bulk mail (Google also requires TLS).",
+    "DNS cannot show the rest of Google's and Yahoo's requirements: From: domain alignment with the SPF or DKIM domain (a property of each message), valid forward and reverse DNS for the sending IPs, a spam rate below 0.3%, and one-click unsubscribe for bulk mail. Google also requires every sender to \"Use a TLS connection for transmitting email.\"",
     SOURCES.google,
   );
 }
@@ -1237,33 +1274,42 @@ async function checkMtaSts(a) {
 
   const host = `mta-sts.${a.domain}`;
   const answers = [await ask(a, "resolve4", host), await ask(a, "resolve6", host)];
-  if (!answers.every((x) => !x.ok && x.code === "ENOTIMP")) {
-    const addrs = answers.flatMap((x) => (x.ok && Array.isArray(x.data) ? x.data.map(String) : []));
-    if (!addrs.length) {
-      const gone = answers.every(isVoid);
-      a.add(
-        gone ? "error" : "warn",
-        "mta-sts",
-        gone
-          ? `${host} has no address, so senders cannot fetch the MTA-STS policy (RFC 8461 §3.2).`
-          : `${host} could not be resolved (${answers.map((x) => (x.ok ? "ok" : x.code)).join(", ")}), so the policy was not fetched.`,
-        SOURCES.stsPolicy,
-      );
-      return;
-    }
-    const inside = addrs.find((ip) => isPrivateAddress(ip));
-    if (inside) {
-      a.add(
-        "warn",
-        "mta-sts",
-        `${host} resolves to a private address (${show(inside)}), so the policy was not fetched.`,
-        SOURCES.stsPolicy,
-      );
-      return;
-    }
+  // Fail closed: the policy is fetched only from a host whose addresses were all checked.
+  if (answers.some((x) => !x.ok && x.code === "ENOTIMP")) {
+    a.add(
+      "warn",
+      "mta-sts",
+      `the MTA-STS policy was not fetched: the resolver cannot look up both A and AAAA records, so the addresses of ${host} could not be checked.`,
+      SOURCES.stsPolicy,
+    );
+    return;
+  }
+  const addrs = answers.flatMap((x) => (x.ok && Array.isArray(x.data) ? x.data.map(String) : []));
+  if (!addrs.length) {
+    const gone = answers.every(isVoid);
+    a.add(
+      gone ? "error" : "warn",
+      "mta-sts",
+      gone
+        ? `${host} has no address, so senders cannot fetch the MTA-STS policy (RFC 8461 §3.2).`
+        : `${host} could not be resolved (${answers.map((x) => (x.ok ? "ok" : x.code)).join(", ")}), so the policy was not fetched.`,
+      SOURCES.stsPolicy,
+    );
+    return;
+  }
+  const inside = addrs.find((ip) => isPrivateAddress(ip));
+  if (inside) {
+    a.add(
+      "warn",
+      "mta-sts",
+      `${host} resolves to a private address (${show(inside)}), so the policy was not fetched.`,
+      SOURCES.stsPolicy,
+    );
+    return;
   }
 
   const url = `https://${host}/.well-known/mta-sts.txt`;
+  // DNS-rebinding gap: fetch() re-resolves the host with getaddrinfo after the c-ares check above.
   const got = await fetchPolicy(a, url);
   if (!got.ok) {
     s.policy = "failed";

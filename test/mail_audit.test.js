@@ -2,6 +2,7 @@
 // fires on a record that breaks it and stays quiet on one that does not.
 import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   MAX_ECHO_CHARS,
@@ -824,4 +825,130 @@ test("the parsers never throw and never pollute a prototype", () => {
     }
   assert.equal(/** @type {any} */ ({}).x, undefined);
   assert.ok(parseDmarc("a".repeat(MAX_RECORD_CHARS + 1)).errors.some((e) => /longer than/.test(e)));
+});
+
+// ── Review notes applied at integration (wave 6) ────────────────────────────
+
+test("review: rua counts only with a valid mailto: address or https: URI", async () => {
+  const dmarc = (record) => run({ "TXT _dmarc.example.com": [record] });
+  // No p and a rua that is not a reporting URI: no DMARC processing, so an error, not a warn.
+  const junk = await dmarc("v=DMARC1; rua=junk");
+  has(junk, "dmarc", "error", /no valid p= tag and no rua= with a valid mailto: or https: URI/);
+  assert.equal(
+    of(junk, "dmarc", "warn").some((f) => /act as if it said p=none/.test(f.message)),
+    false,
+  );
+  assert.equal(junk.summary.dmarc.rua, false);
+  has(junk, "senders", "warn", /DMARC record/);
+  has(await dmarc("v=DMARC1; rua=mailto:"), "dmarc", "error", /no valid p=/);
+  has(await dmarc("v=DMARC1; rua=http://r.example.com/dmarc"), "dmarc", "error", /no valid p=/);
+  // A valid URI among junk is enough, and https: and the old !size suffix count.
+  for (const rua of [
+    "junk,mailto:d@example.com",
+    "https://r.example.com/dmarc",
+    "mailto:d@example.com!10m",
+  ]) {
+    const r = await dmarc(`v=DMARC1; rua=${rua}`);
+    has(r, "dmarc", "warn", /act as if it said p=none/);
+    assert.equal(of(r, "dmarc", "error").length, 0, rua);
+    assert.equal(r.summary.dmarc.rua, true, rua);
+  }
+  // With a policy, a junk rua is reported as giving no reports.
+  has(
+    await dmarc("v=DMARC1; p=reject; rua=junk"),
+    "dmarc",
+    "warn",
+    /rua=junk but no valid mailto: address or https: URI/,
+  );
+});
+
+test("review: parseDmarc's own errors, such as a repeated tag, are findings", async () => {
+  const r = await run({
+    "TXT _dmarc.example.com": ["v=DMARC1; p=reject; p=none; rua=mailto:d@example.com"],
+  });
+  has(r, "dmarc", "warn", /"p" appears more than once/);
+  assert.equal(r.summary.dmarc.p, "reject", "the first value is read");
+});
+
+test("review: DMARC and BIMI tag names are matched without case, values with case", async () => {
+  const upper = await run({
+    "TXT _dmarc.example.com": ["V=DMARC1; P=reject; RUA=mailto:d@example.com"],
+  });
+  none(upper, "dmarc");
+  assert.equal(upper.summary.dmarc.p, "reject");
+  // The value DMARC1 is case-sensitive (%s"DMARC1" in RFC 9989's ABNF).
+  has(
+    await run({ "TXT _dmarc.example.com": ["v=dmarc1; p=reject; rua=mailto:d@example.com"] }),
+    "dmarc",
+    "error",
+    /no DMARC record/,
+  );
+  const bimi = await run({
+    "TXT default._bimi.example.com": ["V=BIMI1; l=https://example.com/logo.svg"],
+  });
+  assert.equal(bimi.summary.bimi.record, true);
+});
+
+test("review: a null MX needs preference 0", async () => {
+  const at10 = await run({ "MX example.com": [{ exchange: ".", priority: 10 }] });
+  assert.equal(at10.summary.mx.nullMx, false);
+  assert.equal(
+    of(at10, "mx", "info").some((f) => /accepts no mail/.test(f.message)),
+    false,
+  );
+  has(at10, "mx", "warn", /empty exchange \("\."\) at preference 10; that is not a null MX/);
+  const empty10 = await run({ "MX example.com": [{ exchange: "", priority: 10 }] });
+  has(empty10, "mx", "warn", /not a null MX/);
+  // Next to a real host, a misplaced empty exchange is the same warning, not the null-MX error.
+  const mixed = await run({
+    "MX example.com": [
+      { exchange: "", priority: 5 },
+      { exchange: "mx1.example.com", priority: 10 },
+    ],
+  });
+  has(mixed, "mx", "warn", /not a null MX/);
+  assert.equal(of(mixed, "mx", "error").length, 0);
+  assert.deepEqual(mixed.summary.mx.hosts, ["mx1.example.com"]);
+  // Preference 0 is still a null MX.
+  assert.equal(
+    (await run({ "MX example.com": [{ exchange: ".", priority: 0 }] })).summary.mx.nullMx,
+    true,
+  );
+});
+
+test("review: no A/AAAA lookup means no MTA-STS fetch (fail closed)", async () => {
+  for (const drop of [["resolve4", "resolve6"], ["resolve6"], ["resolve4"]]) {
+    const resolver = fakeResolver(healthy());
+    for (const m of drop) delete resolver[m];
+    const fetch = fakeFetch();
+    const r = await mailAudit({
+      domain: "example.com",
+      selectors: ["sel1"],
+      resolver,
+      fetch,
+      now: NOW,
+    });
+    assert.equal(fetch.calls.length, 0, drop.join("+"));
+    has(
+      r,
+      "mta-sts",
+      "warn",
+      /not fetched: .*addresses of mta-sts\.example\.com could not be checked/,
+    );
+    assert.equal(r.summary.mtaSts.policy, "not fetched");
+  }
+  // With both lookups the healthy domain's policy is fetched once.
+  assert.equal((await run()).fetch.calls.length, 1);
+});
+
+test("review: the policy fetch names the DNS-rebinding gap; Google's TLS rule is quoted", async () => {
+  const source = readFileSync(new URL("../src/mail_audit.js", import.meta.url), "utf8");
+  const at = source.indexOf("await fetchPolicy(a, url)");
+  assert.match(source.slice(source.lastIndexOf("\n", at - 2) - 120, at), /DNS-rebinding gap/);
+  has(
+    await run(),
+    "senders",
+    "info",
+    /Google also requires every sender to "Use a TLS connection for transmitting email\."/,
+  );
 });
