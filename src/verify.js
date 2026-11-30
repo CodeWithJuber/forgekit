@@ -280,7 +280,8 @@ export function verifyClaim(receipt, { cwd = process.cwd() } = {}) {
  * @property {string} [output]         tail of the suite's own output (failures)
  * @property {number} [durationMs]      observed elapsed milliseconds for an actual attempt
  * @property {ReturnType<typeof observedTestCounts>} [reportedCounts] counts printed by a recognized runner, or null
- * @property {{name: string, status: string}[]} [modules] per-module results a Maven or Gradle build printed
+ * @property {{name: string, status: string}[]} [modules] per-module results a Maven or Gradle build printed, or per-package results of `go test`
+ * @property {{count: number, names: string[]}} [failedTests] the `--- FAIL:` tests of a Go run (names capped at GO_FAILED_TEST_NAMES_CAP)
  */
 /**
  * Which package dirs needed a verdict, and which got one (review F08). `required` is "." (the
@@ -332,6 +333,7 @@ const EXECUTORS = new Set([
   "./mvnw",
   "gradle",
   "./gradlew",
+  "go",
 ]);
 // Maven and Gradle, with or without the project's wrapper.
 const JVM_BINS = new Set(["mvn", "./mvnw", "gradle", "./gradlew"]);
@@ -380,7 +382,62 @@ function isExecutable(r, cwd) {
       process.platform !== "win32" &&
       ["pom.xml", "build.gradle", "build.gradle.kts"].some((f) => existsSync(join(cwd, f)))
     );
+  // `go test ./...` runs in the module root, the directory that holds go.mod. go.exe needs no
+  // shell, so this executor works on Windows too.
+  if (r.bin === "go") return existsSync(join(cwd, "go.mod"));
   return r.bin === "pytest" || existsSync(join(cwd, "package.json"));
+}
+
+/**
+ * Most failed Go test names kept for one suite (the count is always exact). Hand-set: enough
+ * to name what broke in a reviewer's view, small enough that a mass failure stays readable.
+ */
+export const GO_FAILED_TEST_NAMES_CAP = 50;
+
+// Go's own result lines, from its format strings (read 2026-11-30):
+// cmd/go/internal/test/test.go — "ok  \t%s\t%s%s%s\n", "%sFAIL\t%s\t%s\n",
+// "FAIL\t%s [build failed]\n", "FAIL\t%s [setup failed]\n", "?   \t%s\t[no test files]\n";
+// testing/testing.go — "--- %s: %s (%s)\n", a subtest indented four spaces per level, and
+// without -v only the FAIL lines are printed.
+// https://raw.githubusercontent.com/golang/go/master/src/cmd/go/internal/test/test.go
+// https://raw.githubusercontent.com/golang/go/master/src/testing/testing.go
+const GO_OK = /^ok {2}\t(\S+)\t/;
+const GO_FAIL = /^FAIL\t(\S+)(?:\t| \[(?:build|setup) failed\]$)/;
+const GO_NO_TESTS = /^\? {3}\t(\S+)\t\[no test files\]$/;
+// Matched after the indentation is skipped by hand: a quantified group over millions of spaces
+// overflows the regex engine's backtrack stack.
+const GO_TEST_FAIL = /^--- FAIL: (\S+) \(/;
+
+/**
+ * Per-package results and failed test names from `go test` output, so a reviewer sees which
+ * package passed, failed or had no tests. Go prints no test total without -v, so no counts are
+ * claimed (a partial count would read as complete). Pure, line by line — linear in the output.
+ * `null` when no line has Go's own shape.
+ * @param {unknown} stdout
+ * @returns {{modules: {name: string, status: string}[], failedTests: {count: number, names: string[]}}|null}
+ */
+export function observedGoResult(stdout) {
+  if (typeof stdout !== "string") return null;
+  const modules = [];
+  const names = [];
+  let count = 0;
+  for (const raw of stdout.split("\n")) {
+    const line = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
+    const pkg = GO_OK.exec(line) ?? GO_FAIL.exec(line) ?? GO_NO_TESTS.exec(line);
+    if (pkg) {
+      const status = line.startsWith("ok") ? "PASS" : line.startsWith("FAIL") ? "FAIL" : "NO-TESTS";
+      modules.push({ name: pkg[1], status });
+      continue;
+    }
+    let indent = 0;
+    while (line.charCodeAt(indent) === 32) indent += 1;
+    const failed = indent % 4 === 0 ? GO_TEST_FAIL.exec(line.slice(indent)) : null;
+    if (failed) {
+      count += 1;
+      if (names.length < GO_FAILED_TEST_NAMES_CAP) names.push(failed[1]);
+    }
+  }
+  return modules.length || count ? { modules, failedTests: { count, names } } : null;
 }
 
 /**
@@ -837,6 +894,15 @@ function describeNotConfigured(cwd) {
 
 /** What a finished suite's stdout says: test counts, plus per-module results for a JVM build. */
 function suiteReport(r, stdout) {
+  if (r?.bin === "go") {
+    // Per-package results and failed test names; Go prints no total, so no counts (FR-015).
+    const go = observedGoResult(stdout);
+    return {
+      reportedCounts: null,
+      ...(go?.modules.length ? { modules: go.modules } : {}),
+      ...(go?.failedTests.count ? { failedTests: go.failedTests } : {}),
+    };
+  }
   if (!isJvmRunner(r)) return { reportedCounts: observedTestCounts(stdout) };
   const jvm = observedJvmResult(stdout, r.bin);
   return {
@@ -906,7 +972,8 @@ function runTests(cwd, { plan = planSuites(cwd), onProgress } = {}) {
       continue;
     }
     const masked = maskedTestScript(dir);
-    if (masked && r?.bin && r.bin !== "pytest") {
+    // pytest and go never run the package.json script, so its masking says nothing about them.
+    if (masked && r?.bin && r.bin !== "pytest" && r.bin !== "go") {
       // The package script swallows its own failures — running it can only produce a
       // meaningless 0. Say so instead of minting evidence out of it.
       executed.push({
@@ -919,7 +986,7 @@ function runTests(cwd, { plan = planSuites(cwd), onProgress } = {}) {
       continue;
     }
     if (!isExecutable(r, dir)) {
-      // No built-in executor (go/cargo/dotnet/rspec/phpunit/npx-runners, or Maven/Gradle on
+      // No built-in executor (cargo/dotnet/rspec/phpunit/npx-runners, or Maven/Gradle on
       // Windows) — report-only. Its absence means a PASS can't be claimed for what it covers.
       notExecuted.push(label);
       continue;

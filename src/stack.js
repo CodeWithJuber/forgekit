@@ -105,11 +105,13 @@ function detectNode(root, add, { pmRoot = root } = {}) {
   if (existsSync(join(root, "tsconfig.json")) || names.some((n) => n === "typescript"))
     add.language("TypeScript");
   for (const f of hasAnyDep(names, NODE_FRAMEWORKS)) add.framework(f);
-  // package manager from the lockfile present
-  if (existsSync(join(root, "pnpm-lock.yaml"))) add.pm("pnpm");
-  else if (existsSync(join(root, "yarn.lock"))) add.pm("yarn");
-  else if (existsSync(join(root, "bun.lockb"))) add.pm("bun");
-  else if (existsSync(join(root, "package-lock.json"))) add.pm("npm");
+  // the package manager: the `packageManager` declaration, else the lockfiles present
+  const manager = resolvePackageManager(root);
+  add.pm(manager.name);
+  if (manager.ambiguous)
+    add.note(
+      `lockfiles of several package managers (${manager.kinds.join(", ")}) and no packageManager field: ${manager.name} is used`,
+    );
   // A runner found in the dependencies is INVENTORY — a tool that is available — not a
   // suite someone declared (review F09). With an explicit `scripts.test`, that script IS
   // the suite (`"test": "vitest run"` already runs vitest), so the dependency must not
@@ -125,28 +127,73 @@ function detectNode(root, add, { pmRoot = root } = {}) {
   }
   // an explicit test script beats guessing — executable via the DETECTED package manager
   // (a workspace package uses the monorepo root's lockfile, hence pmRoot)
-  if (script)
-    add.runner({
-      bin: pmRun(pmRoot),
-      args: scriptArgs(pmRoot),
-      label: [pmRun(pmRoot), ...scriptArgs(pmRoot)].join(" "),
-    });
+  if (script) {
+    const bin = pmRun(pmRoot);
+    add.runner({ bin, args: scriptArgs(bin), label: [bin, ...scriptArgs(bin)].join(" ") });
+  }
 }
 
 // `bun test` is Bun's OWN test runner — it never runs `scripts.test`; `bun run test` does
 // (review N03 round 2: a root `bun test` was credited with a recursive npm script it skipped).
-const scriptArgs = (root) => (pmRun(root) === "bun" ? ["run", "test"] : ["test"]);
+// Bun's docs: a built-in command wins over a same-named script; `bun run <script>` runs the
+// script (https://bun.sh/docs/cli/run, read 2026-11-30).
+const scriptArgs = (pm) => (pm === "bun" ? ["run", "test"] : ["test"]);
 
-const pmRun = (root) =>
-  existsSync(join(root, "pnpm-lock.yaml"))
-    ? "pnpm"
-    : existsSync(join(root, "yarn.lock"))
-      ? "yarn"
-      : existsSync(join(root, "bun.lockb"))
-        ? "bun"
-        : "npm";
-const runnerCmd = (root, runner) =>
-  runner === "npm test" ? [pmRun(root), ...scriptArgs(root)].join(" ") : `npx ${runner}`;
+/** The manager that runs the root's scripts: the resolved one, else npm. */
+const pmRun = (root) => resolvePackageManager(root).name ?? "npm";
+const runnerCmd = (root, runner) => {
+  if (runner !== "npm test") return `npx ${runner}`;
+  const pm = pmRun(root);
+  return [pm, ...scriptArgs(pm)].join(" ");
+};
+
+// Lockfile → the package manager that writes it, in TIE-BREAK order: with lockfiles of several
+// managers and no `packageManager` declaration, the first kind listed here is the one used.
+// Hand-set: the order the separate detectors used before this one resolver (pnpm, yarn, bun,
+// npm), so a project with a stray second lockfile runs what it ran before (wave 8, finding D).
+// Bun >= 1.2 writes the text `bun.lock`, older Bun the binary `bun.lockb`
+// (https://bun.sh/docs/install/lockfile, read 2026-11-30).
+/** @type {ReadonlyArray<readonly [string, string]>} */
+export const LOCKFILE_MANAGERS = Object.freeze([
+  Object.freeze(/** @type {const} */ (["pnpm-lock.yaml", "pnpm"])),
+  Object.freeze(/** @type {const} */ (["yarn.lock", "yarn"])),
+  Object.freeze(/** @type {const} */ (["bun.lock", "bun"])),
+  Object.freeze(/** @type {const} */ (["bun.lockb", "bun"])),
+  Object.freeze(/** @type {const} */ (["package-lock.json", "npm"])),
+  Object.freeze(/** @type {const} */ (["npm-shrinkwrap.json", "npm"])),
+]);
+// `packageManager` is `<name>@<version>[+<hash>]` (Corepack README,
+// https://raw.githubusercontent.com/nodejs/corepack/main/README.md, read 2026-11-30). Corepack
+// permits npm, pnpm and yarn; a `bun@…` value is read by other tools (Turborepo). Any other name
+// is a tool forge does not run scripts with, so it declares nothing here.
+const DECLARED_MANAGER = /^(npm|pnpm|yarn|bun)@./;
+
+/**
+ * Which package manager runs this project — the one answer the inventory, the test runner,
+ * the workspace analysis and the ship gate share (wave 8, finding D). The `packageManager`
+ * field of `package.json` decides when it names npm, pnpm, yarn or bun; otherwise the
+ * lockfiles do. Lockfiles of several managers with no declaration: the first in
+ * LOCKFILE_MANAGERS order, flagged `ambiguous`. Neither: `name` null (callers run npm).
+ * Fail-safe: an unreadable or malformed `package.json` declares nothing.
+ * @param {string} root
+ * @returns {{name: string|null, source: "packageManager"|"lockfile"|null, lockfiles: string[],
+ *   kinds: string[], ambiguous: boolean}}
+ */
+export function resolvePackageManager(root) {
+  const present = LOCKFILE_MANAGERS.filter(([file]) => existsSync(join(root, file)));
+  const lockfiles = present.map(([file]) => file);
+  const kinds = [...new Set(present.map(([, pm]) => pm))];
+  const declared = readJson(root, "package.json")?.packageManager;
+  const m = typeof declared === "string" ? DECLARED_MANAGER.exec(declared) : null;
+  if (m) return { name: m[1], source: "packageManager", lockfiles, kinds, ambiguous: false };
+  return {
+    name: kinds[0] ?? null,
+    source: kinds.length ? "lockfile" : null,
+    lockfiles,
+    kinds,
+    ambiguous: kinds.length > 1,
+  };
+}
 
 function detectPython(root, add) {
   const pyproject = read(root, "pyproject.toml");
@@ -173,7 +220,10 @@ function detectGo(root, add) {
   if (mod == null) return;
   add.language("Go");
   add.evidence("go.mod");
-  add.runner({ bin: "go", args: ["test", "./..."], label: "go test ./..." });
+  // `-count=1` disables Go's test cache, so a verdict is a fresh run, never a replayed one:
+  // "The idiomatic way to disable test caching explicitly is to use -count=1."
+  // (https://pkg.go.dev/cmd/go, read 2026-11-30)
+  add.runner({ bin: "go", args: ["test", "-count=1", "./..."], label: "go test -count=1 ./..." });
   const m = /^module\s+(\S+)/m.exec(mod);
   if (m) add.note(`module ${m[1]}`);
   if (/gin-gonic\/gin/.test(mod)) add.framework("Gin");
@@ -1176,24 +1226,12 @@ const NARROWING_NPM_CONFIG = new Set([
   "changed-files-ignore-pattern",
 ]);
 
-/** The package manager in use: `packageManager`, else a single kind of lockfile; null when
- *  it cannot be told. */
+/** The package manager in use (resolvePackageManager); null when it cannot be told — no
+ *  declaration and no lockfile, or lockfiles of several managers (a tie-break is no answer
+ *  about which workspace list a tool follows). */
 function packageManagerOf(root) {
-  const declared = readJson(root, "package.json")?.packageManager;
-  if (typeof declared === "string" && /^[a-z]+@/.test(declared)) return declared.split("@")[0];
-  const kinds = new Set(
-    [
-      ["pnpm-lock.yaml", "pnpm"],
-      ["yarn.lock", "yarn"],
-      ["package-lock.json", "npm"],
-      ["npm-shrinkwrap.json", "npm"],
-      ["bun.lockb", "bun"],
-      ["bun.lock", "bun"],
-    ]
-      .filter(([f]) => existsSync(join(root, f)))
-      .map(([, pm]) => pm),
-  );
-  return kinds.size === 1 ? [...kinds][0] : null;
+  const manager = resolvePackageManager(root);
+  return manager.ambiguous ? null : manager.name;
 }
 
 /**
