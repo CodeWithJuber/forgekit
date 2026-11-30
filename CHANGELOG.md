@@ -6,6 +6,88 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.33.0] - 2026-11-30
+
+### Added
+
+- **Parameter registry.** Tunable values now live in `source/params.json`, each with a scope,
+  a range check and its provenance ("uncalibrated, hand-set" until a calibration records a
+  dataset, date and metric). `src/params.js` resolves the effective value from the defaults, the
+  user's `forge.config.json` `params` and the repository's `.forge/forge.config.json` `params`.
+  A parameter with scope `user` (one whose loosening would weaken a safety check) ignores the
+  repository layer and records a warning, so a cloned repository cannot loosen it. The first
+  three entries keep today's values: the test-selection blast-radius escalation (10), the ask
+  threshold of the completeness gate (0.6) and the routing tier cut-offs.
+- **`forge doctor --params`** lists every parameter with its effective value, the layer it came
+  from, its scope and provenance, then the number of uncalibrated parameters. `--json` prints
+  the same as JSON. Plain `forge doctor` is unchanged.
+- **Slash commands for every CLI command.** A second plugin in the marketplace, `forge`,
+  carries one generated skill per command plus `help`: `/forge:impact src/x.js` runs
+  `forge impact src/x.js` and reports the output. Each skill is user-invoked only
+  (`disable-model-invocation: true`), so none of them adds to the model's context, and none
+  pre-approves a tool. The files are generated from the command registry by
+  `src/command_skills.js`; `forge docs check` fails when one is stale, missing or extra, and
+  `forge docs render` repairs it. Install with `/plugin install forge@forge`; the commands need
+  the CLI on PATH.
+- **Repo-derived test selection.** `forge test-select`, `forge develop` and `forge ship`
+  classify a change with a profile of the repository they run in (`src/repo_profile.js`: source,
+  test, cosmetic and high-risk patterns from the detected stack), so a Python or Go project is no
+  longer judged by forgekit's own folders. Manifests, lockfiles, CI workflows and the forge
+  config files are high risk in every profile.
+- **Hook start-up benchmark.** `npm run bench` gains a `hooks` suite (`bench/hooks.mjs`) that
+  starts each event's real hook chain in an isolated temporary environment and reports p50 and
+  p95 per event against a bare `node` start.
+- **Agent drivers (not wired in yet).** `src/drivers/` holds a table of vendor agent CLIs
+  (Claude Code, Codex, Gemini CLI, Kimi), a parser per output stream that maps to one event
+  shape, and a launcher that starts the vendor's own binary: in subscription mode the child gets
+  none of the vendor's key variables, the binary and every PATH entry must lie outside the
+  project, and extra arguments come only from a per-row allow-list. The Kimi row refuses to
+  launch for now, because its print mode approves tool calls on its own.
+- **Ratchet, layering and boundary tests.** `test/ratchet.test.js` records today's count of
+  duplicate helpers, empty `catch` blocks, files that spawn git, strict commands and the largest
+  file, one JSON file per metric under `test/ratchets/`, and fails when a count gets worse.
+  `test/layering.test.js` freezes today's upward imports, and `test/boundary.test.js` freezes
+  the files where guards and core reach into each other by relative path.
+- **`intent/`**: a constitution and one intent, spec, plan and task list per change, and
+  `MODERNIZATION.md` with the pre-flight scan.
+- **ADR 0009**: forgekit stays one repository and one npm package; separately installable
+  pieces ship as plugin entries in the marketplace.
+
+### Changed
+
+- **Faster atlas freshness checks.** `forge atlas build` and the staleness check skip reading a
+  file whose size, modification time, change time (ctime) and inode all equal the ones the last
+  build recorded, unless the file changed within 2 seconds of that build. On this repository
+  (1,240 files) `isStale()` took about 30 ms, against about 280 ms when it read every file
+  (`node bench/atlas_stale.mjs`, measured on a loaded machine). Limit: a file system that
+  reports stale or constant times (some NFS attribute caching, some FUSE mounts), or a Windows
+  program that sets the NTFS change time back after an edit, can hide an edit until the file
+  changes again. Recovery: delete `.forge/atlas.cache.json` to force a full re-read. The first
+  build after upgrading re-reads every file once.
+- **The capture hook no longer loads the verifier.** Recording the session trail on each tool
+  call used to pull in `src/verify.js` and through it the substrate and the atlas (75 modules).
+  `computeCodeState` and `evidenceMac` moved to `src/code_state.js` and `src/evidence_mac.js`;
+  `src/verify.js` re-exports them, so existing imports keep working. A real hook payload now
+  loads at most 30 modules.
+- `forge verify` and `forge precommit` have a usage line in `--help`.
+- The cortex hook entry loads each mode's modules when that mode runs. For a payload without a
+  session id the capture mode loads 21 modules instead of 89; with a session id it still loads
+  75, because `src/session.js` imports `src/verify.js`.
+- Run by hand inside forgekit's own repository, `forge test-select` now uses the derived
+  JavaScript profile: `src/cli.js` alone is `medium`, not `high`. Forgekit's CI is unchanged; it
+  passes forgekit's own patterns through `scripts/smart-test-select.mjs`.
+- Added public ForgeKit guides for installation, the edit-and-verify workflow, agent integrations and contributing. The homepage, GitHub README and diagram gallery link to the guides. GitHub Pages now publishes a project sitemap.
+
+### Fixed
+
+- **No advisory on a bare slash command.** A prompt that is only a slash command (`/forge:help`,
+  or its expanded `<command-name>` form) no longer gets the substrate advisory, the evidence
+  block or a déjà vu line; a slash command with arguments is advised on its arguments only. The
+  list of wrapper tags that UserPromptSubmit hooks skip now lives in one module,
+  `src/prompt_wrappers.js`, instead of two lists that had drifted apart.
+- `ROADMAP.md` no longer says decision maths replaces every keyword heuristic, and the pull
+  request template no longer names Node 18 or asks for edits under `[Unreleased]`.
+
 ## [1.32.0] - 2026-11-29
 
 ### Added
@@ -4885,7 +4967,8 @@ consolidate` reconciles deletions into tombstones. `putClaim` repairs corrupt/tr
   check; coverage + type-checking (`tsc --checkJs`); 2026 production-standard rules;
   OWASP-LLM / NIST SSDF / SLSA control mapping.
 
-[Unreleased]: https://github.com/CodeWithJuber/forgekit/compare/v1.32.0...HEAD
+[Unreleased]: https://github.com/CodeWithJuber/forgekit/compare/v1.33.0...HEAD
+[1.33.0]: https://github.com/CodeWithJuber/forgekit/compare/v1.32.0...v1.33.0
 [1.32.0]: https://github.com/CodeWithJuber/forgekit/compare/v1.31.0...v1.32.0
 [1.31.0]: https://github.com/CodeWithJuber/forgekit/compare/v1.30.0...v1.31.0
 [1.30.0]: https://github.com/CodeWithJuber/forgekit/compare/v1.29.0...v1.30.0
