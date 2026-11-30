@@ -1005,15 +1005,28 @@ function runTests(cwd, { plan = planSuites(cwd), onProgress } = {}) {
         env: suiteEnv(),
         maxBuffer: SUITE_MAX_BUFFER,
       });
+      const report = suiteReport(r, stdout);
+      // `go test` exits 0 when every package has no test files — a PASS that tested nothing.
+      // No verdict was reached, so the suite is INCOMPLETE and its packages stay uncovered.
+      const testedNothing =
+        r.bin === "go" &&
+        (report.modules?.length ?? 0) > 0 &&
+        report.modules.every((m) => m.status === "NO-TESTS");
+      const status = testedNothing ? "INCOMPLETE" : "PASS";
       executed.push({
         label,
-        status: "PASS",
+        status,
         ...where,
         exitCode: 0,
         durationMs: Math.round(performance.now() - startedMs),
-        ...suiteReport(r, stdout),
+        ...report,
+        ...(testedNothing
+          ? {
+              output: `no tests ran: all ${report.modules.length} Go package(s) reported no test files`,
+            }
+          : {}),
       });
-      onProgress?.({ label, phase: "done", status: "PASS" });
+      onProgress?.({ label, phase: "done", status });
     } catch (e) {
       const classified = {
         ...classifySuiteFailure(e, { label, bin: r.bin, timeout }),
