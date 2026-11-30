@@ -1,5 +1,11 @@
 {
   "//": "forgekit dogfoods its own plugin during local dev. These hooks mirror hooks/hooks.json but resolve through ${CLAUDE_PROJECT_DIR} (this repo) instead of ${CLAUDE_PLUGIN_ROOT}, so the guards run without a marketplace install. Exec form via global/guards/run.mjs: node finds bash (Git Bash on Windows, where bash is usually NOT on PATH) and passes stdin/stdout/exit code through untouched. Every guard is advisory/fail-open; the completion gate honors FORGE_STOPGATE=0.",
+  "extraKnownMarketplaces": {
+    "mizan-mind": { "source": { "source": "github", "repo": "CodeWithJuber/mizan-mind" } }
+  },
+  "enabledPlugins": {
+    "mizan-mind@mizan-mind": true
+  },
   "statusLine": {
     "type": "command",
     "command": "node",
