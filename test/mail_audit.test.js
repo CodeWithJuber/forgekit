@@ -2,7 +2,8 @@
 // fires on a record that breaks it and stays quiet on one that does not.
 import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { once } from "node:events";
+import { createServer, request as httpRequest } from "node:http";
 import test from "node:test";
 import {
   MAX_ECHO_CHARS,
@@ -16,6 +17,10 @@ import {
   parseSpf,
   parseTlsRpt,
 } from "../src/mail_audit.js";
+
+// Hermetic: a proxy exported in the developer's shell would make the default policy fetch refuse.
+for (const k of ["HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "NODE_USE_ENV_PROXY"])
+  delete process.env[k];
 
 // ── fakes ───────────────────────────────────────────────────────────────────
 
@@ -941,10 +946,105 @@ test("review: no A/AAAA lookup means no MTA-STS fetch (fail closed)", async () =
   assert.equal((await run()).fetch.calls.length, 1);
 });
 
-test("review: the policy fetch names the DNS-rebinding gap; Google's TLS rule is quoted", async () => {
-  const source = readFileSync(new URL("../src/mail_audit.js", import.meta.url), "utf8");
-  const at = source.indexOf("await fetchPolicy(a, url)");
-  assert.match(source.slice(source.lastIndexOf("\n", at - 2) - 120, at), /DNS-rebinding gap/);
+test("review: the default policy fetch connects only to the addresses it checked (DNS rebinding)", async () => {
+  // A rebinding resolver: public on the first A query, loopback after. The policy is served by a
+  // local server through a forwarding transport, which records what the pinned fetch asked for.
+  let aQueries = 0;
+  const zone = {
+    ...healthy(),
+    "A mta-sts.example.com": () => (aQueries++ === 0 ? ["203.0.113.10"] : ["127.0.0.1"]),
+    "AAAA mta-sts.example.com": ["2001:db8::10"],
+  };
+  const server = createServer((req, res) => {
+    res.writeHead(200, { "content-type": "text/plain" });
+    res.end(req.url === "/.well-known/mta-sts.txt" ? POLICY : "");
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const { port } = /** @type {import("node:net").AddressInfo} */ (server.address());
+  const seen = [];
+  const answers = [];
+  const transport = (options, onResponse) => {
+    seen.push(options);
+    const req = httpRequest(
+      { host: "127.0.0.1", port, path: options.path, method: options.method, agent: false },
+      onResponse,
+    );
+    options.lookup(options.hostname, { all: true }, (err, list) => answers.push(err ?? list));
+    return req;
+  };
+  try {
+    const resolver = fakeResolver(zone);
+    const r = await mailAudit({ domain: "example.com", selectors: ["sel1"], resolver, transport });
+    assert.equal(r.summary.mtaSts.policy, "ok", JSON.stringify(r.findings));
+    assert.equal(r.summary.mtaSts.mode, "enforce");
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0].protocol, "https:");
+    assert.equal(seen[0].hostname, "mta-sts.example.com");
+    assert.equal(seen[0].servername, "mta-sts.example.com");
+    assert.equal(seen[0].headers.host, "mta-sts.example.com");
+    assert.equal(seen[0].path, "/.well-known/mta-sts.txt");
+    assert.deepEqual(answers, [
+      [
+        { address: "203.0.113.10", family: 4 },
+        { address: "2001:db8::10", family: 6 },
+      ],
+    ]);
+    assert.equal(aQueries, 1, "no second lookup of the policy host");
+    assert.deepEqual(
+      resolver.calls.filter((c) => c.endsWith(" mta-sts.example.com")),
+      ["A mta-sts.example.com", "AAAA mta-sts.example.com"],
+    );
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+  // An injected fetch is still used as it is; a fetch that is not a function is refused.
+  assert.equal((await run({}, { transport })).fetch.calls.length, 1);
+  assert.equal(seen.length, 1, "the transport is for the default fetch only");
+  await assert.rejects(
+    mailAudit({ domain: "example.com", resolver: fakeResolver(healthy()), fetch: 42 }),
+    /no fetch function/,
+  );
+});
+
+test("review: with a proxy configured the policy is not fetched, and the finding says why", async (t) => {
+  t.after(() => {
+    delete process.env.HTTPS_PROXY;
+    delete process.env.NO_PROXY;
+  });
+  process.env.HTTPS_PROXY = "http://user:s3cret@proxy.corp.example:3128";
+  const seen = [];
+  const transport = (options) => {
+    seen.push(options);
+    throw new Error("no request may be sent");
+  };
+  const resolver = fakeResolver(healthy());
+  const r = await mailAudit({ domain: "example.com", selectors: ["sel1"], resolver, transport });
+  assert.equal(seen.length, 0);
+  assert.equal(r.summary.mtaSts.policy, "not fetched");
+  assert.equal(r.summary.counts.error, 0, "the domain is not at fault");
+  has(
+    r,
+    "mta-sts",
+    "warn",
+    /not fetched: HTTPS_PROXY is set, and DNS pinning cannot apply through a proxy\. Unset HTTPS_PROXY for this command, or add mta-sts\.example\.com to NO_PROXY/,
+  );
+  assert.ok(!JSON.stringify(r.findings).includes("s3cret"), "a proxy value is never shown");
+  // The host in NO_PROXY: fetched directly, pinned as before (the transport is reached).
+  process.env.NO_PROXY = "mta-sts.example.com";
+  const direct = await mailAudit({
+    domain: "example.com",
+    selectors: ["sel1"],
+    resolver,
+    transport,
+  });
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].hostname, "mta-sts.example.com");
+  assert.equal(direct.summary.mtaSts.policy, "failed", "the stub transport refuses to send");
+});
+
+test("review: Google's TLS rule is quoted", async () => {
   has(
     await run(),
     "senders",

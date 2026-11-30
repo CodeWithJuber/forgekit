@@ -30,6 +30,7 @@ import { isIP } from "node:net";
 import { gunzipSync } from "node:zlib";
 import { BRAND } from "./brand.js";
 import { scanInjection } from "./injection.js";
+import { createPinnedFetch } from "./pinned_fetch.js";
 import { bm25Score } from "./retrieval.js";
 
 export const CRAWL_DEFAULTS = Object.freeze({
@@ -1232,7 +1233,8 @@ export function privateHost(hostname) {
 /**
  * Crawl from `startUrl`: robots.txt first, then the start page, sitemap URLs as depth-1 seeds,
  * then the best frontier link each step until a budget runs out. Same-origin unless
- * `external`. Network goes through `fetchImpl` (default: global fetch).
+ * `external`. Network goes through `fetchImpl` (default: the DNS-pinned fetch of
+ * src/pinned_fetch.js, resolving through `lookup` when given).
  * @param {string} startUrl
  * @param {{goal?: string, maxPages?: number, maxDepth?: number, maxBytes?: number,
  *   delayMs?: number, timeBudgetMs?: number, requestTimeoutMs?: number, external?: boolean,
@@ -1244,7 +1246,6 @@ export async function crawl(startUrl, opts = {}) {
   /** @type {any} */
   const o = { ...CRAWL_DEFAULTS };
   for (const [k, v] of Object.entries(opts)) if (v !== undefined) o[k] = v;
-  const fetchImpl = opts.fetchImpl ?? globalThis.fetch;
   const now = opts.now ?? Date.now;
   const sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
   const userAgent = opts.userAgent ?? CRAWL_USER_AGENT;
@@ -1254,10 +1255,11 @@ export async function crawl(startUrl, opts = {}) {
   // Network policy: a crawl that starts on a public site never requests a private, loopback,
   // link-local or metadata address, whether a link, a sitemap or a redirect points there (a
   // hostile page cannot steer it at 169.254.169.254 or localhost). Host names are resolved
-  // first; a rebinding DNS server can still race that check, so it narrows the hole, it does
-  // not close it. A crawl the user starts on a private host is theirs and is not limited. A
-  // caller that supplies fetchImpl owns the transport, so names are not resolved unless it
-  // supplies lookup too.
+  // first. The default transport then resolves each request's host once more, refuses it when
+  // any answer is private, and connects only to the address it checked, so a rebinding DNS
+  // server cannot swap a private address in after the check. A crawl the user starts on a
+  // private host is theirs and is not limited. A caller that supplies fetchImpl owns the
+  // transport, so names are not resolved unless it supplies lookup too.
   const resolve = opts.lookup ?? (opts.fetchImpl ? null : (host) => dnsLookup(host, { all: true }));
   /** @type {Map<string, Promise<boolean>>} */
   const privateVerdict = new Map();
@@ -1279,6 +1281,12 @@ export async function crawl(startUrl, opts = {}) {
   };
   const localStart = await isPrivate(new URL(start).hostname);
   const refused = async (url) => !localStart && (await isPrivate(new URL(url).hostname));
+  const fetchImpl =
+    opts.fetchImpl ??
+    createPinnedFetch({
+      resolve: resolve ?? undefined,
+      refuse: localStart ? () => false : undefined,
+    });
   const query = terms(o.goal ?? "");
   const t0 = now();
   const deadline = t0 + o.timeBudgetMs;
