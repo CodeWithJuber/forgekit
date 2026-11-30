@@ -58,12 +58,15 @@ export class UsageError extends Error {}
  * Check `argv` (as the handler receives it: argv[0] is the command) against the command's
  * documented flags. Returns null for a command that is not strict, otherwise the parsed
  * `{values, positionals, sub}`. Throws UsageError on anything the help does not allow.
+ * `force` checks a command that is not strict as a whole, for the one form whose handler
+ * asks for it (`recall raw`, while `recall add` keeps its words verbatim).
  * @param {string} name
  * @param {string[]} argv
+ * @param {{force?: boolean}} [opts]
  */
-export function checkArgs(name, argv) {
+export function checkArgs(name, argv, { force = false } = {}) {
   const help = commandHelp(name);
-  const entry = help?.strict ? help : null;
+  const entry = help && (help.strict || force) ? help : null;
   if (!entry) return null;
   const { options, byName } = optionTable(entry.flags);
   let parsed;
@@ -125,10 +128,11 @@ export function checkArgs(name, argv) {
  * help hint, set exit status 1, and return false so the handler is not called.
  * @param {string} name
  * @param {string[]} argv
+ * @param {{force?: boolean}} [opts] as for checkArgs
  */
-export function guardArgs(name, argv) {
+export function guardArgs(name, argv, opts) {
   try {
-    checkArgs(name, argv);
+    checkArgs(name, argv, opts);
     return true;
   } catch (e) {
     if (!(e instanceof UsageError)) throw e;

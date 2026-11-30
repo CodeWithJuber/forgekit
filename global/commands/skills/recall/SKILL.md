@@ -1,7 +1,7 @@
 ---
 name: recall
-description: "manage cross-session memory (list / add / consolidate)"
-argument-hint: "[args]"
+description: "manage cross-session memory (list / add / consolidate), or search what was actually said in past sessions (raw): BM25 over overlapping transcript windows, fused with embeddings when FORGE_EMBED is set"
+argument-hint: "list|add|consolidate|raw"
 disable-model-invocation: true
 ---
 
@@ -14,3 +14,21 @@ Run `forge recall $ARGUMENTS` once with the Bash tool.
 - If the arguments are empty or unclear, run `forge recall --help` instead, show the user what it prints, and ask what they want to run.
 - Report the command's output. Take no follow-up action unless the user asks for it.
 - If `forge` is not on PATH, run nothing else and tell the user to install it: `npm install -g @codewithjuber/forgekit`.
+
+## Usage
+
+```
+forge recall list | add "<name>" "<fact>" | consolidate | raw "<query>" [--k <n>] [--project <dir> | --all-projects | --from <file.jsonl|file.txt>] [--lexical] [--json]
+```
+
+## Subcommands
+
+`list`, `add`, `consolidate`, `raw`
+
+## Examples
+
+```
+forge recall add "db-port" "Postgres runs on 5433 here, not 5432"
+forge recall raw "why did we drop the ENUM columns" --k 5
+forge recall raw "retry budget" --from notes/standup.txt --json
+```

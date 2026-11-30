@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-import { readFileSync, realpathSync } from "node:fs";
+import { readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 // forge — zero-dependency dispatcher. Works identically whether installed via the
 // npm bin, the hardened install.sh symlink, or the Claude Code plugin.
@@ -864,9 +864,10 @@ HANDLERS.integrations = async (argv) => {
   throw new Error("Unknown integrations command. Run forge integrations --help");
 };
 HANDLERS.recall = async (argv) => {
+  const sub = argv[1] || "list";
+  if (sub === "raw") return recallRaw(argv);
   const r = await import("./recall.js");
   const store = r.defaultStore();
-  const sub = argv[1] || "list";
   if (sub === "list") {
     const items = r.list(store);
     console.log(items.length ? items.map((s) => `  - ${s}`).join("\n") : "  (no memories yet)");
@@ -905,11 +906,97 @@ HANDLERS.recall = async (argv) => {
     } catch {}
     console.log(`  consolidated: ${removed} duplicate(s) removed, ${kept} kept`);
   } else {
-    console.error(`recall: unknown subcommand "${sub}" (list | add | consolidate)`);
+    console.error(`recall: unknown subcommand "${sub}" (list | add | consolidate | raw)`);
     process.exitCode = 1;
   }
   return;
 };
+
+/**
+ * `forge recall raw "<query>"`: search the raw turns of past sessions (src/raw_recall.js), from
+ * Claude Code's transcripts or a log given with --from. Every printed window is already
+ * redacted by the module; control characters are dropped here so transcript text cannot carry
+ * terminal escapes into the output.
+ * @param {string[]} argv
+ */
+async function recallRaw(argv) {
+  // `recall` is not strict as a whole (`add` keeps a dash-leading fact verbatim), so the flags
+  // of this one form are checked here, against the same help entry.
+  const { checkArgs, guardArgs } = await import("./cli/args.js");
+  if (!guardArgs("recall", argv, { force: true })) return;
+  const { values, positionals } = /** @type {NonNullable<ReturnType<typeof checkArgs>>} */ (
+    checkArgs("recall", argv, { force: true })
+  );
+  const query = positionals.slice(1).join(" ").trim();
+  const fail = (msg) => {
+    console.error(`${BRAND.cli} recall raw: ${msg}`);
+    process.exitCode = 1;
+  };
+  if (!query) return fail('name what to look for: recall raw "<query>"');
+  const from = typeof values.from === "string" ? values.from : null;
+  const project = typeof values.project === "string" ? values.project : null;
+  const all = values["all-projects"] === true;
+  if ([from, project, all || null].filter((v) => v !== null).length > 1)
+    return fail("use one of --from, --project and --all-projects");
+  const rr = await import("./raw_recall.js");
+  const { RRF_K } = await import("./retrieval.js");
+  const root = project ? resolve(project) : process.cwd();
+  const where =
+    from ?? (all ? "Claude Code transcripts, every project" : `Claude Code transcripts of ${root}`);
+  let read;
+  try {
+    if (from) {
+      // A UTF-16 unit takes at most three UTF-8 bytes, so a file of more than three times the
+      // cap in bytes holds more characters than parseSessionLog accepts: refuse it unread.
+      if (statSync(from).size > 3 * rr.MAX_TOTAL_CHARS)
+        return fail(`${from} is over the MAX_TOTAL_CHARS cap (${rr.MAX_TOTAL_CHARS} characters)`);
+      const ext = extname(from).toLowerCase();
+      const format = ext === ".jsonl" ? "jsonl" : ext === ".txt" ? "text" : "auto";
+      read = rr.parseSessionLog(readFileSync(from, "utf8"), { format, id: basename(from) });
+      for (const s of read.sessions) Object.assign(s, { source: basename(from) });
+    } else read = rr.readClaudeSessions({ root, allProjects: all });
+  } catch (e) {
+    const err = /** @type {Error & {code?: string}} */ (e);
+    return fail(err.code ? `cannot read ${where}: ${err.code}` : err.message);
+  }
+  if (!read.sessions.length)
+    return fail(
+      `no session to search in ${where}${from ? "" : " (try --all-projects or --from <file>)"}`,
+    );
+  let index;
+  try {
+    index = rr.buildIndex(rr.chunkSessions(read.sessions));
+  } catch (e) {
+    return fail(/** @type {Error} */ (e).message);
+  }
+  const embed = values.lexical === true ? null : await rr.envEmbedder();
+  const k = values.k === undefined ? rr.DEFAULT_K : Number(values.k);
+  const res = rr.rawRecall(index, query, { k, embed });
+  const meta = { query, source: where, sessions: read.sessions.length, windows: index.N };
+  if (values.json === true)
+    return console.log(JSON.stringify({ ...meta, ...res, skipped: read.skipped }, null, 2));
+  const plain = (s) => String(s ?? "").replace(/[^\P{Cc}\n\t]/gu, "");
+  console.log(
+    res.mode === "hybrid"
+      ? `mode: hybrid — BM25 plus embedding, fused by RRF k=${RRF_K}`
+      : "mode: lexical — BM25",
+  );
+  console.log(`searched ${meta.sessions} session(s), ${meta.windows} window(s): ${plain(where)}`);
+  if (!res.results.length) console.log("no hits");
+  for (const h of res.results) {
+    const turns = h.turns ? `turns ${h.turns.first}-${h.turns.last}` : "turns ?";
+    const time = h.time?.start ? `${h.time.start} → ${h.time.end ?? "?"}` : "no time";
+    console.log(
+      `\n${h.rank}. ${plain(h.session)}  ${turns}  ${plain(time)}  ${plain(h.speakers.join(", ")) || "unknown"}  fused ${h.scores.fused.toFixed(4)}`,
+    );
+    for (const line of plain(h.text).split("\n")) console.log(`   ${line}`);
+  }
+  for (const w of res.warnings) console.log(`\n! ${w}`);
+  if (read.skipped)
+    console.log(
+      `\nskipped ${read.skipped} ${from ? "line(s) that did not parse or held no text" : "turn(s) past a size cap"}`,
+    );
+}
 HANDLERS.atlas = async (argv) => {
   const a = await import("./atlas.js");
   const sub = argv[1] || "build";
