@@ -52,6 +52,10 @@ import { branchName, worktreePath } from "../src/workspace/worktrees.js";
 
 // A private home for this file, outside every project root the tests create.
 process.env.FORGE_HOME = realpathSync(mkdtempSync(join(tmpdir(), "forge-ws-sessions-home-")));
+// CI services export CI=true, which refuses the stream row's subscription mode whatever env a
+// caller passes (FR-028, pinned in test/drivers_launch.test.js). These sessions run a fake CLI
+// in subscription mode, as on a developer's machine, so this file's process starts without it.
+delete process.env.CI;
 const POSIX = process.platform !== "win32";
 const posixOnly = { skip: !POSIX && "the fake claude is a shell script" };
 

@@ -41,6 +41,11 @@ const ASK = { agent: "claude", mode: "ask", prompt: "Summarize the repository" }
 const UNKNOWN = "0b6c8f2e-1111-4a2b-8c3d-00000000ffff";
 const PING_MS = 60;
 
+// CI services export CI=true, which refuses the stream row's subscription mode whatever env a
+// caller passes (FR-028, pinned in test/drivers_launch.test.js). These sessions run a fake CLI
+// in subscription mode, as on a developer's machine, so this file's process starts without it.
+delete process.env.CI;
+
 /** A run the test drives; records send and cancel. */
 function fakeRun() {
   const waiting = [];
