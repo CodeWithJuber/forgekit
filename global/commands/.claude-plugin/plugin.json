@@ -1,7 +1,7 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "forge",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "One slash command per forge CLI command: /forge:impact src/x.js runs `forge impact src/x.js`. User-invoked only; needs the forgekit CLI on PATH.",
   "author": { "name": "CodeWithJuber" },
   "license": "MIT"
