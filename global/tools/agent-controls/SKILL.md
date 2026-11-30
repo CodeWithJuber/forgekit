@@ -8,6 +8,8 @@ description: Keep people in control of AI agents as they scale. It covers eight 
 Match the control to the risk tier, not to the technology. Every production agent gets a kill
 switch. The higher the tier, the more people stand between a proposal and its effect.
 
+For the user-facing side (approval card, states, handoff, metrics), use the `agentic-ux` skill.
+
 ## The eight controls
 
 | Control | How it works | Best for | Watch for | forgekit |
