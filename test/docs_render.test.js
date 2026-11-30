@@ -117,6 +117,9 @@ test("renderRepoMap draws directories and import edges from the real tree", () =
   mkdirSync(join(root, ".cache", "tool"), { recursive: true });
   writeFileSync(join(root, ".cache", "tool", "x.mjs"), 'import "./y.mjs";\n');
   assert.equal(renderRepoMap(root), map, ".cache/ never enters the map");
+  mkdirSync(join(root, "_site"));
+  writeFileSync(join(root, "_site", "app.js"), "export {};\n");
+  assert.equal(renderRepoMap(root), map, "a local Pages build must not change the repo map");
 });
 
 test("renderDocs fills managed blocks, is idempotent, and reports tampering as strict drift", () => {

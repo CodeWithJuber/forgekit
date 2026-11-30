@@ -1,21 +1,18 @@
 ---
 title: "Model routing"
-description: "A deterministic, diffable rubric picks the cheapest capable model tier before dispatch — each tier a model family, resolved to the newest live model with a fail-safe fallback."
+description: "See how ForgeKit scores task and repository signals to recommend a model tier, apply routing policy, and record verified outcomes."
 ---
 
 <Frame>
   <img src="/images/illustrations/model-routing.webp" alt="One ember line splits into three paths through gates of rising brightness: a cascade that escalates only on failure." />
 </Frame>
 
-Forge recommends the cheapest capable model for a task **before** dispatch, from a
-deterministic rubric you can read in the repo (`src/route.js`). Unlike a gateway
-that decides inside the proxy at request time, the routing decision is visible and
-diffable in git.
+Before dispatch, ForgeKit recommends a model tier using the task description and repository signals such as the number of affected files and their dependents. Inspect its decision and policy steps with `forge route "Update the slug tests" --json`. The recommendation estimates the resources a task needs. Record the outcome after running the task and its verifier.
 
 ## Recommend a tier — `forge route`
 
 ```bash
-forge route "<task>"            # cheapest capable model tier for the task
+forge route "<task>"            # recommend a model tier for this task
 forge route gateway             # emit LiteLLM gateway config
 ```
 
@@ -58,8 +55,7 @@ under `policy.steps`. Details: [Agent orchestration](/guides/agent-orchestration
 
 ## A second model at decision points — the advisor
 
-Routing picks the cheapest capable tier for the whole task. Claude Code's advisor tool is the
-complementary move: keep the routed main model and let it consult a stronger one only at decision
+Routing recommends a tier for the whole task. Claude Code’s advisor lets the main model consult a stronger one at decision
 points (approach, recurring error, done check). `forge advisor set opus` configures it, `sync`
 emits it, and the pairing is checked against the main model first; see
 [Advisor pairing](/guides/advisor).
@@ -68,14 +64,13 @@ emits it, and the pairing is checked against the main model first; see
 
 The rubric is the judge; an optional **proposer** layer can refine it. With `FORGE_LLM=1`
 plus `TYPESAFE_API_KEY` set, `route` asks TypeSafe's System One model (Jev) for the
-complexity band as a typed `choice` with probabilities and confidence in ~150ms — instead
-of a multi-second text-LLM round-trip. The same applies to preflight's assumption gate,
+complexity band as a typed `choice` with probabilities and confidence. The same applies to preflight's assumption gate,
 scored as one batched `noul` per rubric dimension.
 
 <Note>
   Fail-safe by construction: any Jev error falls back to the text-LLM proposer, then to
   the deterministic rubric — and a miss never changes a verdict. Without the key, behavior
-  is byte-identical. `forge route --json` shows which proposer answered under
+  is byte-identical. `forge route "Update the slug tests" --json` shows which proposer answered under
   `llm.provider` (`jev` / `text`), with Jev's confidence. `TYPESAFE_BASE_URL` overrides
   the endpoint for staging or self-hosted deployments.
 </Note>

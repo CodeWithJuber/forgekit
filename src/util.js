@@ -151,6 +151,7 @@ export const IGNORE_DIRS = new Set([
   ".git",
   "dist",
   "build",
+  "_site",
   ".next",
   "out",
   "target",

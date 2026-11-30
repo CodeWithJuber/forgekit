@@ -1,5 +1,6 @@
 ---
-title: "Installation"
+title: "Install ForgeKit and connect a coding host"
+sidebarTitle: "Installation"
 description: "Install the ForgeKit CLI and connect a coding host to project rules, MCP tools and supported lifecycle hooks."
 ---
 
@@ -9,24 +10,25 @@ Use Node.js 20 or later. For supervised runs install Python 3.11+ with SQLite ou
 
 ```bash
 npm install -g @codewithjuber/forgekit
-forge doctor
+forge --version
 ```
 
 For features from the repository ahead of a registry release, install the source build with `npm install -g github:CodeWithJuber/forgekit`.
 
 ## Connect your coding host
 
-Run the commands in the project where your agent works.
+Run the commands in the Git checkout where your agent works. The examples use project-level configuration. When Claude Code is selected, omitting `--no-settings` from `forge init` also permits a merge into your user-level Claude settings.
 
 | Host | Setup |
 | --- | --- |
-| Claude Code | Run `forge init --tools claude` and `forge hooks on --hosts claude` in the checkout. Open Claude Code, trust the project and enable the project MCP server if prompted. The optional native plugin can also be installed from the ForgeKit marketplace. |
+| Claude Code | Run `forge init --tools claude --no-settings` and `forge hooks on --hosts claude` in the checkout. Open Claude Code, trust the project and enable the project MCP server if prompted. The optional native plugin can also be installed from the ForgeKit marketplace. |
 | Kimi Code | Run `forge init --tools kimi` and `forge hooks on --hosts kimi`. In Kimi, trust the workspace, run the printed `/plugins install` command and then `/reload`. Kimi reads the project MCP entry from `.kimi-code/mcp.json`. |
 | OpenCode | Run `forge init --tools opencode` and `forge hooks on --hosts opencode`. OpenCode loads `.opencode/plugins/forgekit.js` on the next session, reads the shared `AGENTS.md`, and finds the project MCP entry in `opencode.json`. Set `FORGE_CLI` when `forge` is not the command on `PATH`. |
 | Local Codex | Run `forge init --tools codex` and `forge hooks on --hosts codex`. In a trusted project, review the hooks with `/hooks`. The Codex plugin also bundles native hooks, skills and MCP configuration. |
+| Cursor | Run `forge init --tools cursor` and `forge hooks on --hosts cursor`. Review `.cursor/mcp.json` and `.cursor/hooks.json` in your checkout. |
 | Another stdio MCP client | Register a server named `forge-cortex` with command `forge` and arguments `["cortex-mcp"]`. Start it in the project directory or supply the project's absolute path through `FORGE_ROOT`. |
 
-For gated model and tool execution, follow [supervised project setup](/guides/supervised-runs). The [host matrix](https://github.com/CodeWithJuber/forgekit/blob/master/docs/INTEGRATIONS.md) describes the events available in each client.
+Run `forge doctor` in the checkout to inspect local wiring and warnings. For gated model and tool execution, follow [supervised project setup](/guides/supervised-runs). The [host matrix](https://github.com/CodeWithJuber/forgekit/blob/master/docs/INTEGRATIONS.md) describes the events available in each client.
 
 ## Contributor setup
 
@@ -43,7 +45,6 @@ Alternatively, run `bash install.sh` inside the checkout for the symlink install
 ```bash
 forge update --check
 forge update
-forge update --to <version>
 ```
 
-Continue with the [project quickstart](/quickstart).
+Use `forge update --to VERSION` with a specific published version if you need to pin your install. Continue with the [project quickstart](/quickstart).

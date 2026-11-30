@@ -2,59 +2,59 @@
   "schema_version": 2,
   "diagram_type": "workflow",
   "meta": {
-    "title": "forge verify: a PASS bound to the code that was tested",
+    "title": "How forge verify checks the code and its tests",
     "locale": "en",
     "quality_profile": "showcase"
   },
   "lanes": [
     { "id": "state", "label": "Code state" },
-    { "id": "suites", "label": "Suites" },
-    { "id": "files", "label": ".forge/" }
+    { "id": "suites", "label": "Project checks" },
+    { "id": "files", "label": "Project files" }
   ],
-  "mainPath": ["plan", "pre", "run", "post", "aggregate", "symbols", "stamp"],
+  "mainPath": ["plan", "pre", "run", "aggregate", "integrity", "post", "stamp"],
   "semanticChecks": {
-    "allowedRoots": ["config"],
+    "allowedRoots": ["config", "symbols"],
     "allowedTerminals": ["events"]
   },
   "nodes": [
-    { "id": "config", "lane": "files", "col": 0, "type": "database", "label": ".forge/forge.config.json", "sublabel": "under verify", "tag": "workspaces · exclude · generated · external", "width": 180 },
-    { "id": "plan", "lane": "suites", "col": 0, "type": "messagebus", "label": "Plan suites", "sublabel": "root + nested packages with a suite", "tag": "scripts.test · pytest config · go.mod · …", "width": 180 },
-    { "id": "pre", "lane": "state", "col": 1, "type": "database", "label": "Pre-run state", "sublabel": "HEAD · diffs · untracked files", "tag": "untracked: path/mode/size/sha256", "width": 180 },
-    { "id": "run", "lane": "suites", "col": 2, "type": "messagebus", "label": "Run each suite", "sublabel": "in its own directory", "width": 180 },
-    { "id": "post", "lane": "state", "col": 3, "type": "database", "label": "Post-run state", "sublabel": "changed → INCOMPLETE (mutated)", "width": 180 },
-    { "id": "aggregate", "lane": "suites", "col": 4, "type": "security", "label": "Aggregate", "sublabel": "PASS · FAIL · INCOMPLETE · NOT_CONFIGURED", "width": 200 },
-    { "id": "symbols", "lane": "suites", "col": 5, "type": "security", "label": "Hallucinated-symbol check", "sublabel": "against the atlas · advisory", "width": 200 },
-    { "id": "stamp", "lane": "files", "col": 5, "type": "database", "label": ".forge/provenance.json", "sublabel": "MAC-sealed stamp", "tag": "bound to the pre-run state", "width": 200 },
-    { "id": "events", "lane": "files", "col": 4, "type": "database", "label": ".forge/verify-events.jsonl", "sublabel": "verifier event appended", "width": 200 }
+    { "id": "config", "lane": "files", "col": 0, "type": "database", "label": "Verification settings", "sublabel": ".forge/forge.config.json", "width": 188 },
+    { "id": "symbols", "lane": "state", "col": 0, "type": "database", "label": "Check changed symbols", "sublabel": "advisory atlas findings", "width": 188 },
+    { "id": "plan", "lane": "suites", "col": 0, "type": "messagebus", "label": "Plan suites", "sublabel": "root and nested packages", "width": 188, "height": 90 },
+    { "id": "pre", "lane": "state", "col": 1, "type": "database", "label": "Fingerprint the tree", "sublabel": "HEAD, diffs and untracked files", "width": 180 },
+    { "id": "run", "lane": "suites", "col": 1, "type": "backend", "label": "Run project suites", "sublabel": "each in its own directory", "width": 180, "height": 90 },
+    { "id": "aggregate", "lane": "suites", "col": 2, "type": "security", "label": "Suite verdict", "sublabel": "PASS · FAIL · INCOMPLETE", "tag": "NOT_CONFIGURED", "width": 165, "height": 90 },
+    { "id": "integrity", "lane": "suites", "col": 3, "type": "security", "label": "Check test integrity", "sublabel": "weakened tests → SUSPECT", "tag": "also check duplicates if configured", "width": 200, "height": 90 },
+    { "id": "post", "lane": "state", "col": 3, "type": "database", "label": "Fingerprint again", "sublabel": "compare pre-run and post-run state", "width": 200 },
+    { "id": "stamp", "lane": "files", "col": 4, "type": "database", "label": "Write the receipt", "sublabel": ".forge/provenance.json", "tag": "bound to the pre-run state", "width": 200 },
+    { "id": "events", "lane": "files", "col": 3, "type": "database", "label": "Append run history", "sublabel": ".forge/verify-events.jsonl", "tag": "when the log is writable", "width": 200 }
   ],
   "edges": [
-    { "id": "config-plan", "from": "config", "to": "plan", "variant": "dashed" },
-    { "id": "plan-pre", "from": "plan", "to": "pre", "fromSide": "right", "toSide": "bottom" },
-    { "id": "pre-run", "from": "pre", "to": "run", "fromSide": "right", "toSide": "top" },
-    { "id": "run-post", "from": "run", "to": "post", "fromSide": "right", "toSide": "bottom" },
-    { "id": "post-aggregate", "from": "post", "to": "aggregate", "fromSide": "right", "toSide": "top" },
-    { "id": "aggregate-symbols", "from": "aggregate", "to": "symbols" },
-    { "id": "symbols-stamp", "from": "symbols", "to": "stamp", "variant": "emphasis" },
+    { "id": "config-plan", "from": "config", "to": "plan", "variant": "dashed", "fromSide": "top", "toSide": "bottom" },
+    { "id": "symbols-plan", "from": "symbols", "to": "plan", "fromSide": "bottom", "toSide": "top" },
+    { "id": "plan-pre", "from": "plan", "to": "pre", "fromSide": "right", "toSide": "left" },
+    { "id": "pre-run", "from": "pre", "to": "run" },
+    { "id": "run-aggregate", "from": "run", "to": "aggregate", "fromSide": "bottom", "toSide": "bottom" },
+    { "id": "aggregate-integrity", "from": "aggregate", "to": "integrity" },
+    { "id": "integrity-post", "from": "integrity", "to": "post" },
+    { "id": "post-stamp", "from": "post", "to": "stamp", "fromSide": "right", "toSide": "top", "variant": "emphasis" },
     { "id": "stamp-events", "from": "stamp", "to": "events", "variant": "dashed" }
   ],
   "cards": [
     {
       "dot": "emerald",
-      "title": "Aggregate",
+      "title": "Suite results",
       "items": [
-        "Any suite FAIL → FAIL",
-        "Any package without a verdict → INCOMPLETE",
-        "All covered and passing → PASS",
-        "No runner at all → NOT_CONFIGURED"
+        "FAIL means a suite or required check failed. NOT_CONFIGURED means no runner was found.",
+        "An unexecuted suite or a required package without a verdict leaves verification INCOMPLETE."
       ]
     },
     {
-      "dot": "cyan",
-      "title": "Coverage and mutation",
+      "dot": "amber",
+      "title": "Evidence for a pass",
       "items": [
-        "A root run covers the workspaces only if it is a recognized, unfiltered recursive run",
-        "Interpreter caches and generated paths do not count as a change",
-        "Code the stamp cannot bind (an unreadable nested repo) turns PASS into INCOMPLETE"
+        "After green suites, weakened baseline tests can produce SUSPECT. An incomplete integrity scan produces INCOMPLETE.",
+        "Changes to the tested tree during a run invalidate the result. Unbound code prevents PASS.",
+        "Only PASS means the configured checks passed on the recorded code state."
       ]
     }
   ]

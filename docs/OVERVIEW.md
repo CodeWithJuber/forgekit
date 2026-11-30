@@ -1,10 +1,6 @@
-# ForgeKit in depth
+# ForgeKit features, setup and evidence
 
-The README is the short path: install, the eight commands to start with, and what ForgeKit
-catches. This page is everything else it used to hold: the status notes, every setup option,
-orchestration, advisor pairing, team memory, retrieval, supervised runs, MCP tools and the
-full list of limits. Measurements, refutations and the research prototypes are in
-[EVIDENCE.md](EVIDENCE.md). Every command, with worked examples, is in [GUIDE.md](GUIDE.md).
+Start here to compare installation options, understand what each feature checks and decide whether it fits your project. The [hands-on onboarding](../ONBOARDING.md) walks through one change. The [CLI reference](GUIDE.md) covers commands and flags, and the [evidence report](EVIDENCE.md) records measurements and refuted claims.
 
 ## Contents
 
@@ -75,7 +71,7 @@ It does three jobs:
    the change probably touches, including coupled files you did not name. It reads a
    regex-derived code graph, so it can miss files as well as over-warn.
 3. **Verify the current change.** `forge verify` runs the repository's detected test suites and
-   reports `PASS`, `FAIL`, `INCOMPLETE` or `NOT_CONFIGURED` for the code state it ran on. A run that
+   reports a verdict for the code state it ran on. It can flag weakened baseline tests as `SUSPECT`. A run that
    covers only part of the repository is *partial* verification, and says so.
 
 ## Beyond the quickstart
@@ -157,7 +153,7 @@ The pain it kills — and the mechanism that kills it:
   Code, Codex, Gemini CLI, Cursor and Copilot, so a teammate's agent, CI and cloud agents run
   the guards too — without the model having to choose to. (The substrate is advisory by
   default; set `FORGE_ENFORCE=1` to block only its strongest signals.)
-- **One rulebook, eleven tools.** Author your rules once; Forge emits each tool's native config,
+- **Shared project rules.** Author rules once and compile them for the selected hosts,
   plus MCP for Roo and VS Code. Zero runtime dependencies — one Node CLI, plain files in git,
   no server to run.
 
@@ -188,7 +184,7 @@ The day-to-day value first — what the substrate keeps outside the model, so it
   (`forge docs sync` sweeps the diff for stale prose, `forge handoff` writes the bounded
   session snapshot the next session resumes from, `forge decide` records choices so no
   session re-decides them).
-- **One config for 11 tools.** Author your rules once; Forge emits each tool's native config,
+- **Configuration for the hosts you use.** ForgeKit compiles shared rules for supported coding hosts,
   plus MCP for Roo and VS Code. Zero runtime dependencies — one Node CLI, plain files in git,
   no server.
 
@@ -235,7 +231,7 @@ from a fresh repository graph.
   and session learning — in Claude Code, and in Codex, Gemini CLI, Cursor and Copilot after
   `forge hooks on`. These controls reduce risk; they do not create a secure execution boundary.
 - **Verification, partial or full.** `forge verify` runs the repository's detected test
-  suites, reports `PASS`, `FAIL`, `INCOMPLETE`, or `NOT_CONFIGURED`, checks unknown symbols,
+  suites, checks for weakened tests and unknown symbols,
   and binds provenance to the code state it ran on. A verdict covers only the suites that ran:
   partial coverage is `INCOMPLETE`, not `PASS`. `--deep` adds structural, security, spec-drift,
   impact, and optional model-review lenses.
@@ -301,22 +297,24 @@ Install using one path:
 | Use case | Command |
 | --- | --- |
 | Claude Code 2.1.275 or later, one step | `/plugin install forgekit --marketplace CodeWithJuber/forgekit` |
-| Claude Code or another plugin-capable supported host | `/plugin marketplace add CodeWithJuber/forgekit` then `/plugin install forgekit` |
+| Claude Code using the ForgeKit marketplace | `/plugin marketplace add CodeWithJuber/forgekit` then `/plugin install forgekit@forge` |
+| Local Codex CLI using a ForgeKit checkout | [Register the marketplace, add the plugin and verify its status](AGENT-EVIDENCE.md#troubleshoot-a-silent-plugin) |
 | Global CLI from npm | `npm install -g @codewithjuber/forgekit` |
 | Directly from GitHub | `npm install -g github:CodeWithJuber/forgekit` |
 | Contributor checkout | `git clone https://github.com/CodeWithJuber/forgekit.git && cd forgekit && npm link` |
 
-The plugin runs its guards and its `forge-cortex` MCP server from the plugin directory, so
+The Claude Code plugin runs its guards and its `forge-cortex` MCP server from the plugin directory, so
 it needs only `node` on `PATH`. It does not put the `forge` command on your shell's `PATH`;
-to run the `forge` commands below yourself, also install the npm package.
+to run the `forge` commands below yourself, also install the npm package. [Claude Code plugin installation reference](https://code.claude.com/docs/en/plugins/install)
 
-Initialize inside a project:
+Initialize from your project root and review the wiring:
 
 ```bash
-forge init
+forge init --no-settings
 forge doctor
-forge doctor --fix
 ```
+
+Use `forge doctor --fix` when you want to apply the repairs it offers.
 
 When Claude Code is selected, `forge init` can merge Forgekit hooks and permissions into
 `~/.claude/settings.json`. That file is global and affects all repositories. Use
@@ -462,7 +460,7 @@ the project policy and verifier to tool calls made inside that run.
 - **Beta software.** The CLI is released, CI-tested and semantically versioned (a breaking
   change is a major version); "beta" is about maturity and evidence, not about interface churn.
   Support is maintainer-led and best-effort; there is no SLA. [STABILITY.md](STABILITY.md) lists
-  what is frozen today (14 of 64 commands have a versioned contract), the deprecation policy and
+  which command forms have a versioned contract, the deprecation policy and
   the evidence that would end the beta label.
 - **Claude Code is the deepest-tested integration.** Other emitters and MCP configuration are
   implemented, but the repository does not provide equivalent real-world exercise evidence for
@@ -497,25 +495,23 @@ the project policy and verifier to tool calls made inside that run.
 
 ## Public site
 
-Forgekit includes a hand-authored landing page at [`landing/index.html`](../landing/index.html) and
-generates a status page at `public/index.html`. The generator reads
-repository data from `package.json`, `README.md`, `CHANGELOG.md`, and the benchmark report.
+The [project website](https://jubershaikh.com/forgekit/) links to [task guides](https://jubershaikh.com/forgekit/docs/), [interactive diagrams](https://jubershaikh.com/forgekit/diagrams/) and [project status](https://jubershaikh.com/forgekit/status/). The Pages build uses the checked-in landing page, package metadata, README, changelog, diagram receipts and benchmark report.
 
 ```bash
 npm run pages:build
 BUILD_PAGES_LIVE=1 npm run pages:build
 ```
 
-The default build is offline and deterministic. Optional live mode reads public GitHub repository
+The default build reads local data. Optional live mode reads public GitHub repository
 metadata with bounded retries and caching. GitHub Pages deployment is defined in
-[`.github/workflows/static.yml`](../.github/workflows/static.yml); this static documentation site is
-not an AI application deployment.
+[`.github/workflows/static.yml`](../.github/workflows/static.yml); it publishes the static site.
 
 ## Documentation
 
 | Document | Contents |
 | --- | --- |
-| [`ONBOARDING.md`](../ONBOARDING.md) | Five-minute setup and design principles |
+| [Documentation index](README.md) | Guides by task and contributor entry points |
+| [`ONBOARDING.md`](../ONBOARDING.md) | Install, configure a project, verify a change and save a fact |
 | [`docs/GUIDE.md`](GUIDE.md) | Full command reference, worked examples, MCP schemas, and honest limits |
 | [`docs/HARNESS.md`](HARNESS.md) | Supervised tasks, model routes, verification, approvals, workers and recovery |
 | [`docs/AGENT-EVIDENCE.md`](AGENT-EVIDENCE.md) | Source configuration, local documents, hosted and self-managed services, public search and reuse |

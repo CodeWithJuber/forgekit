@@ -1,9 +1,11 @@
-# forgekit — architecture
+# ForgeKit architecture
 
 ForgeKit combines a cross-host configuration compiler with a local coding-agent runtime.
 In ordinary mode the host makes tool calls and ForgeKit supplies context and checks. In a
 supervised project the host can delegate a task to ForgeKit, which gates actions, budgets model
 requests and records a verifier result.
+
+[User workflow](https://jubershaikh.com/forgekit/docs/workflow/) · [Interactive architecture diagrams](https://jubershaikh.com/forgekit/diagrams/) · [Documentation index](docs/README.md)
 
 | State | Location and owner |
 | --- | --- |
@@ -22,7 +24,7 @@ setup requirements. [Harness setup](docs/HARNESS.md) · [Source setup](docs/AGEN
   Brand stored as **one token** (the `brand` key in `brand.json`); rebrand = 1 edit.
 - **Distributable id = `forgekit`** (npm package + marketplace id) — fixed even if
   the brand token changes, so a rename never breaks install.
-- **Host coverage.** Eleven hosts receive native config from one canonical source. Roo Code and VS Code receive MCP entries.
+- **Host coverage.** ForgeKit generates native configuration for the selected hosts or uses the shared instructions they already read. Roo Code and VS Code receive MCP entries. [Integration matrix](docs/INTEGRATIONS.md#the-matrix)
 - **Install = all three channels** (plugin + hardened installer + npm CLI), all
   three pointing at the _same_ tree ("one tree, three front doors").
 - **Own `lean` + `atlas`** — as _thin layers over proven primitives_, not
@@ -34,7 +36,7 @@ You author the substrate once. `forge sync` compiles that source into each tool'
 native config. The four layers are how the brain is expressed; the compiler is how it
 is delivered.
 
-[![forgekit's architecture: forge sync compiles source/ into native configs for eleven tools and configures the four layers (tools, crew, supported host hooks and MCP); local events write content-addressed claims to the PCM ledger, independent oracles move their confidence, and teammate ledgers merge through git union-merge](docs/diagrams/system.svg)](https://jubershaikh.com/forgekit/diagrams/system.html)
+[![Shared rules feed host configuration, tools, skills and guards. Local events and independent evidence update the team ledger, which can be merged through Git.](docs/diagrams/system.svg)](https://jubershaikh.com/forgekit/diagrams/system.html)
 
 <sub>[Open the interactive diagram](https://jubershaikh.com/forgekit/diagrams/system.html): pan, zoom, search, and trace any node.</sub>
 
@@ -430,9 +432,9 @@ hook never ran, or a session whose one Stop block was already spent.
 
 Plain `forge verify`, end to end:
 
-[![forge verify: suites are planned for the root and every nested package that declares one; the code state (HEAD, staged and unstaged diffs, untracked files) is captured before and after each suite runs in its own directory, and a change during the run makes the result INCOMPLETE; code the stamp cannot bind also makes it INCOMPLETE; the verdict is PASS, FAIL, INCOMPLETE or NOT_CONFIGURED; an advisory hallucinated-symbol check runs against the atlas; the result is sealed in .forge/provenance.json and a verifier event is appended to .forge/verify-events.jsonl](docs/diagrams/verify-pipeline.svg)](https://jubershaikh.com/forgekit/diagrams/verify-pipeline.html)
+[![The verifier runs the detected suites against the code state, checks test integrity and records the result. A changed tree or weakened baseline can prevent a passing verdict.](docs/diagrams/verify-pipeline.svg)](https://jubershaikh.com/forgekit/diagrams/verify-pipeline.html)
 
-<sub>[Open the interactive diagram](https://jubershaikh.com/forgekit/diagrams/verify-pipeline.html): pan, zoom, search, and trace any node.</sub>
+[Explore the verification pipeline](https://jubershaikh.com/forgekit/diagrams/verify-pipeline.html)
 
 **Deep verification (`src/consensus.js`, `forge verify --deep`).** Where plain `verify`
 asks one oracle (the tests) plus one heuristic, this runs a table of independent lenses
@@ -573,24 +575,14 @@ guards through `${CLAUDE_PROJECT_DIR}`.
 
 ## Verified cross-tool emit matrix
 
-_(All rows confirmed against vendor docs.)_ Forge emits config for **eleven tools**, plus
-an **MCP server** for Roo Code and VS Code.
+The [integration matrix](docs/INTEGRATIONS.md#the-matrix) lists each host’s instructions, MCP configuration, lifecycle hooks and blocking behavior. Its evidence labels distinguish a generated file, an adapter exercised by a test and an event observed in a native client.
 
-| Tool               | Native target                                                            | How Forge emits                                                                                        |
-| ------------------ | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
-| **Claude Code**    | `CLAUDE.md` (+ `.claude/rules/*.md`, `settings.json`); **no** AGENTS.md  | Thin `CLAUDE.md` whose first line is `@AGENTS.md`; guards+permissions → `settings.json`                |
-| **Codex**          | `AGENTS.md` native (32 KiB cap)                                          | Canonical `AGENTS.md` at root **is** the source; keep < 32 KiB or it silently truncates                |
-| **Cursor**         | `AGENTS.md` + `.cursor/rules/*.mdc` (`.cursorrules` deprecated)          | `AGENTS.md` for flat rules; `.mdc` when scoping/precedence needed; never leave a legacy `.cursorrules` |
-| **Gemini**         | `GEMINI.md` by default; **AGENTS.md only via `context.fileName` opt-in** | Write `.gemini/settings.json` `context.fileName:["AGENTS.md",…]` (avoids a 2nd copy)                   |
-| **Aider**          | `CONVENTIONS.md` via `read:` in `.aider.conf.yml`                        | Emit `.aider.conf.yml` with `read: AGENTS.md`                                                          |
-| **Copilot**        | root `AGENTS.md` + `.github/copilot-instructions.md`                     | Rely on root `AGENTS.md`; optional generated `.github` pointer                                         |
-| **Windsurf/Devin** | `AGENTS.md` auto-discovered; caps 6k/12k chars                           | Root `AGENTS.md` under caps; detect `.windsurf` vs `.devin` at init                                    |
-| **Zed**            | first match of a precedence list incl. `AGENTS.md`                       | Emit `AGENTS.md` + doctor flags any earlier-precedence legacy file shadowing it                        |
-| **Continue**       | `.continue/rules/*.md` + `.continue/mcpServers/*.yaml`                   | Emit a rules file plus the Forge MCP server config                                                     |
-| **OpenClaw**       | execution-folder `AGENTS.md` as project context; MCP registry is global | Rely on root `AGENTS.md`; write an OpenClaw-shaped `.openclaw/mcp.json` the operator applies with one `openclaw mcp add` |
-| **Kimi Code** | Shared `AGENTS.md`, trusted workspace `.kimi-code/mcp.json`, per-user `kimi.plugin.json` | The native prompt hook runs the bundled Node CLI and returns evidence in Kimi's `message` field; PreToolUse can block an action. [Setup and verification](docs/INTEGRATIONS.md) |
-| **Hermes Agent** | one project context kind, first found: `.hermes.md`/`HERMES.md`, the `AGENTS.md` chain, `CLAUDE.md`; MCP registry is the profile's `config.yaml` | Rely on root `AGENTS.md` and warn while a file that outranks it exists; report the one `hermes mcp add` command, write no MCP file |
-| **Pi** | first of `AGENTS.override.md`/`AGENTS.md`/`CLAUDE.md` per directory, cwd upward; `.pi/mcp.json` after project trust | Rely on root `AGENTS.md` (warn on a root `AGENTS.override.md`); write `.pi/mcp.json` `mcpServers` |
+| How a host gets configuration | Implementation |
+| --- | --- |
+| Select hosts from the CLI flags, saved project choice or existing files | [Project initialization](src/init.js) |
+| Compile the shared rules and dispatch to the selected emitters | [Sync and its host registry](src/sync.js) |
+| Write or merge host-specific project files | [Native emitters](src/emit/) |
+| Translate native hook events and return a supported verdict | [Hook adapters](src/hosts.js) |
 
 Roo Code and VS Code receive the Forge MCP server via `forge init`
 (`.roo/mcp.json`, `.vscode/mcp.json`) rather than a rules file — like every per-tool file,
@@ -749,18 +741,18 @@ flowchart LR
   test["test<br/>300+ files"]
   landing["landing<br/>60+ files"]
   research["research<br/>30+ files"]
-  scripts["scripts<br/>18 files"]
+  scripts["scripts<br/>20+ files"]
   bench["bench<br/>10 files"]
   global["global<br/>9 files"]
   docs["docs<br/>1 file"]
   examples["examples<br/>1 file"]
   test -- 700+ --> src
   bench -- 20+ --> src
-  scripts -- 17 --> src
+  scripts -- 20+ --> src
   test -- 11 --> global
   src -- 9 --> global
   test -- 8 --> bench
-  test -- 6 --> scripts
+  test -- 8 --> scripts
   examples -- 4 --> src
   scripts -- 4 --> test
   global -- 2 --> src

@@ -124,7 +124,6 @@ test("sync: OpenCode is a first-class tool and its plugin waits for `forge hooks
 function stubForge(root, logPath) {
   // Node executes the first CLI argument, "hooks", as a script on every platform.
   // A shell-script executable would fail to spawn on Windows before exercising the adapter.
-  writeFileSync(join(root, "package.json"), '{"type":"module"}\n');
   writeFileSync(
     join(root, "hooks"),
     `import { appendFileSync, readFileSync } from "node:fs";
@@ -148,6 +147,8 @@ if (reply) process.stdout.write(JSON.stringify(reply));
  * load, so it is set for the import and restored immediately afterwards.
  */
 async function loadPlugin(root, { cli }) {
+  // Node 20.17 needs the same module type for both generated-plugin fixtures.
+  writeFileSync(join(root, "package.json"), '{"type":"module"}\n');
   const path = join(root, OPENCODE_PLUGIN);
   if (!existsSync(path)) applyPlugin(root);
   const before = process.env.FORGE_CLI;

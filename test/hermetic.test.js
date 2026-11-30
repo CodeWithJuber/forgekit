@@ -52,6 +52,7 @@ test("canary: a hostile env cannot reach a test process", () => {
   const canary =
     "import{homedir,userInfo}from'node:os';" +
     "if(process.env.FORGE_LLM||process.env.ANTHROPIC_API_KEY||process.env.CHROME_BIN)throw new Error('env leaked');" +
+    "if(process.env.CODEX_HOME)throw new Error('Codex home leaked');" +
     "if(homedir()===userInfo().homedir)throw new Error('HOME leaked');";
   const r = spawnSync(
     process.execPath,
@@ -68,6 +69,7 @@ test("canary: a hostile env cannot reach a test process", () => {
         ANTHROPIC_API_KEY: ["sk", "ant", "api03", "HOSTILECANARYVALUE"].join("-"),
         FORCE_COLOR: "1",
         CHROME_BIN: "ambient-browser",
+        CODEX_HOME: "ambient-codex-profile",
       },
     },
   );

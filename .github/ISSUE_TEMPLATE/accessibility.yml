@@ -4,7 +4,7 @@ labels: [accessibility]
 body:
   - type: markdown
     attributes:
-      value: "We treat accessibility bugs as regular bugs. See [ACCESSIBILITY.md](../blob/master/ACCESSIBILITY.md)."
+      value: "We treat accessibility bugs as regular bugs. See the [accessibility guide](https://github.com/CodeWithJuber/forgekit/blob/master/ACCESSIBILITY.md)."
   - type: textarea
     id: barrier
     attributes:

@@ -1,7 +1,7 @@
 {
   "$schema": "https://mintlify.com/docs.json",
   "theme": "mint",
-  "name": "Forge",
+  "name": "ForgeKit",
   "colors": {
     "primary": "#f26430",
     "light": "#f7a072",
@@ -114,6 +114,10 @@
   "navbar": {
     "links": [
       {
+        "label": "Project site",
+        "href": "https://jubershaikh.com/forgekit/"
+      },
+      {
         "label": "GitHub",
         "href": "https://github.com/CodeWithJuber/forgekit"
       }
@@ -148,14 +152,8 @@
   },
   "seo": {
     "metatags": {
-      "og:title": "forgekit — reliability infrastructure for AI coding agents",
-      "og:description": "Evidence-linked memory, blast-radius analysis, guardrails, and cost governance for coding agents including Kimi Code, Codex and Claude Code.",
-      "og:image": "/images/og-image.png",
-      "og:type": "website",
-      "twitter:card": "summary_large_image",
-      "twitter:title": "forgekit — reliability infrastructure for AI coding agents",
-      "twitter:description": "Evidence-linked memory, blast-radius analysis, guardrails, and cost governance for AI coding agents.",
-      "twitter:image": "/images/og-image.png"
+      "og:site_name": "ForgeKit documentation",
+      "twitter:card": "summary_large_image"
     }
   }
 }

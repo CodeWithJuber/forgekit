@@ -1,4 +1,8 @@
-# ForgeKit: the safety and verification layer for AI coding agents
+# ForgeKit — shared memory and verification for AI coding agents
+
+ForgeKit is an open-source Node.js CLI for developers working with Claude Code, Codex, Cursor and other coding agents. It keeps project knowledge in Git, shows which files an edit might affect and runs your repository’s tests to check the result.
+
+[Project website](https://jubershaikh.com/forgekit/) · [Documentation](https://jubershaikh.com/forgekit/docs/) · [Host compatibility](docs/INTEGRATIONS.md) · [Contribute](CONTRIBUTING.md) · [Get help](SUPPORT.md)
 
 [![CI](https://github.com/CodeWithJuber/forgekit/actions/workflows/ci.yml/badge.svg)](https://github.com/CodeWithJuber/forgekit/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/CodeWithJuber/forgekit/actions/workflows/codeql.yml/badge.svg)](https://github.com/CodeWithJuber/forgekit/actions/workflows/codeql.yml)
@@ -10,53 +14,57 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.svg">
-    <img alt="Forgekit adds evidence-grounded memory, impact analysis, and guardrails to AI coding tools" src="docs/assets/hero-light.svg" width="100%">
+    <img alt="ForgeKit connects a coding agent to project memory, impact analysis and host-specific checks" src="docs/assets/hero-light.svg" width="100%">
   </picture>
 </p>
 
-ForgeKit works around the coding agents you already use: Claude Code, Codex, Cursor, Gemini CLI,
-Copilot, Kimi Code, OpenCode, Zed and more. It stops an invented package or a leaked secret before it
-lands, keeps what your team learns in the repository so every agent sees it, and runs your real
-tests before anyone calls a change done. One Node CLI, zero runtime dependencies, plain files in
-git, MIT licensed.
-
 ## 60-second quickstart
 
-See it work first. The demo makes its own throwaway project, so it changes nothing of yours:
+Install the CLI with **Node.js 20 or newer, npm and Git** on your path. The demo creates its own temporary Git repository and uses a real test. It works without a model account or API key.
 
-```bash
+```sh
 npm install -g @codewithjuber/forgekit
-forge demo     # a test passes, a one-line change breaks it, forge verify catches it, the fix passes
+forge demo
 ```
 
-Then turn it on in your repository:
+Look for these three lines in the output:
 
-```bash
-forge init             # set up the agents this repo uses, from one shared rulebook
-forge doctor           # check hooks, providers and MCP wiring (--fix repairs)
-forge impact <symbol>  # which files will this edit probably touch?
-forge verify           # run the tests on this exact tree: PASS, FAIL or INCOMPLETE
+```text
+green tree: PASS
+broken tree: FAIL
+fixed tree: PASS
 ```
 
-On Claude Code you can install the plugin instead:
-`/plugin install forgekit --marketplace CodeWithJuber/forgekit`. Every install path, and what
-`forge init` changes on your machine, is in [Setup details](docs/OVERVIEW.md#setup-details).
+The middle run changes addition to subtraction. The failing test catches it, and the last run confirms the repair.
+
+To use ForgeKit in your own Git repository, run these commands from its root:
+
+```sh
+forge init --no-settings
+git status --short
+forge verify
+```
+
+`init` generates instructions for the detected tools. The flag skips the user-wide Claude settings merge. Review the files Git lists. `verify` runs the suites it detects and reports `NOT_CONFIGURED` if the project has no test runner.
+
+| What would you like to do next? | Start here |
+| --- | --- |
+| Choose a host or install its plugin | [Host setup and coverage](docs/INTEGRATIONS.md) |
+| Try an impact check and save a project fact | [Hands-on onboarding](ONBOARDING.md) |
+| Follow a change from the first check through verification | [Coding workflow](https://jubershaikh.com/forgekit/docs/workflow/) |
+| Fix a bug or improve these docs | [Contributor guide](CONTRIBUTING.md) |
 
 ## What it catches
 
-- **A package that does not exist.** Agents invent dependency names, and attackers register
-  them (slopsquatting). The dep-gate hook checks install commands and manifest edits in nine
-  ecosystems and blocks a name that is not on its registry or that OSV lists as malicious.
-  `forge vet <name>` runs the same check by hand.
-- **A secret in a commit.** `forge precommit` refuses a staged change with a credential-shaped
-  value, and a redaction hook scrubs secrets from tool output.
-- **An MCP server that quietly changes its tools.** `forge sources probe <id>` pins a SHA-256
-  digest of a server's tool list and fails when the surface changes, a direct check against
-  tool poisoning and rug-pull updates.
-- **"Done" with no passing tests.** `forge verify` runs the suites your repository already has
-  and binds the verdict to the exact tree it ran on. On Claude Code a completion gate stops a
-  session that moved code without test evidence, and asks it to check the work against the
-  request that opened the session.
+- **A failing test.** `forge verify` runs the suites it detects and binds the result to the code it checked. The [demo above](#60-second-quickstart) shows the result of changing one line.
+- **An overlooked caller.** `forge impact` accepts a path or symbol and reports likely dependents. The prediction can miss files, so use the results alongside your tests.
+- **A credential in a staged change.** `forge precommit` checks the staged diff for recognizable credential patterns. The [recording](#see-it-in-action) shows a synthetic example.
+- **An unrecognized dependency.** `forge vet` checks a package against its registry and available advisory data. The dependency hook can deny a confirmed missing or malicious package, or request review when a registry miss is inconclusive.
+
+<details>
+<summary>More examples from the CLI and supported coding hosts</summary>
+
+- **An MCP server that changes its tools.** `forge sources probe` returns a digest of a server’s tool list. After you pin that digest in the source configuration, a later mismatch fails the probe.
 - **An agent editing the same file in circles.** After the 4th edit of one file the hooks tell
   the model to re-read the error and the task and change approach; after each edit they return
   the file's lint and type errors. `forge steer "<text>"` redirects a running agent from another
@@ -114,23 +122,19 @@ On Claude Code you can install the plugin instead:
   Each is asked of Jev (TypeSafe System One) with a probability; without a key the existing
   rule decides, unchanged. `forge memory admit "<task>"` measures full memory against what was
   admitted.
-- **The rename that broke files nobody opened.** `forge impact <symbol>` lists the files an edit
-  will probably touch, including coupled ones you did not name. It is a heuristic, so an empty
-  answer means "unknown", not "safe".
 
-These checks run as hooks, not as text in a prompt, so they still apply after a context
-compaction. `forge hooks on` writes the same wiring into the repository for Claude Code, Codex,
-Gemini CLI, Cursor and Copilot, so a teammate's agent and CI run them too.
+</details>
 
-ForgeKit does not ask you to replace the rest of your setup. Keep your workflow skills, your
-code-intelligence server and your task tracker: the checks above run on the agent's own tool
-calls and commits, whichever of those you use.
+The CLI checks work from a terminal. Automatic checks depend on the host, the installed hooks and the events the host forwards. The [integration matrix](docs/INTEGRATIONS.md) records which paths were tested with a real client.
 
 ## See it in action
 
 ![A project test fails while importing a missing module and forge verify reports the failure](.github/assets/forgekit-verify.gif)
 
 A missing module breaks the project's npm test. `forge verify` runs that test and reports a failed verdict.
+
+<details>
+<summary>Watch the pre-commit and project memory recordings</summary>
 
 ![forge precommit detects a credential-shaped value in a staged change](.github/assets/forgekit-precommit.gif)
 
@@ -139,6 +143,8 @@ A missing module breaks the project's npm test. `forge verify` runs that test an
 ![A fact saved with forge recall add appears in a subsequent forge recall list](.github/assets/forgekit-memory.gif)
 
 `forge recall add` saves a fact. A separate invocation of `forge recall list` retrieves it.
+
+</details>
 
 ## Start here: eight commands
 
@@ -153,7 +159,7 @@ These are what `forge --help` shows first. The other commands are still there:
 | `forge sync`      | rewrite every agent's config after you edit the shared rules      |
 | `forge remember`  | save a fact for every agent (run sync to deliver it)              |
 | `forge impact`    | list the files an edit to a symbol will probably touch            |
-| `forge verify`    | run the repo's tests and report PASS, FAIL or INCOMPLETE          |
+| `forge verify`    | run the repo's test suites and report what passed verification    |
 | `forge precommit` | stop a commit that leaks a secret or changes code without docs    |
 | `forge vet`       | check a package is real and not known malicious before installing |
 <!-- forge:render:start-here:end -->
@@ -175,20 +181,17 @@ These are what `forge --help` shows first. The other commands are still there:
 | Pi | ✅ | Project MCP (after project trust) | — |
 | Roo Code, VS Code | — | ✅ | — |
 
-Claude Code has the deepest real-world testing. What each integration does, and how it is
-tested, is in [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
+The [host integration matrix](docs/INTEGRATIONS.md) distinguishes generated files, adapter tests and recorded native-client runs. The [host setup guide](https://jubershaikh.com/forgekit/docs/integrations/) walks through choosing tools for a project.
 
 ## How it works
 
-ForgeKit checks a task before the agent acts, lets the agent work, and records evidence from
-tests, CI or a person afterwards. Only those independent checks raise a lesson's confidence,
-so a wrong lesson fades instead of hardening into a rule.
+Run `forge substrate` to check a task before editing. It can ask for missing information or return a plan with likely affected files. After the edit, tests, CI results and human review can supply evidence for the project ledger.
 
-[![How forgekit fits around a coding agent: a task goes through the pre-action substrate; missing information sends it back to clarify first, enough information lets the agent act, and the outcome is recorded in memory that feeds the next check](docs/diagrams/core-loop.svg)](https://jubershaikh.com/forgekit/diagrams/core-loop.html)
+[![The task goes to a pre-action check. Missing information leads back to clarification. After an edit, tests, CI or a reviewer can supply evidence for the next task.](docs/diagrams/core-loop.svg)](https://jubershaikh.com/forgekit/diagrams/core-loop.html)
 
-<sub>[Open the interactive diagram](https://jubershaikh.com/forgekit/diagrams/core-loop.html): pan, zoom, search, and trace any node.</sub>
+[Explore the interactive coding workflow](https://jubershaikh.com/forgekit/diagrams/core-loop.html)
 
-Every agent also gets a short working method in `AGENTS.md`: check the goal and the means, act
+Hosts that load the project instructions receive a short working method in `AGENTS.md`: check the goal and the means, act
 on evidence, change one thing at a time, prove the result, fix without breaking anyone. Longer
 protocols for debugging, research, building and security fixes ship as skills, and the prompt
 hook names the right one for the task. [The working method](docs/GUIDE.md#the-working-method--how-any-agent-works-through-a-problem)
@@ -349,6 +352,7 @@ workspace evidence through a receiver you run, which stores only ciphertext.
 
 | Document | Contents |
 | --- | --- |
+| [Documentation index](docs/README.md) | Pick a guide for setup, daily development, evaluation or contributing |
 | [docs/OVERVIEW.md](docs/OVERVIEW.md) | Status notes, setup, orchestration, advisor pairing, team memory, retrieval, MCP tools and every limit |
 | [docs/GUIDE.md](docs/GUIDE.md) | Every command with worked examples and output |
 | [docs/EVIDENCE.md](docs/EVIDENCE.md) | Measurements, refutations, structural comparison and the research prototypes |
@@ -360,7 +364,7 @@ workspace evidence through a receiver you run, which stores only ciphertext.
 
 ## Community and support
 
-- **Found a gap or a wrong answer?** [Open an issue](https://github.com/CodeWithJuber/forgekit/issues). The project's rule is that a number is an assumption until it is measured.
+- **Found a gap or a wrong answer?** [Open a bug report](https://github.com/CodeWithJuber/forgekit/issues/new?template=bug_report.yml) with steps to reproduce it.
 - **Get help:** [SUPPORT.md](./SUPPORT.md) and [Discussions](https://github.com/CodeWithJuber/forgekit/discussions)
 - **Contribute:** [CONTRIBUTING.md](./CONTRIBUTING.md) and [Code of Conduct](./CODE_OF_CONDUCT.md)
 - **Direction:** [ROADMAP.md](./ROADMAP.md) and [GOVERNANCE.md](./GOVERNANCE.md)
@@ -369,4 +373,4 @@ workspace evidence through a receiver you run, which stores only ciphertext.
 
 ---
 
-MIT licensed. Built by [CodeWithJuber](https://github.com/CodeWithJuber).
+[MIT license](LICENSE). Maintained by [CodeWithJuber](https://github.com/CodeWithJuber).

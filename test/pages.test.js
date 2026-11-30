@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { collect, render } from "../scripts/build-pages.mjs";
+import { writeGuides } from "../scripts/pages/guides.mjs";
 import { BRAND, spaceScaleCss, typeScaleCss } from "../src/brand.js";
 
 const repo = (rel) => readFileSync(fileURLToPath(new URL(`../${rel}`, import.meta.url)), "utf8");
@@ -176,6 +179,67 @@ test("the generated status page is not shipped in the npm tarball", () => {
     !files.includes("public"),
     "public/ is a build artifact (regenerated at deploy), not a shipped file",
   );
+});
+
+test("docs ship static HTML, unique metadata and working links below the project base", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "forge-pages-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const { diagrams } = JSON.parse(repo("docs/diagrams/diagrams.json"));
+  writeGuides(dir, JSON.parse(repo("package.json")), diagrams);
+  const base = new URL(BRAND.site.url);
+  const routes = [
+    "docs/",
+    "docs/quickstart/",
+    "docs/workflow/",
+    "docs/integrations/",
+    "docs/contributing/",
+  ];
+  const titles = new Set();
+  const descriptions = new Set();
+  for (const route of routes) {
+    const html = readFileSync(join(dir, route, "index.html"), "utf8");
+    const page = new URL(route, base);
+    assert.equal(html.match(/rel="canonical" href="([^"]+)"/)?.[1], page.href);
+    assert.equal(html.match(/property="og:url" content="([^"]+)"/)?.[1], page.href);
+    assert.match(html, /property="og:image:alt" content="[^"]+"/);
+    assert.match(html, /name="twitter:image:alt" content="[^"]+"/);
+    assert.equal([...html.matchAll(/<h1>/g)].length, 1);
+    assert.match(html, /<main id="content">/);
+    assert.match(html, /aria-current="page"/);
+    assert.doesNotMatch(html, /<script\b[^>]*\bsrc=/);
+    const title = html.match(/<title>(.+?)<\/title>/)?.[1];
+    const description = html.match(/name="description" content="([^"]+)"/)?.[1];
+    assert.ok(title && description);
+    assert.ok(
+      !titles.has(title) && !descriptions.has(description),
+      `duplicated metadata for ${route}`,
+    );
+    titles.add(title);
+    descriptions.add(description);
+    for (const [, href] of html.matchAll(/href="([^"]+)"/g)) {
+      const url = new URL(href, page);
+      if (url.origin !== base.origin) continue;
+      assert.ok(
+        url.pathname.startsWith(base.pathname),
+        `${route}: link escaped project base (${href})`,
+      );
+      const local = url.pathname.slice(base.pathname.length);
+      if (!local.startsWith("docs/")) continue;
+      const target = join(dir, local, local.endsWith("/") ? "index.html" : "");
+      assert.ok(existsSync(target), `${route}: missing target ${href}`);
+      if (url.hash) assert.ok(readFileSync(target, "utf8").includes(`id="${url.hash.slice(1)}"`));
+    }
+  }
+  const sitemap = readFileSync(join(dir, "sitemap.xml"), "utf8");
+  const listed = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
+  const expected = [
+    "",
+    ...routes,
+    "status/",
+    "diagrams/",
+    ...diagrams.map(({ id }) => `diagrams/${id}.html`),
+  ].map((route) => new URL(route, base).href);
+  assert.deepEqual(listed.sort(), expected.sort());
 });
 
 test("pages optional integration can validate live GitHub data", async (t) => {

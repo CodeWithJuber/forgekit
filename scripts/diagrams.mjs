@@ -13,9 +13,8 @@
  *                                        render (source, HTML and SVG sha256, the archify pin)
  *
  * The interactive HTML (~0.8 MB per diagram, byte-deterministic for a given source and archify
- * commit) is not committed: the Pages build renders it from the pinned commit and refuses to
- * publish any file whose sha256 differs from its receipt, so the site serves exactly what was
- * validated here.
+ * commit) is not committed. Pages checks each standalone viewer against its receipt, then
+ * publishes it alongside a readable page and an SVG at the existing diagram address.
  *
  * Usage:
  *   node scripts/diagrams.mjs check                  offline: sources match their receipts,
@@ -51,6 +50,9 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { diagramHtml, galleryHtml } from "./diagram-pages.mjs";
+
+export { galleryHtml };
 
 /** The archify release every receipt was produced with. Bumping it means re-running
  *  `build` for every diagram: the artifact hashes change with the renderer. */
@@ -309,71 +311,33 @@ async function exportSvg(archifyDir, html, target) {
 
 // --- site ----------------------------------------------------------------------------------
 
-const esc = (s) =>
-  String(s ?? "").replace(
-    /[&<>"]/g,
-    (c) =>
-      /** @type {Record<string,string>} */ ({
-        "&": "&amp;",
-        "<": "&lt;",
-        ">": "&gt;",
-        '"': "&quot;",
-      })[c],
-  );
-
-const DESCRIPTION =
-  "Interactive diagrams of how forgekit works, rendered by Archify from typed sources.";
-
-/** The /diagrams/ gallery page: one card per diagram, the SVG as its preview. */
-export function galleryHtml(manifest, { site = "", repo = "", tokensCss = "" } = {}) {
-  const cards = manifest.diagrams
-    .map(
-      (d) =>
-        `<li><a href="${esc(d.id)}.html"><img src="${esc(d.id)}.svg" alt="" loading="lazy" width="540" height="294"><span class="t">${esc(d.title)}</span><span class="k">${esc(d.type)}</span></a></li>`,
-    )
-    .join("");
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>forgekit diagrams</title><meta name="description" content="${DESCRIPTION}"><meta name="theme-color" content="#171310"><link rel="icon" type="image/svg+xml" href="${esc(site)}/favicon.svg"><link rel="canonical" href="${esc(site)}/diagrams/"><meta property="og:type" content="website"><meta property="og:site_name" content="forgekit"><meta property="og:title" content="How forgekit works — interactive diagrams"><meta property="og:description" content="${DESCRIPTION}"><meta property="og:url" content="${esc(site)}/diagrams/"><meta property="og:image" content="${esc(site)}/og.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="${esc(site)}/og.jpg"><style>${tokensCss}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.55 ui-sans-serif,system-ui,sans-serif}
-main{max-width:1200px;margin:0 auto;padding:48px 16px 64px}h1{font-size:2rem;margin:0 0 .5rem}p{color:var(--muted);max-width:720px}
-a{color:var(--brand)}ul{list-style:none;padding:0;margin:32px 0 0;display:grid;gap:16px;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr))}
-li a{display:flex;flex-direction:column;gap:6px;height:100%;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--text);text-decoration:none}
-li a:hover,li a:focus-visible{border-color:var(--brand)}img{width:100%;height:auto;border-radius:6px;background:var(--bg-2)}
-.t{font-weight:600}.k{font:12px ui-monospace,monospace;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
-footer{margin-top:40px;font-size:.9rem;color:var(--muted)}</style></head><body><main>
-<h1>How forgekit works</h1><p>Each diagram opens as an interactive page: pan and zoom, search with <kbd>/</kbd>, press <kbd>?</kbd> for the guide, and trace a node's upstream and downstream relationships. They are rendered by <a href="${esc(ARCHIFY.repo)}">Archify</a> from typed sources in <a href="${esc(repo)}/tree/HEAD/docs/diagrams">docs/diagrams</a>, and each file is checked against the receipt of its validated render.</p>
-<ul>${cards}</ul>
-<footer><a href="${esc(site)}/">forgekit</a> · <a href="${esc(site)}/status/">status</a> · diagrams rendered by Archify (MIT)</footer>
-</main></body></html>
-`;
-}
-
 /** Render every diagram into `outDir` for the Pages site, verified against its receipt. */
 export async function buildSite(root, outDir) {
   const problems = checkDiagrams(root);
   if (problems.length) throw new Error(problems.join("\n"));
   const manifest = readManifest(root);
   const { cli } = ensureArchify(root);
-  mkdirSync(outDir, { recursive: true });
+  const { BRAND, rootTokensCss } = await import("../src/brand.js");
+  const { stripTrailingSlashes } = await import("../src/util.js");
+  const options = {
+    site: stripTrailingSlashes(BRAND.site.url),
+    repo: stripTrailingSlashes(BRAND.site.repo),
+    tokensCss: rootTokensCss(),
+  };
+  const viewers = path.join(outDir, "viewers");
+  mkdirSync(viewers, { recursive: true });
   for (const entry of manifest.diagrams) {
-    const out = path.join(outDir, `${entry.id}.html`);
+    const out = path.join(viewers, `${entry.id}.html`);
     const r = render(root, cli, entry, out);
     if (r.artifact?.sha256 !== entry.receipt.artifactSha256)
       throw new Error(
         `diagram "${entry.id}": rendered ${r.artifact?.sha256}, receipt says ${entry.receipt.artifactSha256} — refusing to publish an artifact that differs from the validated one`,
       );
     copyFileSync(path.join(root, svgPath(entry)), path.join(outDir, `${entry.id}.svg`));
+    const source = JSON.parse(readFileSync(path.join(root, sourcePath(entry)), "utf8"));
+    writeFileSync(path.join(outDir, `${entry.id}.html`), diagramHtml(entry, source, options));
   }
-  const { BRAND, rootTokensCss } = await import("../src/brand.js");
-  const { stripTrailingSlashes } = await import("../src/util.js");
-  const trim = (u) => stripTrailingSlashes(String(u ?? ""));
-  writeFileSync(
-    path.join(outDir, "index.html"),
-    galleryHtml(manifest, {
-      site: trim(BRAND.site?.url),
-      repo: trim(BRAND.site?.repo),
-      tokensCss: rootTokensCss(),
-    }),
-  );
+  writeFileSync(path.join(outDir, "index.html"), galleryHtml(manifest, options));
   return manifest.diagrams.length;
 }
 

@@ -1,22 +1,23 @@
-# Support
+# ForgeKit support
 
-forgekit is one brain for every AI coding agent — the cognitive substrate (memory, foresight,
-guardrails) authored once and delivered as native config to every tool. Here's where to get help.
+For setup, start with the [quickstart](https://jubershaikh.com/forgekit/docs/quickstart/) or the [host integration matrix](docs/INTEGRATIONS.md). For a question about your own workflow, ask in [GitHub Discussions](https://github.com/CodeWithJuber/forgekit/discussions).
 
-- **Questions / "how do I…"** → [Discussions](https://github.com/CodeWithJuber/forgekit/discussions)
-- **Bugs** → open an issue with the bug template (include `forge doctor` output + `node --version`).
-- **Feature ideas** → the feature-request template; for larger changes, start a Discussion first.
-- **Security vulnerabilities** → **do not** open a public issue — see [SECURITY.md](./SECURITY.md).
-- **Cognitive substrate questions** → start with
-  [docs/cognitive-substrate/](./docs/cognitive-substrate/) and include
-  `forge substrate "<task>" --json` output when reporting a bad ask/route/impact decision.
+| What happened? | Where to report it |
+| --- | --- |
+| A command failed or returned an unexpected result | [Bug report form](https://github.com/CodeWithJuber/forgekit/issues/new?template=bug_report.yml) |
+| A screen or interaction is difficult to use | [Accessibility report](https://github.com/CodeWithJuber/forgekit/issues/new?template=accessibility.yml) |
+| You have a feature idea | [Feature request form](https://github.com/CodeWithJuber/forgekit/issues/new?template=feature_request.yml) |
+| You found a security vulnerability | [Private reporting instructions](SECURITY.md) |
 
-Before opening an issue: run `forge doctor`, search existing issues/discussions, and
-confirm you're on the latest version (`forge --version` vs `npm view forgekit version`).
+For a bug, include steps to reproduce, the outcome you expected, the actual result and the affected coding host. These commands identify the local installation and the published CLI version:
 
-This is a small, maintainer-led project — responses are best-effort. See
-[GOVERNANCE.md](./GOVERNANCE.md) for how decisions are made and [ROADMAP.md](./ROADMAP.md)
-for direction.
+```sh
+forge --version
+node --version
+npm view @codewithjuber/forgekit version
+```
+
+For setup failures, include the relevant `forge doctor` findings. For a surprising impact or routing result, include the smallest example that reproduces it. You can inspect the decision with `forge substrate` and its `--json` flag.
 
 ## Support policy
 

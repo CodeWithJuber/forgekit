@@ -1,83 +1,53 @@
 ---
-title: "Guided, low-configuration onboarding"
-description: "Five minutes to productive: install once, configure a repo once, do a task, and watch the ledger start paying off on day two — guided, low-configuration, not zero-touch."
+title: "Check and verify a change with ForgeKit"
+sidebarTitle: "First change workflow"
+description: "Configure your coding host, inspect a file’s dependents before editing it, and verify your working tree. Save a confirmed project fact for the next session."
 ---
 
-Forge aims for **guided, low-configuration onboarding** — a new repo is usually productive
-in about five minutes. Install once, configure a repo once, do a task, and the ledger starts
-paying off on day two. (It is low-configuration, not zero-configuration: you still install
-the CLI, run `forge init` in each repo, and some paths assume Bash and Git.)
+Start in a Git checkout with an existing test command. If you want to try the verifier before configuring a project, start with [the quickstart](/quickstart).
 
 <Frame>
-  <img src="/images/diagrams/onboarding-loop.svg" alt="Guided onboarding: forge init configures your tools from one source; then for each task you work as usual, the substrate checks whether to ask first, which model to use and what breaks, the agent edits with guardrails, and cortex learns from corrections so the next task is smarter" />
+  <img src="/images/diagrams/onboarding-loop.svg" alt="Initialize ForgeKit for a host, inspect the likely impact before editing, then verify the change. Fix a failed check and run verification again." />
 </Frame>
 
-[Open the interactive diagram](https://jubershaikh.com/forgekit/diagrams/onboarding-loop.html): pan, zoom, search, and trace any node.
+[Explore the onboarding diagram](https://jubershaikh.com/forgekit/diagrams/onboarding-loop.html).
 
-## 1. Install (once)
-
-The recommended paths need no token and no clone:
-
-<CodeGroup>
-
-```bash Plugin
-/plugin marketplace add CodeWithJuber/forgekit
-/plugin install forgekit
-```
-
-```bash CLI
-npm install -g @codewithjuber/forgekit
-```
-
-</CodeGroup>
+## Configure the host
 
 ```bash
-forge doctor               # everything green?
+forge init --tools codex --no-settings
+forge doctor
 ```
 
-## 2. Configure a repo (once per repo)
+Substitute your host for `codex`. Shared instructions live in the managed block in `AGENTS.md`, and the chosen tools are recorded in `.forge/forge.config.json`. For automatic callbacks in local Codex, run `forge hooks on --hosts codex`, trust the checkout and review the commands in `/hooks`. Other clients have their own [activation steps](/installation#connect-your-coding-host).
+
+## Inspect the planned change
+
+Replace the example path and task with ones that exist in your project.
 
 ```bash
-cd ~/your-project
-forge init                 # selects detected hosts, with Claude as the fallback
+forge impact src/slug.js
+forge substrate "Update slug in src/slug.js and its test" --json
 ```
 
-Now every tool the repo uses reads the **same** rules — each from its own native file
-(`forge init --tools all` covers Claude Code, Codex, Cursor, Gemini, Aider, Copilot, Windsurf,
-Zed, Continue, OpenClaw, Kimi Code, OpenCode, Hermes Agent and Pi). Change a rule later by editing
-`source/rules.json` (or dropping a per-repo `.forge/rules.json`), then run `forge sync`.
+Read the likely dependents and the test files they point to. When `okToProceed` is false, the `assumption.questions` field explains what needs clarification. A short or empty impact list can mean the index lacks evidence about that path. Check the implementation before editing.
 
-## 3. Use the cognitive substrate
+## Run the tests after editing
 
 ```bash
-forge substrate "<task>"      # ask/route/impact/scope/reuse/context/memory/verify in one pass
-forge substrate "<task>" --json
-forge impact <symbol-or-file> # the blast radius on its own
+forge verify
 ```
 
-If `forge substrate` says `ASK FIRST`, ask the returned questions before editing.
+If a suite fails, inspect its output, fix the cause and rerun. If ForgeKit cannot find or finish a suite, the output identifies what could be checked. Read the [verification outcomes](/concepts/verification-gates) before handing the change over.
 
-## 4. Use the extras
+## Save a project fact
+
+When you have confirmed a convention someone else will need, give it a name and a short explanation. This example is for a repository where `npm test` runs the slug tests.
 
 ```bash
-forge atlas build          # index this repo's symbols → .forge/atlas.json
-forge atlas query useAuth  # where is it defined?
-forge atlas has useAuth    # does it exist? "not found" = likely hallucinated
-forge recall add "db port" "Postgres is on 5433 here, not 5432"
-forge catalog              # the Start-Here index of everything
+forge remember "slug tests" "Run the slug tests with npm test"
+forge sync
+forge ledger stats
 ```
 
-## 5. Day two: the ledger is learning
-
-Everything the substrate learned on day one — cortex lessons, remembered facts, verified
-code — landed as claims in `.forge/ledger/`.
-
-```bash
-forge ledger stats                     # what the repo knows, by kind and trust level
-forge ledger blame <id-prefix>         # who minted a claim, every oracle outcome
-forge reuse query "<what you're about to build>"   # verified code you already have
-```
-
-<Card title="Share it with your team" icon="arrow-right" href="/guides/team-memory">
-  Next: fold a teammate's ledger in, conflict-free, over plain git.
-</Card>
+The fact is saved in the project ledger. Sync refreshes the shared instructions. Review the resulting changes before sharing them with your team. [Read about team memory](/guides/team-memory).

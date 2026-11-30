@@ -1,10 +1,9 @@
 ---
 title: "Memory commands"
-description: "Cross-session and team memory: cortex, recall, remember, brain, ledger, reuse, handoff, and decide — all converging on the proof-carrying ledger."
+description: "Use ForgeKit to store project facts, look up personal recall, inspect a claim’s evidence and hand a task to another session."
 ---
 
-The Memory group manages cross-session and team memory. All of it converges on the
-proof-carrying ledger under `.forge/ledger/`. See
+The Memory group manages cross-session and team memory. Project facts live in the repository ledger under `.forge/ledger/`. Personal recall uses a separate user store. See
 [Proof-carrying memory](/concepts/proof-carrying-memory) for the model.
 
 ## `forge cortex`
@@ -31,7 +30,8 @@ forge recall consolidate   # summarize (advisory, human-reviewable)
 Add a durable, repo-committable fact to this repo's portable memory.
 
 ```bash
-forge remember "<fact>"
+forge remember "slug tests" "Run the slug tests with npm test"
+forge sync
 ```
 
 ## `forge brain`

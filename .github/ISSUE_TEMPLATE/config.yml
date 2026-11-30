@@ -2,6 +2,9 @@
 # lever against low-value issues and PRs. Blank issues are disabled on purpose.
 blank_issues_enabled: false
 contact_links:
+  - name: 📖 ForgeKit documentation
+    url: https://jubershaikh.com/forgekit/docs/
+    about: Install the CLI, try the demo, connect a coding agent or follow the verification workflow.
   - name: 💬 Questions & ideas (Discussions)
     url: https://github.com/CodeWithJuber/forgekit/discussions
     about: Ask "how do I…", propose larger changes, or share what you built — start here before opening an issue or PR.

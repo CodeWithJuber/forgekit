@@ -15,18 +15,7 @@ forge verify
 forge verify --deep       # multi-lens consensus
 ```
 
-`forge verify --deep` reports a four-state `status` instead of a plain pass/fail:
-
-| Status           | Meaning                                                                              |
-| ---------------- | ------------------------------------------------------------------------------------ |
-| `PASS`           | Every lens agreed **and** the core `forge verify` tests status is also `PASS`.       |
-| `FAIL`           | At least one lens reported a real failure.                                           |
-| `INCOMPLETE`     | A lens could not finish (timeout, crash, missing dependency) — treat as not proven.  |
-| `NOT_CONFIGURED` | No lenses are wired up for this repo — nothing was actually checked.                 |
-
-Only `PASS` counts as verified. `--deep` deliberately refuses to promote a consensus to
-`PASS` when the underlying `forge verify` tests status is anything other than `PASS`, so
-a green deep run always implies a green base run.
+Read `tests.status` in the JSON returned by `forge verify --json`. In deep mode, the top-level `status` preserves a non-passing core verdict. A passing core can still fail a blocking deep check. The [verification outcomes](/concepts/verification-gates) describe `PASS`, `FAIL`, `SUSPECT`, `INCOMPLETE` and `NOT_CONFIGURED` and how to act on each one.
 
 **What a `PASS` covers.** `forge verify` plans one suite per package that declares its own
 tests (the root, plus each nested package with an explicit `scripts.test`, a pytest config,
