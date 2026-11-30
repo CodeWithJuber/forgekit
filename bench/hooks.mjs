@@ -16,9 +16,10 @@
 // run the bench waits for it to end before the next run starts and before the scratch tree is
 // removed. On POSIX every command starts its own process group, which a non-interactive shell's
 // `&` job stays in, so "the group is empty" is exactly "nothing this command started still runs".
-// Windows has no process groups, and a detached grandchild there cannot be named from here.
+// Windows has no process groups; there the bench waits for the busy marker cortex.sh stop keeps
+// in the run's own TMPDIR (inside the sandbox) until its job has exited.
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { performance } from "node:perf_hooks";
@@ -33,12 +34,14 @@ const PROCESS_GROUPS = process.platform !== "win32";
 
 /**
  * Hand-set: how long the bench waits, after a run's launchers have exited, for the work they
- * left running (cortex.sh stop's node job: well under 1 s on Linux in a fresh sandbox). A group
- * still running after this is killed and counted in `stopped`, so a hung job is visible.
+ * left running (cortex.sh stop's node job: well under 1 s on Linux in a fresh sandbox). A run
+ * whose work is still going after this is counted in `stopped`, so a hung job is visible.
  */
 export const DETACHED_DRAIN_MS = 10000;
-/** Hand-set: poll interval while waiting for a process group to empty. */
+/** Hand-set: poll interval while waiting for a process group to empty or a marker to go. */
 export const DRAIN_POLL_MS = 20;
+/** The busy marker global/guards/cortex.sh keeps in $TMPDIR while its detached stop job runs. */
+export const BUSY_MARKER_PREFIX = "forge-cortex-stop.";
 
 /** Nearest-rank percentile; with few runs p95 is the max, which is honest. */
 function percentile(xs, p) {
@@ -177,15 +180,28 @@ function groupAlive(pgid) {
   }
 }
 
+/** The cortex.sh busy markers still present in `tmp` (a run's TMPDIR). */
+function busyMarkers(tmp) {
+  try {
+    return readdirSync(tmp).filter((n) => n.startsWith(BUSY_MARKER_PREFIX));
+  } catch (e) {
+    if (/** @type {NodeJS.ErrnoException} */ (e).code === "ENOENT") return [];
+    throw e;
+  }
+}
+
 /**
- * Wait until every process group in `groups` is empty; kill a group still running after
- * DETACHED_DRAIN_MS. Untimed: called after a run's measurement has been taken.
+ * Wait, within one DETACHED_DRAIN_MS deadline, until every process group in `groups` is empty
+ * (POSIX) and no busy marker is left in `tmp` (every OS; the only signal on Windows). A group
+ * still running at the deadline is killed; a marker still there means a job left running
+ * (Windows gives the bench no handle on it). Untimed: called after a run has been measured.
  * @param {number[]} groups
- * @returns {Promise<number>} how many groups had to be killed
+ * @param {string} tmp the run's TMPDIR
+ * @returns {Promise<boolean>} whether everything the run left behind ended on its own
  */
-async function drainGroups(groups) {
+async function drainRun(groups, tmp) {
   const deadline = Date.now() + DETACHED_DRAIN_MS;
-  let stopped = 0;
+  let ended = true;
   for (const pgid of groups) {
     while (groupAlive(pgid)) {
       if (Date.now() >= deadline) {
@@ -194,13 +210,17 @@ async function drainGroups(groups) {
         } catch (e) {
           if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ESRCH") throw e;
         }
-        stopped++;
+        ended = false;
         break;
       }
       await sleep(DRAIN_POLL_MS);
     }
   }
-  return stopped;
+  while (busyMarkers(tmp).length) {
+    if (Date.now() >= deadline) return false;
+    await sleep(DRAIN_POLL_MS);
+  }
+  return ended;
 }
 
 /** Wall time of `fn` in ms. */
@@ -213,8 +233,8 @@ async function timed(fn) {
 /**
  * Time every hook event's chain.
  * @param {{runs?: number, manifestPath?: string}} [opts] runs per event (default 5)
- * `stopped` counts process groups still running DETACHED_DRAIN_MS after their run, which the
- * bench killed (always 0 on Windows, which has no process groups).
+ * `stopped` counts runs whose detached work had not ended DETACHED_DRAIN_MS after the run: on
+ * POSIX its process groups were then killed; on Windows a cortex.sh busy marker was still there.
  * @returns {Promise<{floor: {p50: number, p95: number, runs: number},
  *   events: Record<string, {p50: number, p95: number, runs: number, commands: number,
  *     exits: {code: number | null, error?: string}[]}>,
@@ -238,7 +258,7 @@ export async function runHookBench({ runs = 5, manifestPath } = {}) {
         runOne(process.execPath, ["-e", "0"], "", { cwd: project, env, groups }),
       );
       floorMs.push(t.ms);
-      stopped += await drainGroups(groups);
+      if (!(await drainRun(groups, env.TMPDIR))) stopped++;
     }
     const events = {};
     for (const [event, chain] of Object.entries(chains)) {
@@ -255,7 +275,7 @@ export async function runHookBench({ runs = 5, manifestPath } = {}) {
         ms.push(t.ms);
         exits.push(...t.value);
         // Outside the timing: what the chain detached ends before the next run starts.
-        stopped += await drainGroups(groups);
+        if (!(await drainRun(groups, env.TMPDIR))) stopped++;
       }
       events[event] = {
         p50: median(ms),
@@ -279,8 +299,8 @@ export async function runHookBench({ runs = 5, manifestPath } = {}) {
 
 /**
  * Remove the scratch tree, retrying a short transient hold (a virus scanner on Windows) and
- * reporting the path when it still fails. On Windows a detached Stop job can still be running
- * in the tree, which then cannot be removed while it is that job's working directory.
+ * reporting the path when it still fails. On Windows a detached job that outlived
+ * DETACHED_DRAIN_MS (counted in `stopped`) pins the folder that is its working directory.
  */
 function removeScratch(dir) {
   try {

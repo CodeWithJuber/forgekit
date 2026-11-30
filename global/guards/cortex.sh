@@ -14,9 +14,19 @@ entry="$DIR/../../src/cortex_hook_main.js"
 # gets /dev/null as stdin (POSIX, job control off), so `(node … stop &)` used to see an
 # empty payload, fall back to session "default", and never process the real session —
 # no lessons, no episodes, and the session log was never cleared.
+# A busy marker, ${TMPDIR:-/tmp}/forge-cortex-stop.<this shim's pid>, exists from before the
+# shim returns until the detached job has exited, so a caller that must not delete the folder
+# from under the job (the hook bench, tests) can wait for it; Windows has no process groups to
+# wait on. The waiting subshell's own output goes to /dev/null: holding the hook's stdout would
+# keep the hook from returning until the job ended. No marker possible → exactly as before.
 if [ "$1" = "stop" ]; then
   payload="$(cat)"
-  (printf '%s' "$payload" | node "$entry" stop >/dev/null 2>&1 &)
+  busy="${TMPDIR:-/tmp}/forge-cortex-stop.$$"
+  if : >"$busy" 2>/dev/null; then
+    ( (printf '%s' "$payload" | node "$entry" stop >/dev/null 2>&1; rm -f "$busy") >/dev/null 2>&1 &)
+  else
+    (printf '%s' "$payload" | node "$entry" stop >/dev/null 2>&1 &)
+  fi
 else
   node "$entry" "$1" 2>/dev/null || true
 fi
