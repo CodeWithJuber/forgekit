@@ -6,6 +6,17 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-11-30
+
+### Added
+
+- budget notes, effort per step and model profiles in the loop
+
+### Fixed
+
+- match model-id patterns without a regex; refuse an empty tools.allow
+- budget notes for every budget a run was given
+
 ## [2.1.0] - 2026-11-30
 
 ### Added
@@ -5053,7 +5064,8 @@ consolidate` reconciles deletions into tombstones. `putClaim` repairs corrupt/tr
   check; coverage + type-checking (`tsc --checkJs`); 2026 production-standard rules;
   OWASP-LLM / NIST SSDF / SLSA control mapping.
 
-[Unreleased]: https://github.com/CodeWithJuber/forgekit/compare/v2.1.0...HEAD
+[Unreleased]: https://github.com/CodeWithJuber/forgekit/compare/v2.2.0...HEAD
+[2.2.0]: https://github.com/CodeWithJuber/forgekit/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/CodeWithJuber/forgekit/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/CodeWithJuber/forgekit/compare/v1.32.0...v2.0.0
 [1.32.0]: https://github.com/CodeWithJuber/forgekit/compare/v1.31.0...v1.32.0
