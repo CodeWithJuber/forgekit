@@ -6,6 +6,86 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-11-30
+
+### Added
+
+- **`forge method check ux <change>`**: the method pipeline's UX stage for an agentic product.
+  - It reads `intent/<change>/agent-ux.json` (goal contract, grants, every action with its
+    consequence, reversibility and oversight, plus preview, approval card, states, stop semantics,
+    handoff, memory controls, disclosure, metrics and launch gates) and prints `FAIL`/`WEAK`/`PASS`.
+  - **FAIL** when an action's oversight is looser than the consequence × reversibility matrix (a
+    proposed synthesis from the December 2026 agentic-UX report, not a validated standard), when a
+    payment, deletion, external send, identity change, cross-account share or publish runs below
+    approve-before-commit, or when an approval-level limit is enforced only by the prompt. It also
+    FAILs when stop or pause, a failure state, a handoff owner, memory inspect/correct/forget with
+    "off means off", or AI disclosure is missing.
+  - **WEAK** on blanket confirmation, untested recovery, a thin approval card or preview, or
+    missing thresholds, baselines or launch gates.
+  - It sets no universal thresholds: Yocco's proposals (2026) are printed, labelled as
+    unvalidated.
+  - **Rule of Two:** when a run takes untrusted input and holds sensitive data, an action marked
+    `external` FAILs unless it is sandboxed or confirmed per call.
+  - **More WEAKs:** agent memory needs separate scopes, labelled inferred facts, gated untrusted
+    writes and a turn-level off-the-record switch. Escalation should fire early at capability or
+    ambiguity limits. Failure UX needs the four error standards, and a metered run should show
+    its cost before it starts.
+- **`forge harness ux [--json]`**: agentic-UX numbers from the harness's own records.
+  - Approval acceptance, denial and expiry rates, median and p90 time to a decision, approvals
+    per run, the end states a person sees (done, needs input, partial, stopped, failed), and the
+    interruption and reversion rates.
+  - Every rate shows its numerator and denominator.
+  - Limits under `ux` in `.forge/controls.json` exit 2 when exceeded; a limit never trips below
+    20 samples.
+- **`forge harness revert <run> --reason R`**: records that a person undid a run's effect, so the
+  reversion rate counts it.
+- **`agentic-ux` skill**: the agentic-UX control loop (align → authorize → preview → act → verify
+  → close/learn, with human authority over all of it and recovery from any stage), the autonomy
+  matrix, the approval card, the state model, stop and recovery, the handoff case contract, memory
+  controls, measurement, tool design for agents, and anti-patterns. Sources are dated and their
+  disagreements stated. `agent-controls` points to it for the user-facing side.
+- **`FORGE_RECALL=0`** (or `false`/`off`/`no`): turns recalled memory off at SessionStart. Neither
+  the durable recall index nor the learned lessons are injected; the repo's handoff, goal and
+  history still load.
+- **`forge method check value <change>`** — the first stage of a product-development pipeline: a
+  deterministic uniqueness/value/pain-point gate. It reads `intent/<change>/value.json` (the pain
+  and who has it, the alternatives including do-nothing, the unique insight, the evidence, and the
+  one metric) and prints `FAIL`/`WEAK`/`PASS` with a RICE score. It never calls a model. `FAIL` on a
+  missing field, placeholder or `[NEEDS CLARIFICATION]`; `WEAK` on fewer than two alternatives, no
+  do-nothing/manual baseline, only claimed (not observed or committed) evidence, fewer than three
+  people, no one who paid time/money/reputation (the Mom Test), a vanity metric, or a target with
+  no number. Author-declared confidence is only ever lowered by the evidence, never raised;
+  evidence counts as evidence only when its typed ref resolves (the `forge ledger` rule), else
+  inference. A `PASS` means only "no deterministic objection", never "good idea" — every run prints
+  what it cannot verify. Exit 0 pass, 2 weak, 1 fail.
+- `forge uicheck journey` runs a keyboard journey from a JSON spec. A step can request experimental WebMCP tool discovery alongside its accessibility and screenshot evidence.
+
+### Changed
+
+- The orientation block's off line now names both switches: `FORGE_ORIENT=0, FORGE_RECALL=0`.
+
+### Fixed
+
+- **`forge cloud` push and status survive a reset pooled connection.** A keep-alive connection
+  could be reused after the server's idle timer had already closed it, failing with `ECONNRESET`
+  (seen on Windows CI).
+  - A request is now sent once more, but only when all of these hold: it failed before any
+    response; the error is `ECONNRESET`, `EPIPE` or `UND_ERR_SOCKET`; it was not a timeout; and
+    it is idempotent (GET, or `POST /sync`, which the store replays by change id).
+  - `DELETE` is never resent.
+- **The hook bench waits for `cortex.sh stop`'s detached job before it cleans up.**
+  - The Stop hook's background job kept its working directory inside the bench's temp tree. On
+    Windows that folder could not be removed while the job ran.
+  - With `FORGE_HOOK_BUSY_MARKER=1`, which the bench sets, `cortex.sh` keeps a busy marker in
+    `$TMPDIR` until its detached job exits. The marker is created with `mktemp`, so a planted
+    symlink is never followed.
+  - The bench waits for that marker, and on POSIX for the job's process group, before the next
+    run and before cleanup.
+  - Real Stop hooks write no marker. The hook still returns at once and prints nothing.
+- **`forge verify` no longer passes a Go module that tested nothing.** When every package
+  reports `[no test files]`, the Go suite is `INCOMPLETE` ("no tests ran") and its module stays
+  uncovered. A module with at least one package that ran tests still passes.
+
 ## [2.4.0] - 2026-11-30
 
 ### Added
@@ -5205,7 +5285,8 @@ consolidate` reconciles deletions into tombstones. `putClaim` repairs corrupt/tr
   check; coverage + type-checking (`tsc --checkJs`); 2026 production-standard rules;
   OWASP-LLM / NIST SSDF / SLSA control mapping.
 
-[Unreleased]: https://github.com/CodeWithJuber/forgekit/compare/v2.4.0...HEAD
+[Unreleased]: https://github.com/CodeWithJuber/forgekit/compare/v2.5.0...HEAD
+[2.5.0]: https://github.com/CodeWithJuber/forgekit/compare/v2.4.0...v2.5.0
 [2.4.0]: https://github.com/CodeWithJuber/forgekit/compare/v2.3.0...v2.4.0
 [2.3.0]: https://github.com/CodeWithJuber/forgekit/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/CodeWithJuber/forgekit/compare/v2.1.0...v2.2.0
