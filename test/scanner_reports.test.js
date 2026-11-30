@@ -4,6 +4,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   truncateSync,
@@ -354,7 +355,9 @@ test("CLI rejects a report symlink", { skip: process.platform === "win32" }, (t)
 });
 
 test("imports with artifact reads, writes, child processes and network connections denied", (t) => {
-  const reports = directory(t);
+  // Canonical from the start: under --permission the CLI cannot read a symlink outside its grants,
+  // such as macOS's /var -> /private/var temp folder, to resolve a report path through it.
+  const reports = realpathSync.native(directory(t));
   const artifacts = directory(t);
   const path = join(artifacts, "private.txt");
   writeFileSync(path, "artifact contents");
@@ -374,7 +377,8 @@ test("imports with artifact reads, writes, child processes and network connectio
     process.execPath,
     [
       "--permission",
-      `--allow-fs-read=${fileURLToPath(new URL("../", import.meta.url))}`,
+      // Grants name real paths, as the CLI resolves them (Windows can hand out 8.3 short names).
+      `--allow-fs-read=${realpathSync.native(fileURLToPath(new URL("../", import.meta.url)))}`,
       `--allow-fs-read=${reports}`,
       "--import",
       `data:text/javascript,${encodeURIComponent(blockNetwork)}`,
