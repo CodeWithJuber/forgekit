@@ -12,8 +12,9 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import {
   assertAtlasIndexed,
   coldSketches,
@@ -136,11 +137,91 @@ test("bench hooks: every manifest event reports p50, p95 and the node floor", as
   }
   assert.ok(res.floor.p50 > 0 && res.floor.p95 > 0, "floor measured");
   assert.equal(hookRows(res).length, Object.keys(res.events).length + 1);
+  assert.equal(res.stopped, 0, "detached hook work (cortex.sh stop) ended on its own");
   assert.equal(res.leftover, null, "the temporary root is gone");
   assert.ok(
     !existsSync(join(tmpdir(), "forge-count-bench-session")),
     "no guard counter leaked into the real temp folder",
   );
+});
+
+// The Stop chain's `cortex.sh stop` hands `node cortex_hook_main.js stop` to the background and
+// exits; that job keeps the run's project folder as its working directory and writes
+// .forge/ledger there. The bench used to delete the scratch tree as soon as the launchers had
+// exited, while the job could still run in it (Windows: the folder cannot be removed while it is
+// a live process's working directory). This guard detaches its job the same way, but the job
+// lives a fixed 1.5 s, so the bench returning before it ends is a certainty, not a race.
+const isAlive = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return e.code === "EPERM";
+  }
+};
+
+test("bench hooks: work a chain detaches (the cortex.sh stop pattern) has ended when runHookBench returns", {
+  skip:
+    process.platform === "win32" &&
+    "Windows has no process groups; the bench cannot see a detached grandchild there",
+}, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "forge-bench-detach-"));
+  const jobFile = join(dir, "job.json");
+  let job = null;
+  try {
+    const jobScript = join(dir, "job.mjs");
+    writeFileSync(
+      jobScript,
+      [
+        'import { mkdirSync, readFileSync, writeFileSync } from "node:fs";',
+        'import { join } from "node:path";',
+        // Like cortex_hook_main.js: the project root comes from the payload's cwd.
+        "const { cwd } = JSON.parse(readFileSync(0, 'utf8'));",
+        `writeFileSync(${JSON.stringify(jobFile)}, JSON.stringify({ pid: process.pid, cwd }));`,
+        "setTimeout(() => {",
+        '  const dir = join(cwd, ".forge", "ledger");',
+        "  mkdirSync(dir, { recursive: true });",
+        '  writeFileSync(join(dir, ".state-cache.json"), "{}");',
+        "}, 1500);",
+        "",
+      ].join("\n"),
+    );
+    const guard = join(dir, "detach.sh");
+    writeFileSync(
+      guard,
+      `payload="$(cat)"\n(printf '%s' "$payload" | node '${jobScript}' >/dev/null 2>&1 &)\nexit 0\n`,
+    );
+    const launcher = join(dirname(fileURLToPath(import.meta.url)), "..", "global", "guards");
+    const manifest = join(dir, "hooks.json");
+    writeFileSync(
+      manifest,
+      JSON.stringify({
+        hooks: {
+          Stop: [
+            {
+              hooks: [
+                {
+                  type: "command",
+                  command: "node",
+                  args: [join(launcher, "run.mjs"), "--event", "Stop", guard],
+                },
+              ],
+            },
+          ],
+        },
+      }),
+    );
+    const res = await runHookBench({ runs: 1, manifestPath: manifest });
+    job = existsSync(jobFile) ? JSON.parse(readFileSync(jobFile, "utf8")) : null;
+    assert.ok(job, "the detached job had started when runHookBench returned");
+    assert.equal(isAlive(job.pid), false, "the detached job had ended when runHookBench returned");
+    assert.equal(res.stopped, 0, "the job ended on its own, the bench did not have to kill it");
+    assert.equal(res.leftover, null, "the temporary root is gone");
+    assert.equal(existsSync(job.cwd), false, "nothing wrote into the sandbox after it was removed");
+  } finally {
+    if (job && isAlive(job.pid)) process.kill(job.pid, "SIGKILL");
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("bench hooks: children get an allow-list environment, not the parent's", () => {
