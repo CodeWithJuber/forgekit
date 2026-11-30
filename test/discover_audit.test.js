@@ -697,12 +697,14 @@ test("cli: findings under one heading per pillar, in order, with counts", () => 
     ["SEO", "AEO", "GEO", "AIO", "SXO"],
   );
   assert.match(heads[0], /found in search engines: 2 error, \d+ warning, \d+ note$/);
-  assert.match(heads[4], /: 0 error, 0 warning, 0 note$/);
-  assert.match(out.stdout, /no built-in check covers this pillar/);
+  // No built-in check covers SXO; the page checks the CLI always adds report the missing
+  // viewport there (pillarReport's own test covers the empty-pillar line).
+  assert.match(heads[4], /: 0 error, [1-9]\d* warning, \d+ note$/);
   // A finding prints under its own pillar: answers sits between the AEO and GEO headings.
   const at = (s) => out.stdout.indexOf(s);
   assert.ok(at("AEO —") < at("answers:") && at("answers:") < at("GEO —"));
   assert.ok(at("AIO —") < at("llms.txt:") && at("llms.txt:") < at("SXO —"));
+  assert.ok(at("SXO —") < at("viewport:"), "the page check's finding prints under SXO");
   assert.match(out.stdout, /crawlers \(robots\.txt, for \/\):/);
   assert.match(out.stdout, /does not mean it will rank or be cited/);
 });

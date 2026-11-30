@@ -278,6 +278,9 @@ test("bad input is refused before fetch runs, and the error never shows the key"
     [{ target: "not a url", key: KEY }, /not a URL/],
     [{ target: "ftp://example.com", key: KEY }, /http: or https:/],
     [{ target: "http://localhost:3000", key: KEY }, /public/],
+    // A trailing dot names the same host and must not slip past the localhost check.
+    [{ target: "http://localhost./", key: KEY }, /public/],
+    [{ target: "http://intranet./", key: KEY }, /public/],
     [{ target: "http://intranet/", key: KEY }, /public/],
     [{ target: "http://10.0.0.5/", key: KEY }, /public/],
     [{ target: "http://[::1]/", key: KEY }, /public/],

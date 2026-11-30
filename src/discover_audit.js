@@ -909,7 +909,7 @@ export function audit(site, { extra = [] } = {}) {
     add(
       "info",
       "llms.txt",
-      "no llms.txt. It is a proposal (llmstxt.org), not a standard. Google Search ignores llms.txt and other AI text files: adding one neither helps nor harms a site there. Whether other AI engines read it is unverified.",
+      "no llms.txt. It is a proposal (llmstxt.org), not a standard. Google's AI optimization guide says such files are not needed: Google Search ignores llms.txt and other AI text files. Whether other AI engines read it is unverified.",
       SRC.aiGuide,
     );
   else if (!/^\s*#\s+\S/.test(site.llms))

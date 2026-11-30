@@ -1694,7 +1694,7 @@ HANDLERS.gantt = async (argv) => {
   }
 };
 
-const DA_USAGE = `usage: ${BRAND.cli} discover-audit <site-folder|url> [--remote] [--pages N] [--json]  |  ${BRAND.cli} discover-audit track add --surface <name> --query "<q>" --found yes|no [--where <text>] [--note <text>] [--date YYYY-MM-DD]  |  ${BRAND.cli} discover-audit track report [--weeks N] [--json]`;
+const DA_USAGE = `usage: ${BRAND.cli} discover-audit <site-folder|url> [--remote] [--pages N] [--crux [--form-factor PHONE|DESKTOP|TABLET]] [--json]  |  ${BRAND.cli} discover-audit metrics <export.csv> [--previous <export.csv>] [--json]  |  ${BRAND.cli} discover-audit track add --surface <name> --query "<q>" --found yes|no [--where <text>] [--note <text>] [--date YYYY-MM-DD]  |  ${BRAND.cli} discover-audit track report [--weeks N] [--json]`;
 
 HANDLERS["discover-audit"] = async (argv) => {
   const D = await import("../discover_audit.js");
@@ -1707,6 +1707,8 @@ HANDLERS["discover-audit"] = async (argv) => {
     "--note",
     "--date",
     "--weeks",
+    "--previous",
+    "--form-factor",
   ];
   const opt = {};
   const pos = [];
@@ -1719,7 +1721,7 @@ HANDLERS["discover-audit"] = async (argv) => {
       if (v === undefined || v === "")
         return fail("discover-audit", `${name} needs a value`, DA_USAGE);
       opt[name.slice(2)] = v;
-    } else if (x === "--json" || x === "--remote") opt[x.slice(2)] = true;
+    } else if (["--json", "--remote", "--crux"].includes(x)) opt[x.slice(2)] = true;
     else if (x.startsWith("--")) return fail("discover-audit", `unknown flag ${x}`, DA_USAGE);
     else pos.push(x);
   }
@@ -1731,6 +1733,8 @@ HANDLERS["discover-audit"] = async (argv) => {
     return n;
   };
   try {
+    if (pos[0] === "metrics")
+      return await (await import("../discover_run.js")).printMetrics(pos.slice(1), opt);
     if (pos[0] === "track") {
       const root = process.cwd();
       if (pos[1] === "add") {
@@ -1788,7 +1792,9 @@ HANDLERS["discover-audit"] = async (argv) => {
     } else if (existsSync(target) && statSync(target).isDirectory())
       site = D.readFolder(target, { pages: count(opt.pages, "--pages") ?? 50 });
     else return fail("discover-audit", `${target} is not a folder or an http(s) URL`, DA_USAGE);
-    const r = D.audit(site);
+    const { discoverExtras } = await import("../discover_run.js");
+    const extra = await discoverExtras({ target, crux: opt.crux, formFactor: opt["form-factor"] });
+    const r = D.audit(site, { extra });
     if (r.counts.error) process.exitCode = 1;
     if (opt.json) return console.log(JSON.stringify(r, null, 2));
     console.log(

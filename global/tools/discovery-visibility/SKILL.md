@@ -114,7 +114,7 @@ site and its JSON-LD, and an Open Graph title and image so shared links show a c
   markup can help it show better title text, images and date information
   ([Google](https://developers.google.com/search/docs/appearance/structured-data/article)).
 - Skip llms.txt unless an engine you care about documents that it reads it. Google Search
-  ignores llms.txt and other AI text files, so adding one neither helps nor harms a site there
+  says such files are not needed: Google Search ignores llms.txt and other AI text files
   ([Google](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide)).
   Whether other AI engines read it is unverified.
 

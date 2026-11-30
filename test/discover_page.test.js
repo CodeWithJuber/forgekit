@@ -167,6 +167,8 @@ test("viewport: a missing tag and one that blocks zoom are flagged; 2x zoom is a
   assert.equal(noZoom.pillar, "sxo");
   assert.match(noZoom.source, /^https:\/\/developer\.mozilla\.org\/.*\/viewport$/);
   assert.deepEqual(noZoom.where, ["/ (user-scalable=no)"]);
+  // Browsers read user-scalable=0 as no zoom too.
+  assert.deepEqual(zoom("width=device-width, user-scalable=0")[0].where, ["/ (user-scalable=0)"]);
   assert.deepEqual(zoom("width=device-width; maximum-scale=1.9")[0].where, [
     "/ (maximum-scale=1.9)",
   ]);

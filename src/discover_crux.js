@@ -97,7 +97,8 @@ function targetOf(target) {
     throw new Error(`the target must be an http: or https: URL, not ${u.protocol}`);
   if (u.username || u.password)
     throw new Error("the target must not carry a user name or password; it is sent to Google");
-  const host = u.hostname.replace(/^\[|\]$/g, "");
+  // A trailing dot names the same host ("localhost." is localhost), so it must not dodge the check.
+  const host = u.hostname.replace(/^\[|\]$/g, "").replace(/\.$/, "");
   // CrUX holds only public sites, and sending an internal host name to Google tells it nothing
   // useful while revealing the name.
   const local =

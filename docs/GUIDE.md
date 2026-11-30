@@ -3416,9 +3416,16 @@ reduced motion. `--out` replaces only a page that `forge gantt` wrote.
 ```console
 $ forge discover-audit ./public                        # a built site folder
 $ forge discover-audit http://localhost:3000           # a local server; --remote for a live site
+$ forge discover-audit https://example.com --remote --crux --form-factor PHONE   # plus field data
+$ forge discover-audit metrics pages.csv --previous pages-last-month.csv          # exports compared
 $ forge discover-audit track add --surface chatgpt --query "web hosting dubai" --found yes --where "cited"
 $ forge discover-audit track report --weeks 12         # share found per surface and week
 ```
+
+Findings print under five pillars: **SEO** (found in search engines), **AEO** (being the answer),
+**GEO** (cited or recommended by AI and by people), **AIO** (machine-readable for AI systems) and
+**SXO** (the search experience: mobile, speed, conversions), each with its error, warning and
+note counts.
 
 The audit reads the site's own files. A URL must be on loopback unless `--remote` is given, the
 same rule as `forge uicheck`. With `--remote`, a public site may not redirect the audit into a
@@ -3445,7 +3452,24 @@ its source. It checks:
   `sameAs`; an Article without author and dates; a FAQPage with empty answers;
 - **name, address and phone:** consistent across pages, with phones compared by their digits;
 - **answer-ready content:** question headings followed by a first sentence of 40 words or fewer,
-  and articles with a visible date.
+  and articles with a visible date;
+- **internal links:** pages more than 3 clicks from the home page (a hand-set limit), pages no
+  other page links to, internal links to a file the folder does not have, and generic anchor
+  text such as "click here";
+- **each page's markup:** a page whose text needs JavaScript (an empty app root, a script and
+  fewer than 50 words before it runs), data tables without `<th>` or `<caption>`, images without
+  `alt` (an empty `alt=""` marks a decorative image), and a missing or zoom-blocking viewport;
+- **field data, with `--crux`:** the p75 LCP, INP and CLS that Chrome users saw on the site's
+  public origin, from the Chrome UX Report API, rated against web.dev's thresholds. It needs
+  `CRUX_API_KEY`, a Google Cloud API key with the Chrome UX Report API enabled. The key is sent
+  only to `chromeuxreport.googleapis.com` and never printed. A site with too few Chrome visits
+  has no data, which is a note, not an error.
+
+`forge discover-audit metrics` reads a CSV you export from Search Console (the Pages or Queries
+table), Bing Webmaster Tools or GA4 (landing pages), finds the kind from its header row, and
+compares it with `--previous` when given. No API is called and no credential is stored. The
+column names are those the exports commonly carry: the vendors do not publish them, so a file
+with other headers is refused with the headers it expected.
 
 It exits 1 on an error-level finding. `track` keeps `.forge/discovery.jsonl`, a dated record of
 whether the brand appeared for a query on a surface, and where. forgekit sends no queries itself:

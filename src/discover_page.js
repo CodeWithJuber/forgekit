@@ -52,7 +52,7 @@ function isJs(a) {
 function zoomBlock(content) {
   for (const part of String(content).split(/[,;]/)) {
     const [k = "", v = ""] = part.split("=").map((x) => x.trim().toLowerCase());
-    if (k === "user-scalable" && v === "no") return "user-scalable=no";
+    if (k === "user-scalable" && (v === "no" || v === "0")) return `user-scalable=${v}`;
     if (k === "maximum-scale" && v !== "" && Number(v) < MIN_ZOOM) return `maximum-scale=${v}`;
   }
   return null;
