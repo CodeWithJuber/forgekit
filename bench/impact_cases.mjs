@@ -31,7 +31,7 @@
 //   - src/eval.js         defines it (:28) (no other same-file caller)
 //   - test/eval.test.js   imports { evalImpact } (:7) and calls it (:34) — the only referencer
 //
-// isStale (src/atlas.js) — 8 files
+// isStale (src/atlas.js) — 9 files
 //   - src/atlas.js             defines it (:1033)
 //   - src/verify.js            imports { isStale } (:11) and calls it (:456)
 //   - src/doctor.js            imports { isStale } (:18) and calls it (:249)
@@ -42,6 +42,7 @@
 //   - test/atlas.test.js       imports { isStale } (:6) and calls it
 //   - test/atlas_resolve.test.js imports { isStale } (:11) and calls it (:187, :190)
 //   - test/path_aliases.test.js  imports { isStale } (:10) and calls it (:332, :334)
+//   - test/atlas_stat_cache.test.js imports { isStale } (:21) and calls it
 //
 // mergeStates (src/ledger.js) — 4 files
 //   - src/ledger.js       defines it (:796)
@@ -123,6 +124,7 @@ export const IMPACT_CASES = [
       "test/atlas.test.js",
       "test/atlas_resolve.test.js",
       "test/path_aliases.test.js",
+      "test/atlas_stat_cache.test.js",
     ],
     editedFile: "src/atlas.js",
   },

@@ -601,7 +601,9 @@
       "status": "implemented",
       "evidence": [
         "src/verify.js",
+        "src/code_state.js",
         "test/verify.test.js",
+        "test/code_state.test.js",
         "test/trust_properties.test.js",
         "docs/GUIDE.md"
       ],
