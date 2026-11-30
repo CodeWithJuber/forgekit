@@ -1,12 +1,15 @@
-// The atlas stat cache (intent/2026-11-30-atlas-stat-cache): a file whose size and mtime match
-// the cache is neither read nor hashed, by build() or by isStale(), unless its mtime is within
-// 2 s of the build. Reads are counted through the `read` option both functions take; a file is
-// only ever hashed after it is read, so a read count of zero is a hash count of zero.
+// The atlas stat cache (intent/2026-11-30-atlas-stat-cache): a file whose size, mtime, ctime and
+// inode match the cache is neither read nor hashed, by build() or by isStale(), unless its mtime
+// or ctime is within 2 s of the build that recorded them. Reads are counted through the `read`
+// option both functions take; a file is only ever hashed after it is read, so a read count of
+// zero is a hash count of zero. Writing a fixture sets every ctime to "now", which no test can
+// move back, so builds that must skip reads take their start from LATER: a clock 5 s ahead.
 import assert from "node:assert/strict";
 import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   utimesSync,
@@ -20,6 +23,7 @@ import { build, indexedText, isStale, load } from "../src/atlas.js";
 // Whole seconds, three days back: far outside the 2 s window, and the same timestamp every time
 // it is set again (a fractional value could round differently on the way to the file system).
 const OLD = Math.floor(Date.now() / 1000) - 3 * 86400;
+const LATER = () => Date.now() + 5000;
 
 const FILES = {
   "src/a.js": "import { helper } from './b.js';\nexport function alpha(x) { return helper(x); }\n",
@@ -29,7 +33,7 @@ const FILES = {
   "deploy.yml": "run: node src/a.js\n",
 };
 const COUNT = Object.keys(FILES).length;
-// Same length as FILES["src/b.js"]: only the mtime can tell the edit apart.
+// Same length as FILES["src/b.js"]: only the stat times or the inode can tell the edit apart.
 const B_EDITED = FILES["src/b.js"].replace("x + 1", "x + 2");
 
 function fixture() {
@@ -60,11 +64,11 @@ const cacheFile = (root) => join(root, ".forge", "atlas.cache.json");
 test("FR-003: an unchanged rebuild and isStale() read no file; after one edit only that file is read", () => {
   const root = fixture();
   const cold = counter(root);
-  build({ root, read: cold.read });
+  build({ root, read: cold.read, now: LATER });
   assert.equal(cold.paths.length, COUNT, "a cold build reads every file");
 
   const warm = counter(root);
-  const atlas = build({ root, read: warm.read });
+  const atlas = build({ root, read: warm.read, now: LATER });
   assert.deepEqual(warm.paths, [], "an unchanged rebuild reads nothing");
   const check = counter(root);
   assert.equal(isStale(root, atlas, { read: check.read }), false);
@@ -78,7 +82,7 @@ test("FR-003: an unchanged rebuild and isStale() read no file; after one edit on
   assert.deepEqual(seen.paths, ["src/b.js"], "isStale() reads only the file whose stat changed");
 
   const edit = counter(root);
-  const after = build({ root, read: edit.read });
+  const after = build({ root, read: edit.read, now: LATER });
   assert.deepEqual(edit.paths, ["src/b.js"], "the rebuild reads exactly the edited file");
   assert.equal(indexedText(after, "src/b.js", B_EDITED), true, "the edit is indexed");
   const again = counter(root);
@@ -86,7 +90,7 @@ test("FR-003: an unchanged rebuild and isStale() read no file; after one edit on
   assert.deepEqual(again.paths, [], "and the next check reads nothing again");
 });
 
-test("FR-001: the cache records each file's size and mtime", () => {
+test("FR-001: the cache records each file's size, mtime, ctime and inode", () => {
   const root = fixture();
   build({ root });
   const lines = readFileSync(cacheFile(root), "utf8").split("\n");
@@ -96,51 +100,94 @@ test("FR-001: the cache records each file's size and mtime", () => {
     const st = statSync(join(root, rel));
     assert.equal(stats[rel]?.size, st.size, `${rel} size`);
     assert.equal(stats[rel]?.mtimeMs, st.mtimeMs, `${rel} mtime`);
+    assert.equal(stats[rel]?.ctimeMs, st.ctimeMs, `${rel} ctime`);
+    assert.equal(stats[rel]?.ino, st.ino, `${rel} inode`);
   }
 });
 
-test("FR-001: a same-size edit that keeps an mtime within 2 s of the build is re-hashed", () => {
+test("FR-001: a file changed within 2 s before the build that recorded it is re-hashed", () => {
+  const root = fixture(); // every ctime is "now"
+  build({ root });
+  const inside = counter(root);
+  assert.equal(isStale(root, load(root), { read: inside.read }), false);
+  assert.equal(inside.paths.length, COUNT, "every ctime is inside the window: all are read");
+
+  const rebuild = counter(root);
+  build({ root, read: rebuild.read, now: LATER });
+  assert.equal(rebuild.paths.length, COUNT, "the stats it recorded were inside the window too");
+  const outside = counter(root);
+  assert.equal(isStale(root, load(root), { read: outside.read }), false);
+  assert.deepEqual(outside.paths, [], "recorded 5 s later, the same stats are trusted");
+});
+
+test("FR-001: a stat equal to the recorded one is not trusted inside the window", () => {
+  // What a file system with 1 s time steps leaves after an edit in the same step as the build:
+  // new content under the size, times and inode the build recorded. Here the edit is made first
+  // and the cache is given its stat, which is the same state.
   const root = fixture();
+  const atlas = build({ root, now: LATER });
   const b = join(root, "src/b.js");
-  // What a file system with 1 s mtime steps leaves after an edit in the same second as the
-  // build: the new content under the old size and the old mtime.
-  const recent = new Date(Date.now() - 500);
-  utimesSync(b, recent, recent);
-  const atlas = build({ root });
   writeFileSync(b, B_EDITED);
-  utimesSync(b, recent, recent);
+  const st = statSync(b);
+  const [head, entries] = readFileSync(cacheFile(root), "utf8").split("\n");
+  const table = JSON.parse(head);
+  const recorded = table.stats["src/b.js"];
+  table.stats["src/b.js"] = { ...recorded, mtimeMs: st.mtimeMs, ctimeMs: st.ctimeMs, ino: st.ino };
+
+  table.written = Date.now();
+  writeFileSync(cacheFile(root), `${JSON.stringify(table)}\n${entries}`);
+  const check = counter(root);
+  assert.equal(isStale(root, atlas, { read: check.read }), true, "isStale() sees the edit");
+  // Every fixture file is inside this window, so others may be read before src/b.js.
+  assert.ok(check.paths.includes("src/b.js"), "the file is read, not taken from its stat");
+
+  table.written = Date.now() + 5000;
+  writeFileSync(cacheFile(root), `${JSON.stringify(table)}\n${entries}`);
+  assert.equal(isStale(root, atlas), false, "outside the window the stat alone decides");
+});
+
+test("FR-001: a same-size edit that restores the old mtime is seen, because ctime moved", () => {
+  const root = fixture();
+  const atlas = build({ root, now: LATER });
+  const b = join(root, "src/b.js");
+  writeFileSync(b, B_EDITED);
+  utimesSync(b, OLD, OLD); // `touch -d`, `tar`, `cp -p` or `rsync -a` putting the old time back
+  assert.equal(statSync(b).mtimeMs, OLD * 1000, "size and mtime are the recorded ones");
 
   const check = counter(root);
   assert.equal(isStale(root, atlas, { read: check.read }), true, "isStale() sees the edit");
   assert.deepEqual(check.paths, ["src/b.js"]);
   const rebuild = counter(root);
-  const after = build({ root, read: rebuild.read });
-  assert.deepEqual(rebuild.paths, ["src/b.js"], "only the file inside the window is re-hashed");
+  const after = build({ root, read: rebuild.read, now: LATER });
+  assert.deepEqual(rebuild.paths, ["src/b.js"]);
   assert.equal(indexedText(after, "src/b.js", B_EDITED), true, "the edit is indexed");
 });
 
-test("FR-001 stated limit: a same-size edit that restores an old mtime is not seen until the file changes again", () => {
+test("FR-001: a file replaced by a rename is seen even with the old size and mtime", () => {
   const root = fixture();
-  const atlas = build({ root });
+  // The replacement is written before the build, so its own times are as old as the others.
+  const spare = mkdtempSync(join(tmpdir(), "forge-atlas-spare-"));
+  const next = join(spare, "b.js");
+  writeFileSync(next, B_EDITED);
+  utimesSync(next, OLD, OLD);
+  const atlas = build({ root, now: LATER });
   const b = join(root, "src/b.js");
-  writeFileSync(b, B_EDITED);
-  utimesSync(b, OLD, OLD); // `touch -d` back to the old time after the edit
+  renameSync(next, b); // an editor's save-by-rename
+  assert.notEqual(
+    statSync(b).ino,
+    JSON.parse(readFileSync(cacheFile(root), "utf8").split("\n")[0]).stats["src/b.js"].ino,
+  );
 
-  assert.equal(isStale(root, atlas), false, "size and mtime match outside the window");
-  const missed = build({ root });
-  assert.equal(indexedText(missed, "src/b.js", B_EDITED), false, "the old content stays indexed");
-
-  utimesSync(b, OLD + 60, OLD + 60);
-  assert.equal(isStale(root, missed), true, "the next mtime change is seen");
-  assert.equal(indexedText(build({ root }), "src/b.js", B_EDITED), true);
+  assert.equal(isStale(root, atlas), true, "a new inode is a changed file");
+  assert.equal(indexedText(build({ root, now: LATER }), "src/b.js", B_EDITED), true);
 });
 
 test("FR-002: atlas.json from a rebuild is byte-identical to a cold build of the same tree", () => {
   const root = fixture();
-  build({ root });
+  build({ root, now: LATER });
   const cold = atlasBytes(root);
   const warm = counter(root);
-  build({ root, read: warm.read });
+  build({ root, read: warm.read, now: LATER });
   assert.deepEqual(warm.paths, [], "every file came from the cache");
   assert.ok(atlasBytes(root).equals(cold), "unchanged rebuild = cold build, byte for byte");
 
@@ -186,15 +233,30 @@ test("FR-005: a cache from before the stat table is accepted, re-hashed once, th
   assert.equal(check.paths.length, COUNT, "without a stat table every file is hashed");
 
   const once = counter(root);
-  const atlas = build({ root, read: once.read });
+  const atlas = build({ root, read: once.read, now: LATER });
   assert.equal(once.paths.length, COUNT, "every entry is re-hashed once");
   assert.ok(
     atlas.symbols.some((s) => s.name === "fromOldCache"),
     "the old cache's extraction was reused",
   );
   const next = counter(root);
-  build({ root, read: next.read });
+  build({ root, read: next.read, now: LATER });
   assert.deepEqual(next.paths, [], "the stat data is recorded for the next build");
+
+  // A stat table from the first version of the cache had no ctime and no inode.
+  const [head, rest] = readFileSync(cacheFile(root), "utf8").split("\n");
+  const table = JSON.parse(head);
+  for (const st of Object.values(table.stats)) {
+    delete st.ctimeMs;
+    delete st.ino;
+  }
+  writeFileSync(cacheFile(root), `${JSON.stringify(table)}\n${rest}`);
+  const upgrade = counter(root);
+  build({ root, read: upgrade.read, now: LATER });
+  assert.equal(upgrade.paths.length, COUNT, "a stat without ctime and inode is never trusted");
+  const settled = counter(root);
+  build({ root, read: settled.read, now: LATER });
+  assert.deepEqual(settled.paths, [], "and the next build records them");
 
   // Without the marker the output is the same as before the cache was rewritten.
   rmSync(join(root, ".forge"), { recursive: true, force: true });
