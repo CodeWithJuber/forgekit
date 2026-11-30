@@ -277,8 +277,6 @@ export const JSON_VERSION_FILES = [
   "kimi.plugin.json",
   // The slash-commands plugin (second marketplace entry) ships at the same version.
   "global/commands/.claude-plugin/plugin.json",
-  // So does the opt-in frontier-research skill plugin (third marketplace entry).
-  "global/plugins/frontier-research/.claude-plugin/plugin.json",
 ];
 
 function readIfExists(file) {

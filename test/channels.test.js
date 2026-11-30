@@ -62,27 +62,6 @@ test("marketplace entry 1 is the slash-commands plugin, with no hooks or MCP (FR
     assert.ok(!existsSync(join(root, "global/commands", f)), `no ${f} in the commands plugin`);
 });
 
-test("marketplace entry 2 is the opt-in frontier-research skill plugin, skills only", () => {
-  const entry = readJson(".claude-plugin/marketplace.json").plugins[2];
-  assert.equal(entry?.name, "frontier-research");
-  assert.equal(entry.source, "./global/plugins/frontier-research");
-  const base = "global/plugins/frontier-research";
-  const manifest = readJson(`${base}/.claude-plugin/plugin.json`);
-  assert.equal(manifest.name, entry.name);
-  assert.equal(manifest.version, readJson("package.json").version);
-  assert.ok(!("hooks" in manifest) && !("mcpServers" in manifest), "no hooks or MCP servers");
-  for (const f of ["hooks", ".mcp.json", ".claude-plugin/hooks.json"])
-    assert.ok(!existsSync(join(root, base, f)), `no ${f} in the frontier-research plugin`);
-  const skill = readFileSync(
-    join(root, base, "skills/universal-frontier-research/SKILL.md"),
-    "utf8",
-  ).replace(/\r\n/g, "\n");
-  assert.match(skill, /^---\nname: universal-frontier-research\n/);
-  // Every reference the skill links to ships with it.
-  for (const [, ref] of skill.matchAll(/\]\((references\/[a-z-]+\.md)\)/g))
-    assert.ok(existsSync(join(root, base, "skills/universal-frontier-research", ref)), ref);
-});
-
 // A plugin-only install never puts `forge` on PATH, so the root .mcp.json's bare `forge`
 // command cannot spawn there. Claude Code loads the root .mcp.json first and lets a server
 // the manifest declares later replace it by name, so the manifest pins the server to the

@@ -35,8 +35,8 @@ Finish by recording the result and what stays open: `forge remember <name> "<fin
 decision with `forge decide`. Label each claim as established, inferred, conjectured or open.
 
 For a genuinely open question (no known answer yet), use the `universal-frontier-research`
-skill when it is installed (`frontier-research@forge`): it adds an evidence ledger, prior-art
-checks and kill tests. For routing effort by stakes, the mizan-mind plugin's Research mode fits.
+skill when it is installed (from CodeWithJuber/frontier-weaver): it adds an evidence ledger,
+prior-art checks and kill tests. For routing effort by stakes, mizan-mind's Research mode fits.
 
 ## Searching, alone or as a team
 
