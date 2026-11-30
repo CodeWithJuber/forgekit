@@ -33,6 +33,7 @@ import {
   OBJECT_START_WORDS,
   PASSIVE_AUX_WORDS,
   PLAN_MAX_BYTES,
+  PLAN_MAX_STEPS,
   PRODUCTION_WORDS,
   PUBLISH_WORDS,
   parsePlan,
@@ -46,6 +47,7 @@ import {
   SCOPE_WORDS,
   SENSITIVE_WORDS,
   SHORT_HASH_CHARS,
+  STEP_MAX_CHARS,
   TARGET_WORDS,
   UNTRUSTED_WORDS,
   VERB_LEAD_WORDS,
@@ -892,27 +894,130 @@ test("renderCard: a long action is cut, the reasons keep the Rule of Two", () =>
   assert.match(why, /Rule of Two/);
 });
 
+// ── Caps: what is not checked needs a person ───────────────────────────────────────────────
+
+test("a step longer than STEP_MAX_CHARS is checked up to the cap and needs approval", () => {
+  const filler = "a ".repeat(STEP_MAX_CHARS);
+  const c = classifyStep(`Read the notes. ${filler}deploy to production`);
+  assert.equal(c.partial, true);
+  assert.equal(c.risk, "read");
+  assert.equal(c.needsApproval, true);
+  assert.ok(c.reasons.includes(`only the first ${STEP_MAX_CHARS} characters were checked`));
+  assert.ok(!c.reasons.some((r) => r.startsWith("deploy")), "words past the cap are not read");
+  const none = classifyStep(filler);
+  assert.equal(none.unclassified, true);
+  assert.equal(none.needsApproval, true);
+  assert.equal(classifyStep("Read the notes").partial, false);
+  const card = renderCard(reviewPlan(`1. Read the notes. ${filler}`));
+  assert.match(card, /\| 1 \|[^\n]*not checked/);
+});
+
+test("steps past PLAN_MAX_STEPS are not classified, and the plan needs approval", () => {
+  const extra = 5;
+  const plan = Array.from({ length: PLAN_MAX_STEPS + extra }, (_, i) => `- Read file ${i}`).join(
+    "\n",
+  );
+  const r = reviewPlan(plan);
+  assert.equal(r.steps.length, PLAN_MAX_STEPS + extra);
+  assert.equal(r.notClassified, extra);
+  assert.deepEqual(r.risky, []);
+  assert.deepEqual(r.unclassified, []);
+  assert.equal(r.needsApproval, true);
+  assert.equal(r.steps[PLAN_MAX_STEPS - 1].risk, "read");
+  const past = r.steps[PLAN_MAX_STEPS];
+  assert.equal(past.risk, null);
+  assert.ok(past.reasons.some((x) => x.includes(`${PLAN_MAX_STEPS}-step cap`)));
+  assert.match(r.summary, new RegExp(`${extra} steps not classified`));
+  const card = renderCard(r);
+  assert.match(card.split("\n")[0], new RegExp(`${extra} steps not classified`));
+  assert.match(card, /Part of the plan was not checked/);
+  assert.equal(reviewPlan("- Read a").notClassified, 0);
+});
+
+test("a plan cut at PLAN_MAX_BYTES needs approval: the rest was never read", () => {
+  const line = "- Read a file\n";
+  const r = reviewPlan(line.repeat(Math.ceil(PLAN_MAX_BYTES / line.length) + 10));
+  assert.equal(r.truncated, true);
+  assert.deepEqual(r.risky, []);
+  assert.equal(r.needsApproval, true);
+  assert.equal(reviewPlan(line).needsApproval, false);
+});
+
+test("a huge step's action cell is redacted and cut without reading the whole step", () => {
+  const key = `AKIA${"IOSFODNN7EXAMPLE"}`;
+  const card = renderCard(reviewPlan(`1. Deploy with key ${key} ${"a ".repeat(120000)}`));
+  assert.ok(!card.includes(key));
+  assert.ok(card.split("\n").length <= CARD_MAX_LINES);
+});
+
 // ── Bounded time on hostile input ──────────────────────────────────────────────────────────
 
-test("hostile input stays fast", () => {
-  const n = PLAN_MAX_BYTES - 16;
-  for (const plan of [
-    `- ${" ".repeat(n)}x`,
-    "#".repeat(n),
-    "`".repeat(n),
-    "a".repeat(n),
-    `### ${" ".repeat(n)}x`,
-    `- ${"not ".repeat(n / 4)}deploy`,
-    `1. ${"deploy --force ".repeat(n / 15)}`,
-    "- delete x\n".repeat(n / 11),
-    `- ${"- ".repeat(n / 2)}`,
-    `- ${"a/".repeat(n / 2)}`,
-    `- \`${"a".repeat(n)}`,
-  ]) {
+// Load-tolerant scaling check. An absolute wall-clock bound fails on a busy runner (4.4 s was
+// seen at load 15), so each shape is timed at n/4 and at n instead: linear work grows about
+// 4×, quadratic about 16×. Hand-set, 2026-11-30: SCALE_RATIO_MAX = 8 sits halfway (in log
+// terms) between the two; SCALE_FLOOR_MS = 5 keeps a fast small run from inflating the ratio
+// with timer noise; SCALE_CEILING_MS = 20 s only catches a catastrophic blowup. Each size takes
+// the best of three runs after one warm-up, and a shape gets three attempts, because load
+// spikes inflate one measurement; super-linear work fails every attempt.
+const SCALE_RATIO_MAX = 8;
+const SCALE_FLOOR_MS = 5;
+const SCALE_CEILING_MS = 20_000;
+
+/** @param {string} plan @param {number} reps */
+function bestMs(plan, reps) {
+  let best = Number.POSITIVE_INFINITY;
+  for (let run = 0; run < 3; run++) {
     const started = performance.now();
-    const card = renderCard(reviewPlan(plan));
-    const ms = performance.now() - started;
-    assert.ok(ms < 3000, `${ms.toFixed(0)} ms on ${JSON.stringify(plan.slice(0, 20))}`);
-    assert.ok(card.split("\n").length <= CARD_MAX_LINES);
+    for (let i = 0; i < reps; i++) renderCard(reviewPlan(plan));
+    best = Math.min(best, performance.now() - started);
   }
+  return best;
+}
+
+const N = PLAN_MAX_BYTES - 16;
+/** name → [make(size), size n, repetitions per timing] */
+const HOSTILE = {
+  spaces: [(n) => `- ${" ".repeat(n)}x`, N, 1],
+  hashes: [(n) => "#".repeat(n), N, 1],
+  backticks: [(n) => "`".repeat(n), N, 1],
+  "one long word": [(n) => "a".repeat(n), N, 1],
+  "heading spaces": [(n) => `### ${" ".repeat(n)}x`, N, 1],
+  "not … deploy": [(n) => `- ${"not ".repeat(n / 4)}deploy`, N, 1],
+  "deploy --force": [(n) => `1. ${"deploy --force ".repeat(n / 15)}`, N, 1],
+  "delete lines": [(n) => "- delete x\n".repeat(n / 11), N, 1],
+  dashes: [(n) => `- ${"- ".repeat(n / 2)}`, N, 1],
+  slashes: [(n) => `- ${"a/".repeat(n / 2)}`, N, 1],
+  "open backtick": [(n) => `- \`${"a".repeat(n)}`, N, 1],
+  // Under the caps, so the classifier and the card really scale with n.
+  "risky steps under the step cap": [
+    (n) => `- ${"deploy --force not now; ".repeat(12)}\n`.repeat(Math.floor(n / 303)),
+    N,
+    1,
+  ],
+  "one step under the character cap": [
+    (n) => `- ${"deploy --force not now; ".repeat(Math.floor(n / 25))}`,
+    STEP_MAX_CHARS - 8,
+    20,
+  ],
+};
+
+test("hostile input scales linearly (load-tolerant)", () => {
+  const failures = [];
+  for (const [name, [make, n, reps]] of Object.entries(HOSTILE)) {
+    const small = make(Math.floor(n / 4));
+    const big = make(n);
+    bestMs(small, reps);
+    let ratio = Number.POSITIVE_INFINITY;
+    let worst = 0;
+    for (let attempt = 0; attempt < 3 && ratio >= SCALE_RATIO_MAX; attempt++) {
+      const a = bestMs(small, reps);
+      const b = bestMs(big, reps);
+      worst = Math.max(worst, b);
+      ratio = Math.min(ratio, b / Math.max(a, SCALE_FLOOR_MS));
+    }
+    if (ratio >= SCALE_RATIO_MAX) failures.push(`${name}: ratio ${ratio.toFixed(1)}`);
+    if (worst >= SCALE_CEILING_MS) failures.push(`${name}: ${worst.toFixed(0)} ms`);
+    assert.ok(renderCard(reviewPlan(big)).split("\n").length <= CARD_MAX_LINES, name);
+  }
+  assert.deepEqual(failures, []);
 });
