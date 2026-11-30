@@ -99,6 +99,14 @@ test("docsCheck: env vars read by shell guards count as read (no false phantom)"
   assert.ok(envVarsRead(root).has("FORGE_GUARD_KNOB"));
 });
 
+test("envVarsRead: an injected env read with optional chaining counts as read", () => {
+  const root = fixtureRoot((f) => ({
+    ...f,
+    "src/b.js": "export const wait = (env) => env?.FORGE_OPTIONAL_KNOB ?? 120;\n",
+  }));
+  assert.ok(envVarsRead(root).has("FORGE_OPTIONAL_KNOB"));
+});
+
 test("docsCheck: an MCP tool-count claim that disagrees with the registry is flagged", () => {
   const root = fixtureRoot((f) => ({
     ...f,

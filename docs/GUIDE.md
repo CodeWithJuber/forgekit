@@ -4792,6 +4792,10 @@ code reads but this table misses fails CI on the forge repo):
 | `FORGE_NO_CATALOG_FETCH` | `1` never fetches a model catalog (Anthropic Models API, gateway `/v1/models`, OpenRouter prices): ids and prices come from the `.forge/cache/` copy, else the shipped snapshot — for air-gapped machines |
 | `FORGE_DEBUG` | `1` writes fail-safe error details to stderr instead of swallowing them |
 | `FORGE_JEV_MEMORY` | Which memory layers Jev decides (`forge memory`): unset = `working,episodic,semantic`; `all` = all five (adds the autonomous `procedural` and `forgetting`); `0` / `off` = none; or a list such as `working,forgetting`. Jev itself still needs `TYPESAFE_API_KEY` and the decisions opt-in. |
+| `FORGE_WS_APPROVAL_SECONDS` | Coding agent workspace: how long a tool call waits for your answer in the dashboard before it is denied. Whole seconds, default `120`, clamped to `5`–`1800`. |
+| `FORGE_WS_BROKER_URL` | Set by the workspace on the agent it starts, not by you: the loopback address of the permission broker (`http://127.0.0.1:<port>/…` or `http://[::1]:<port>/…`; any other address is refused). |
+| `FORGE_WS_TOKEN` | Set by the workspace on the agent it starts, not by you: that session's token, sent in a header to the permission broker. |
+| `FORGE_WS_SESSION` | Set by the workspace on the agent it starts, not by you: the workspace session id, sent in a header to the permission broker. |
 
 ---
 

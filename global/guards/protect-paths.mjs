@@ -1598,35 +1598,46 @@ async function main() {
     const reason = nativeHarnessDenial({ host: "claude", event: "PreToolUse", payload: data });
     if (reason) deny(reason);
   }
+  const d = toolCallDecision(data);
+  if (d.block) deny(String(d.reason));
+}
+
+/** The tools the path grammar applies to. The wildcard subscribes the supervisory gate to every
+ *  native tool; arbitrary third-party tool arguments named "path" or "command" have no local
+ *  filesystem semantics. */
+const LEGACY_TOOLS = [
+  "Edit",
+  "Write",
+  "MultiEdit",
+  "NotebookEdit",
+  "Bash",
+  "Read",
+  "Grep",
+  "Glob",
+  "NotebookRead",
+];
+
+/**
+ * The guard's verdict on one hook payload: what main() decides after the native-harness check.
+ * A Code Mode (REPL) script is judged by the shell commands it spells out; a tool outside
+ * LEGACY_TOOLS is `{block: false}`. Exported for src/guard_api.js (the one src→global facade).
+ * @param {{tool_name?: unknown, tool_input?: any, cwd?: unknown}} data
+ * @returns {{block: boolean, reason?: string}}
+ */
+export function toolCallDecision(data) {
   const cwd = typeof data.cwd === "string" && data.cwd ? data.cwd : process.cwd();
   if (data.tool_name === "REPL") {
     for (const command of replShellCommands(data.tool_input?.code ?? "")) {
       const d = protectPathsDecision({ toolName: "Bash", command, cwd });
-      if (d.block) deny(`in a Code Mode script: ${d.reason}`);
+      if (d.block) return { block: true, reason: `in a Code Mode script: ${d.reason}` };
     }
-    return;
+    return { block: false };
   }
-  // The wildcard subscribes the supervisory gate to every native tool. Apply the
-  // legacy path grammar only to its original tools; arbitrary third-party tool
-  // arguments named "path" or "command" have no local filesystem semantics.
-  if (
-    typeof data.tool_name === "string" &&
-    ![
-      "Edit",
-      "Write",
-      "MultiEdit",
-      "NotebookEdit",
-      "Bash",
-      "Read",
-      "Grep",
-      "Glob",
-      "NotebookRead",
-    ].includes(data.tool_name)
-  )
-    return;
+  if (typeof data.tool_name === "string" && !LEGACY_TOOLS.includes(data.tool_name))
+    return { block: false };
   const inp = data.tool_input ?? {};
-  const d = protectPathsDecision({
-    toolName: data.tool_name,
+  return protectPathsDecision({
+    toolName: /** @type {string} */ (data.tool_name),
     filePath: inp.file_path ?? inp.notebook_path ?? inp.path ?? "",
     command: inp.command ?? "",
     // The Grep tool's `glob`/`type` filters select the files it reads; Glob only lists names.
@@ -1634,7 +1645,6 @@ async function main() {
     type: data.tool_name === "Grep" ? (inp.type ?? "") : "",
     cwd,
   });
-  if (d.block) deny(String(d.reason));
 }
 
 // Run only as the hook entrypoint; importing it (tests) must evaluate no payload.

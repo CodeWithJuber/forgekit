@@ -3,9 +3,9 @@
 import { spawnSync } from "node:child_process";
 import { realpathSync, statSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { secretKind } from "../global/guards/protect-paths.mjs";
 import { BRAND } from "./brand.js";
 import { classifyPath } from "./gate.js";
+import { secretKind } from "./guard_api.js";
 import { failureQuery } from "./hook_evidence.js";
 import { readWorkspaceText } from "./reuse_symbols.js";
 import { hasSecret, redactSecrets } from "./secrets.js";

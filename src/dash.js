@@ -599,16 +599,26 @@ export function writeAllowed(req, { boundHost, port, token }) {
  * GET /api/harness → private local setup and run summaries. POST /api/harness/runs →
  * local task intake; GET /api/plans and POST /api/plans/decision → the plan review gate
  * (src/dash_plan.js); POST /api/ratify and POST /api/retract → append-only ledger actions.
+ * /api/ws/* → the coding-agent workspace (src/dash_ws.js, loaded on first use; its sessions
+ * are cancelled when the server closes).
  * Localhost-only by default: a non-loopback host throws unless `allowRemote: true`, which also
  * logs a warning once. Every route checks the Host header; writes also need the page's session
  * token (see above).
  * @param {string} root
- * @param {{port?: number, host?: string, allowRemote?: boolean, warn?: (msg: string) => void}} [opts]
+ * @param {{port?: number, host?: string, allowRemote?: boolean, warn?: (msg: string) => void,
+ *   workspace?: Record<string, unknown>}} [opts] `workspace`: options for src/dash_ws.js
+ *   mountWorkspace (tests inject a fake agent `start` and `detect`)
  * @returns {import("node:http").Server}
  */
 export function serve(
   root,
-  { port = 4242, host = "127.0.0.1", allowRemote = false, warn = console.error } = {},
+  {
+    port = 4242,
+    host = "127.0.0.1",
+    allowRemote = false,
+    warn = console.error,
+    workspace = {},
+  } = {},
 ) {
   const bindHost = String(host)
     .replace(/^\[|\]$/g, "")
@@ -631,6 +641,10 @@ export function serve(
     .replaceAll(NONCE_PLACEHOLDER, nonce);
   const boundHost = bindHost;
   let launcher;
+  /** @type {Promise<any>|undefined} the workspace routes, built on the first /api/ws/ request */
+  let ws;
+  let wsMount = null;
+  let closing = false; // close() was called: the workspace routes answer 503 from then on
   /** @type {{at: number, body: Promise<any>}} */
   let viewsCache = { at: 0, body: Promise.resolve({ views: [] }) };
   const server = createServer((req, res) => {
@@ -650,6 +664,25 @@ export function serve(
       url = new URL(req.url ?? "/", "http://localhost");
     } catch {
       return sendJson(res, 400, { error: "malformed request URL" });
+    }
+    if (url.pathname.startsWith("/api/ws/")) {
+      const stopping = () => sendJson(res, 503, { error: "the dashboard is stopping" });
+      if (closing) return stopping();
+      ws ??= import("./dash_ws.js").then(
+        (m) =>
+          (wsMount = m.mountWorkspace(root, {
+            ...bound,
+            address: addr && typeof addr === "object" ? addr.address : undefined,
+            ...workspace,
+          })),
+      );
+      // A request that arrived before close() but whose routes finish loading after it is
+      // answered 503: close() already shut the new mount down.
+      ws.then((mount) => (closing ? stopping() : mount.handle(req, res, url))).catch(() => {
+        ws = wsMount ? ws : undefined; // a failed load is retried on the next request
+        if (!res.headersSent) sendJson(res, 500, { error: "the workspace routes failed" });
+      });
+      return;
     }
     if (req.method === "POST" && WRITE_ROUTES.has(url.pathname)) {
       if (!writeAllowed(req, bound)) {
@@ -803,6 +836,29 @@ export function serve(
     return sendJson(res, 404, { error: "not found" });
   });
   server.listen(port, bindHost);
+  // Stopping the dash stops the agents it started, whatever holds a connection open (an event
+  // stream, a hook waiting for an answer): close() starts the workspace shutdown at once (deny,
+  // SIGINT, end the streams), and its callback runs only once the agents have exited. The
+  // shutdown is bounded (about the cancel grace plus two seconds), so `forge dash` can exit in
+  // that callback on Ctrl+C without orphaning an agent.
+  const closeServer = server.close.bind(server);
+  server.close = (callback) => {
+    closing = true;
+    // Mounted: shut down now (the denials and SIGINT go out before this returns). Still
+    // loading: shut the mount down the moment it exists. Never asked for: nothing to stop.
+    const stopped = wsMount
+      ? wsMount.shutdown()
+      : ws
+        ? ws.then(
+            (mount) => mount.shutdown(),
+            () => undefined,
+          )
+        : Promise.resolve();
+    closeServer((err) => {
+      stopped.then(() => callback?.(err));
+    });
+    return server;
+  };
   // Exposed for the CLI/tests (the page itself carries it for the browser).
   Object.defineProperty(server, "dashToken", { value: token, enumerable: false });
   return server;

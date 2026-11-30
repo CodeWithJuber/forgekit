@@ -12,8 +12,8 @@
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { delimiter, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { secretKind } from "../global/guards/protect-paths.mjs";
 import { BRAND } from "./brand.js";
+import { secretKind } from "./guard_api.js";
 import { redactSecrets } from "./secrets.js";
 import { IGNORE_DIRS } from "./util.js";
 
