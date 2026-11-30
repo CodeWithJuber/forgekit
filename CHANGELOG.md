@@ -6,6 +6,88 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-11-30
+
+### Added
+
+- **`forge recall raw "<query>"`** searches what was actually said in past sessions rather than a
+  summary of them. It reads this project's Claude Code transcripts (or `--project <dir>`,
+  `--all-projects`, or a JSONL or plain-text log with `--from <file>`), cuts each session into
+  256-token windows with a 32-token overlap, ranks them by BM25 and, with `FORGE_EMBED` set, by
+  embedding too, fused by reciprocal rank fusion (k = 60); `--lexical` keeps it to BM25. Each hit
+  names its session, turns, times and speakers, and the text is redacted before indexing and
+  again on output. There is no reranker and no stemming. On a small hand-written eval
+  (`bench/raw_recall_eval.mjs`) it found 20 of 21 middle-turn answers in the top 5, where a
+  first-and-last-turn summary found none; on the 9 questions that summary can answer, the summary
+  did as well or better with about a sixth of the text. That baseline is weak by construction,
+  so the numbers are not evidence about real transcripts.
+- **`forge sprint persona list | show <id> | check <file>`** gives the app harness's evaluator a
+  fictional user to play: goals, beliefs, an emotion, a device, accessibility needs, a time
+  budget, patience and rules that change them after an event (`data/personas/`). `show` prints a
+  block marked as data, not instructions, that ends with `END SYNTHETIC USER DATA`; `check`
+  exits 1 on any error and refuses control characters and line breaks, U+0085, U+2028 and U+2029
+  included. The rules are hand-written, nothing is trained, and the real-person check is a
+  heuristic that misses lower-case and one-word names, so a person still reviews each persona.
+  The `app-evaluator` and the `app-harness` skill say how to use one; a persona never replaces a
+  contract criterion.
+- **`docs/GRAPH-ENGINEERING.md`** maps forgekit's batch plans, harness loop, ledger, atlas, spec
+  chain, skills and sprint contracts onto the execution, context and procedural graphs of one AI
+  Engineer talk. It is a reader's guide: it adds no code, the talk page was read but the video was
+  not watched, and the event and date are unconfirmed.
+- **The `research-team` skill** runs a research question as a small team of parallel subagents
+  on the host's own agent tool: a stop rule for when one agent is enough, 3 to 5 angles that do
+  not overlap, a full brief for each that treats fetched pages and tool output as data, findings
+  handed back as files, and a report with an "Unresolved" section. Its effort numbers come from
+  other systems, not from measuring this skill.
+- **`forge vet --timeout <ms>`** and **`forge memory … --timeout <ms>`** set how long each registry,
+  advisory or Jev lookup may take (vet default 10000, memory default 15000; the PreToolUse guard
+  keeps 2500 and hooks keep 800). A lookup that runs out is reported as unknown or leaves the
+  rubric's answer, with the budget it had.
+- **`forge verify` runs Go test suites.** A module with `go.mod` is tested with
+  `go test -count=1 ./...`; the exit code decides pass or fail, and without `go` on PATH the suite
+  stays INCOMPLETE rather than being silently skipped.
+
+### Fixed
+
+- **Release merges are detected by their pull request, not the merge commit's second parent.** When
+  master had been merged into a `release/*` branch the old check missed the release and skipped
+  tagging and publishing. Detection and the finalize guard now share one tested function
+  (`scripts/release_detect.mjs`) that reads the merged PR.
+- **The text runner reaches OpenRouter** when OpenRouter is the selected provider and no Anthropic
+  credential is set; a model vote that falls back to the deterministic result now records the
+  reason in `route --json` provenance. With no Anthropic key and both `OPENAI_API_KEY` and
+  `OPENROUTER_API_KEY` set, the runner now uses OpenRouter.
+- **A fenced JSON reply keeps its memory proposal.** A code-step reply wrapped in a ```` ```json ````
+  fence is unwrapped before parsing, so the proposal is no longer lost.
+- **One package-manager resolver** decides the manager for inventory, test selection, workspace
+  analysis and ship, so a Bun project (including a modern `bun.lock`) is recognised and runs
+  `bun run test` instead of defaulting to npm.
+- **`npm run bench` refuses an empty atlas** and excludes the benchmark and `node_modules`
+  directories by path, so a checkout whose own folder is named `bench` no longer indexes zero
+  files and exits 0.
+- **An interrupted `forge skills add` can be resumed.** The lock is written after each skill, and a
+  retry adopts a finished folder whose files match the pinned source byte for byte, instead of
+  refusing it as unmanaged.
+- **`confident()` treats a probability of exactly 0.20 or 0.80 as a confident answer** in the Jev
+  memory layers, matching the documented threshold.
+- **`forge doctor` reports whether a sandbox runtime is installed**, and an unconfined
+  `forge imagine --run` prints a prominent warning and records `sandbox: "unconfined"` in its JSON.
+
+### Security
+
+- **Replay argument reconstruction no longer pollutes `Object.prototype`:** `__proto__`,
+  `constructor` and `prototype` path keys are kept as own data properties.
+- **`forge crawl` and `forge mail-audit` pin each connection to the address they validated**, closing
+  the DNS-rebinding race between the private-address check and the fetch. When a proxy is configured
+  they refuse with a clear message, since DNS pinning cannot apply through a proxy.
+- **The harness resolves `git` and `python` by their PATH name**, so an `argv[0]`-dispatching git
+  wrapper no longer breaks source-scope and spend checks.
+- **`forge dash` refuses a non-loopback bind** unless the caller opts in with `allowRemote`, and the
+  OpenRouter API key is sent only to `openrouter.ai` or a loopback host, never to a base URL a
+  cloned repository could redirect.
+- **GitHub Actions are pinned to commit SHAs** with version comments (Dependabot keeps them
+  current), and CI expressions pass through `env:` instead of being interpolated into shell scripts.
+
 ## [2.3.0] - 2026-11-30
 
 ### Added
@@ -5123,7 +5205,8 @@ consolidate` reconciles deletions into tombstones. `putClaim` repairs corrupt/tr
   check; coverage + type-checking (`tsc --checkJs`); 2026 production-standard rules;
   OWASP-LLM / NIST SSDF / SLSA control mapping.
 
-[Unreleased]: https://github.com/CodeWithJuber/forgekit/compare/v2.3.0...HEAD
+[Unreleased]: https://github.com/CodeWithJuber/forgekit/compare/v2.4.0...HEAD
+[2.4.0]: https://github.com/CodeWithJuber/forgekit/compare/v2.3.0...v2.4.0
 [2.3.0]: https://github.com/CodeWithJuber/forgekit/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/CodeWithJuber/forgekit/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/CodeWithJuber/forgekit/compare/v2.0.0...v2.1.0
