@@ -1,7 +1,7 @@
 // forge method — the agentic-UX gate. `checkUx()` is PURE and deterministic (no I/O, no clock):
 // it reads the author's own declaration in `intent/<change>/agent-ux.json` (goal contract,
-// grants, per-action autonomy, preview, approval card, states, stop, handoff, memory,
-// disclosure, metrics, launch gates) and returns FAIL/WEAK/PASS. It never calls a model and never
+// grants, exposure, per-action autonomy, preview, approval card, states, stop, handoff, memory,
+// disclosure, failure UX, cost, metrics, launch gates) and returns FAIL/WEAK/PASS. It never calls a model and never
 // claims the agent's UX is good — a PASS is only "no deterministic objection", the same stance as
 // `checkValue()` (src/method_value.js). Every run prints what it cannot verify (`notVerified`).
 //
@@ -127,6 +127,23 @@ export const OPEN_ENDED_DURATIONS = Object.freeze([
   "unlimited",
 ]);
 
+/** The four memory scopes, kept apart and never promoted silently: session context first, then
+ *  the durable ones (project/workspace, personal, shared organisational). Hand-set from "Best
+ *  Practices for Agentic UX as of December 2026" (.docx, section "Security Boundaries and
+ *  Persistent Memory Governance"), read 2026-11-30. */
+export const MEMORY_SCOPES = Object.freeze(["session", "project", "personal", "shared"]);
+/** The four error-UX standards: name the exact failed step, keep and show partial work, tell an
+ *  unexecuted non-event from an executed error, and give every error a next path. Hand-set from
+ *  the .docx above (section "Error Recovery, Precision Rollback, and Cognitive Debt"), read
+ *  2026-11-30. */
+export const FAILURE_UX = Object.freeze(["failed-step", "partial-work", "non-events", "next-path"]);
+/** Limits at which to escalate early, before frustration builds. Hand-set from the .docx above
+ *  (section "Asynchronous Human-on-the-Loop Oversight and Early Escalation"), which reports the
+ *  Taobao field experiment (arXiv:2605.14830, via the .docx, not read first-hand), read
+ *  2026-11-30. */
+export const ESCALATE_EARLY = Object.freeze(["capability", "ambiguity"]);
+const DURABLE_SCOPES = MEMORY_SCOPES.filter((s) => s !== "session");
+
 /** Victor Yocco's proposed thresholds — author benchmarks, not validated. Source: "Designing For
  *  Agentic AI: Practical UX Patterns For Control, Consent, And Accountability", Smashing
  *  Magazine, 2026-02-11 (https://www.smashingmagazine.com/2026/02/designing-agentic-ai-practical-ux-patterns/),
@@ -232,7 +249,11 @@ export function checkUx(value) {
   for (const k of ["outcome", "completionEvidence", "owner"])
     if (!has(align[k])) fail(`align.${k}`, "required");
 
-  // ── Actions: the matrix, hard categories, enforcement ───────────────────────────────────────
+  // ── Actions: the matrix, hard categories, enforcement, the Rule of Two ──────────────────────
+  // Rule of Two (the .docx, citing OWASP LLM guidance): untrusted input, sensitive data and an
+  // external state change never meet in one run without isolation or per-action confirmation.
+  const exposure = obj(v.exposure);
+  const ruleOfTwo = exposure.untrustedInput === true && exposure.sensitiveData === true;
   const actions = arr(v.actions);
   if (!actions.length) fail("actions", "declare at least one action the agent can take");
   const names = new Set();
@@ -271,6 +292,16 @@ export function checkUx(value) {
       fail(
         `${at}.enforcedBy`,
         `name what enforces it (${ENFORCEMENT.join(", ")}) — an instruction to the agent is not a permission`,
+      );
+    if (
+      ruleOfTwo &&
+      a.external === true &&
+      level < APPROVE &&
+      !words(a.enforcedBy).includes("sandbox")
+    )
+      fail(
+        `${at}.external`,
+        `Rule of Two: untrusted input, sensitive data and this external state change meet in one run — isolate it (enforcedBy sandbox) or confirm each call (approve-before-commit or stricter), not "${o}"`,
       );
     known.push({ i, a, level, rev: r });
   });
@@ -365,6 +396,46 @@ export function checkUx(value) {
         warn(`grants[${i}].duration`, "an open-ended grant — give it an end");
       if (!has(obj(g).revocation)) warn(`grants[${i}].revocation`, "no way to revoke the grant");
     });
+    // The fifth report (.docx): scoped memory, early escalation, failure UX, cost up front. An
+    // absent section is WEAK, never FAIL, so a file written before these fields keeps its verdict.
+    if (memory.used === true) {
+      const scopes = words(memory.scopes);
+      if (!scopes.includes("session") || !scopes.some((s) => DURABLE_SCOPES.includes(s)))
+        warn(
+          "memory.scopes",
+          `name the session scope and at least one durable scope (${DURABLE_SCOPES.join(", ")}) — keep them apart and never promote a session remark into durable memory silently`,
+        );
+      if (memory.inferredLabelled !== true)
+        warn(
+          "memory.inferredLabelled",
+          "label model-inferred facts apart from what the person declared",
+        );
+      if (memory.untrustedWritesGated !== true)
+        warn(
+          "memory.untrustedWritesGated",
+          "gate memory writes from untrusted sources (pages, emails, tool output) — a stored injection taints later sessions",
+        );
+      if (memory.offTheRecord !== true)
+        warn(
+          "memory.offTheRecord",
+          "offer a turn-level off-the-record switch, so a sensitive fact is used once and never stored",
+        );
+    }
+    if (!words(handoff.escalatesOn).some((k) => ESCALATE_EARLY.includes(k)))
+      warn(
+        "handoff.escalatesOn",
+        "escalate early, at capability or ambiguity limits, before frustration builds — late emotional escalations recover worse",
+      );
+    const failureUx = words(v.failureUx);
+    const uxLack = FAILURE_UX.filter((k) => !failureUx.includes(k));
+    if (uxLack.length)
+      warn(
+        "failureUx",
+        `the failure UX lacks ${uxLack.join(", ")} — name the failed step, keep partial work, tell non-events from executed errors, give a next path`,
+      );
+    const cost = obj(v.cost);
+    if (cost.metered === true && cost.disclosedBeforeRun !== true)
+      warn("cost.disclosedBeforeRun", "a metered run must show its cost before it starts");
   }
 
   const verdict = fails.length ? "fail" : weak.length ? "weak" : "pass";
