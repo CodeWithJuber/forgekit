@@ -1,0 +1,132 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://forgekit.dev/schemas/persona-state.schema.json",
+  "title": "Synthetic user persona state",
+  "description": "A fictional user for app and UI tests: who they are, what they want, what they believe, how they feel, what limits them, and how an event changes that. Prompt-level only: no training, no real person. Every field is bounded. Validated by src/persona_state.js, which implements only the keywords used here.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "id", "fictional", "identity", "goals", "beliefs", "knowledge", "emotion", "constraints", "rules"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "id": { "$ref": "#/$defs/slug" },
+    "fictional": { "const": true, "description": "Must be true. A persona is never a real, named person." },
+    "identity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["role", "context"],
+      "properties": {
+        "role": { "$ref": "#/$defs/text", "minLength": 2, "maxLength": 60, "description": "What they do, for example 'night-shift nurse'. No real name." },
+        "context": { "$ref": "#/$defs/text", "minLength": 5, "maxLength": 240, "description": "Where and why they use the product. No name, email, phone number or handle." }
+      }
+    },
+    "goals": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 5,
+      "description": "Ordered: the first active goal is the one they pursue now.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "text", "status"],
+        "properties": {
+          "id": { "$ref": "#/$defs/slug" },
+          "text": { "$ref": "#/$defs/text", "minLength": 3, "maxLength": 120 },
+          "status": { "enum": ["active", "done", "abandoned"] }
+        }
+      }
+    },
+    "beliefs": {
+      "type": "array",
+      "minItems": 0,
+      "maxItems": 6,
+      "description": "What they think is true about the product, each with a confidence.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "claim", "confidence"],
+        "properties": {
+          "id": { "$ref": "#/$defs/slug" },
+          "claim": { "$ref": "#/$defs/text", "minLength": 3, "maxLength": 120 },
+          "confidence": { "type": "number", "minimum": 0, "maximum": 1 }
+        }
+      }
+    },
+    "knowledge": { "enum": ["novice", "intermediate", "expert"], "description": "Skill with this kind of product." },
+    "emotion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "intensity"],
+      "properties": {
+        "state": { "$ref": "#/$defs/emotionState" },
+        "intensity": { "type": "number", "minimum": 0, "maximum": 1 }
+      }
+    },
+    "constraints": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["device", "accessibility", "timeBudgetMinutes", "patience"],
+      "properties": {
+        "device": { "enum": ["desktop", "laptop", "tablet", "phone"] },
+        "accessibility": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 4,
+          "uniqueItems": true,
+          "items": { "enum": ["screen-reader", "keyboard-only", "low-vision", "color-blindness", "reduced-motion", "motor-impairment", "dyslexia", "hard-of-hearing"] }
+        },
+        "timeBudgetMinutes": { "type": "integer", "minimum": 1, "maximum": 120 },
+        "patience": { "type": "integer", "minimum": 0, "maximum": 10, "description": "Failures and delays they put up with. 0 means they have given up." }
+      }
+    },
+    "rules": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "description": "State-update rules, applied in order for every event of the matching type.",
+      "items": { "$ref": "#/$defs/rule" }
+    }
+  },
+  "$defs": {
+    "slug": { "type": "string", "minLength": 1, "maxLength": 40, "pattern": "^[a-z0-9][a-z0-9-]*$" },
+    "text": { "type": "string", "minLength": 1, "maxLength": 240, "pattern": "^[^\\u0000-\\u001f\\u007f\\u0085\\u2028\\u2029]*$", "description": "No control character and no line break of any kind (U+0085, U+2028, U+2029 included), so each field stays on its own labelled line in the prompt." },
+    "eventType": { "enum": ["error", "success", "delay", "confusing-copy", "inaccessible"] },
+    "emotionState": { "enum": ["calm", "curious", "confident", "confused", "frustrated", "anxious", "delighted"] },
+    "rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["on"],
+      "properties": {
+        "on": { "$ref": "#/$defs/eventType" },
+        "emotion": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["to", "intensity"],
+          "properties": {
+            "to": { "$ref": "#/$defs/emotionState" },
+            "intensity": { "type": "number", "minimum": 0, "maximum": 1, "description": "Intensity at severity 1; scaled by the event's severity." }
+          }
+        },
+        "patienceDelta": { "type": "integer", "minimum": -5, "maximum": 5, "description": "Scaled by severity and rounded." },
+        "goal": { "enum": ["complete-top", "abandon-top"], "description": "Applies to the first active goal." },
+        "belief": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "delta"],
+          "properties": {
+            "id": { "$ref": "#/$defs/slug" },
+            "delta": { "type": "number", "minimum": -0.5, "maximum": 0.5, "description": "Scaled by severity; confidence stays in 0 to 1." }
+          }
+        }
+      }
+    },
+    "event": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": { "$ref": "#/$defs/eventType" },
+        "severity": { "type": "number", "minimum": 0, "maximum": 1, "description": "Defaults to 1." }
+      }
+    }
+  }
+}

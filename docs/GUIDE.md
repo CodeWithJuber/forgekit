@@ -498,6 +498,25 @@ The `app-harness` skill gives the lead the loop. In the source post, a solo agen
 and $9, and its game ignored input. The harness took 6 hours and $200, and the game was
 playable.
 
+**Personas.** For a UI sprint the evaluator can test as a fictional user:
+
+```console
+$ forge sprint persona list                           # the shipped examples
+$ forge sprint persona show example-hurried-expert    # the block the evaluator plays
+$ forge sprint persona check personas.json            # exit 1 on any error
+```
+
+A persona follows `data/personas/persona-state.schema.json`: a role, goals, beliefs, an emotion,
+a device, accessibility needs, a time budget, patience, and rules that change that state after an
+error, a success, a delay, confusing copy or something out of reach. `show` renders the block the
+evaluator gets. It says it is data, not instructions, and it ends with `END SYNTHETIC USER DATA`.
+`check` validates one persona or an array, refuses control characters and line breaks in text,
+and flags text that looks like a real person: a full name, an email, a handle or a phone number.
+That check is a heuristic, so a person still reviews every persona. The idea of tracking a
+user's state comes from the HumanLM paper cited in `src/persona_state.js`; nothing here is
+trained, and how a persona behaves is not evidence about real users. A persona never replaces a
+contract criterion. When its patience reaches 0, the evaluator files a bug, not a pass.
+
 ### `forge guides` — every failure can become a guide, without regressions
 
 The harness-engineering playbook says every new failure should become a guide, so the next run
@@ -745,6 +764,12 @@ work it recognizes (see [Auto-use inside an agent](#auto-use-inside-an-agent)):
 | `research-method` | new research: proven vs assumed, look at the real thing, rule out, prove small; plus a five-minute drill for crowded problems | research |
 | `build-method` | agents, apps and UI: contract first, ease, proportional architecture, narrow agent mandates, grounding and memory, testing under pressure | feature |
 | `secure-fix` | a vulnerability: blast radius first, stable interface, smallest diff, phased break, two proofs | security |
+
+For a research question with several independent angles, the `research-team` skill runs it as a
+small team of parallel subagents on the host's own agent tool: 3 to 5 angles that do not
+overlap, a full brief for each, findings handed back as files, and a report with an
+"Unresolved" section. The prompt hook does not name it; `research-method` stays the method for
+one thread.
 
 `problem-solver` gained a short agent protocol for any other problem: check the goal and the
 means, classify the problem and use its tool, the three thinking traps, five layers in order,
@@ -2137,6 +2162,54 @@ $ forge recall add "db-port" "Postgres runs on 5433 here, not 5432"
 $ forge recall list
   - db-port
 ```
+
+### `forge recall raw "<query>"` — search what was actually said
+
+A summary keeps the gist of a session and drops the middle. `forge recall raw` searches the raw
+turns instead. It cuts each session into 256-token windows that overlap by 32 tokens, keeps who
+spoke and when, and ranks the windows by BM25. With `FORGE_EMBED` set it also ranks them by
+embedding and fuses the two rankings by reciprocal rank fusion (k = 60); `--lexical` keeps it to
+BM25. Neighbouring windows of one passage take one slot, so one long answer cannot fill the list.
+The idea, searching the raw history rather than a memory built from it, comes from the paper
+cited in `src/raw_recall.js`; the paper's dense retriever and reranker are not reproduced.
+
+```console
+$ forge recall raw "ENUM columns and zero dates" --from test/fixtures/raw_recall/sessions.jsonl --k 2
+mode: lexical — BM25
+searched 6 session(s), 23 window(s): test/fixtures/raw_recall/sessions.jsonl
+
+1. billing-migration  turns 6-9  2026-10-05T09:15:00Z → 2026-10-05T09:24:00Z  assistant, user  fused 0.0164
+   the enums, map each one to a text column with a CHECK constraint listing the allowed values; …
+   [2026-10-05T09:18:00Z] user: What happens to the AUTO_INCREMENT counters? …
+```
+
+It reads this project's Claude Code transcripts by default, another project's with
+`--project <dir>`, every project's with `--all-projects`, or a log you give it with
+`--from <file>`: JSONL with one turn per line, or plain text with `[time] speaker: text` lines.
+Every turn is redacted before it is indexed and every printed window again. It writes nothing.
+With `FORGE_EMBED`, the redacted window text goes to that provider and the vectors are cached in
+your user state folder. `--json` prints each hit with its turns, times, speakers, scores and
+ranks.
+
+**How good is it?** `node bench/raw_recall_eval.mjs` compares it with a summary baseline on a
+small synthetic fixture: 6 sessions, 84 turns, 30 questions. R@k is the share of questions
+answered in the top k; MRR@10 is the mean reciprocal rank of the first answer in the top 10.
+Measured 2026-11-30, lexical mode:
+
+| method | questions | n | R@1 | R@5 | MRR@10 | characters returned at k = 5 |
+| --- | --- | --- | --- | --- | --- | --- |
+| raw recall | summary-answerable | 9 | 0.889 | 1.000 | 0.944 | 3967 |
+| raw recall | middle-turn | 21 | 0.905 | 0.952 | 0.917 | 3841 |
+| summary | summary-answerable | 9 | 1.000 | 1.000 | 1.000 | 631 |
+| summary | middle-turn | 21 | 0.000 | 0.000 | 0.000 | 695 |
+
+Read the split, not the total. The baseline is an extract of each session's first and last turn,
+weak by construction: it cannot answer a question about a middle turn, so the middle-turn rows
+show only that raw recall finds those turns. Where both can answer, the extract does as well or
+better (R@1 1.000 against 0.889) with about a sixth of the text. Raw recall also missed one
+question that shares no word with its turn, because there is no stemming. The fixture is small
+and hand-written, so these numbers show that the mechanism works and where it fails. They are
+not evidence about real transcripts.
 
 ### `forge cortex [status | why <symbol>]` — self-correcting memory
 
