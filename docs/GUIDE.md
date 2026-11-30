@@ -4356,10 +4356,9 @@ ignored and reported. A parameter with scope `user` — one whose loosening woul
 check, such as `preflight.askThreshold` — never reads the repository's file, so a cloned
 repository cannot loosen it; only the user-level file sets it. `forge doctor --params` prints each
 parameter's effective value, the layer it came from, its scope and provenance, every ignored value,
-and the number still uncalibrated. `forge substrate` (and the per-prompt hook that runs it) still
-passes its own 0.6 to the ask gate, so a user-level `preflight.askThreshold` applies to
-`forge preflight` and the `assumption_gate` and `preflight_check` MCP tools, not yet to the
-substrate path.
+and the number still uncalibrated. Every path that runs the ask gate reads the same value:
+`forge preflight`, `forge substrate` and the per-prompt hook that runs it, and the
+`assumption_gate` and `preflight_check` MCP tools.
 
 ### Opt into LLM-assisted judgments
 
