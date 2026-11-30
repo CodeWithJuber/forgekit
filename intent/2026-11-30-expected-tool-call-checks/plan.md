@@ -33,6 +33,6 @@
 - C5 (MUST take brand strings from `src/brand.js`.): pass because the module prints no brand text.
 - C6 (MUST NOT read, store, proxy or transmit any vendor login or token.): pass because it reads only the run's own record and step files, whose arguments the harness already redacted.
 - C7 (MUST NOT add a model-visible skill or rule without a measured reason.): pass because no skill or rule is added.
-- C8 (MUST label every threshold or weight as calibrated (dataset, date, metric) or hand-set.): pass because the 256-step, 10000-call, 256-character, 4096-character, 1000-repeat and 2048-state limits and the alignment weights are labelled hand-set in the code and in the spec.
+- C8 (MUST label every threshold or weight as calibrated (dataset, date, metric) or hand-set.): pass because the 256-step, 10000-call, 256-character, 4096-character, 1000-repeat, 2048-state and 8192-compile-step limits and the alignment weights are labelled hand-set in the code and in the spec.
 - C9 (MUST NOT replace a baseline with a learned formula unless it wins on held-out data.): pass because nothing is learned; the matching rules are fixed and stated.
 - C10 (SHOULD keep each change small enough to review alone.): pass because the change is one new module and its test file; the matcher is one section of that module.

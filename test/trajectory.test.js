@@ -15,6 +15,7 @@ import {
 import {
   checkTrajectory,
   MAX_ACTUAL_CALLS,
+  MAX_COMPILE_STEPS,
   MAX_EXPECTED_STEPS,
   MAX_MATCH_INPUT,
   MAX_NFA_STATES,
@@ -257,6 +258,29 @@ test("regression: patterns that backtrack for minutes in RegExp are refused or f
   for (const p of accepted) assert.equal(ours(p, `${"a".repeat(MAX_MATCH_INPUT - 1)}x`), true, p);
 });
 
+test("regression: nested repeats of an empty match are refused or compiled within bounded compile work", (t) => {
+  // Each repeats something that compiles to no state, so a state count never grows; the 3-level
+  // pattern took 20 s to compile, and each further level multiplies the work by 1000.
+  const patterns = [
+    "(((a{0}){1000}){1000}){1000}",
+    "((((a{0}){1000}){1000}){1000}){1000}",
+    "(((){1000}){1000}){1000}",
+  ];
+  const started = performance.now();
+  for (const p of patterns) {
+    const one = performance.now();
+    const v = validateExpected({ mode: "exact", steps: [s("t", { args: { v: { match: p } } })] });
+    if (v.ok) assert.equal(ours(p, "xyz"), new RegExp(p).test("xyz"), p);
+    else assert.match(v.errors[0], /^steps\[0\]\.args\.v\.match: /, p);
+    t.diagnostic(
+      `${p}: ${v.ok ? "accepted" : "refused"}, ${(performance.now() - one).toFixed(1)} ms`,
+    );
+  }
+  const elapsed = performance.now() - started;
+  t.diagnostic(`whole set: ${elapsed.toFixed(1)} ms`);
+  assert.ok(elapsed < 1000, `the set took ${elapsed.toFixed(0)} ms`);
+});
+
 /** The first error validateExpected gives for pattern `p`, or undefined when it is accepted. */
 const problem = (p) =>
   validateExpected({ mode: "exact", steps: [s("t", { args: { p: { match: p } } })] }).errors[0];
@@ -288,6 +312,12 @@ test("patterns: unsupported constructs and syntax errors are refused by name, wi
     ["a{3,2}", /numbers out of order in \{3,2\}/],
     [`a{${MAX_REPEAT + 1}}`, new RegExp(`counted repeat \\{${MAX_REPEAT + 1}\\} above the limit`)],
     ["(a{1000}){5}", new RegExp(`too large: it needs more than ${MAX_NFA_STATES} matcher states`)],
+    // No state at all, but a million turns of the inner repeat: the compile budget stops it.
+    [
+      "((a{0}){1000}){1000}",
+      new RegExp(`needs too much work to compile \\(more than ${MAX_COMPILE_STEPS} steps\\)`),
+    ],
+    ["((){1000}){1000}", /needs too much work to compile/],
     ["[z-a]", /a class range out of order/],
     ["[\\w-z]", /a class range with \\d, \\w or \\s at an end/],
     ["(ab", /an unterminated group at position 0/],
@@ -320,8 +350,13 @@ test("patterns: shapes that backtrack in RegExp are accepted and answer in linea
     "a]b}",
     "",
     "()*",
+    "(a{0}){1000}",
+    "(){1000}",
   ])
     assert.equal(problem(p), undefined, p);
+  // A single level of repeated empty match compiles, and answers as RegExp does.
+  for (const p of ["(a{0}){1000}", "(){1000}", "^(a{0}){1000}$"])
+    for (const v of ["", "xyz"]) assert.equal(ours(p, v), new RegExp(p).test(v), `${p} on ${v}`);
   // Run by RegExp, ^(\w+\s?)*$ on this value backtracks for minutes.
   const hostile = `${"word ".repeat(800)}!`;
   const started = performance.now();

@@ -24,6 +24,11 @@ export const MAX_MATCH_INPUT = 4096;
 // states) still fits.
 export const MAX_REPEAT = 1000;
 export const MAX_NFA_STATES = 2048;
+// Hand-set: building the NFA may take at most this many steps, a step being one node visited or
+// one turn of a repeat's loop, a turn that adds no state included. The state cap alone does not
+// bound that work: a repeat of something with no state, such as (a{0}){1000}, adds none, so
+// nesting it multiplied the work by 1000 per level. Ordinary patterns take 2 to 4 steps per state.
+export const MAX_COMPILE_STEPS = 4 * MAX_NFA_STATES;
 
 const TOP_KEYS = new Set(["mode", "steps", "allowExtra"]);
 const STEP_KEYS = new Set(["tool", "args", "optional"]);
@@ -299,35 +304,29 @@ const OP_BOL = 3;
 const OP_EOL = 4;
 const OP_MATCH = 5;
 
-/** The states a tree compiles to, clamped just above the limit so nested repeats stay finite. */
-function treeSize(node) {
-  const clamp = (n) => Math.min(n, MAX_NFA_STATES + 1);
-  if (node.type === "empty") return 0;
-  if (node.type === "seq") return clamp(node.items.reduce((sum, n) => sum + treeSize(n), 0));
-  if (node.type === "alt")
-    return clamp(
-      node.options.reduce((sum, n) => sum + treeSize(n), 0) + 2 * (node.options.length - 1),
-    );
-  if (node.type === "repeat") {
-    const s = treeSize(node.node);
-    const tail = node.max === Number.POSITIVE_INFINITY ? s + 2 : (node.max - node.min) * (s + 1);
-    return clamp(node.min * s + tail);
-  }
-  return 1;
-}
-
-/** Compile a pattern to an NFA program, or throw a PATTERN_ERROR. @param {string} src */
+/**
+ * Compile a pattern to an NFA program, or throw a PATTERN_ERROR. Both bounds count the real work
+ * as it happens, not an estimate made beforehand: every state added, and every step of the walk.
+ * @param {string} src
+ */
 function compilePattern(src) {
   if (src.length > MAX_PATTERN_LENGTH)
     throw patternError(`longer than ${MAX_PATTERN_LENGTH} characters`);
   const tree = parsePattern(src);
-  if (treeSize(tree) + 1 > MAX_NFA_STATES)
-    throw patternError(`too large: it needs more than ${MAX_NFA_STATES} matcher states`);
   const op = [];
   const x = [];
   const y = [];
   const sets = [];
+  let steps = 0;
+  const step = () => {
+    if (++steps > MAX_COMPILE_STEPS)
+      throw patternError(
+        `the pattern needs too much work to compile (more than ${MAX_COMPILE_STEPS} steps)`,
+      );
+  };
   const add = (code, a = 0, b = 0) => {
+    if (op.length >= MAX_NFA_STATES)
+      throw patternError(`too large: it needs more than ${MAX_NFA_STATES} matcher states`);
     op.push(code);
     x.push(a);
     y.push(b);
@@ -336,6 +335,7 @@ function compilePattern(src) {
   // A SPLIT whose first branch is the next instruction; its second is patched to `out` later.
   const split = () => add(OP_SPLIT, op.length + 1);
   function emit(node) {
+    step();
     if (node.type === "set") {
       sets.push(Int32Array.from(node.ranges.flat()));
       add(OP_SET, sets.length - 1);
@@ -353,7 +353,10 @@ function compilePattern(src) {
       emit(node.options[node.options.length - 1]);
       for (const j of jumps) x[j] = op.length;
     } else if (node.type === "repeat") {
-      for (let k = 0; k < node.min; k++) emit(node.node);
+      for (let k = 0; k < node.min; k++) {
+        step();
+        emit(node.node);
+      }
       if (node.max === Number.POSITIVE_INFINITY) {
         const s = split();
         emit(node.node);
@@ -361,6 +364,7 @@ function compilePattern(src) {
         y[s] = op.length;
       } else
         for (let k = node.min; k < node.max; k++) {
+          step();
           const s = split();
           emit(node.node);
           y[s] = op.length;
