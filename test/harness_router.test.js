@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -457,4 +458,156 @@ test("a failed route carries an operator hint built from its configuration, neve
   assert.match(routeFailureHint(r, "route_credential_missing"), new RegExp(paid.apiKeyEnv));
   assert.match(routeFailureHint(r, "http_503"), /server error/);
   assert.ok(!routeFailureHint(r, "http_401").includes("x=1"), "no query string");
+});
+
+const effortRoute = (id, baseUrl, model, extra = {}) => ({
+  ...local,
+  id,
+  baseUrl,
+  model,
+  apiKeyEnv: "HARNESS_TEST_KEY",
+  ...extra,
+});
+async function sendWithEffort(route, effort) {
+  let body;
+  const model = createHarnessModel(
+    { routes: [route] },
+    {
+      env: { HARNESS_TEST_KEY: "fixture-value" },
+      trustedFingerprints: [harnessRouteFingerprint(route)],
+      fetchImpl: async (_url, opts) => {
+        body = JSON.parse(opts.body);
+        return reply({ content: "ok" });
+      },
+    },
+  );
+  const out = await model({ ...call, effort });
+  return { out, body };
+}
+
+test("effort goes in the route's own field, clamped to what its model accepts, or is not sent", async () => {
+  const claude = (model) => effortRoute("claude", "https://api.anthropic.com/v1", model);
+  const openai = (model) => effortRoute("openai", "https://api.openai.com/v1", model);
+  for (const [route, requested, field, sent] of [
+    // The Anthropic effort setting on Claude routes, at the levels each model takes.
+    [claude("claude-opus-5-5"), "xhigh", "output_config", "xhigh"],
+    [claude("claude-sonnet-5-5"), "max", "output_config", "max"],
+    [claude("claude-opus-4-6"), "xhigh", "output_config", "high"], // no xhigh on 4.6
+    [claude("claude-opus-4-6"), "max", "output_config", "max"],
+    [claude("claude-opus-4-5-20251101"), "max", "output_config", "high"],
+    [claude("claude-sonnet-4-5"), "high", null, null], // takes no effort
+    [claude("claude-opus-5-5"), undefined, null, null], // nothing requested
+    // reasoning_effort on OpenAI reasoning models, within the levels all of them take.
+    [openai("gpt-5"), "xhigh", "reasoning_effort", "high"],
+    [openai("gpt-5.1-codex"), "low", "reasoning_effort", "low"],
+    [openai("o4-mini"), "medium", "reasoning_effort", "medium"],
+    [openai("gpt-4.1"), "high", null, null], // not a reasoning model
+    // Unknown routes get nothing: another host, or the local default.
+    [
+      effortRoute("router", "https://openrouter.ai/api/v1", "anthropic/claude-opus-5-5"),
+      "high",
+      null,
+      null,
+    ],
+    [local, "high", null, null],
+    // An operator can declare what an unknown route takes, or switch a known one off.
+    [
+      { ...local, effort: { field: "reasoning_effort", levels: ["low", "high"] } },
+      "medium",
+      "reasoning_effort",
+      "low",
+    ],
+    [
+      { ...local, effort: { field: "reasoning_effort", levels: ["low", "high"] } },
+      "max",
+      "reasoning_effort",
+      "high",
+    ],
+    [
+      { ...local, effort: { field: "output_config", levels: ["high", "max"] } },
+      "low",
+      "output_config",
+      "high",
+    ],
+    [{ ...claude("claude-opus-5-5"), effort: false }, "high", null, null],
+  ]) {
+    const label = `${route.model} ${requested}`;
+    const { out, body } = await sendWithEffort(route, requested);
+    assert.equal(out.effort ?? null, sent, label);
+    assert.equal(out.routeAttempts[0].effort ?? null, sent, label);
+    if (field === "output_config") assert.deepEqual(body.output_config, { effort: sent }, label);
+    else assert.equal(body.output_config, undefined, label);
+    if (field === "reasoning_effort") assert.equal(body.reasoning_effort, sent, label);
+    else assert.equal(body.reasoning_effort, undefined, label);
+  }
+});
+
+test("a route's effort declaration is validated, and a route without one keeps its pin", () => {
+  for (const effort of [
+    true,
+    "high",
+    { field: "thinking", levels: ["low"] },
+    { field: "reasoning_effort", levels: [] },
+    { field: "reasoning_effort", levels: ["huge"] },
+    { field: "reasoning_effort", levels: ["low", "low"] },
+    { field: "reasoning_effort", levels: ["low"], extra: 1 },
+    { levels: ["low"] },
+  ])
+    assert.throws(
+      () => harnessRouteFingerprint({ ...local, effort }),
+      /Invalid route effort/,
+      JSON.stringify(effort),
+    );
+  // The digest of a route that declares no effort is the same as before effort existed.
+  const settings = {
+    id: paid.id,
+    model: paid.model,
+    baseUrl: paid.baseUrl,
+    apiKeyEnv: null,
+    steps: ["*"],
+    strength: paid.strength,
+    maxOutputTokens: paid.maxOutputTokens,
+    timeoutMs: 30000,
+    limitField: "max_tokens",
+    inputUsdPerMillion: paid.inputUsdPerMillion,
+    outputUsdPerMillion: paid.outputUsdPerMillion,
+  };
+  const legacy = createHash("sha256").update(JSON.stringify(settings)).digest("hex");
+  assert.equal(harnessRouteFingerprint(paid), `${legacy}@${paid.apiKeyEnv}`);
+  const declared = { ...paid, effort: { field: "reasoning_effort", levels: ["high", "low"] } };
+  assert.notEqual(harnessRouteFingerprint(declared), harnessRouteFingerprint(paid));
+  // `forge harness routes` shows what each route takes.
+  const [shown, plain, off] = describeHarnessRoutes({
+    routes: [
+      effortRoute("claude", "https://api.anthropic.com/v1", "claude-opus-4-6"),
+      local,
+      { ...declared, id: "off", effort: false },
+    ],
+  });
+  assert.deepEqual(shown.effort, {
+    field: "output_config",
+    levels: ["low", "medium", "high", "max"],
+  });
+  assert.equal(plain.effort, null);
+  assert.equal(off.effort, null);
+  assert.deepEqual(
+    describeHarnessRoutes({ routes: [declared] })[0].effort,
+    { field: "reasoning_effort", levels: ["low", "high"] },
+    "declared levels are kept in ladder order",
+  );
+});
+
+test("routeFor names the route a step would try first, without a network call", () => {
+  const model = createHarnessModel(
+    { routes: [paid, local] },
+    { fetchImpl: () => assert.fail("must not dispatch") },
+  );
+  assert.deepEqual(model.routeFor("code"), { id: "local", model: local.model });
+  const chained = createHarnessModel(
+    { routes: [paid, local], chains: { code: ["remote", "local"] } },
+    { fetchImpl: () => assert.fail("must not dispatch") },
+  );
+  assert.deepEqual(chained.routeFor("code"), { id: "remote", model: "frontier" });
+  const narrow = createHarnessModel({ routes: [{ ...local, steps: ["checkpoint"] }] });
+  assert.equal(narrow.routeFor("code"), null);
 });
