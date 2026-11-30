@@ -19,7 +19,8 @@ async function address(server) {
 }
 
 async function dashboard(t, root, host = "127.0.0.1") {
-  const server = serve(root, { port: 0, host });
+  // A non-loopback host needs explicit consent (wave 8); these tests exercise that case on purpose.
+  const server = serve(root, { port: 0, host, allowRemote: true, warn: () => {} });
   t.after(() => server.close());
   const base = await address(server);
   const page = await (await fetch(base)).text();
