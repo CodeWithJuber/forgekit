@@ -982,6 +982,13 @@ function walk(dir) {
   return out;
 }
 
+/** True when a folder holds an empty directory at any depth (walk() lists files only). */
+function hasEmptyDir(dir) {
+  const all = readdirSync(dir, { recursive: true, withFileTypes: true });
+  if (!all.length) return true;
+  return all.some((e) => e.isDirectory() && !readdirSync(join(e.parentPath, e.name)).length);
+}
+
 /**
  * How one installed copy compares with the lock: files `modified`, `removed` (in the lock,
  * gone from disk) and `added` (on disk, not in the lock), or the whole folder `missing`.
@@ -1066,10 +1073,15 @@ export function addSkills(root, spec, o = {}) {
       );
     const dirs = hostDirs(root, hosts);
     for (const d of dirs) assertInsideRoot(root, d.dir);
+    // The lock is committed after each installed skill, so a run stopped part-way keeps what it
+    // finished; the folder a stop cut short is adopted on retry (see addOne).
     const results = pack.skills
       .filter((s) => wanted.includes(s.name))
-      .map((skill) => addOne(root, lock, pack, skill, dirs, o));
-    if (results.some((r) => r.status === "installed")) writeLock(root, lock);
+      .map((skill) => {
+        const r = addOne(root, lock, pack, skill, dirs, o);
+        if (r.status === "installed") writeLock(root, lock);
+        return r;
+      });
     return report(pack, results, { hosts, from, dirs });
   } finally {
     pack.cleanup();
@@ -1099,7 +1111,18 @@ function addOne(root, lock, pack, skill, dirs, o) {
       reason: `installed at ${prior.source.commit.slice(0, 12)} — use \`${BRAND.cli} skills update ${skill.name} --to ${pack.commit}\``,
     };
   const targets = dirs.map((d) => `${d.dir}/${skill.name}`);
-  const foreign = targets.filter((t) => existsSync(join(root, t)) && !prior?.dirs.includes(t));
+  // A folder the lock does not know is adopted only when it is byte-identical to this install
+  // (every file digest, no extra file): the leftover of an interrupted run. Anything else is
+  // a person's folder and is left alone.
+  const want = digests(files);
+  const isLeftover = (t) =>
+    folderDrift(root, /** @type {LockEntry} */ (/** @type {unknown} */ ({ files: want })), t)
+      .status === "ok" &&
+    !lstatSync(join(root, t)).isSymbolicLink() &&
+    !hasEmptyDir(join(root, t));
+  const unknown = targets.filter((t) => existsSync(join(root, t)) && !prior?.dirs.includes(t));
+  const adopted = unknown.filter(isLeftover);
+  const foreign = unknown.filter((t) => !adopted.includes(t));
   if (foreign.length)
     return {
       ...base,
@@ -1121,7 +1144,7 @@ function addOne(root, lock, pack, skill, dirs, o) {
   if (prior && !fresh.length) return { ...base, status: "unchanged", dirs: prior.dirs };
   const v = verdictFor(skill.name, scan, o.acceptRisk ?? [], prior?.acceptedRisk);
   if (!v.ok) return { ...base, status: v.why, ...(v.accept ? { accept: v.accept } : {}) };
-  for (const t of fresh) writeFolder(root, t, files);
+  for (const t of fresh) if (!adopted.includes(t)) writeFolder(root, t, files);
   const allDirs = [...new Set([...(prior?.dirs ?? []), ...targets])];
   const allHosts = inHostOrder([...(prior?.hosts ?? []), ...dirs.flatMap((d) => d.hosts)]);
   lock.skills[skill.name] = lockEntry(pack, skill, files, {
