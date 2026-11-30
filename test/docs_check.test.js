@@ -306,6 +306,75 @@ test("docsCheck: a cross-file .md#anchor that does not resolve is flagged", () =
   );
 });
 
+const SELF = "https://github.com/CodeWithJuber/forgekit";
+const RAW = "https://raw.githubusercontent.com/CodeWithJuber/forgekit";
+const linkIssues = (root) => docsCheck({ root }).issues.filter((i) => i.check === "links");
+
+test("docsCheck: an absolute self-link to a file that exists passes", () => {
+  const root = fixtureRoot((f) => ({
+    ...f,
+    "README.md": `${f["README.md"]}\nSee [the guide](${SELF}/blob/master/docs/GUIDE.md) and [src](${SELF}/tree/master/src).\n`,
+  }));
+  assert.deepEqual(linkIssues(root), []);
+});
+
+test("docsCheck: an absolute self-link to a missing file is flagged", () => {
+  const root = fixtureRoot((f) => ({
+    ...f,
+    "README.md": `${f["README.md"]}\nSee [gone](${SELF}/blob/master/docs/NOPE.md).\n`,
+  }));
+  const hits = linkIssues(root);
+  assert.equal(hits.length, 1);
+  assert.match(hits[0].detail, /docs\/NOPE\.md/);
+  assert.match(hits[0].detail, /README\.md/);
+});
+
+test("docsCheck: an absolute self-link to a missing heading anchor is flagged; a real one passes", () => {
+  const root = fixtureRoot((f) => ({
+    ...f,
+    "docs/GUIDE.md": `${f["docs/GUIDE.md"]}\n## Real heading\n`,
+    "README.md": `${f["README.md"]}\n[ok](${SELF}/blob/master/docs/GUIDE.md#real-heading) [bad](${SELF}/blob/master/docs/GUIDE.md#ghost).\n`,
+  }));
+  const hits = linkIssues(root);
+  assert.equal(hits.length, 1);
+  assert.match(hits[0].detail, /#ghost/);
+});
+
+test("docsCheck: external links and other repositories are not checked as self-links", () => {
+  const root = fixtureRoot((f) => ({
+    ...f,
+    "README.md": `${f["README.md"]}\n[a](https://example.com/blob/master/x.md) [b](https://github.com/other/repo/blob/master/missing.md) [c](${SELF}/actions/workflows/ci.yml) [d](${SELF}/issues/new?template=bug_report.yml)\n`,
+  }));
+  assert.deepEqual(linkIssues(root), []);
+});
+
+test("docsCheck: raw image links in markdown and in <picture> attributes are checked", () => {
+  const ok = fixtureRoot((f) => ({
+    ...f,
+    "docs/assets/a.svg": "<svg/>",
+    "README.md": `${f["README.md"]}\n![x](${RAW}/master/docs/assets/a.svg)\n<picture><source srcset="${RAW}/master/docs/assets/a.svg"><img src="${RAW}/master/docs/assets/a.svg"></picture>\n`,
+  }));
+  assert.deepEqual(linkIssues(ok), []);
+  const bad = fixtureRoot((f) => ({
+    ...f,
+    "README.md": `${f["README.md"]}\n![x](${RAW}/master/docs/assets/missing.svg)\n<picture><source srcset="${RAW}/master/docs/assets/gone.svg"></picture>\n`,
+  }));
+  const hits = linkIssues(bad);
+  assert.equal(hits.length, 2);
+  assert.ok(hits.some((i) => /missing\.svg/.test(i.detail)));
+  assert.ok(hits.some((i) => /gone\.svg/.test(i.detail)));
+});
+
+test("docsCheck: a self-link that climbs out of the repository is flagged, and fenced examples are ignored", () => {
+  const root = fixtureRoot((f) => ({
+    ...f,
+    "README.md": `${f["README.md"]}\n[up](${SELF}/blob/master/../../etc/passwd)\n\`\`\`md\n[example](${SELF}/blob/master/docs/NOPE.md)\n\`\`\`\n`,
+  }));
+  const hits = linkIssues(root);
+  assert.equal(hits.length, 1);
+  assert.match(hits[0].detail, /etc\/passwd/);
+});
+
 test("docsCheck: a ROADMAP 'Now' marker behind package.json is flagged; a current one passes", () => {
   const behind = docsCheck({
     root: fixtureRoot((f) => ({

@@ -11,6 +11,14 @@ The [host setup guide](https://jubershaikh.com/forgekit/docs/integrations/) walk
    call it.
 4. **Enforcement** — some of that code can *block* an action, not just advise.
 
+What `forge sync` writes for project rules, from `src/emit/*.js` (checked 2026-11-30):
+
+- **A rules file of its own:** Claude Code (`CLAUDE.md`), Gemini CLI (`.gemini/settings.json`), Aider (`.aider.conf.yml`) and Continue (`.continue/rules/00-forge.md`).
+- **The shared root `AGENTS.md` only:** Codex, Cursor, Copilot, Windsurf / Devin, Zed, OpenClaw, OpenCode, Kimi Code, Hermes Agent and Pi. The rules emitter writes no file of its own for these hosts (hooks and MCP are written separately); it reports that the host reads `AGENTS.md`, and warns about a size cap (Codex 32 KiB, Windsurf / Devin about 12k characters) or a file that would shadow it (Cursor, Zed, Hermes, Pi).
+- **MCP only, no rules file:** Roo Code and VS Code.
+
+MCP entries and hooks are separate columns below and differ by host.
+
 The matrix covers emitted files and adapter behavior. The native checks below identify specific client versions and the actions observed in them.
 
 | Label | Meaning |

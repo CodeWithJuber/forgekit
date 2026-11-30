@@ -2,19 +2,19 @@
 
 ForgeKit is an open-source Node.js CLI for developers working with Claude Code, Codex, Cursor and other coding agents. It keeps project knowledge in Git, shows which files an edit might affect and runs your repository’s tests to check the result.
 
-[Project website](https://jubershaikh.com/forgekit/) · [Documentation](https://jubershaikh.com/forgekit/docs/) · [Host compatibility](docs/INTEGRATIONS.md) · [Contribute](CONTRIBUTING.md) · [Get help](SUPPORT.md)
+[Project website](https://jubershaikh.com/forgekit/) · [Documentation](https://jubershaikh.com/forgekit/docs/) · [Host compatibility](https://github.com/CodeWithJuber/forgekit/blob/master/docs/INTEGRATIONS.md) · [Contribute](https://github.com/CodeWithJuber/forgekit/blob/master/CONTRIBUTING.md) · [Get help](https://github.com/CodeWithJuber/forgekit/blob/master/SUPPORT.md)
 
 [![CI](https://github.com/CodeWithJuber/forgekit/actions/workflows/ci.yml/badge.svg)](https://github.com/CodeWithJuber/forgekit/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/CodeWithJuber/forgekit/actions/workflows/codeql.yml/badge.svg)](https://github.com/CodeWithJuber/forgekit/actions/workflows/codeql.yml)
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/CodeWithJuber/forgekit/badge)](https://scorecard.dev/viewer/?uri=github.com/CodeWithJuber/forgekit)
-[![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
-[![node: >=22](https://img.shields.io/badge/node-%3E%3D22-brightgreen.svg)](./package.json)
-[![runtime deps: 0](https://img.shields.io/badge/runtime%20dependencies-0-brightgreen.svg)](./package.json)
+[![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/CodeWithJuber/forgekit/blob/master/LICENSE)
+[![node: >=22](https://img.shields.io/badge/node-%3E%3D22-brightgreen.svg)](https://github.com/CodeWithJuber/forgekit/blob/master/package.json)
+[![runtime deps: 0](https://img.shields.io/badge/runtime%20dependencies-0-brightgreen.svg)](https://github.com/CodeWithJuber/forgekit/blob/master/package.json)
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.svg">
-    <img alt="ForgeKit connects a coding agent to project memory, impact analysis and host-specific checks" src="docs/assets/hero-light.svg" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/CodeWithJuber/forgekit/master/docs/assets/hero-dark.svg">
+    <img alt="ForgeKit connects a coding agent to project memory, impact analysis and host-specific checks" src="https://raw.githubusercontent.com/CodeWithJuber/forgekit/master/docs/assets/hero-light.svg" width="100%">
   </picture>
 </p>
 
@@ -49,10 +49,10 @@ forge verify
 
 | What would you like to do next? | Start here |
 | --- | --- |
-| Choose a host or install its plugin | [Host setup and coverage](docs/INTEGRATIONS.md) |
-| Try an impact check and save a project fact | [Hands-on onboarding](ONBOARDING.md) |
+| Choose a host or install its plugin | [Host setup and coverage](https://github.com/CodeWithJuber/forgekit/blob/master/docs/INTEGRATIONS.md) |
+| Try an impact check and save a project fact | [Hands-on onboarding](https://github.com/CodeWithJuber/forgekit/blob/master/ONBOARDING.md) |
 | Follow a change from the first check through verification | [Coding workflow](https://jubershaikh.com/forgekit/docs/workflow/) |
-| Fix a bug or improve these docs | [Contributor guide](CONTRIBUTING.md) |
+| Fix a bug or improve these docs | [Contributor guide](https://github.com/CodeWithJuber/forgekit/blob/master/CONTRIBUTING.md) |
 
 ## What it catches
 
@@ -125,22 +125,22 @@ forge verify
 
 </details>
 
-The CLI checks work from a terminal. Automatic checks depend on the host, the installed hooks and the events the host forwards. The [integration matrix](docs/INTEGRATIONS.md) records which paths were tested with a real client.
+The CLI checks work from a terminal. Automatic checks depend on the host, the installed hooks and the events the host forwards. The [integration matrix](https://github.com/CodeWithJuber/forgekit/blob/master/docs/INTEGRATIONS.md) records which paths were tested with a real client.
 
 ## See it in action
 
-![A project test fails while importing a missing module and forge verify reports the failure](.github/assets/forgekit-verify.gif)
+![A project test fails while importing a missing module and forge verify reports the failure](https://raw.githubusercontent.com/CodeWithJuber/forgekit/master/.github/assets/forgekit-verify.gif)
 
 A missing module breaks the project's npm test. `forge verify` runs that test and reports a failed verdict.
 
 <details>
 <summary>Watch the pre-commit and project memory recordings</summary>
 
-![forge precommit detects a credential-shaped value in a staged change](.github/assets/forgekit-precommit.gif)
+![forge precommit detects a credential-shaped value in a staged change](https://raw.githubusercontent.com/CodeWithJuber/forgekit/master/.github/assets/forgekit-precommit.gif)
 
 `forge precommit` checks the staged diff and refuses the synthetic credential.
 
-![A fact saved with forge recall add appears in a subsequent forge recall list](.github/assets/forgekit-memory.gif)
+![A fact saved with forge recall add appears in a subsequent forge recall list](https://raw.githubusercontent.com/CodeWithJuber/forgekit/master/.github/assets/forgekit-memory.gif)
 
 `forge recall add` saves a fact. A separate invocation of `forge recall list` retrieves it.
 
@@ -173,60 +173,81 @@ lists them all. They run only when you type them, and need `forge` on your PATH.
 
 ## Works with
 
-| Tool | Native config | MCP server entry | Automatic hooks |
+`forge sync` writes one shared `AGENTS.md`. Four hosts also get a rules file of their own. Every
+other host reads the shared `AGENTS.md`, and ForgeKit only warns when something would hide it or
+the file is too long. The "Project rules" column says which case each host is.
+
+| Tool | Project rules | MCP server entry | Automatic hooks |
 |---|---|---|---|
-| Claude Code | ✅ | ✅ | Plugin or project hooks |
-| Local Codex | ✅ | ✅ | Trusted plugin or project hooks |
-| Cursor, Gemini CLI, Copilot | ✅ | ✅ | Project hooks |
-| Zed, Continue | ✅ | ✅ | — |
-| Windsurf / Devin | ✅ | — | Devin can use trusted Claude project hooks |
-| Kimi Code | ✅ | Project MCP | Native user plugin |
-| OpenCode | ✅ | Project MCP | Generated JavaScript plugin |
-| Aider | ✅ | — | — |
-| OpenClaw | ✅ | Operator registration or bundle | — |
-| Hermes Agent | ✅ | Profile registration (`hermes mcp add`) | — |
-| Pi | ✅ | Project MCP (after project trust) | — |
+| Claude Code | Own file: `CLAUDE.md` importing `AGENTS.md` | ✅ | Plugin or project hooks |
+| Local Codex | Shared `AGENTS.md`; warns past 32 KiB | ✅ | Trusted plugin or project hooks |
+| Cursor | Shared `AGENTS.md`; warns about a legacy `.cursorrules` | ✅ | Project hooks |
+| Gemini CLI | Own file: `.gemini/settings.json` points to `AGENTS.md` | ✅ | Project hooks |
+| Copilot | Shared `AGENTS.md` | ✅ | Project hooks |
+| Zed | Shared `AGENTS.md`; warns about files that shadow it | ✅ | — |
+| Continue | Own file: `.continue/rules/00-forge.md` | ✅ | — |
+| Windsurf / Devin | Shared `AGENTS.md`; warns past about 12k characters | — | Devin can use trusted Claude project hooks |
+| Kimi Code | Shared `AGENTS.md` | Project MCP | Native user plugin |
+| OpenCode | Shared `AGENTS.md` | Project MCP | Generated JavaScript plugin |
+| Aider | Own file: `.aider.conf.yml` reads `AGENTS.md` | — | — |
+| OpenClaw | Shared `AGENTS.md` | Operator registration or bundle | — |
+| Hermes Agent | Shared `AGENTS.md`; warns about files that shadow it | Profile registration (`hermes mcp add`) | — |
+| Pi | Shared `AGENTS.md`; warns about files that shadow it | Project MCP (after project trust) | — |
 | Roo Code, VS Code | — | ✅ | — |
 
-The [host integration matrix](docs/INTEGRATIONS.md) distinguishes generated files, adapter tests and recorded native-client runs. The [host setup guide](https://jubershaikh.com/forgekit/docs/integrations/) walks through choosing tools for a project.
+The [host integration matrix](https://github.com/CodeWithJuber/forgekit/blob/master/docs/INTEGRATIONS.md) distinguishes generated files, adapter tests and recorded native-client runs. The [host setup guide](https://jubershaikh.com/forgekit/docs/integrations/) walks through choosing tools for a project.
 
 ## How it works
 
 Run `forge substrate` to check a task before editing. It can ask for missing information or return a plan with likely affected files. After the edit, tests, CI results and human review can supply evidence for the project ledger.
 
-[![The task goes to a pre-action check. Missing information leads back to clarification. After an edit, tests, CI or a reviewer can supply evidence for the next task.](docs/diagrams/core-loop.svg)](https://jubershaikh.com/forgekit/diagrams/core-loop.html)
+[![The task goes to a pre-action check. Missing information leads back to clarification. After an edit, tests, CI or a reviewer can supply evidence for the next task.](https://raw.githubusercontent.com/CodeWithJuber/forgekit/master/docs/diagrams/core-loop.svg)](https://jubershaikh.com/forgekit/diagrams/core-loop.html)
 
 [Explore the interactive coding workflow](https://jubershaikh.com/forgekit/diagrams/core-loop.html)
 
 Hosts that load the project instructions receive a short working method in `AGENTS.md`: check the goal and the means, act
 on evidence, change one thing at a time, prove the result, fix without breaking anyone. Longer
 protocols for debugging, research, building and security fixes ship as skills, and the prompt
-hook names the right one for the task. [The working method](docs/GUIDE.md#the-working-method--how-any-agent-works-through-a-problem)
+hook names the right one for the task. [The working method](https://github.com/CodeWithJuber/forgekit/blob/master/docs/GUIDE.md#the-working-method--how-any-agent-works-through-a-problem)
 
 For a task that needs approval gates, spending limits and a signed verification result, use
-the [supervised harness](docs/HARNESS.md).
+the [supervised harness](https://github.com/CodeWithJuber/forgekit/blob/master/docs/HARNESS.md).
 
 ## Measured, with limits
 
-Every number comes from `npm run bench` on this repository and is recorded with its
-environment in [reports/benchmarks.md](reports/benchmarks.md).
+Each number below names the place it comes from. They do not all come from one command.
 
-- **A full pre-action gate in 851 ms** on a warm graph with no model call (one repository, a
-  4-core Linux VM).
-- **Blast radius in 1.68 ms** for a warm impact query. On six hand-labelled cases recall is
-  1.00 and precision 0.17.
-- **20.2% more cost than always-premium**. The white paper's 62.1% routing saving did not hold
-  on 80 held-out tasks, so the project publishes it as refuted.
+- **Timings and impact quality** come from `npm run bench`, recorded with the machine in
+  [reports/benchmarks.md](https://github.com/CodeWithJuber/forgekit/blob/master/reports/benchmarks.md). The run quoted here is from 2026-11-30 on a
+  16-core AMD EPYC 7282 that was shared and busy (load average about 10), so the timings are
+  slower than a quiet machine would give. Re-run `npm run bench` on your own hardware.
+  - **A full pre-action gate in 3833 ms** (row `substrate / substrateCheck`, median of 3, warm
+    graph, no model call, one repository).
+  - **Blast radius in 7.90 ms** (row `atlas / impact("claimText") (warm adjacency)`, median of
+    30, with the graph index already built).
+  - **Impact quality: precision 0.12, recall 1.00** on six hand-labelled cases (table
+    `Impact-oracle quality`). Read this as a conservative blast-radius list that rarely misses a
+    direct user of a symbol but names many files that do not need a change. It is not a precise
+    predictor. Looking only at the edited file reaches recall 0.24.
+- **20.2% more cost than always-premium** and the refuted 62.1% saving come from the
+  pre-registered study in [research/empirical-refutation/](https://github.com/CodeWithJuber/forgekit/tree/master/research/empirical-refutation).
+  The white paper's 62.1% routing saving did not hold on 80 held-out tasks.
+- **40% of the test files that broke** comes from `bench/impact_mutation.mjs` (12 functions made
+  to throw, the whole suite run each time), reported in
+  [docs/EVIDENCE.md](https://github.com/CodeWithJuber/forgekit/blob/master/docs/EVIDENCE.md).
+- **81-99% fewer tokens** from `forge squeeze` comes from its test fixtures, listed in
+  [the guide](https://github.com/CodeWithJuber/forgekit/blob/master/docs/GUIDE.md), not from `npm run bench`.
 
-Refutations, boundaries and the research prototypes are in [docs/EVIDENCE.md](docs/EVIDENCE.md).
+Refutations, boundaries and the research prototypes are in [docs/EVIDENCE.md](https://github.com/CodeWithJuber/forgekit/blob/master/docs/EVIDENCE.md).
 
 ## Honest limits
 
 - **Beta.** Releases follow Semantic Versioning, and support is best effort with no SLA. What is
   stable today, the deprecation policy and the criteria for dropping the label are in
-  [docs/STABILITY.md](docs/STABILITY.md).
+  [docs/STABILITY.md](https://github.com/CodeWithJuber/forgekit/blob/master/docs/STABILITY.md).
 - **Impact is heuristic.** A regex-derived code graph, not a sound call graph: it can miss
-  files and over-warn. On this repository it named 40% of the test files that broke when a
+  files and it over-warns a lot (precision about 0.12 at recall 1.00 on six labelled cases, see
+  above). On this repository it named 40% of the test files that broke when a
   function broke; `forge impact --record` adds the tests that actually run the code, which named
   all of them, but only for code some test runs.
 - **Guardrails are defence in depth, not a sandbox.** Commands are normalized the way the shell
@@ -238,16 +259,16 @@ Refutations, boundaries and the research prototypes are in [docs/EVIDENCE.md](do
 - **Thresholds are hand-set.** The values that decide when to ask, when to run the full suite
   and which model tier to use are not calibrated on data. They live in one registry with their
   provenance; `forge doctor --params` lists them and how many are uncalibrated, and
-  [the guide](docs/GUIDE.md#tune-a-parameter) shows how to change one.
+  [the guide](https://github.com/CodeWithJuber/forgekit/blob/master/docs/GUIDE.md#tune-a-parameter) shows how to change one.
 
-The full list is in [docs/OVERVIEW.md](docs/OVERVIEW.md#honest-limits).
+The full list is in [docs/OVERVIEW.md](https://github.com/CodeWithJuber/forgekit/blob/master/docs/OVERVIEW.md#honest-limits).
 
 ## Teams
 
 The ledger merges over plain git: `forge ledger sync` keeps it under `refs/forge/ledger`, and two
 teammates' copies converge whoever syncs first. `forge cloud` and `forge relay` sync encrypted
 workspace evidence through a receiver you run, which stores only ciphertext.
-[Team memory](docs/OVERVIEW.md#team-memory)
+[Team memory](https://github.com/CodeWithJuber/forgekit/blob/master/docs/OVERVIEW.md#team-memory)
 
 ## All commands
 
@@ -367,25 +388,25 @@ workspace evidence through a receiver you run, which stores only ciphertext.
 
 | Document | Contents |
 | --- | --- |
-| [Documentation index](docs/README.md) | Pick a guide for setup, daily development, evaluation or contributing |
-| [docs/OVERVIEW.md](docs/OVERVIEW.md) | Status notes, setup, orchestration, advisor pairing, team memory, retrieval, MCP tools and every limit |
-| [docs/GUIDE.md](docs/GUIDE.md) | Every command with worked examples and output |
-| [docs/EVIDENCE.md](docs/EVIDENCE.md) | Measurements, refutations, structural comparison and the research prototypes |
-| [docs/HARNESS.md](docs/HARNESS.md) | Supervised tasks, model routes, verification and approvals |
-| [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) | Per-tool behaviour and how each is tested |
-| [docs/CLI-CONTRACTS.md](docs/CLI-CONTRACTS.md) | Commands with strict flags and versioned JSON output |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | Runtime layers, emitters, state and design decisions |
-| [CHANGELOG.md](CHANGELOG.md) | Changes by release |
+| [Documentation index](https://github.com/CodeWithJuber/forgekit/blob/master/docs/README.md) | Pick a guide for setup, daily development, evaluation or contributing |
+| [docs/OVERVIEW.md](https://github.com/CodeWithJuber/forgekit/blob/master/docs/OVERVIEW.md) | Status notes, setup, orchestration, advisor pairing, team memory, retrieval, MCP tools and every limit |
+| [docs/GUIDE.md](https://github.com/CodeWithJuber/forgekit/blob/master/docs/GUIDE.md) | Every command with worked examples and output |
+| [docs/EVIDENCE.md](https://github.com/CodeWithJuber/forgekit/blob/master/docs/EVIDENCE.md) | Measurements, refutations, structural comparison and the research prototypes |
+| [docs/HARNESS.md](https://github.com/CodeWithJuber/forgekit/blob/master/docs/HARNESS.md) | Supervised tasks, model routes, verification and approvals |
+| [docs/INTEGRATIONS.md](https://github.com/CodeWithJuber/forgekit/blob/master/docs/INTEGRATIONS.md) | Per-tool behaviour and how each is tested |
+| [docs/CLI-CONTRACTS.md](https://github.com/CodeWithJuber/forgekit/blob/master/docs/CLI-CONTRACTS.md) | Commands with strict flags and versioned JSON output |
+| [ARCHITECTURE.md](https://github.com/CodeWithJuber/forgekit/blob/master/ARCHITECTURE.md) | Runtime layers, emitters, state and design decisions |
+| [CHANGELOG.md](https://github.com/CodeWithJuber/forgekit/blob/master/CHANGELOG.md) | Changes by release |
 
 ## Community and support
 
 - **Found a gap or a wrong answer?** [Open a bug report](https://github.com/CodeWithJuber/forgekit/issues/new?template=bug_report.yml) with steps to reproduce it.
-- **Get help:** [SUPPORT.md](./SUPPORT.md) and [Discussions](https://github.com/CodeWithJuber/forgekit/discussions)
-- **Contribute:** [CONTRIBUTING.md](./CONTRIBUTING.md) and [Code of Conduct](./CODE_OF_CONDUCT.md)
-- **Direction:** [ROADMAP.md](./ROADMAP.md) and [GOVERNANCE.md](./GOVERNANCE.md)
-- **Security:** [SECURITY.md](./SECURITY.md) for private vulnerability reporting
-- **Accessibility:** [ACCESSIBILITY.md](./ACCESSIBILITY.md)
+- **Get help:** [SUPPORT.md](https://github.com/CodeWithJuber/forgekit/blob/master/SUPPORT.md) and [Discussions](https://github.com/CodeWithJuber/forgekit/discussions)
+- **Contribute:** [CONTRIBUTING.md](https://github.com/CodeWithJuber/forgekit/blob/master/CONTRIBUTING.md) and [Code of Conduct](https://github.com/CodeWithJuber/forgekit/blob/master/CODE_OF_CONDUCT.md)
+- **Direction:** [ROADMAP.md](https://github.com/CodeWithJuber/forgekit/blob/master/ROADMAP.md) and [GOVERNANCE.md](https://github.com/CodeWithJuber/forgekit/blob/master/GOVERNANCE.md)
+- **Security:** [SECURITY.md](https://github.com/CodeWithJuber/forgekit/blob/master/SECURITY.md) for private vulnerability reporting
+- **Accessibility:** [ACCESSIBILITY.md](https://github.com/CodeWithJuber/forgekit/blob/master/ACCESSIBILITY.md)
 
 ---
 
-[MIT license](LICENSE). Maintained by [CodeWithJuber](https://github.com/CodeWithJuber).
+[MIT license](https://github.com/CodeWithJuber/forgekit/blob/master/LICENSE). Maintained by [CodeWithJuber](https://github.com/CodeWithJuber).
