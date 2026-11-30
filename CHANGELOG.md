@@ -6,6 +6,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.32.1] - 2026-11-30
+
+### Changed
+
+- Added public ForgeKit guides for installation, the edit-and-verify workflow, agent integrations and contributing. The homepage, GitHub README and diagram gallery link to the guides. GitHub Pages now publishes a project sitemap.
+
 ## [1.32.0] - 2026-11-29
 
 ### Added
@@ -4885,7 +4891,8 @@ consolidate` reconciles deletions into tombstones. `putClaim` repairs corrupt/tr
   check; coverage + type-checking (`tsc --checkJs`); 2026 production-standard rules;
   OWASP-LLM / NIST SSDF / SLSA control mapping.
 
-[Unreleased]: https://github.com/CodeWithJuber/forgekit/compare/v1.32.0...HEAD
+[Unreleased]: https://github.com/CodeWithJuber/forgekit/compare/v1.32.1...HEAD
+[1.32.1]: https://github.com/CodeWithJuber/forgekit/compare/v1.32.0...v1.32.1
 [1.32.0]: https://github.com/CodeWithJuber/forgekit/compare/v1.31.0...v1.32.0
 [1.31.0]: https://github.com/CodeWithJuber/forgekit/compare/v1.30.0...v1.31.0
 [1.30.0]: https://github.com/CodeWithJuber/forgekit/compare/v1.29.0...v1.30.0
