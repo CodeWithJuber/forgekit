@@ -183,6 +183,13 @@ same-day non-stop rebooking", Yocco via [SAFE] §2.8), never in raw chain-of-tho
 - Exact parameters: `forge harness approvals get <id>` shows the exact tool name and arguments an
   approval is bound to. The approval is keyed to that call and run, refuses arguments that carry a
   secret, and expires (ten minutes by default). It cannot show that the person read them.
+- Plan review: on Claude Code's `ExitPlanMode` the plan gate classifies each step (risk class,
+  matrix cell, Rule of Two) and, when one needs approval, shows a short card in the chat; the
+  person replies `approve` or `approve: <notes>`. The approval binds the plan's SHA-256 and the
+  session, is used once and expires; unread or unclassified steps are never treated as safe.
+  `forge harness plan check <file>` reviews any plan; `forge harness ux` reports plan acceptance,
+  revisions before approval and time to decide. The word lists are a heuristic, and the record
+  belongs to the same OS user as the agent.
 - Alert fatigue: near-instant grants in the dwell times of `forge harness ux` are a warning sign;
   `forge harness sample --rate 5` draws a review sample against rubber-stamping.
 - Policy plane: forgekit's rules live in files (`harness/policy.yaml`, `.forge/controls.json`).
