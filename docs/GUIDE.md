@@ -26,7 +26,7 @@ Every command is real and wired. Grouped by what it does:
 | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Core**                | `forge init` · `forge sync` · `forge doctor` · `forge tools` · `forge catalog` · `forge docs` · `forge update` · `forge config` · `forge dash` · `forge report` · `forge recap`                                                                                                                                                                                                                                                                                                                                                   |
 | **Substrate**           | `forge substrate` · `forge preflight` · `forge evidence` · `forge team` · `forge develop` · `forge sources` · `forge impact` · `forge scope` · `forge context` · `forge route` · `forge orchestration` · `forge harness` · `forge steer` · `forge sprint` · `forge guides` · `forge research` · `forge crawl` · `forge squeeze` · `forge advisor` · `forge verify` · `forge demo` · `forge precommit` · `forge test-select` · `forge ship` · `forge imagine` · `forge lean` · `forge anchor` · `forge diagnose` · `forge collide` |
-| **Memory**              | `forge hikmah` · `forge cortex` · `forge memory` · `forge recall` · `forge remember` · `forge brain` · `forge ledger` · `forge claim` · `forge handoff` · `forge decide` · `forge know` · `forge deja` · `forge reuse`                                                                                                                                                                                                                                                                                                            |
+| **Memory**              | `forge hikmah` · `forge cortex` · `forge memory` · `forge recall` · `forge remember` · `forge brain` · `forge ledger` · `forge claim` · `forge handoff` · `forge choose` · `forge decide` · `forge know` · `forge deja` · `forge reuse`                                                                                                                                                                                                                                                                                           |
 | **Quality**             | `forge scan` · `forge vet` · `forge skill-audit` · `forge skills` · `forge spec` · `forge harden` · `forge radar` · `forge hooks` · `forge uicheck` · `forge rank`                                                                                                                                                                                                                                                                                                                                                                |
 | **Config**              | `forge prompts` · `forge discover` · `forge brand` · `forge atlas` · `forge stack` · `forge integrations` · `forge cost` · `forge cache` · `forge budget` · `forge models` · `forge taste`                                                                                                                                                                                                                                                                                                                                        |
 | **Sync**                | `forge cloud` · `forge relay`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
@@ -1207,6 +1207,36 @@ Every new session re-injects the snapshot at SessionStart, so the next session �
 machine, any day — _resumes_ instead of re-assuming. Refuses secrets, like every forge
 store. Updating it also satisfies the completion gate (below): the weakest way to stop
 cleanly is to tell the future what happened.
+
+### `forge choose <decision.json>` — choose between options, with the maths shown
+
+```console
+$ forge choose questions databases        # the questionnaire and a decision file to fill in
+$ forge choose decision.json              # verdict, ranking, what was removed and why
+$ forge choose decision.json --json       # the same, with the one-sentence justification
+```
+
+A decision file names the options and what matters. With `"catalog": "databases"` it can answer
+the catalog's yes/no/unsure questions instead, and the answers set the criteria and weights.
+The facts about PostgreSQL, MySQL, SQLite, MongoDB and Redis in `data/choices/databases.json`
+each cite the vendor's own page and the date it was read. A fact that could not be confirmed is
+left out, and the command treats it as unknown. Your own scores, such as team familiarity, go in
+`ratings` and are shown as yours.
+
+The result:
+- **removed by a must:** an option that fails a must, or whose fact for it is unknown, with the
+  source of the fact that removed it;
+- **ranking:** a weighted score from 0 to 1. A number is scaled between the options still in
+  play, and an unknown fact counts as 0, which only ever counts against an option;
+- **what would change the pick:** the exact weight change, within 1 to 5, at which another
+  option overtakes the leader;
+- **share of nearby weightings:** how often each option ranks first over 5,000 weightings drawn
+  around yours (a Dirichlet draw, seeded, so a run repeats exactly);
+- **verdict:** clear when the leader wins at least 80% of those weightings (a hand-set line),
+  close otherwise, single when only one option is left, none when no option meets every must.
+  `unknownInLeader` lists the leader's unknown facts, which the verdict cannot account for;
+- **one sentence** that justifies the pick, a cheap test to run before committing, and the
+  `forge decide` line to record it.
 
 ### `forge decide "<decision — reason>"` — the append-only decision log
 
@@ -3432,9 +3462,16 @@ reduced motion. `--out` replaces only a page that `forge gantt` wrote.
 ```console
 $ forge discover-audit ./public                        # a built site folder
 $ forge discover-audit http://localhost:3000           # a local server; --remote for a live site
+$ forge discover-audit https://example.com --remote --crux --form-factor PHONE   # plus field data
+$ forge discover-audit metrics pages.csv --previous pages-last-month.csv          # exports compared
 $ forge discover-audit track add --surface chatgpt --query "web hosting dubai" --found yes --where "cited"
 $ forge discover-audit track report --weeks 12         # share found per surface and week
 ```
+
+Findings print under five pillars: **SEO** (found in search engines), **AEO** (being the answer),
+**GEO** (cited or recommended by AI and by people), **AIO** (machine-readable for AI systems) and
+**SXO** (the search experience: mobile, speed, conversions), each with its error, warning and
+note counts.
 
 The audit reads the site's own files. A URL must be on loopback unless `--remote` is given, the
 same rule as `forge uicheck`. With `--remote`, a public site may not redirect the audit into a
@@ -3461,7 +3498,24 @@ its source. It checks:
   `sameAs`; an Article without author and dates; a FAQPage with empty answers;
 - **name, address and phone:** consistent across pages, with phones compared by their digits;
 - **answer-ready content:** question headings followed by a first sentence of 40 words or fewer,
-  and articles with a visible date.
+  and articles with a visible date;
+- **internal links:** pages more than 3 clicks from the home page (a hand-set limit), pages no
+  other page links to, internal links to a file the folder does not have, and generic anchor
+  text such as "click here";
+- **each page's markup:** a page whose text needs JavaScript (an empty app root, a script and
+  fewer than 50 words before it runs), data tables without `<th>` or `<caption>`, images without
+  `alt` (an empty `alt=""` marks a decorative image), and a missing or zoom-blocking viewport;
+- **field data, with `--crux`:** the p75 LCP, INP and CLS that Chrome users saw on the site's
+  public origin, from the Chrome UX Report API, rated against web.dev's thresholds. It needs
+  `CRUX_API_KEY`, a Google Cloud API key with the Chrome UX Report API enabled. The key is sent
+  only to `chromeuxreport.googleapis.com` and never printed. A site with too few Chrome visits
+  has no data, which is a note, not an error.
+
+`forge discover-audit metrics` reads a CSV you export from Search Console (the Pages or Queries
+table), Bing Webmaster Tools or GA4 (landing pages), finds the kind from its header row, and
+compares it with `--previous` when given. No API is called and no credential is stored. The
+column names are those the exports commonly carry: the vendors do not publish them, so a file
+with other headers is refused with the headers it expected.
 
 It exits 1 on an error-level finding. `track` keeps `.forge/discovery.jsonl`, a dated record of
 whether the brand appeared for a query on a surface, and where. forgekit sends no queries itself:
