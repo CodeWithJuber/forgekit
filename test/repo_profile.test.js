@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { DEFAULT_PROFILE, profileOf } from "../src/repo_profile.js";
+import { LOCKFILE_MANAGERS } from "../src/stack.js";
 import { classifyDeterministic } from "../src/test_select.js";
 
 /** Build a throwaway repository from a `{path: contents}` map. */
@@ -73,6 +74,16 @@ test("forge config files are high risk in every profile", () => {
   for (const p of [DEFAULT_PROFILE, profileOf(js()), profileOf(py()), profileOf(go())])
     for (const f of [".forge/forge.config.json", ".forge/config.json"])
       assert.equal(classifyDeterministic([f], p).tier, "high", f);
+});
+
+test("FR-010: every lockfile the package-manager resolver reads is high risk, at any depth", () => {
+  assert.ok(LOCKFILE_MANAGERS.length >= 6);
+  for (const p of [DEFAULT_PROFILE, profileOf(js()), profileOf(py()), profileOf(go())])
+    for (const [file] of LOCKFILE_MANAGERS)
+      for (const path of [file, `packages/web/${file}`])
+        assert.equal(classifyDeterministic([path], p).tier, "high", path);
+  for (const f of ["bun.lock", "bun.lockb", "npm-shrinkwrap.json"])
+    assert.ok(matches(DEFAULT_PROFILE.highRisk, f), f);
 });
 
 test("fail-safe: nothing detected never classifies a source-looking file below medium", () => {

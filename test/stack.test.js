@@ -69,7 +69,7 @@ test("go, rust, ruby+rails, php+laravel, dotnet each detect", () => {
   const go = tmp();
   writeFileSync(join(go, "go.mod"), "module example.com/app\n\ngo 1.22\n");
   assert.deepEqual(detectStack(go).languages, ["Go"]);
-  assert.ok(detectStack(go).testCommands.includes("go test ./..."));
+  assert.ok(detectStack(go).testCommands.includes("go test -count=1 ./..."));
 
   const rs = tmp();
   writeFileSync(join(rs, "Cargo.toml"), "[package]\nname='a'\n[dependencies]\naxum='0.7'\n");
@@ -148,9 +148,10 @@ test("testRunners: an explicit test script is the suite; a runner dependency is 
   const go = tmp();
   writeFileSync(join(go, "go.mod"), "module x\n\ngo 1.22\n");
   const gs = detectStack(go);
-  assert.deepEqual(gs.testCommands, ["go test ./..."]);
+  // `-count=1`: a verdict is a fresh run, never Go's cached result (wave 8, finding G)
+  assert.deepEqual(gs.testCommands, ["go test -count=1 ./..."]);
   assert.deepEqual(gs.testRunners, [
-    { bin: "go", args: ["test", "./..."], label: "go test ./..." },
+    { bin: "go", args: ["test", "-count=1", "./..."], label: "go test -count=1 ./..." },
   ]);
 });
 
