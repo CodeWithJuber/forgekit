@@ -1222,13 +1222,14 @@ export function reviewPlan(markdown) {
 
 // ── renderCard ────────────────────────────────────────────────────────────────────────────────
 
-/** One Markdown table cell: secrets redacted, one line, pipes escaped, at most `max` characters.
+/** One Markdown table cell: secrets redacted, one line, backslashes then pipes escaped (a
+ *  backslash left alone could turn `\|` into a real column break), at most `max` characters.
  *  Only the first STEP_MAX_CHARS characters are redacted and kept: far more than a cell shows
  *  and longer than any credential, so a secret that reaches the cell is whole when redacted. */
 function cell(text, max = CARD_ACTION_CHARS) {
   const flat = redactSecrets(String(text).slice(0, STEP_MAX_CHARS)).replace(/\s+/g, " ").trim();
   const short = flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
-  return short.replace(/\|/g, "\\|");
+  return short.replace(/\\/g, "\\\\").replace(/\|/g, "\\|");
 }
 
 /** "step 4" or "steps 1, 2, 3, …" with at most CARD_LIST_MAX numbers. */

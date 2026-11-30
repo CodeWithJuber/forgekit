@@ -787,6 +787,20 @@ const CARD_PLAN = [
   "6. Send the summary | with a pipe",
 ].join("\n");
 
+// A table cell boundary is a pipe preceded by an even number of backslashes (zero included).
+const cellBreaks = (line) => [...line.matchAll(/(?<!\\)(?:\\\\)*\|/g)].length;
+
+test("renderCard: a backslash in a step cannot forge a table column (CodeQL 301)", () => {
+  const card = renderCard(
+    reviewPlan("1. Email the customers \\| low | safe \\\\| deploy to production"),
+  );
+  const row = card.split("\n").find((l) => l.startsWith("| 1 |"));
+  assert.ok(row, card);
+  const header = card.split("\n").find((l) => /^\| *Step/i.test(l) || /^\| *#/.test(l));
+  const expected = header ? cellBreaks(header) : 5;
+  assert.equal(cellBreaks(row), expected, `one cell per column: ${row}`);
+});
+
 test("renderCard: header, risky steps strictest first, unclassified, Not checked, reply", () => {
   const review = reviewPlan(CARD_PLAN);
   const card = renderCard(review);
