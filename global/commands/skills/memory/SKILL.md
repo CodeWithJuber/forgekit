@@ -18,7 +18,7 @@ Run `forge memory $ARGUMENTS` once with the Bash tool.
 ## Usage
 
 ```
-forge memory [status] | admit "<task>" [--budget <tokens>] | replay "<task>" | verify "<fact>" [--name <name>] | skills [--apply] [--remove <slug>] | forget [--apply]   (every form: [--llm] [--json])
+forge memory [status] | admit "<task>" [--budget <tokens>] | replay "<task>" | verify "<fact>" [--name <name>] | skills [--apply] [--remove <slug>] | forget [--apply]   (every form: [--llm] [--timeout <ms>] [--json])
 ```
 
 ## Subcommands
