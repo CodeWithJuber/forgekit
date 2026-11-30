@@ -1,7 +1,17 @@
 // forge atlas — a portable code graph. Build once, then query definitions, membership,
 // reverse dependents, and impact radius without asking a model to rediscover the repo.
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  readSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { extname, join, relative } from "node:path";
 import { adjudicate, asText, buildRunner, llmEnabled } from "./adjudicate.js";
 import { CALL_RE } from "./extract.js";
@@ -234,7 +244,15 @@ const OTHER_FILE_CAP = 20000;
  * @param {number} cap
  */
 function inventory(root, cap) {
-  const inv = { files: /** @type {string[]} */ ([]), source: 0, other: 0, skipped: 0 };
+  const inv = {
+    files: /** @type {string[]} */ ([]),
+    // The walk's stat of each file, at the same index as `files` (build() compares it with the
+    // cache, so a file is not stat'ed twice).
+    stats: /** @type {import("node:fs").Stats[]} */ ([]),
+    source: 0,
+    other: 0,
+    skipped: 0,
+  };
   walk(root, inv, cap);
   return inv;
 }
@@ -273,6 +291,7 @@ function walk(dir, inv, cap) {
     if (isSource) inv.source += 1;
     else inv.other += 1;
     inv.files.push(path);
+    inv.stats.push(st);
   }
 }
 
@@ -1110,42 +1129,142 @@ function resolveEdges(nodes, rawEdges, files, aliases = []) {
 
 const cachePath = (root) => join(root, ".forge", "atlas.cache.json");
 
+// The stat cache. A file whose size and mtime equal the ones the last build recorded is taken
+// as unchanged and is neither read nor hashed, unless that mtime is within RACY_MS of the build.
+// RACY_MS is hand-set, not calibrated: FAT stores mtimes in 2 s steps and ext3 and HFS+ in 1 s
+// steps, so there an edit in the same step as the build keeps the old mtime; such a file is
+// re-hashed. Limit: an edit that keeps the size and puts the old mtime back (`touch -d`) is not
+// seen until the file changes again.
+const RACY_MS = 2000;
+
+/** Reads one file's text. build() and isStale() take a replacement, which tests count. */
+const readText = (/** @type {string} */ path) => readFileSync(path, "utf8");
+
+/**
+ * Whether a file whose stat is `st` is unchanged since the build that started at `written` and
+ * recorded `known` for it, without reading it. `expected` is the hash the caller holds for the
+ * file; the recorded one must equal it, or the recorded stat says nothing about that content.
+ * @param {any} known @param {import("node:fs").Stats} st @param {number} written
+ * @param {string | undefined} expected
+ */
+function statUnchanged(known, st, written, expected) {
+  return (
+    typeof expected === "string" &&
+    known?.hash === expected &&
+    st.isFile() &&
+    known.size === st.size &&
+    known.mtimeMs === st.mtimeMs &&
+    st.mtimeMs < written - RACY_MS
+  );
+}
+
+// The cache file is two lines of JSON. Line 1, the stat table: `written`, the moment the build
+// that wrote it started (taken before the walk, so never later than the write), and per file the
+// size, mtime and hash the walk saw. Line 2: per file, the hash and the extraction. JSON text
+// never holds a raw newline, so the first one ends line 1. A cache from before the stat table is
+// line 2 alone; its files are re-hashed once.
+const STAT_HEAD = `{"version":${ATLAS_VERSION},"written":`;
+
+/** The stat table from line 1 of the cache; an empty one (nothing skips a read) otherwise. */
+function statTable(head) {
+  return head?.version === ATLAS_VERSION && Number.isFinite(head.written) && head.stats
+    ? { stats: head.stats, written: head.written }
+    : { stats: {}, written: Number.NEGATIVE_INFINITY };
+}
+
 function readCache(root) {
+  const none = { entries: {}, ...statTable(null) };
   try {
-    if (!existsSync(cachePath(root))) return {};
-    const parsed = JSON.parse(readFileSync(cachePath(root), "utf8"));
+    if (!existsSync(cachePath(root))) return none;
+    const text = readFileSync(cachePath(root), "utf8");
+    const nl = text.indexOf("\n");
+    const parsed = JSON.parse(nl < 0 ? text : text.slice(nl + 1));
     // An older extractor's per-file output is not reusable (different edge shapes).
-    return parsed?.version === ATLAS_VERSION ? parsed.entries || {} : {};
+    if (parsed?.version !== ATLAS_VERSION) return none;
+    const head = nl < 0 ? null : JSON.parse(text.slice(0, nl));
+    return { entries: parsed.entries || {}, ...statTable(head) };
   } catch {
-    return {};
+    return none;
   }
 }
 
-export function build({ root = process.cwd(), cap = 20000 } = {}) {
+/**
+ * Line 1 of the cache alone, read in 64 KB chunks: isStale() needs the stat table, and the
+ * per-file entries behind it are nearly all of the file (on this repo 23.7 MB, against 180 KB
+ * for the stat table).
+ * @param {string} root
+ */
+function readStatTable(root) {
+  let fd;
+  try {
+    fd = openSync(cachePath(root), "r");
+  } catch {
+    return statTable(null); // no cache yet: every file is hashed
+  }
+  try {
+    const chunk = Buffer.alloc(1 << 16);
+    const parts = [];
+    for (let n = readSync(fd, chunk); n > 0; n = readSync(fd, chunk)) {
+      const piece = chunk.subarray(0, n);
+      // An older or other-version cache has no stat table: stop here, not at its end.
+      if (!parts.length && piece.toString("utf8", 0, STAT_HEAD.length) !== STAT_HEAD)
+        return statTable(null);
+      const nl = piece.indexOf(10);
+      parts.push(Buffer.from(nl < 0 ? piece : piece.subarray(0, nl)));
+      if (nl >= 0) return statTable(JSON.parse(Buffer.concat(parts).toString("utf8")));
+    }
+    return statTable(null);
+  } catch {
+    return statTable(null); // unreadable or corrupt: every file is hashed
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/**
+ * Build the graph of `root` and write `.forge/atlas.json` and the per-file cache.
+ * `read(path)` reads one file's text; tests pass a counting one.
+ */
+export function build({ root = process.cwd(), cap = 20000, read = readText } = {}) {
+  // Taken before the walk, so every stat below is later: a file edited while this build runs
+  // still falls inside the RACY_MS window at the next check.
+  const started = Date.now();
   const inv = inventory(root, cap);
   // Incremental: reuse the prior per-file extraction when the content hash is unchanged, so a
   // rebuild only re-parses edited files instead of re-running every regex over the whole repo.
+  // A file whose size and mtime are unchanged is not even read (statUnchanged).
   const prev = readCache(root);
   const cache = {};
+  const fileStats = {};
   const symbols = [];
   const nodes = [];
   const rawEdges = [];
   const fileHashes = {};
   const rels = [];
-  for (const f of inv.files) {
+  for (let i = 0; i < inv.files.length; i++) {
+    const f = inv.files[i];
+    const st = inv.stats[i];
     const rel = toPosix(relative(root, f));
-    let text;
-    try {
-      text = readFileSync(f, "utf8");
-    } catch {
-      continue;
+    const old = prev.entries[rel];
+    let h;
+    let data;
+    if (old?.data && statUnchanged(prev.stats[rel], st, prev.written, old.hash)) {
+      h = old.hash;
+      data = old.data;
+    } else {
+      let text;
+      try {
+        text = read(f);
+      } catch {
+        continue;
+      }
+      h = hash(text);
+      data =
+        (old?.hash === h ? old.data : null) ||
+        (({ symbols, nodes, edges }) => ({ symbols, nodes, edges }))(extractFile(f, root, text));
     }
-    const h = hash(text);
-    const reused = prev[rel]?.hash === h ? prev[rel].data : null;
-    const data =
-      reused ||
-      (({ symbols, nodes, edges }) => ({ symbols, nodes, edges }))(extractFile(f, root, text));
     cache[rel] = { hash: h, data };
+    fileStats[rel] = { size: st.size, mtimeMs: st.mtimeMs, hash: h };
     symbols.push(...data.symbols);
     nodes.push(...data.nodes);
     rawEdges.push(...data.edges);
@@ -1170,7 +1289,11 @@ export function build({ root = process.cwd(), cap = 20000 } = {}) {
   };
   mkdirSync(join(root, ".forge"), { recursive: true });
   writeFileSync(join(root, ".forge", "atlas.json"), JSON.stringify(atlas));
-  writeFileSync(cachePath(root), JSON.stringify({ version: ATLAS_VERSION, entries: cache }));
+  const head = JSON.stringify({ version: ATLAS_VERSION, written: started, stats: fileStats });
+  writeFileSync(
+    cachePath(root),
+    `${head}\n${JSON.stringify({ version: ATLAS_VERSION, entries: cache })}`,
+  );
   return atlas;
 }
 
@@ -1195,15 +1318,27 @@ export function indexedText(atlas, rel, text) {
   return typeof h === "string" && h === hash(text);
 }
 
-export function isStale(root, atlas) {
+export function isStale(root, atlas, { read = readText } = {}) {
   if (!atlas?.fileHashes || atlas.version !== ATLAS_VERSION) return true;
+  // A file whose size and mtime are unchanged since the build is not read (statUnchanged). The
+  // hash recorded with that stat must equal this atlas's, so an atlas older than the cache is
+  // still compared by content.
+  const table = readStatTable(root);
   const indexed = new Set(Object.keys(atlas.fileHashes));
   for (const rel of indexed) {
-    let text;
+    const path = join(root, rel);
+    let st;
     try {
-      text = readFileSync(join(root, rel), "utf8");
+      st = statSync(path);
     } catch {
       return true; // a tracked file was deleted
+    }
+    if (statUnchanged(table.stats[rel], st, table.written, atlas.fileHashes[rel])) continue;
+    let text;
+    try {
+      text = read(path);
+    } catch {
+      return true; // deleted or unreadable since the stat
     }
     if (hash(text) !== atlas.fileHashes[rel]) return true; // a tracked file changed
   }
