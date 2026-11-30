@@ -117,6 +117,33 @@ it needs supervision such as human-in-the-loop approval. [DOCX] credits OWASP; s
 - Accessible semantic HTML doubles as the agent layer: an unlabelled icon button is invisible to
   screen readers and agents alike (NN/g, April 2026, via [SAFE] §6.4).
 
+## WebMCP: a website's own tools for in-browser agents
+
+WebMCP lets a page register tools for a browser's agent through `document.modelContext`
+(`registerTool`, `getTools`, `executeTool`, and the proposed `waitForToolsUntil` readiness
+signal). Each tool is a JavaScript function with a description, a JSON-schema input and hints such
+as `consequentialHint` and `untrustedContentHint`. There is no wire protocol: calls stay in the
+browser. Access follows the page's origin and the `tools` Permissions Policy feature. Sources: the
+W3C Community Group draft, https://webmachinelearning.github.io/webmcp/ (read 2026-11-30); the
+readiness proposal, https://github.com/webmachinelearning/webmcp/pull/373; Chrome's imperative API
+page, https://developer.chrome.com/docs/ai/webmcp/imperative-api.
+
+- **Availability is uneven.** On this runner, headless Chrome 158.0.8127.88 (2026-11-30)
+  exposed `getTools()` only with the experiment turned on, and no readiness signal. The owner's
+  receipts from the same day report Canary 160.0.8193.0 exposing both. A default launch had
+  neither, so a page must keep working without WebMCP.
+- **Registration is asynchronous.** A first `getTools()` read can return before a signalled
+  registration finishes. Read again for the names you need until a deadline, and treat a partial
+  list as a timeout, not as absence. The proposal leaves in-page read synchronisation open.
+- **Design the tools like any agent tool:** namespaced names (`catalog_search`, not `search`),
+  one tool per user outcome, and `consequentialHint` on anything that sends, buys, deletes or
+  publishes, so the agent asks first. A tool's description is page-controlled text; never let it
+  reach a prompt or a log unlabelled.
+- **Withdraw tools on route change.** Unregister a view's tools when the person leaves it
+  (an `AbortSignal` per route), so an agent never calls a tool for a screen that is gone.
+- **Keep a keyboard path.** Every WebMCP tool needs a visible, keyboard-reachable control that does
+  the same job, for people and for agents in browsers without the feature.
+
 ## llms.txt: cheap, unproven
 
 Reported figures (via [SAFE] §6.4, not checked for this skill): Limy (undated, 2026 guide) found
@@ -144,6 +171,11 @@ queries are made by agents. Use them as context, not as targets.
   design; whether the sandbox isolates is a drill. `forge harden` wires sandbox settings.
 - Assistive technology: `forge uicheck interact <file-or-url>` checks keyboard reach of controls;
   nothing in forgekit tests that injected content cannot hijack a screen reader.
+- WebMCP: `forge uicheck journey <file-or-url> --spec <journey.json>` runs a keyboard journey, and
+  a step's `observeTools` checks which named tools the page registered at that point
+  (`--webmcp-preview` turns on Chrome's experiment for local runs only). It records only whether
+  each named tool appeared; descriptions stay in the page and no tool is called, so it cannot
+  check `consequentialHint` or a tool's behaviour.
 - forgekit's own MCP tools do not yet offer `response_format` or elicitation; that is planned as
   a later change. No forgekit command grades a tool surface; review it by hand against the list
   above.
