@@ -17,6 +17,8 @@
 2. Add the OpenRouter step and model resolution to the runner (FR-001, FR-002, FR-004, FR-005, FR-006) — `src/llm.js`, `src/providers.js`
 3. Add the failure side channel to adjudicate (FR-007) — `src/adjudicate.js`
 4. Report the fallback reason in the route result (FR-008, FR-010) — `src/route.js`
+5. Review follow-up: write the failing base-URL trust and OpenAI-versus-OpenRouter tests (FR-011, FR-012) — `test/llm.test.js`
+6. Review follow-up: pin the OpenRouter base URL to openrouter.ai or loopback, with a notice and an injectable spawner (FR-011) — `src/llm.js`
 
 ## Tests that prove it
 
@@ -26,6 +28,8 @@
 - Unit: the error lists `OPENROUTER_API_KEY` (FR-006)
 - Unit: `onFail` reasons for a throwing runner, no JSON, a parser rejection, and a secret-bearing message; `routeTask` provenance with and without a requested vote (FR-007, FR-008)
 - CLI: `forge route --json` against the stub — one request, bearer header, prefixed model, vote applied; a 500 stub gives a fallback reason; no provider gives the "no LLM provider" reason in JSON and human output (FR-005, FR-009, FR-010)
+- Unit: hostile, look-alike, plain-http, credential-bearing and malformed base URLs fall back to the default with a key-free notice; loopback and openrouter.ai paths are kept; an injected spawner shows the only keyed request goes to the default host (FR-011)
+- Unit: OpenAI and OpenRouter keys without an Anthropic credential select OpenRouter (FR-012)
 
 ## Constitution check
 

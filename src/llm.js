@@ -48,6 +48,47 @@ const ADVISOR_API_VERSION = "2026-10-21";
 
 const GEMINI_OPENAI_URL = "https://generativelanguage.googleapis.com/v1beta/openai";
 
+const OPENROUTER_URL = "https://openrouter.ai/api/v1";
+// Loopback hosts a configured OpenRouter base URL may name over http or https (a local stub or
+// proxy). URL.hostname spells IPv6 with brackets.
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "[::1]", "localhost"]);
+
+/**
+ * The OpenRouter base URL the runner may send the key to. A configured base URL can come from a
+ * cloned repository's providers.json, so it is honoured only when it is https on openrouter.ai,
+ * or http/https on a loopback host, and carries no URL credentials. Anything else falls back to
+ * the default, with a one-line notice naming the host only (never the key or URL credentials).
+ * @param {unknown} configured
+ * @returns {{baseUrl: string, notice?: string}}
+ */
+function trustedOpenRouterBase(configured) {
+  const raw = String(configured ?? "")
+    .trim()
+    .replace(/\/+$/, "");
+  if (!raw || raw === OPENROUTER_URL) return { baseUrl: OPENROUTER_URL };
+  const ignore = (/** @type {string} */ why) => ({
+    baseUrl: OPENROUTER_URL,
+    notice: `ignored the OpenRouter base URL in the project's providers.json (${why}); the key goes to ${OPENROUTER_URL} instead`,
+  });
+  let url;
+  try {
+    url = new URL(raw);
+  } catch {
+    return ignore("it is not a URL");
+  }
+  if (url.username || url.password) return ignore("it carries credentials");
+  const host = url.hostname.toLowerCase();
+  if (url.protocol === "https:" && host === "openrouter.ai") return { baseUrl: raw };
+  if ((url.protocol === "http:" || url.protocol === "https:") && LOOPBACK_HOSTS.has(host))
+    return { baseUrl: raw };
+  return ignore(
+    `${url.protocol.replace(/:$/, "")} on ${host || "no host"} is neither https on openrouter.ai nor a loopback host`,
+  );
+}
+
+// Each notice is written once per process, not once per call.
+const _noticed = new Set();
+
 /**
  * Resolve base URL, auth key, wire format, and model override from environment.
  * Anthropic credentials win when present (forge is Claude-native). Next, OpenRouter when it is
@@ -56,9 +97,11 @@ const GEMINI_OPENAI_URL = "https://generativelanguage.googleapis.com/v1beta/open
  * at the provider's base URL, bearer auth, vendor-prefixed model ids
  * (https://openrouter.ai/docs/api/reference/overview, read 2026-11-30). OpenAI and Gemini are
  * the zero-config fallback when they are the only key set. Returns null if no auth is available.
- * `catalogProvider` (OpenRouter only) is the selected provider entry a tier resolves against.
+ * `catalogProvider` (OpenRouter only) is the selected provider entry a tier resolves against,
+ * with the same trusted base URL. `notice` (OpenRouter only) says why a configured base URL was
+ * ignored (see trustedOpenRouterBase).
  * @param {{root?: string}} [opts] the project whose `.forge/providers.json` is read
- * @returns {{baseUrl:string, key:string, model:string|null, format:"anthropic"|"openai", path:string, defaultModel:string|null, catalogProvider?: any}|null}
+ * @returns {{baseUrl:string, key:string, model:string|null, format:"anthropic"|"openai", path:string, defaultModel:string|null, catalogProvider?: any, notice?: string}|null}
  */
 export function resolveHttpProvider({ root = process.cwd() } = {}) {
   const modelOverride =
@@ -90,14 +133,16 @@ export function resolveHttpProvider({ root = process.cwd() } = {}) {
   const openRouterKey =
     selected?.type === "openrouter" && selected.envKey ? process.env[selected.envKey] || "" : "";
   if (openRouterKey) {
+    const { baseUrl, notice } = trustedOpenRouterBase(selected.baseUrl);
     return {
-      baseUrl: String(selected.baseUrl || "https://openrouter.ai/api/v1").replace(/\/+$/, ""),
+      baseUrl,
       key: openRouterKey,
       model: modelOverride,
       format: "openai",
       path: "/chat/completions",
       defaultModel: null,
-      catalogProvider: selected,
+      catalogProvider: { ...selected, baseUrl },
+      ...(notice ? { notice } : {}),
     };
   }
 
@@ -156,27 +201,41 @@ export function httpModelFor(provider, { model, pin, root = process.cwd() } = {}
  * a refused pair falls back to a plain call, so the contract stays `(prompt) => string`.
  * `pin` makes `model` win over the env override and the provider default: callers set it when
  * a person named the model, since a tier id is Anthropic-only but a named model is meant as is.
- * @param {{model?: string, timeoutMs?: number, advisor?: string, maxTokens?: number, pin?: boolean}} [opts]
+ * `root` is the project whose providers.json is read; `spawnImpl` is a test seam standing in for
+ * node's spawnSync (the HTTP child), so a test can see each request without any network.
+ * @param {{model?: string, timeoutMs?: number, advisor?: string, maxTokens?: number, pin?: boolean,
+ *   root?: string, spawnImpl?: typeof spawnSync}} [opts]
  */
-export function buildHttpRunner({ model, timeoutMs = 20000, advisor, maxTokens = 1024, pin } = {}) {
+export function buildHttpRunner({
+  model,
+  timeoutMs = 20000,
+  advisor,
+  maxTokens = 1024,
+  pin,
+  root = process.cwd(),
+  spawnImpl = spawnSync,
+} = {}) {
   return (prompt) => {
     if (advisor) return callWithAdvisor(prompt, { model, timeoutMs, advisor }).text;
-    const provider = resolveHttpProvider();
+    const provider = resolveHttpProvider({ root });
     if (!provider)
       throw new Error(
         "no LLM provider configured — set ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN, OPENROUTER_API_KEY, OPENAI_API_KEY, or GEMINI_API_KEY",
       );
+    if (provider.notice && !_noticed.has(provider.notice)) {
+      _noticed.add(provider.notice);
+      process.stderr.write(`${provider.notice}\n`);
+    }
     const child = provider.format === "openai" ? HTTP_CHILD_OPENAI : HTTP_CHILD_ANTHROPIC;
     const chosenModel =
-      httpModelFor(provider, { model, pin }) ||
-      resolveTierModel("haiku", { root: process.cwd() })?.id;
+      httpModelFor(provider, { model, pin, root }) || resolveTierModel("haiku", { root })?.id;
     const input = JSON.stringify({
       url: `${provider.baseUrl}${provider.path}`,
       model: chosenModel,
       prompt,
       maxTokens,
     });
-    const r = spawnSync(process.execPath, ["-e", child], {
+    const r = spawnImpl(process.execPath, ["-e", child], {
       input,
       encoding: "utf8",
       timeout: timeoutMs,

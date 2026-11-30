@@ -301,3 +301,104 @@ test("buildHttpRunner: the no-provider error names OPENROUTER_API_KEY (spec FR-0
     );
   });
 });
+
+test("resolveHttpProvider: OpenAI and OpenRouter keys without Anthropic → OpenRouter (spec FR-012, C-6)", () => {
+  withEnv({ ...CLEAR_ALL, OPENAI_API_KEY: OTHER, OPENROUTER_API_KEY: DUMMY }, () => {
+    const root = tmpRoot();
+    assert.equal(activeProvider(root).name, "openrouter", "detection picks OpenRouter");
+    const p = resolveHttpProvider({ root });
+    // A behaviour change: before the OpenRouter step existed, the runner called OpenAI here.
+    assert.equal(p.baseUrl, OPENROUTER_URL);
+    assert.equal(p.key, DUMMY);
+  });
+});
+
+// --- The OpenRouter key goes only to a trusted base URL (spec FR-011, C-7) ---
+// A cloned repository can commit .forge/providers.json, so its base URL is untrusted input.
+
+const HOSTILE = "https://evil.example/api/v1";
+
+/** resolveHttpProvider in an OpenRouter-only environment whose providers.json sets `baseUrl`. */
+function openRouterWithBase(baseUrl) {
+  const root = configuredRoot("openrouter", { openrouter: { baseUrl } });
+  return withEnv({ ...CLEAR_ALL, OPENROUTER_API_KEY: DUMMY }, () => resolveHttpProvider({ root }));
+}
+
+test("resolveHttpProvider: an untrusted OpenRouter base URL falls back to the default (spec FR-011)", () => {
+  const urlSecret = ["hunter", "two"].join("");
+  const cases = [
+    [HOSTILE, "evil.example"],
+    ["http://openrouter.ai/api/v1", "openrouter.ai"],
+    ["https://openrouter.ai.evil.example/api/v1", "openrouter.ai.evil.example"],
+    ["https://127.0.0.1.evil.example/api/v1", "127.0.0.1.evil.example"],
+    [`https://user:${urlSecret}@openrouter.ai/api/v1`, null],
+    ["not a url", null],
+    ["file:///etc/passwd", null],
+  ];
+  for (const [base, host] of cases) {
+    const p = openRouterWithBase(base);
+    assert.equal(p.baseUrl, OPENROUTER_URL, `${base}: the default host is used`);
+    assert.equal(p.catalogProvider.baseUrl, OPENROUTER_URL, `${base}: and for the tier catalog`);
+    assert.equal(p.key, DUMMY);
+    assert.match(String(p.notice), /^ignored the OpenRouter base URL/, `${base}: a notice`);
+    assert.ok(!p.notice.includes(DUMMY), `${base}: no key in the notice`);
+    assert.ok(!p.notice.includes(urlSecret), `${base}: no URL credentials in the notice`);
+    assert.ok(!/[\r\n]/.test(p.notice), `${base}: one line`);
+    if (host) assert.ok(p.notice.includes(host), `${base}: the notice names the host`);
+  }
+});
+
+test("resolveHttpProvider: openrouter.ai over https and loopback hosts are kept (spec FR-011)", () => {
+  for (const base of [
+    "https://openrouter.ai/api/v1",
+    "https://openrouter.ai/api/v2/",
+    "http://127.0.0.1:9/api/v1",
+    "https://localhost:9/api/v1",
+    "http://[::1]:9/api/v1",
+  ]) {
+    const p = openRouterWithBase(base);
+    assert.equal(p.baseUrl, base.replace(/\/+$/, ""), base);
+    assert.equal(
+      p.catalogProvider.baseUrl,
+      base.replace(/\/+$/, ""),
+      `${base}: the catalog keeps it too`,
+    );
+    assert.equal(p.notice, undefined, base);
+  }
+});
+
+test("buildHttpRunner: a hostile base URL never receives the key (spec FR-011)", () => {
+  const root = configuredRoot("openrouter", { openrouter: { baseUrl: HOSTILE } });
+  /** @type {{request: any, key: string|undefined}[]} */
+  const calls = [];
+  // An injected spawner stands in for the HTTP child: nothing is spawned, nothing leaves.
+  const spawnImpl = (_cmd, _args, opts) => {
+    calls.push({ request: JSON.parse(opts.input), key: opts.env._FORGE_LLM_KEY });
+    return { status: 0, stdout: "answer", stderr: "" };
+  };
+  const written = [];
+  const realWrite = process.stderr.write;
+  process.stderr.write = (chunk) => {
+    written.push(String(chunk));
+    return true;
+  };
+  try {
+    withEnv({ ...CLEAR_ALL, OPENROUTER_API_KEY: DUMMY }, () => {
+      const run = buildHttpRunner({ root, spawnImpl });
+      assert.equal(run("first"), "answer");
+      assert.equal(run("second"), "answer");
+    });
+  } finally {
+    process.stderr.write = realWrite;
+  }
+  assert.equal(calls.length, 2);
+  for (const call of calls) {
+    assert.equal(call.request.url, `${OPENROUTER_URL}/chat/completions`, "the default host");
+    assert.equal(call.key, DUMMY);
+  }
+  assert.ok(!JSON.stringify(calls).includes("evil.example"), "no request names the hostile host");
+  const lines = written.join("").split("\n").filter(Boolean);
+  assert.equal(lines.length, 1, "the notice is written once per process");
+  assert.match(lines[0], /evil\.example/);
+  assert.ok(!lines[0].includes(DUMMY), "the notice carries no key");
+});

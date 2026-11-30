@@ -12,3 +12,7 @@
 - [x] T008 Test: Unit: the error lists `OPENROUTER_API_KEY` (FR-006)
 - [x] T009 Test: Unit: `onFail` reasons for a throwing runner, no JSON, a parser rejection, and a secret-bearing message; `routeTask` provenance with and without a requested vote (FR-007, FR-008)
 - [x] T010 Test: CLI: `forge route --json` against the stub — one request, bearer header, prefixed model, vote applied; a 500 stub gives a fallback reason; no provider gives the "no LLM provider" reason in JSON and human output (FR-005, FR-009, FR-010)
+- [x] T011 Review follow-up: write the failing base-URL trust and OpenAI-versus-OpenRouter tests (FR-011, FR-012) — `test/llm.test.js`
+- [x] T012 Review follow-up: pin the OpenRouter base URL to openrouter.ai or loopback, with a notice and an injectable spawner (FR-011) — `src/llm.js`
+- [x] T013 Test: Unit: hostile, look-alike, plain-http, credential-bearing and malformed base URLs fall back to the default with a key-free notice; loopback and openrouter.ai paths are kept; an injected spawner shows the only keyed request goes to the default host (FR-011)
+- [x] T014 Test: Unit: OpenAI and OpenRouter keys without an Anthropic credential select OpenRouter (FR-012)

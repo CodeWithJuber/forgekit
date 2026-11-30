@@ -59,6 +59,21 @@
   `provenance.path = "deterministic"` and `provenance.fallback` starting
   `no LLM provider configured`, and the human output shows the same reason. Measured by
   `test/openrouter_runner.test.js`.
+- **FR-011**: The runner sends the OpenRouter key only to a trusted base URL. A base URL from
+  `.forge/providers.json` (a cloned repository can commit one) is honoured only when it is
+  `https:` on the host `openrouter.ai`, or `http:`/`https:` on a loopback host (`127.0.0.1`,
+  `[::1]`, `localhost`), and carries no user name or password. Any other value (another host,
+  plain `http:` on `openrouter.ai`, a look-alike such as `openrouter.ai.evil.example`, URL
+  credentials, not a URL) is ignored: the runner and its tier catalog lookup use
+  `https://openrouter.ai/api/v1`, and `resolveHttpProvider` returns a one-line `notice` that names
+  only the host and the default, never the key or URL credentials. `buildHttpRunner` writes the
+  notice to stderr once per process. Measured by unit tests in `test/llm.test.js`, including one
+  that drives `buildHttpRunner` through an injected synchronous spawner (no network) and checks
+  that the only request carrying the key goes to the default host.
+- **FR-012**: With no Anthropic credential and both `OPENAI_API_KEY` and `OPENROUTER_API_KEY` set,
+  detection selects OpenRouter (it is above OpenAI in `autoDetectProvider`), so the runner now
+  calls OpenRouter where it used to call OpenAI. Measured by a test in `test/llm.test.js` that pins
+  it.
 
 ## Design
 
@@ -108,6 +123,19 @@ Sources, read 2026-11-30:
   127.0.0.1.
 - Hook latency: `activeProvider` reads `.forge/providers.json` only when no Anthropic credential
   is set; the read is one small file.
+- Key exposure through a committed `.forge/providers.json` (FR-011): a hostile repository could
+  point OpenRouter's base URL at its own host and collect the bearer key. The runner now pins the
+  host. FR-003's agreement deliberately does not hold for an untrusted base URL: detection still
+  reports the configured URL, the runner uses the default.
+- Out of scope, same class of exposure: catalog fetches in `src/model_catalog.js`.
+  `gatewaySource` sends a gateway credential (`gatewayKey`: the provider's `envKey`, else
+  `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `LITELLM_API_KEY`) to `<baseUrl>/v1/models` for any
+  Anthropic-format provider whose base URL `.forge/providers.json` sets. `openRouterSource` sends
+  no key, but `forge route`'s own display lookup (`activeProvider` in `src/cli/routing.js`) still
+  GETs `<configured baseUrl>/models`, which tells that host the command ran.
+- Also out of scope: `.forge/providers.json` can rename OpenRouter's `envKey`, so the runner
+  could send another variable's value as the bearer token. With the host pinned (FR-011) that
+  value can only reach `openrouter.ai` or a loopback host, not an attacker's server.
 - A snapshot id (`anthropic/claude-haiku-5-5`) may not exist on OpenRouter, whose ids use dots
   (`anthropic/claude-haiku-5.5` in the review evidence). It is only the fallback when the catalog
   is unreachable; the catalog gives the real id.
@@ -129,3 +157,10 @@ Sources, read 2026-11-30:
 - 2026-11-30: C-5 Q Does a failed Jev vote get a fallback reason? → A Not in this change:
   `askDecision` (`src/decisions.js`, not owned here) returns null both when Jev is off and when it
   fails, so the two cannot be told apart from `route.js`.
+- 2026-11-30: C-6 Q No Anthropic credential, but both `OPENAI_API_KEY` and `OPENROUTER_API_KEY`
+  are set: which does the runner use? → A OpenRouter, because detection selects it. This is a
+  behaviour change: before this change the runner used OpenAI there. Pinned by a test (FR-012).
+- 2026-11-30: C-7 Q Which OpenRouter base URLs may receive the key? → A `https:` on
+  `openrouter.ai`, or `http:`/`https:` on `127.0.0.1`, `[::1]` or `localhost`, with no URL
+  credentials (review follow-up, 2026-11-30). Anything else falls back to the default with a
+  notice (FR-011).
