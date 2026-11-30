@@ -332,10 +332,11 @@ function message(reply, step) {
         .join("")
     : m.content;
   if (typeof content !== "string" || !content.trim()) throw new Error("empty_reply");
-  if (step === "code" && content.trimStart().startsWith("{")) {
+  const candidate = step === "code" ? unwrapFencedObject(content) : content;
+  if (step === "code" && candidate.trimStart().startsWith("{")) {
     let envelope;
     try {
-      envelope = JSON.parse(content);
+      envelope = JSON.parse(candidate);
     } catch {
       /* An ordinary answer may contain code. */
     }
@@ -378,6 +379,30 @@ function message(reply, step) {
     }
   }
   return { finalText: content };
+}
+
+const FENCE = "```";
+
+/**
+ * Claude often wraps its JSON reply in one Markdown fence. When the whole reply, trimmed, is a
+ * single fence (optional `json` tag, any case) around text that starts with "{", return the inside;
+ * anything else (text outside the fence, a second fence, another tag, no closing fence) comes back
+ * unchanged and stays raw text. Linear: one trim, one indexOf, no regular expression.
+ * @param {string} content
+ * @returns {string}
+ */
+function unwrapFencedObject(content) {
+  const text = content.trim();
+  if (!text.startsWith(FENCE) || !text.endsWith(FENCE) || text.length < 2 * FENCE.length)
+    return content;
+  const inner = text.slice(FENCE.length, text.length - FENCE.length);
+  if (inner.includes(FENCE)) return content;
+  const nl = inner.indexOf("\n");
+  if (nl < 0) return content;
+  const tag = inner.slice(0, nl).trim().toLowerCase();
+  if (tag !== "" && tag !== "json") return content;
+  const body = inner.slice(nl + 1);
+  return body.trimStart().startsWith("{") ? body : content;
 }
 
 function usageFor(report, route, reserved) {
