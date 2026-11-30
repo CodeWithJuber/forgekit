@@ -89,7 +89,8 @@ test("local run summaries show verified outcomes, redact secrets and omit payloa
     moreRuns: false,
     runsUnavailable: false,
   });
-  const shared = serve(root, { host: "0.0.0.0", port: 0 });
+  // A non-loopback bind needs explicit consent (wave 8); this test exercises a shared bind.
+  const shared = serve(root, { host: "0.0.0.0", port: 0, allowRemote: true, warn: () => {} });
   await new Promise((resolve) => shared.once("listening", resolve));
   t.after(() => shared.close());
   const privateView = await (

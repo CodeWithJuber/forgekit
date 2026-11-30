@@ -22,7 +22,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { build as buildAtlas, impact, load as loadAtlas } from "./atlas.js";
 import { referencedEntities } from "./preflight.js";
-import { wrapCommand } from "./sandbox.js";
+import { unconfinedWarning, wrapCommand } from "./sandbox.js";
 import { isTestFile, loadRankData, predictFailingTests } from "./substrate.js";
 import { hasBin, toPosix } from "./util.js";
 
@@ -102,7 +102,7 @@ const locFile = (line) => {
  * @typedef {{ok: boolean, reason?: string, passed?: number, failed?: number,
  *   perFile?: Record<string, "pass"|"fail">, durationMs?: number, runner?: string,
  *   output?: string, worktree?: string, unsupported?: boolean,
- *   isolation?: Record<string, any>}} DryRunVerdict
+ *   isolation?: Record<string, any>, sandbox?: "confined"|"unconfined", sandboxReason?: string}} DryRunVerdict
  */
 
 /**
@@ -163,11 +163,16 @@ export function unsupportedRunner(dir, tests) {
  * failed>0 — that IS the imagined consequence, delivered as evidence. Never throws:
  * unmet preconditions return { ok:false, reason }.
  * @param {string} root
+ * `onUnconfined(warning)` is called with the warning text just before an unconfined run starts.
  * @param {{tests?: string[], timeoutMs?: number, sandbox?: string,
- *   findSandbox?: (bin: string) => boolean}} [opts] repo-relative test paths
+ *   findSandbox?: (bin: string) => boolean,
+ *   onUnconfined?: (warning: string) => void}} [opts] repo-relative test paths
  * @returns {DryRunVerdict}
  */
-export function dryRun(root, { tests, timeoutMs = 120000, sandbox = "auto", findSandbox } = {}) {
+export function dryRun(
+  root,
+  { tests, timeoutMs = 120000, sandbox = "auto", findSandbox, onUnconfined } = {},
+) {
   if (!Array.isArray(tests) || tests.length === 0)
     return { ok: false, reason: "no tests selected — nothing to dry-run" };
   if (!hasBin("git"))
@@ -227,6 +232,13 @@ export function dryRun(root, { tests, timeoutMs = 120000, sandbox = "auto", find
     );
     if ("error" in wrapped) return { ok: false, reason: wrapped.error, runner };
     isolation = wrapped.isolation;
+    if (isolation.process === "none" && onUnconfined)
+      onUnconfined(
+        unconfinedWarning({
+          what: `The selected tests (node --test, ${tests.length} file${tests.length === 1 ? "" : "s"})`,
+          reason: isolation.reason,
+        }),
+      );
     if (isolation.process !== "none") {
       mkdirSync(scratch, { recursive: true });
       Object.assign(env, { TMPDIR: scratch, TMP: scratch, TEMP: scratch });
@@ -349,7 +361,14 @@ export function dryRun(root, { tests, timeoutMs = 120000, sandbox = "auto", find
     } catch {}
   }
   result.worktree = existsSync(wt) ? "leaked" : "removed";
-  if (isolation) result.isolation = { checkout: "git-worktree", ...isolation };
+  if (isolation) {
+    result.isolation = { checkout: "git-worktree", ...isolation };
+    // An explicit top-level field, so a script need not parse `isolation` to learn this.
+    if (isolation.process === "none") {
+      result.sandbox = "unconfined";
+      result.sandboxReason = isolation.reason;
+    } else result.sandbox = "confined";
+  }
   return result;
 }
 

@@ -528,8 +528,9 @@ const WRITE_ROUTES = new Set(["/api/ratify", "/api/retract", RUN_PATH]);
 //     page — including another localhost port — cannot read it, so it cannot forge a write.
 //  3. A browser write must also come from EXACTLY this origin (http, loopback host, same
 //     port) — the old check compared the hostname only, so any localhost port passed.
-// An explicit non-loopback bind (`--host 0.0.0.0`) skips the Host allow-list (its valid names
-// are unknowable here — the documented "on your own head" opt-out) but keeps the token.
+// A non-loopback bind is refused unless the caller passes `allowRemote: true`; with it the Host
+// allow-list is skipped (its valid names are unknowable here) but the token is kept, and the
+// read APIs and the page (which embeds the write token) are served to the network.
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
 export const TOKEN_HEADER = "x-forge-token";
 const TOKEN_PLACEHOLDER = "__FORGE_DASH_TOKEN__";
@@ -547,7 +548,7 @@ function parseHostHeader(value) {
 
 /**
  * Is this request addressed to this server — a loopback name, on the port it listens on?
- * Applied to every route. A non-loopback bind is an explicit opt-out (always true).
+ * Applied to every route. A non-loopback bind is only possible with allowRemote (always true).
  * @param {{headers: Record<string, any>}} req
  * @param {{boundHost: string, port: number}} bound
  */
@@ -595,13 +596,29 @@ export function writeAllowed(req, { boundHost, port, token }) {
  * stream, GET /api/impact?target=X → blast radius (when an atlas exists).
  * GET /api/harness → private local setup and run summaries. POST /api/harness/runs →
  * local task intake; POST /api/ratify and POST /api/retract → append-only ledger actions.
- * Localhost-only by default — pass a host explicitly to expose it, on your own head. Every
- * route checks the Host header; writes also need the page's session token (see above).
+ * Localhost-only by default: a non-loopback host throws unless `allowRemote: true`, which also
+ * logs a warning once. Every route checks the Host header; writes also need the page's session
+ * token (see above).
  * @param {string} root
- * @param {{port?: number, host?: string}} [opts]
+ * @param {{port?: number, host?: string, allowRemote?: boolean, warn?: (msg: string) => void}} [opts]
  * @returns {import("node:http").Server}
  */
-export function serve(root, { port = 4242, host = "127.0.0.1" } = {}) {
+export function serve(
+  root,
+  { port = 4242, host = "127.0.0.1", allowRemote = false, warn = console.error } = {},
+) {
+  const bindHost = String(host)
+    .replace(/^\[|\]$/g, "")
+    .toLowerCase();
+  if (!LOOPBACK_HOSTS.has(bindHost)) {
+    if (allowRemote !== true)
+      throw new Error(
+        `refusing to bind the dashboard to non-loopback host "${host}": it would serve the ledger read APIs and the page (which embeds the write token) to the network. Pass allowRemote: true to do this knowingly.`,
+      );
+    warn(
+      `WARNING: the dashboard is bound to ${host}: its read APIs and its page (which embeds the write token) are reachable from the network, with no Host allow-list.`,
+    );
+  }
   // The per-session capability token (F13): minted at startup, embedded in the page.
   const token = randomBytes(24).toString("hex");
   // read once at startup, self-contained; the token rides in a <meta> the page reads
@@ -609,9 +626,7 @@ export function serve(root, { port = 4242, host = "127.0.0.1" } = {}) {
   const html = readFileSync(HTML_PATH, "utf8")
     .replaceAll(TOKEN_PLACEHOLDER, token)
     .replaceAll(NONCE_PLACEHOLDER, nonce);
-  const boundHost = String(host)
-    .replace(/^\[|\]$/g, "")
-    .toLowerCase();
+  const boundHost = bindHost;
   let launcher;
   /** @type {{at: number, body: Promise<any>}} */
   let viewsCache = { at: 0, body: Promise.resolve({ views: [] }) };
@@ -765,7 +780,7 @@ export function serve(root, { port = 4242, host = "127.0.0.1" } = {}) {
     }
     return sendJson(res, 404, { error: "not found" });
   });
-  server.listen(port, host);
+  server.listen(port, bindHost);
   // Exposed for the CLI/tests (the page itself carries it for the browser).
   Object.defineProperty(server, "dashToken", { value: token, enumerable: false });
   return server;
