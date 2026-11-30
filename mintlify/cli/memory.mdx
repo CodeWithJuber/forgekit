@@ -136,6 +136,16 @@ Bounded session snapshot — rewrites `.forge/state.md`, re-injected each sessio
 forge handoff "<what's done>" --next "<what's next>"
 ```
 
+## `forge choose`
+
+Choose between options with the maths shown: musts remove options, a weighted score ranks the rest, the exact weight change that would flip the pick, and how often each option wins across weightings drawn around yours. Ends with a one-sentence justification. Facts come from a sourced catalog (`databases`) or the decision file; no model is called.
+
+```bash
+forge choose questions databases       # questionnaire + a decision file to fill in
+forge choose decision.json             # verdict, ranking, removals, flips
+forge choose decision.json --json      # with the one-sentence justification
+```
+
 ## `forge decide`
 
 Append-only decision log — `D-####` ADR-lite entries in `.forge/decisions.md`.
