@@ -599,6 +599,14 @@ HANDLERS.sync = async () => {
   return;
 };
 HANDLERS.doctor = async (argv) => {
+  if (argv.includes("--params")) {
+    const { doctorParams, renderDoctorParams } = await import("./doctor.js");
+    const report = doctorParams(process.cwd());
+    console.log(
+      argv.includes("--json") ? JSON.stringify(report, null, 2) : renderDoctorParams(report),
+    );
+    return;
+  }
   const { doctor } = await import("./doctor.js");
   const fix = argv.includes("--fix");
   const adversarial = argv.includes("--adversarial");

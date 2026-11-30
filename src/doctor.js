@@ -32,6 +32,7 @@ import {
 } from "./init.js";
 import { verify as ledgerVerify, repoLedger } from "./ledger_store.js";
 import { PRICING_VERIFIED } from "./model_tiers.js";
+import { paramsReport } from "./params.js";
 import { activeProvider, envModelOverride } from "./providers.js";
 import { readForgeConfig } from "./repo_config.js";
 import { scannerStatus } from "./scanners.js";
@@ -959,6 +960,47 @@ export function repairFailure(detail) {
         `${r.tool || r.name || r.target || "step"}: ${r.note || r.reason || r.error || "error"}`,
     );
   return `${errored.length} sub-step(s) failed — ${reasons.join("; ")}`;
+}
+
+/**
+ * `forge doctor --params`: every registry parameter (src/params.js) with its effective value,
+ * the config layer it came from, its scope and provenance, plus how many are not calibrated.
+ * Read-only; plain doctor() never runs it.
+ * @param {string} [targetRoot]
+ * @param {import("./params.js").ParamLayers} [layers] test seam for the two config layers
+ */
+export function doctorParams(targetRoot = process.cwd(), layers) {
+  const params = paramsReport(targetRoot, layers);
+  const uncalibrated = params.filter((p) => p.provenance.status !== "calibrated").length;
+  return { params, total: params.length, uncalibrated };
+}
+
+/** @param {import("./params.js").ParamProvenance} p */
+const provenanceText = (p) =>
+  p.status === "calibrated"
+    ? `calibrated ${p.date} on ${p.dataset} (${p.metric})`
+    : `uncalibrated, ${p.by}`;
+
+/**
+ * The text form of doctorParams(): one row per parameter, its warnings under it, and the
+ * uncalibrated count last.
+ * @param {ReturnType<typeof doctorParams>} result
+ */
+export function renderDoctorParams({ params, total, uncalibrated }) {
+  const shown = params.map((p) =>
+    typeof p.value === "object" ? JSON.stringify(p.value) : String(p.value),
+  );
+  const idWidth = Math.max(0, ...params.map((p) => p.id.length));
+  const valueWidth = Math.max(0, ...shown.map((s) => s.length));
+  const lines = [];
+  params.forEach((p, i) => {
+    lines.push(
+      `  ${p.id.padEnd(idWidth)}  ${shown[i].padEnd(valueWidth)}  ${p.layer.padEnd(7)}  scope ${p.scope.padEnd(4)}  ${provenanceText(p.provenance)}`,
+    );
+    for (const w of p.warnings) lines.push(`    ! ${w}`);
+  });
+  lines.push("", `  ${uncalibrated} of ${total} parameters uncalibrated`);
+  return lines.join("\n");
 }
 
 /**

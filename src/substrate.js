@@ -253,7 +253,7 @@ export function predictImpact(
  * @param {string} task
  * @param {object} [opts]
  * @param {number} [opts.threshold]
- * @param {number} [opts.askThreshold]
+ * @param {number} [opts.askThreshold] τ; default: the registry's `preflight.askThreshold`
  * @param {boolean} [opts.allowBuild]
  * @param {boolean} [opts.llm]
  * @param {string} [opts.model]
@@ -271,7 +271,8 @@ export function substrateCheck(
   task,
   {
     threshold = 0.1,
-    askThreshold = 0.6,
+    // Left undefined unless a caller passes one, so preflightRepo reads the registry.
+    askThreshold = undefined,
     allowBuild = true,
     llm,
     model,

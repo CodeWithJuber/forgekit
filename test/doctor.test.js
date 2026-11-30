@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -9,12 +10,14 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { BRAND } from "../src/brand.js";
 import { processSession } from "../src/cortex_hook.js";
-import { doctor, repairFailure } from "../src/doctor.js";
+import { doctor, doctorParams, renderDoctorParams, repairFailure } from "../src/doctor.js";
 import { mergeSettings } from "../src/init.js";
+import { paramDefs } from "../src/params.js";
 import { writeForgeConfig } from "../src/repo_config.js";
 
 // Default is now ledger-only; these cases exercise the legacy FILE store (the
@@ -342,4 +345,74 @@ test("doctor: a repair whose report has a nested action:'error' row is a failure
 
   // The {ok:false} (writeForgeConfig) contract is also caught.
   assert.match(repairFailure({ ok: false, reason: "corrupt config" }), /corrupt config/);
+});
+
+// `forge doctor --params`: every registry parameter with its effective value, layer and
+// provenance, then how many are uncalibrated. Plain doctor() is untouched by it.
+test("doctor --params lists every parameter with value, layer, scope and provenance", () => {
+  const root = fixture();
+  const r = doctorParams(root, { global: {}, project: {} });
+  assert.deepEqual(
+    r.params.map((p) => p.id),
+    Object.keys(paramDefs()),
+  );
+  assert.equal(r.total, r.params.length);
+  assert.equal(r.uncalibrated, r.params.filter((p) => p.provenance.status !== "calibrated").length);
+  assert.ok(r.uncalibrated >= 3, "the three migrated constants are hand-set");
+  for (const p of r.params) {
+    assert.equal(p.layer, "default");
+    assert.ok(["repo", "user"].includes(p.scope));
+  }
+  const text = renderDoctorParams(r);
+  for (const p of r.params) assert.match(text, new RegExp(p.id.replace(".", "\\.")));
+  assert.match(text, /0\.6\s+default\s+scope user\s+uncalibrated, hand-set/);
+  assert.match(text, /\{"haiku":0\.25,"sonnet":0\.55,"opus":0\.8\}/);
+  const last = text.trimEnd().split("\n").at(-1) ?? "";
+  assert.match(last, new RegExp(`${r.uncalibrated} of ${r.total} parameters uncalibrated`));
+});
+
+test("doctor --params shows the layer a value came from and the warning for an ignored one", () => {
+  const r = doctorParams(fixture(), {
+    global: { params: { "testSelect.blastRadiusEscalation": 15 } },
+    project: { params: { "preflight.askThreshold": 0.1 } },
+  });
+  const blast = r.params.find((p) => p.id === "testSelect.blastRadiusEscalation");
+  assert.equal(blast?.value, 15);
+  assert.equal(blast?.layer, "global");
+  const text = renderDoctorParams(r);
+  assert.match(text, /testSelect\.blastRadiusEscalation\s+15\s+global/);
+  assert.match(text, /! preflight\.askThreshold: project value 0\.1 ignored — scope user/);
+});
+
+test("the CLI wires doctor --params, as text and as JSON", () => {
+  const cli = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "cli.js");
+  const run = (...args) =>
+    execFileSync(process.execPath, [cli, "doctor", "--params", ...args], {
+      encoding: "utf8",
+      cwd: mkdtempSync(join(tmpdir(), "forge-doctor-params-")),
+    });
+  const json = JSON.parse(run("--json"));
+  assert.deepEqual(
+    json.params.map((p) => p.id),
+    Object.keys(paramDefs()),
+  );
+  assert.match(run(), /parameters uncalibrated/);
+});
+
+test("substrateCheck leaves the ask threshold to the registry", () => {
+  const src = readFileSync(
+    join(dirname(fileURLToPath(import.meta.url)), "..", "src", "substrate.js"),
+    "utf8",
+  );
+  assert.doesNotMatch(src, /askThreshold = 0\.6/);
+});
+
+test("doctor without --params reports no parameter rows", () => {
+  const { results } = doctor({ targetRoot: fixture() });
+  const ids = new Set(Object.keys(paramDefs()));
+  assert.equal(
+    results.some((row) => ids.has(row.label)),
+    false,
+    "plain doctor is unchanged",
+  );
 });

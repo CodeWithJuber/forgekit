@@ -15,6 +15,7 @@ import { setOverlap } from "./math.js";
 import { printableLine } from "./model_catalog.js";
 import { describeResolution, MODELS, resolveTierModel, TIER_ORDER } from "./model_tiers.js";
 import { resolveRoutePolicy } from "./orchestration.js";
+import { getParam, paramDefault } from "./params.js";
 import { preflightRepo, referencedEntities } from "./preflight.js";
 import { promotionGate } from "./promote.js";
 import { activeProvider, envModelOverride } from "./providers.js";
@@ -187,8 +188,11 @@ export function rubricSignals(task = "") {
  * Text rubric: k-NN over EXEMPLARS with credibility shrinkage toward the prior,
  * plus a bounded structural term. Deterministic, and every score is attributable:
  * the neighbors that produced it are returned, not just the number.
+ * @param {string} [task]
+ * @param {typeof TIER_CUTOFFS} [cutoffs] the cutoffs `band` is read on (routeTask passes the
+ *   repository's, so the rubric's band and the routed tier agree)
  */
-export function rubricComplexity(task = "") {
+export function rubricComplexity(task = "", cutoffs = TIER_CUTOFFS) {
   const sig = rubricSignals(task);
   const grams = contentGrams(task);
   // One shared word is a coincidence, not a match: on a real issue corpus 146 of 167 top-3
@@ -219,7 +223,7 @@ export function rubricComplexity(task = "") {
   // Structure adds complexity on top of topic, saturating — it can never flip a
   // trivial topic into premium on its own (struct is bounded by Σ weights = 0.15).
   const score = clamp01(topic + struct * (1 - topic));
-  const band = bandOf(score);
+  const band = bandOf(score, cutoffs);
   const strongTopicSignal = knn >= RUBRIC.strongScore && confidence >= RUBRIC.strongConf;
   const reasons = [
     ...neighbors
@@ -379,15 +383,26 @@ export function complexity(s = {}) {
   return { score: clamp01(score), norm };
 }
 
-/** recommend()'s tier cutoffs — the ONE complexity scale every routing input is read on. */
-export const TIER_CUTOFFS = { haiku: 0.25, sonnet: 0.55, opus: 0.8 };
+/**
+ * recommend()'s tier cutoffs as shipped — the ONE complexity scale every routing input is read
+ * on. They are the hand-set registry parameter `route.tierCutoffs` (source/params.json); a
+ * repository may override them, so routeTask reads the effective cutoffs for its root and
+ * passes them down. These defaults apply wherever no cutoffs are passed.
+ * @type {{haiku:number, sonnet:number, opus:number}}
+ */
+export const TIER_CUTOFFS = paramDefault("route.tierCutoffs");
 
 /** Tier used when the score is not a finite number: unknown complexity is routed to the
  *  default tier (model_tiers: sonnet is "the default"), never to the most expensive one. */
 const UNKNOWN_SCORE_KEY = "sonnet";
 
-/** Pure: score → recommended model + the reasons that drove it. */
-export function recommend(score, norm = {}) {
+/**
+ * Pure: score → recommended model + the reasons that drove it.
+ * @param {number} score
+ * @param {Record<string, number>} [norm]
+ * @param {typeof TIER_CUTOFFS} [cutoffs]
+ */
+export function recommend(score, norm = {}, cutoffs = TIER_CUTOFFS) {
   const reasons = Object.entries(norm)
     .filter(([, v]) => v >= 0.5)
     .map(([k]) => k)
@@ -406,11 +421,11 @@ export function recommend(score, norm = {}) {
     };
   }
   const key =
-    score < TIER_CUTOFFS.haiku
+    score < cutoffs.haiku
       ? "haiku"
-      : score < TIER_CUTOFFS.sonnet
+      : score < cutoffs.sonnet
         ? "sonnet"
-        : score < TIER_CUTOFFS.opus
+        : score < cutoffs.opus
           ? "opus"
           : "fable";
   return { key, model: MODELS[key], tier: MODELS[key].tier, reasons };
@@ -422,15 +437,22 @@ export function recommend(score, norm = {}) {
 // on recommend()'s scale (cheap = haiku, mid = sonnet, premium = opus/fable); each ceiling sits
 // just under the next band's floor so a score moved onto it stays inside the band.
 const BAND_ORDER = ["cheap", "mid", "premium"];
-export const BANDS = {
-  cheap: { floor: 0, ceiling: TIER_CUTOFFS.haiku - 0.01 },
-  mid: { floor: TIER_CUTOFFS.haiku, ceiling: TIER_CUTOFFS.sonnet - 0.01 },
-  premium: { floor: TIER_CUTOFFS.sonnet, ceiling: 1 },
-};
+/** @param {typeof TIER_CUTOFFS} c */
+const bandsFor = (c) => ({
+  cheap: { floor: 0, ceiling: c.haiku - 0.01 },
+  mid: { floor: c.haiku, ceiling: c.sonnet - 0.01 },
+  premium: { floor: c.sonnet, ceiling: 1 },
+});
+/** The bands on the shipped cutoffs. */
+export const BANDS = bandsFor(TIER_CUTOFFS);
 
-/** The band a complexity score falls in (same cutoffs as recommend()). */
-export const bandOf = (score) =>
-  score < TIER_CUTOFFS.haiku ? "cheap" : score < TIER_CUTOFFS.sonnet ? "mid" : "premium";
+/**
+ * The band a complexity score falls in (same cutoffs as recommend()).
+ * @param {number} score
+ * @param {typeof TIER_CUTOFFS} [c]
+ */
+export const bandOf = (score, c = TIER_CUTOFFS) =>
+  score < c.haiku ? "cheap" : score < c.sonnet ? "mid" : "premium";
 
 /**
  * Minimum probability a proposer must put on its band before the vote may move the tier.
@@ -467,7 +489,8 @@ function proposalConfidence(proposal) {
  *                        deterministic score stands and `overruledBy` says why ("llm-overruled").
  * @param {number} detScore
  * @param {{band:string, confidence?:number|null, probabilities?:Record<string,number>|null}|null} proposal
- * @param {{bidirectional?:boolean, minConfidence?:number, strongSignal?:boolean, signalFloor?:number}} [opts]
+ * @param {{bidirectional?:boolean, minConfidence?:number, strongSignal?:boolean, signalFloor?:number,
+ *   cutoffs?:typeof TIER_CUTOFFS}} [opts] `cutoffs`: the tier cutoffs the bands sit on
  * @returns {{score:number, path:string, escalateTo?:string, overruledBy?:string, floored?:boolean}}
  */
 export function reconcileRoute(
@@ -478,17 +501,19 @@ export function reconcileRoute(
     minConfidence = ROUTE_MIN_CONFIDENCE,
     strongSignal = false,
     signalFloor = 0.4,
+    cutoffs = TIER_CUTOFFS,
   } = {},
 ) {
-  if (!proposal || !(proposal.band in BANDS)) return { score: detScore, path: "deterministic" };
-  const detBand = bandOf(detScore);
+  const bands = bandsFor(cutoffs);
+  if (!proposal || !(proposal.band in bands)) return { score: detScore, path: "deterministic" };
+  const detBand = bandOf(detScore, cutoffs);
   const vote = proposal.band;
   if (vote === detBand) return { score: detScore, path: "llm-agreed" };
   if (BAND_ORDER.indexOf(vote) > BAND_ORDER.indexOf(detBand)) {
     return {
       score: detScore,
       path: "llm-raise-deferred",
-      escalateTo: recommend(BANDS[vote].floor).key,
+      escalateTo: recommend(bands[vote].floor, {}, cutoffs).key,
     };
   }
   if (!bidirectional)
@@ -496,10 +521,10 @@ export function reconcileRoute(
   const p = proposalConfidence(proposal);
   if (minConfidence > 0 && (p == null || p < minConfidence))
     return { score: detScore, path: "llm-overruled", overruledBy: "confidence" };
-  const ceiling = BANDS[vote].ceiling;
+  const ceiling = bands[vote].ceiling;
   const floored = strongSignal && signalFloor > ceiling;
   const target = floored ? signalFloor : ceiling;
-  if (bandOf(target) === detBand)
+  if (bandOf(target, cutoffs) === detBand)
     return { score: detScore, path: "llm-overruled", overruledBy: "signal-floor" };
   return { score: target, path: "llm-lowered", ...(floored ? { floored: true } : {}) };
 }
@@ -636,7 +661,10 @@ export function routeTask(
     sizeWords,
   };
   const { score: repoScore, norm } = complexity(signals);
-  const rubric = rubricComplexity(task);
+  // The repository's tier cutoffs (registry parameter `route.tierCutoffs`): every band and tier
+  // below is read on them, so the rubric's band, the reconcile and the routed tier agree.
+  const cutoffs = getParam("route.tierCutoffs", root);
+  const rubric = rubricComplexity(task, cutoffs);
   // Upper envelope, not an average: text and repo signals measure DIFFERENT facets
   // of complexity, and under-provisioning is the expensive failure (an escalation
   // retry costs more than a one-tier overshoot). Whichever facet detects difficulty
@@ -656,10 +684,11 @@ export function routeTask(
     minConfidence,
     strongSignal: rubric.strongTopicSignal,
     signalFloor,
+    cutoffs,
   });
   const { score } = verdict;
   let { path } = verdict;
-  let recommended = recommend(score, norm);
+  let recommended = recommend(score, norm, cutoffs);
   // Routing policy (src/route_policy.js). Conservative mode changes nothing, so the result below
   // is exactly the router's historical output; unattended mode applies the vote raise, the
   // writes-code and risk floors and the top-tier gate, and every step is reported.
@@ -671,7 +700,7 @@ export function routeTask(
   if (effective.mode === "unattended") {
     applied = applyRoutePolicy({
       key: recommended.key,
-      detTop: detScore >= TIER_CUTOFFS.opus,
+      detTop: detScore >= cutoffs.opus,
       vote: proposal ? { band: proposal.band, confidence: proposalConfidence(proposal) } : null,
       task,
       writesCode,
