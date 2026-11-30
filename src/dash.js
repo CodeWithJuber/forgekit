@@ -475,13 +475,14 @@ const readBody = (req) =>
     let body = "";
     req.setEncoding("utf8");
     req.on("data", (chunk) => {
+      if (body === null) return; // over the cap: drain, buffer nothing, so the 413 can be sent
       body += chunk;
       if (body.length > BODY_CAP) {
-        reject(new Error("body too large"));
-        req.destroy();
+        body = null;
+        reject(Object.assign(new Error("body too large"), { code: "BODY_TOO_LARGE" }));
       }
     });
-    req.on("end", () => resolve(body));
+    req.on("end", () => resolve(body ?? ""));
     req.on("error", reject);
   });
 
@@ -515,7 +516,8 @@ async function handleWrite(root, pathname, req, res) {
 }
 
 const RUN_PATH = "/api/harness/runs";
-const WRITE_ROUTES = new Set(["/api/ratify", "/api/retract", RUN_PATH]);
+const PLAN_PATH = "/api/plans/decision";
+const WRITE_ROUTES = new Set(["/api/ratify", "/api/retract", RUN_PATH, PLAN_PATH]);
 
 // Access control (review F13). The dashboard is a localhost convenience server with no login,
 // so it defends itself in three layers:
@@ -595,7 +597,8 @@ export function writeAllowed(req, { boundHost, port, token }) {
  * /api/radar → dependency rings (cache-only), GET /api/timeline → durable event
  * stream, GET /api/impact?target=X → blast radius (when an atlas exists).
  * GET /api/harness → private local setup and run summaries. POST /api/harness/runs →
- * local task intake; POST /api/ratify and POST /api/retract → append-only ledger actions.
+ * local task intake; GET /api/plans and POST /api/plans/decision → the plan review gate
+ * (src/dash_plan.js); POST /api/ratify and POST /api/retract → append-only ledger actions.
  * Localhost-only by default: a non-loopback host throws unless `allowRemote: true`, which also
  * logs a warning once. Every route checks the Host header; writes also need the page's session
  * token (see above).
@@ -670,6 +673,23 @@ export function serve(
           .catch(() => sendJson(res, 400, { error: "Invalid JSON task." }));
         return;
       }
+      if (url.pathname === PLAN_PATH) {
+        // Plan approvals are for the person at this machine, like starting a run.
+        if (!LOOPBACK_HOSTS.has(boundHost))
+          return sendJson(res, 403, { error: "Decide plans from a local dashboard." });
+        if (req.headers["content-type"]?.split(";")[0].trim() !== "application/json")
+          return sendJson(res, 415, { error: "Send a JSON decision." });
+        readBody(req)
+          .then(JSON.parse)
+          .then((body) => import("./dash_plan.js").then((m) => m.planDecision(root, body)))
+          .then(({ code, body }) => sendJson(res, code, body))
+          .catch((err) =>
+            err?.code === "BODY_TOO_LARGE"
+              ? sendJson(res, 413, { error: "The decision is too large." })
+              : sendJson(res, 400, { error: "Invalid JSON decision." }),
+          );
+        return;
+      }
       handleWrite(root, url.pathname, req, res).catch(() =>
         sendJson(res, 400, { error: "bad request body" }),
       );
@@ -734,6 +754,8 @@ export function serve(
       );
     if (url.pathname === "/api/harness")
       return sendJson(res, 200, dashHarness(root, LOOPBACK_HOSTS.has(boundHost)));
+    if (url.pathname === "/api/plans")
+      return import("./dash_plan.js").then((m) => sendJson(res, 200, m.plansData(root)));
     if (url.pathname === "/api/data") return sendJson(res, 200, dashData(root));
     if (url.pathname === "/api/history") return sendJson(res, 200, historyData(root));
     if (url.pathname === "/api/radar") return sendJson(res, 200, radarData(root));
