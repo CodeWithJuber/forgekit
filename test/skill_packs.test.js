@@ -163,6 +163,30 @@ test("parseSource: the gemini alias is Google's repository at the reviewed commi
   assert.equal(parseSource(`gemini@${SHA_A}`).ref, SHA_A, "the alias may be moved to another pin");
 });
 
+test("parseSource: the modern-web alias is the Chrome-stewarded repository at its reviewed commit", () => {
+  const s = parseSource("modern-web");
+  assert.equal(s.slug, "GoogleChrome/modern-web-guidance");
+  assert.equal(s.ref, "2b4aa13a72dd47cd135b06ce5abfccd92e19b24f");
+  assert.equal(s.ref, PACKS["modern-web"].commit);
+  assert.equal(s.url, "https://github.com/GoogleChrome/modern-web-guidance.git");
+  assert.equal(s.pack, "modern-web");
+  assert.equal(
+    parseSource(`modern-web@${SHA_A}`).ref,
+    SHA_A,
+    "the alias may be moved to another pin",
+  );
+});
+
+test("PACKS: both curated packs are listed, each pinned to a full commit on a real date", () => {
+  assert.deepEqual(Object.keys(PACKS).sort(), ["gemini", "modern-web"]);
+  for (const [name, p] of Object.entries(PACKS)) {
+    assert.match(p.commit, /^[0-9a-f]{40}$/, `${name} pins a 40-character lowercase commit`);
+    assert.match(p.pinnedOn, /^\d{4}-\d{2}-\d{2}$/, `${name} pinnedOn is a date`);
+    assert.equal(new Date(`${p.pinnedOn}T00:00:00Z`).toISOString().slice(0, 10), p.pinnedOn);
+    assert.equal(p.host, "github.com", `${name} is fetched from github.com`);
+  }
+});
+
 test("parseSource: strict owner/repo/ref, a pin required, github.com unless --allow-host", () => {
   assert.equal(parseSource(`acme/skills@${SHA_A}`).url, "https://github.com/acme/skills.git");
   assert.equal(parseSource(`https://github.com/acme/skills.git@${SHA_A}`).slug, "acme/skills");
