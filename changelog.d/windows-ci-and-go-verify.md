@@ -10,11 +10,12 @@
 - **The hook bench waits for `cortex.sh stop`'s detached job before it cleans up.**
   - The Stop hook's background job kept its working directory inside the bench's temp tree. On
     Windows that folder could not be removed while the job ran.
-  - `cortex.sh` now leaves a busy marker in `$TMPDIR` until its detached job exits. The bench
-    waits for that marker, and on POSIX for the job's process group, before the next run and
-    before cleanup.
-  - The hook still returns at once and prints nothing. If the marker cannot be written, it runs
-    as before.
+  - With `FORGE_HOOK_BUSY_MARKER=1`, which the bench sets, `cortex.sh` keeps a busy marker in
+    `$TMPDIR` until its detached job exits. The marker is created with `mktemp`, so a planted
+    symlink is never followed.
+  - The bench waits for that marker, and on POSIX for the job's process group, before the next
+    run and before cleanup.
+  - Real Stop hooks write no marker. The hook still returns at once and prints nothing.
 - **`forge verify` no longer passes a Go module that tested nothing.** When every package
   reports `[no test files]`, the Go suite is `INCOMPLETE` ("no tests ran") and its module stays
   uncovered. A module with at least one package that ran tests still passes.

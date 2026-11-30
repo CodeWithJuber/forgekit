@@ -285,10 +285,42 @@ test("cortex.sh stop: returns at once; its busy marker goes only after the detac
     assert.equal(r.stdout, "", "the Stop shim prints nothing");
     assert.equal(existsSync(doneFile), false, "the hook returned while its job was still running");
     assert.equal(markers().length, 1, "the busy marker exists when the hook returns");
+    // mktemp's exclusive create with a random suffix: never a guessable name an attacker could
+    // pre-plant as a symlink, never a file that was there before.
+    assert.match(markers()[0], /^forge-cortex-stop\.[A-Za-z0-9]{6,}$/);
     assert.ok(await waitFor(() => markers().length === 0), "the marker goes when the job is done");
     job = readJob(jobFile);
     assert.ok(job && existsSync(doneFile), "the job had done its work before the marker went");
     assert.equal(isAlive(job.pid), false, "the job had exited before the marker went");
+  } finally {
+    if (job && isAlive(job.pid)) process.kill(job.pid, "SIGKILL");
+    cleanup(dir);
+  }
+});
+
+test("cortex.sh stop: a real Stop hook (no FORGE_HOOK_BUSY_MARKER) writes no marker", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "forge-cortex-busy-"));
+  let job = null;
+  try {
+    const { shim, jobFile, doneFile } = shimFixture(dir);
+    const project = join(dir, "home", "project");
+    mkdirSync(project, { recursive: true });
+    const { FORGE_HOOK_BUSY_MARKER: _optIn, ...env } = isolatedEnv(join(dir, "home"));
+    const r = spawnSync(
+      process.execPath,
+      [join(GUARDS, "run.mjs"), "--event", "Stop", shim, "stop"],
+      { cwd: project, env, input: JSON.stringify(payloadFor("Stop", project)), encoding: "utf8" },
+    );
+    assert.equal(r.status, 0);
+    assert.equal(r.stdout, "");
+    assert.deepEqual(
+      readdirSync(env.TMPDIR).filter((n) => n.startsWith(BUSY_MARKER_PREFIX)),
+      [],
+      "no marker without the bench's opt-in",
+    );
+    assert.ok(await waitFor(() => existsSync(doneFile)), "the detached job still ran to the end");
+    job = readJob(jobFile);
+    assert.ok(await waitFor(() => !isAlive(job.pid)), "the job exited");
   } finally {
     if (job && isAlive(job.pid)) process.kill(job.pid, "SIGKILL");
     cleanup(dir);

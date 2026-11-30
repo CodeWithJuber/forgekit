@@ -135,6 +135,9 @@ export function isolatedEnv(home) {
     TMPDIR: tmp,
     TMP: tmp,
     TEMP: tmp,
+    // Opt in to cortex.sh stop's busy marker, so the bench can wait for the detached job
+    // before it removes this folder. Real Stop hooks write no marker.
+    FORGE_HOOK_BUSY_MARKER: "1",
     FORGE_HOME: dir(".forge-home"),
     XDG_STATE_HOME: dir(".state"),
     XDG_CONFIG_HOME: dir(".config"),
