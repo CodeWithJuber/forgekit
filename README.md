@@ -219,11 +219,11 @@ Each number below names the place it comes from. They do not all come from one c
 
 - **Timings and impact quality** come from `npm run bench`, recorded with the machine in
   [reports/benchmarks.md](https://github.com/CodeWithJuber/forgekit/blob/master/reports/benchmarks.md). The run quoted here is from 2026-11-30 on a
-  16-core AMD EPYC 7282 that was shared and busy (load average about 10), so the timings are
+  16-core AMD EPYC 7282 that was shared, with a 1-to-15-minute load average of 2.8 to 7.6, so the timings are
   slower than a quiet machine would give. Re-run `npm run bench` on your own hardware.
-  - **A full pre-action gate in 3833 ms** (row `substrate / substrateCheck`, median of 3, warm
+  - **A full pre-action gate in 2815 ms** (row `substrate / substrateCheck`, median of 3, warm
     graph, no model call, one repository).
-  - **Blast radius in 7.90 ms** (row `atlas / impact("claimText") (warm adjacency)`, median of
+  - **Blast radius in 7.36 ms** (row `atlas / impact("claimText") (warm adjacency)`, median of
     30, with the graph index already built).
   - **Impact quality: precision 0.12, recall 1.00** on six hand-labelled cases (table
     `Impact-oracle quality`). Read this as a conservative blast-radius list that rarely misses a

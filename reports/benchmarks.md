@@ -135,45 +135,45 @@ appear side by side below, labeled, and are never blended.
   "arch": "x64",
   "fsType": "ext2/ext3",
   "loadavg": [
-    9.61,
-    11.16,
-    9.87
+    2.75,
+    5.53,
+    7.63
   ],
-  "commit": "00154012883032ce1076a662015ad03e8468f603 + uncommitted changes",
-  "date": "2026-11-30T13:23:49.049Z"
+  "commit": "4c3d934b72e3ff0d5b6fe56296de5033a046a72a",
+  "date": "2026-11-30T13:42:55.872Z"
 }
 ```
 
 ### Measured results
 
-| suite     | benchmark                                    | median   | p95      | runs | notes                                                          |
-|-----------|----------------------------------------------|----------|----------|------|----------------------------------------------------------------|
-| atlas     | full build (this repo)                       | 11666 ms | 18571 ms | 5    | 1389 files, 38924 symbols, 106728 edges, cap 20000 not reached |
-| atlas     | incremental rebuild (unchanged)              | 3340 ms  | 5598 ms  | 5    | per-file hash cache hit                                        |
-| atlas     | impact("claimText") (warm adjacency)         | 7.90 ms  | 63.0 ms  | 30   | 124 files impacted                                             |
-| ledger    | mint+put 1000 claims                         | 1098 ms  | 1373 ms  | 5    | 911/s                                                          |
-| ledger    | loadClaims at 1000 claims                    | 61.5 ms  | 130 ms   | 5    | full state from disk                                           |
-| ledger    | mergeDirs 2×500-claim replicas (250 shared)  | 519 ms   | 585 ms   | 3    | +250 claims, +313 records                                      |
-| ledger    | val() over 1000 claims                       | 0.96 ms  | 2.87 ms  | 20   | 1,037,151/s (mean val 0.51)                                    |
-| reuse     | fingerprint 2000 specs                       | 432 ms   | 1097 ms  | 5    | 4,625/s                                                        |
-| reuse     | lookup exact hit, cold @ 100 artifacts       | 1.17 ms  | 2.44 ms  | 10   | tier=exact                                                     |
-| reuse     | lookup exact hit, warm @ 100 artifacts       | 1.30 ms  | 7.98 ms  | 10   | tier=exact                                                     |
-| reuse     | lookup near hit (LSH), cold @ 100 artifacts  | 28.1 ms  | 58.7 ms  | 5    | tier=near, j=0.98                                              |
-| reuse     | lookup miss, cold @ 100 artifacts            | 19.4 ms  | 21.6 ms  | 5    | tier=miss                                                      |
-| reuse     | lookup exact hit, cold @ 1000 artifacts      | 7.77 ms  | 82.8 ms  | 10   | tier=exact                                                     |
-| reuse     | lookup exact hit, warm @ 1000 artifacts      | 6.08 ms  | 20.5 ms  | 10   | tier=exact                                                     |
-| reuse     | lookup near hit (LSH), cold @ 1000 artifacts | 219 ms   | 236 ms   | 5    | tier=near, j=0.95                                              |
-| reuse     | lookup miss, cold @ 1000 artifacts           | 203 ms   | 266 ms   | 5    | tier=miss                                                      |
-| context   | assemble() (this repo, 3-symbol task)        | 114 ms   | 304 ms   | 10   | 5000/6000 tokens, 12 required, incomplete                      |
-| substrate | substrateCheck (allowBuild, llm off)         | 3833 ms  | 3932 ms  | 3    | 335 impacted files, route simple                               |
-| hooks     | floor: node -e 0                             | 188 ms   | 353 ms   | 5    | bare node start                                                |
-| hooks     | SessionStart chain                           | 1044 ms  | 1633 ms  | 5    | 2 hook commands, started together, cold                        |
-| hooks     | UserPromptSubmit chain                       | 1249 ms  | 2093 ms  | 5    | 3 hook commands, started together, cold                        |
-| hooks     | PreToolUse chain                             | 875 ms   | 1126 ms  | 5    | 5 hook commands, started together, cold                        |
-| hooks     | PostToolUse chain                            | 591 ms   | 905 ms   | 5    | 3 hook commands, started together, cold                        |
-| hooks     | PostToolUseFailure chain                     | 420 ms   | 496 ms   | 5    | 1 hook commands, started together, cold                        |
-| hooks     | PreCompact chain                             | 585 ms   | 820 ms   | 5    | 1 hook commands, started together, cold                        |
-| hooks     | Stop chain                                   | 986 ms   | 1303 ms  | 5    | 4 hook commands, started together, cold                        |
+| suite     | benchmark                                    | median  | p95     | runs | notes                                                          |
+|-----------|----------------------------------------------|---------|---------|------|----------------------------------------------------------------|
+| atlas     | full build (this repo)                       | 3672 ms | 3982 ms | 5    | 1439 files, 39680 symbols, 109440 edges, cap 20000 not reached |
+| atlas     | incremental rebuild (unchanged)              | 2004 ms | 3183 ms | 5    | per-file hash cache hit                                        |
+| atlas     | impact("claimText") (warm adjacency)         | 7.36 ms | 9.35 ms | 30   | 132 files impacted                                             |
+| ledger    | mint+put 1000 claims                         | 564 ms  | 580 ms  | 5    | 1,774/s                                                        |
+| ledger    | loadClaims at 1000 claims                    | 36.9 ms | 39.8 ms | 5    | full state from disk                                           |
+| ledger    | mergeDirs 2×500-claim replicas (250 shared)  | 520 ms  | 526 ms  | 3    | +250 claims, +313 records                                      |
+| ledger    | val() over 1000 claims                       | 0.67 ms | 1.06 ms | 20   | 1,493,776/s (mean val 0.51)                                    |
+| reuse     | fingerprint 2000 specs                       | 458 ms  | 581 ms  | 5    | 4,363/s                                                        |
+| reuse     | lookup exact hit, cold @ 100 artifacts       | 1.04 ms | 1.44 ms | 10   | tier=exact                                                     |
+| reuse     | lookup exact hit, warm @ 100 artifacts       | 0.88 ms | 0.98 ms | 10   | tier=exact                                                     |
+| reuse     | lookup near hit (LSH), cold @ 100 artifacts  | 21.3 ms | 54.9 ms | 5    | tier=near, j=0.98                                              |
+| reuse     | lookup miss, cold @ 100 artifacts            | 14.9 ms | 15.7 ms | 5    | tier=miss                                                      |
+| reuse     | lookup exact hit, cold @ 1000 artifacts      | 6.68 ms | 29.6 ms | 10   | tier=exact                                                     |
+| reuse     | lookup exact hit, warm @ 1000 artifacts      | 6.92 ms | 10.8 ms | 10   | tier=exact                                                     |
+| reuse     | lookup near hit (LSH), cold @ 1000 artifacts | 191 ms  | 218 ms  | 5    | tier=near, j=0.95                                              |
+| reuse     | lookup miss, cold @ 1000 artifacts           | 171 ms  | 202 ms  | 5    | tier=miss                                                      |
+| context   | assemble() (this repo, 3-symbol task)        | 87.6 ms | 113 ms  | 10   | 5000/6000 tokens, 12 required, incomplete                      |
+| substrate | substrateCheck (allowBuild, llm off)         | 2815 ms | 2829 ms | 3    | 344 impacted files, route simple                               |
+| hooks     | floor: node -e 0                             | 159 ms  | 223 ms  | 5    | bare node start                                                |
+| hooks     | SessionStart chain                           | 524 ms  | 916 ms  | 5    | 2 hook commands, started together, cold                        |
+| hooks     | UserPromptSubmit chain                       | 1102 ms | 1130 ms | 5    | 3 hook commands, started together, cold                        |
+| hooks     | PreToolUse chain                             | 830 ms  | 969 ms  | 5    | 5 hook commands, started together, cold                        |
+| hooks     | PostToolUse chain                            | 559 ms  | 592 ms  | 5    | 3 hook commands, started together, cold                        |
+| hooks     | PostToolUseFailure chain                     | 270 ms  | 301 ms  | 5    | 1 hook commands, started together, cold                        |
+| hooks     | PreCompact chain                             | 301 ms  | 404 ms  | 5    | 1 hook commands, started together, cold                        |
+| hooks     | Stop chain                                   | 415 ms  | 504 ms  | 5    | 4 hook commands, started together, cold                        |
 
 ### Impact-oracle quality (hand-labeled cases, this repo)
 
@@ -181,10 +181,10 @@ appear side by side below, labeled, and are never blended.
 |---------------|-----------|--------|------|-----------|-------|
 | normalizeSpec | 0.11      | 1.00   | 0.19 | 19        | 2     |
 | evalImpact    | 0.29      | 1.00   | 0.44 | 7         | 2     |
-| isStale       | 0.07      | 1.00   | 0.13 | 125       | 9     |
-| mergeStates   | 0.06      | 1.00   | 0.12 | 64        | 4     |
-| claimText     | 0.13      | 1.00   | 0.23 | 124       | 16    |
-| contentHash   | 0.09      | 1.00   | 0.17 | 266       | 25    |
+| isStale       | 0.07      | 1.00   | 0.13 | 134       | 9     |
+| mergeStates   | 0.06      | 1.00   | 0.11 | 66        | 4     |
+| claimText     | 0.12      | 1.00   | 0.22 | 132       | 16    |
+| contentHash   | 0.09      | 1.00   | 0.16 | 282       | 25    |
 | mean of 6     | 0.12      | 1.00   | 0.21 |           |       |
 
 Edited-file-only baseline recall over the same cases: **0.24**.
