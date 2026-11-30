@@ -14,10 +14,13 @@ export const TRAJECTORY_MODES = Object.freeze(["exact", "in-order", "any-order"]
 export const MAX_EXPECTED_STEPS = 256;
 export const MAX_ACTUAL_CALLS = 10000;
 // Hand-set: a longer pattern is refused, and a value whose string form is longer never matches a
-// pattern. JavaScript's engine backtracks, so these cap the polynomial cost the structure check
-// below leaves; 4096 sits just above the 4000 bytes the harness keeps of a step's arguments.
+// pattern; 4096 sits just above the 4000 bytes the harness keeps of a step's arguments.
 export const MAX_PATTERN_LENGTH = 256;
 export const MAX_MATCH_INPUT = 4096;
+// Hand-set bounds of the pattern matcher: a counted repeat {n,m} up to 1000, and at most 4096 NFA
+// states. One match then costs at most states × input length steps: 4096 × 4096, about 16.8 M.
+export const MAX_REPEAT = 1000;
+export const MAX_NFA_STATES = 4096;
 
 const TOP_KEYS = new Set(["mode", "steps", "allowExtra"]);
 const STEP_KEYS = new Set(["tool", "args", "optional"]);
@@ -31,103 +34,431 @@ const keyPath = (key) => (/^[A-Za-z_$][\w$]*$/.test(key) ? `.${key}` : `[${JSON.
  *   missing: number[], unexpected: number[], outOfOrder: number[], score: number }} TrajectoryResult
  */
 
-// ── Pattern safety ──────────────────────────────────────────────────────────
+// ── Patterns: a linear-time matcher ─────────────────────────────────────────
+// Patterns come from the expected file and values from an agent's run. JavaScript's RegExp
+// backtracks, and `.*.*x` alone takes over 20 s on 4096 characters, so no shape check or quantifier
+// cap can make it safe. Patterns therefore run on this module's own matcher: a parser for a subset
+// of the RegExp syntax with RegExp's meaning (no flags, UTF-16 code units, an unanchored search
+// like re.test), compiled to a Thompson NFA and run over sets of states (a Pike VM without
+// captures). Nothing backtracks: a match costs O(states × input length). A construct outside the
+// subset is refused by name.
 
-/** The quantifier at `i` (`*`, `+`, `?`, `{n}`, `{n,}`, `{n,m}`): its length and whether it can
- * repeat its atom, or null when there is none (a `{` that is not a quantifier is a literal). */
-function quantifierAt(src, i) {
-  const c = src[i];
-  if (c === "*" || c === "+") return { length: 1, repeats: true };
-  if (c === "?") return { length: 1, repeats: false };
-  if (c !== "{") return null;
-  let j = i + 1;
-  const digits = () => {
-    const from = j;
-    while (j < src.length && src[j] >= "0" && src[j] <= "9") j++;
-    return src.slice(from, j);
-  };
-  const min = digits();
-  if (!min) return null;
-  let max = min;
-  if (src[j] === ",") {
-    j++;
-    max = digits(); // "" means no upper bound
+const PATTERN_ERROR = "TRAJECTORY_PATTERN"; // tells a refused pattern apart from a bug
+const UNIT_MAX = 0xffff;
+
+/** Sorted, merged [lo, hi] ranges of UTF-16 code units. */
+function normalize(ranges) {
+  const out = [];
+  for (const [lo, hi] of ranges.map(([a, b]) => [a, b]).sort((p, q) => p[0] - q[0])) {
+    const last = out[out.length - 1];
+    if (last && lo <= last[1] + 1) last[1] = Math.max(last[1], hi);
+    else out.push([lo, hi]);
   }
-  if (src[j] !== "}") return null;
-  return { length: j + 1 - i, repeats: max === "" || Number(max) > 1 };
+  return out;
 }
 
-/** Where a group's body starts, `i` being just after its `(`: past `?:`, `?=`, `?!`, `?<=`,
- * `?<!`, `?<name>` or a modifier prefix such as `?i:`. */
-function groupBodyStart(src, i) {
-  if (src[i] !== "?") return i;
-  const next = src[i + 1];
-  if (next === ":" || next === "=" || next === "!") return i + 2;
-  if (next === "<") {
-    if (src[i + 2] === "=" || src[i + 2] === "!") return i + 3;
-    const end = src.indexOf(">", i + 2);
-    return end < 0 ? src.length : end + 1;
+/** Every code unit not in `ranges`. */
+function complement(ranges) {
+  const out = [];
+  let next = 0;
+  for (const [lo, hi] of normalize(ranges)) {
+    if (lo > next) out.push([next, lo - 1]);
+    next = hi + 1;
   }
-  let j = i + 1;
-  while (j < src.length && (src[j] === "-" || (src[j] >= "a" && src[j] <= "z"))) j++;
-  return src[j] === ":" ? j + 1 : j;
+  if (next <= UNIT_MAX) out.push([next, UNIT_MAX]);
+  return out;
+}
+
+const DIGIT = [[48, 57]];
+const WORD = [
+  [48, 57],
+  [65, 90],
+  [95, 95],
+  [97, 122],
+];
+// RegExp's \s: WhiteSpace (tab, VT, FF, U+FEFF and the Zs category) plus the line terminators.
+const SPACE = [
+  [9, 13],
+  [32, 32],
+  [0xa0, 0xa0],
+  [0x1680, 0x1680],
+  [0x2000, 0x200a],
+  [0x2028, 0x2029],
+  [0x202f, 0x202f],
+  [0x205f, 0x205f],
+  [0x3000, 0x3000],
+  [0xfeff, 0xfeff],
+];
+// RegExp's `.` without the s flag: every code unit but \n, \r, U+2028 and U+2029.
+const DOT = complement([
+  [10, 10],
+  [13, 13],
+  [0x2028, 0x2029],
+]);
+const CLASS_ESCAPES = {
+  d: DIGIT,
+  D: complement(DIGIT),
+  w: WORD,
+  W: complement(WORD),
+  s: SPACE,
+  S: complement(SPACE),
+};
+const CONTROL_ESCAPES = { t: 9, n: 10, v: 11, f: 12, r: 13 };
+const isDigit = (ch) => ch >= "0" && ch <= "9";
+const isHex = (ch) => isDigit(ch) || (ch >= "a" && ch <= "f") || (ch >= "A" && ch <= "F");
+const isAlnum = (ch) => isDigit(ch) || (ch >= "a" && ch <= "z") || (ch >= "A" && ch <= "Z");
+
+function patternError(message) {
+  return Object.assign(new Error(message), { code: PATTERN_ERROR });
 }
 
 /**
- * Why a pattern is refused, or null. One left-to-right pass, no regular expression of its own over
- * the pattern. It refuses the shapes that backtrack exponentially: a backreference, and a group
- * repeated by `*`, `+` or `{n,m}` that itself holds a quantifier or an alternation ((a+)+,
- * (a|aa)*, (\w+\s?)*). Overlapping quantifiers in sequence (.*a.*b) stay polynomial and are
- * bounded by MAX_PATTERN_LENGTH and MAX_MATCH_INPUT instead. Syntax errors are left to RegExp.
+ * Parse a pattern into a tree: set {ranges}, bol, eol, empty, seq {items}, alt {options} and
+ * repeat {node, min, max}. Throws a PATTERN_ERROR that names the construct and its position.
+ * Supported: literals and escaped metacharacters, `.`, classes `[...]` and `[^...]` with ranges,
+ * \d \D \w \W \s \S, \t \n \v \f \r, \xHH, \uHHHH, groups `( )` and `(?: )`, `|`, the quantifiers
+ * `* + ? {n} {n,} {n,m}` with an optional lazy `?`, and the anchors `^` and `$`.
  * @param {string} src
  */
-function patternProblem(src) {
-  if (src.length > MAX_PATTERN_LENGTH) return `longer than ${MAX_PATTERN_LENGTH} characters`;
-  // One frame per open group; frames[0] is the whole pattern. `nested` is set once the group holds
-  // a quantifier or an alternation, directly or in a group inside it.
-  const frames = [{ nested: false }];
-  let closed = null; // the group that ended right before position i, if any
+function parsePattern(src) {
   let i = 0;
-  while (i < src.length) {
-    const c = src[i];
-    const group = closed;
-    closed = null;
-    if (c === "\\") {
-      const next = src[i + 1] ?? "";
-      if ((next >= "1" && next <= "9") || (next === "k" && src[i + 2] === "<"))
-        return "it holds a backreference";
-      i += 2;
-    } else if (c === "[") {
-      i++;
-      if (src[i] === "^") i++;
-      while (i < src.length && src[i] !== "]") i += src[i] === "\\" ? 2 : 1;
-      i++;
-    } else if (c === "(") {
-      frames.push({ nested: false });
-      i = groupBodyStart(src, i + 1);
-    } else if (c === ")") {
-      // An unbalanced ")" is a syntax error RegExp reports; the scan just carries on.
-      const done = frames.length > 1 ? frames.pop() : { nested: false };
-      if (done.nested) frames[frames.length - 1].nested = true;
-      closed = done;
-      i++;
-    } else if (c === "|") {
-      frames[frames.length - 1].nested = true;
-      i++;
-    } else {
-      const q = quantifierAt(src, i);
-      if (!q) {
+  const fail = (what, at = i) => {
+    throw patternError(`${what} at position ${at}`);
+  };
+  /** `{n}`, `{n,}` or `{n,m}` at `at`, or null: then RegExp reads the "{" as a literal. */
+  function braces(at) {
+    let j = at + 1;
+    const digits = () => {
+      const from = j;
+      while (isDigit(src[j])) j++;
+      return src.slice(from, j);
+    };
+    const min = digits();
+    if (!min) return null;
+    let max = min;
+    if (src[j] === ",") {
+      j++;
+      max = digits();
+    }
+    if (src[j] !== "}") return null;
+    return {
+      min: Number(min),
+      max: max === "" ? Number.POSITIVE_INFINITY : Number(max),
+      end: j + 1,
+      text: src.slice(at, j + 1),
+    };
+  }
+  /** The escape at i: its ranges, and its code unit when it stands for exactly one. */
+  function readEscape(inClass) {
+    const at = i;
+    const ch = src[i + 1];
+    if (ch === undefined) fail("a trailing backslash", at);
+    i += 2;
+    if (Object.hasOwn(CLASS_ESCAPES, ch)) return { ranges: CLASS_ESCAPES[ch], code: null };
+    if (Object.hasOwn(CONTROL_ESCAPES, ch)) {
+      const code = CONTROL_ESCAPES[ch];
+      return { ranges: [[code, code]], code };
+    }
+    if (ch === "x" || ch === "u") {
+      const width = ch === "x" ? 2 : 4;
+      const hex = src.slice(i, i + width);
+      if (hex.length < width || ![...hex].every(isHex))
+        fail(`"\\${ch}" without ${width} hex digits`, at);
+      i += width;
+      const code = Number.parseInt(hex, 16);
+      return { ranges: [[code, code]], code };
+    }
+    if (ch === "b" || ch === "B")
+      fail(
+        inClass ? `unsupported escape "\\${ch}" in a class` : `unsupported word boundary "\\${ch}"`,
+        at,
+      );
+    if (ch >= "1" && ch <= "9") fail(`unsupported backreference "\\${ch}"`, at);
+    if (ch === "k") fail('unsupported named backreference "\\k"', at);
+    if (ch === "p" || ch === "P") fail(`unsupported Unicode property escape "\\${ch}"`, at);
+    if (ch === "c") fail('unsupported control escape "\\c"', at);
+    if (isAlnum(ch)) fail(`unsupported escape "\\${ch}"`, at);
+    // Any other escaped character stands for itself, as in RegExp.
+    const code = ch.charCodeAt(0);
+    return { ranges: [[code, code]], code };
+  }
+  function charClass() {
+    const at = i;
+    i++;
+    const negate = src[i] === "^";
+    if (negate) i++;
+    const ranges = [];
+    const atom = () => {
+      if (src[i] === "\\") return readEscape(true);
+      const code = src.charCodeAt(i++);
+      return { ranges: [[code, code]], code };
+    };
+    while (i < src.length && src[i] !== "]") {
+      const from = atom();
+      if (src[i] === "-" && i + 1 < src.length && src[i + 1] !== "]") {
+        const dash = i;
         i++;
-        continue;
+        const to = atom();
+        if (from.code === null || to.code === null)
+          fail("a class range with \\d, \\w or \\s at an end", dash);
+        if (from.code > to.code) fail("a class range out of order", dash);
+        ranges.push([from.code, to.code]);
+      } else ranges.push(...from.ranges);
+    }
+    if (src[i] !== "]") fail("an unterminated character class", at);
+    i++;
+    return { type: "set", ranges: negate ? complement(ranges) : normalize(ranges) };
+  }
+  function group() {
+    const at = i;
+    i++;
+    if (src[i] === "?") {
+      const next = src[i + 1];
+      if (next === ":") i += 2;
+      else if (next === "=" || next === "!") fail(`unsupported lookahead "(?${next}"`, at);
+      else if (next === "<" && (src[i + 2] === "=" || src[i + 2] === "!"))
+        fail(`unsupported lookbehind "(?<${src[i + 2]}"`, at);
+      else if (next === "<") fail('unsupported named group "(?<"', at);
+      else fail(`unsupported inline flags or group modifier "(?${next ?? ""}"`, at);
+    }
+    const inner = disjunction();
+    if (src[i] !== ")") fail("an unterminated group", at);
+    i++;
+    return inner;
+  }
+  function atom() {
+    const ch = src[i];
+    if (ch === "(") return group();
+    if (ch === "[") return charClass();
+    if (ch === "\\") return { type: "set", ranges: readEscape(false).ranges };
+    if (ch === ".") {
+      i++;
+      return { type: "set", ranges: DOT };
+    }
+    if (ch === "*" || ch === "+" || ch === "?") fail("nothing to repeat");
+    // RegExp reads a "{" that starts no quantifier as a literal; requiring \{ keeps it plain.
+    if (ch === "{") fail(braces(i) ? "nothing to repeat" : 'an unescaped "{" (write \\{)');
+    i++;
+    const code = ch.charCodeAt(0);
+    return { type: "set", ranges: [[code, code]] };
+  }
+  function term() {
+    const ch = src[i];
+    if (ch === "^" || ch === "$") {
+      i++;
+      const q = src[i];
+      if (q === "*" || q === "+" || q === "?" || (q === "{" && braces(i)))
+        fail("nothing to repeat");
+      return { type: ch === "^" ? "bol" : "eol" };
+    }
+    const node = atom();
+    const at = i;
+    let min = 0;
+    let max = Number.POSITIVE_INFINITY;
+    let end = i + 1;
+    if (src[i] === "+") min = 1;
+    else if (src[i] === "?") max = 1;
+    else if (src[i] === "{" && braces(i)) {
+      const b = braces(i);
+      if (b.min > b.max) fail(`numbers out of order in ${b.text}`, at);
+      if (b.min > MAX_REPEAT || (b.max !== Number.POSITIVE_INFINITY && b.max > MAX_REPEAT))
+        fail(`a counted repeat ${b.text} above the limit of ${MAX_REPEAT}`, at);
+      ({ min, max, end } = b);
+    } else if (src[i] !== "*") return node;
+    i = end;
+    if (src[i] === "?") i++; // lazy: the same yes-or-no answer
+    return { type: "repeat", node, min, max };
+  }
+  function alternative() {
+    const items = [];
+    while (i < src.length && src[i] !== "|" && src[i] !== ")") items.push(term());
+    if (items.length === 0) return { type: "empty" };
+    return items.length === 1 ? items[0] : { type: "seq", items };
+  }
+  function disjunction() {
+    const options = [alternative()];
+    while (src[i] === "|") {
+      i++;
+      options.push(alternative());
+    }
+    return options.length === 1 ? options[0] : { type: "alt", options };
+  }
+  const tree = disjunction();
+  if (i < src.length) fail('an unmatched ")"');
+  return tree;
+}
+
+// The NFA's instructions. SET consumes one code unit in its ranges; SPLIT and JMP are free moves.
+const OP_SET = 0;
+const OP_SPLIT = 1;
+const OP_JMP = 2;
+const OP_BOL = 3;
+const OP_EOL = 4;
+const OP_MATCH = 5;
+
+/** The states a tree compiles to, clamped just above the limit so nested repeats stay finite. */
+function treeSize(node) {
+  const clamp = (n) => Math.min(n, MAX_NFA_STATES + 1);
+  if (node.type === "empty") return 0;
+  if (node.type === "seq") return clamp(node.items.reduce((sum, n) => sum + treeSize(n), 0));
+  if (node.type === "alt")
+    return clamp(
+      node.options.reduce((sum, n) => sum + treeSize(n), 0) + 2 * (node.options.length - 1),
+    );
+  if (node.type === "repeat") {
+    const s = treeSize(node.node);
+    const tail = node.max === Number.POSITIVE_INFINITY ? s + 2 : (node.max - node.min) * (s + 1);
+    return clamp(node.min * s + tail);
+  }
+  return 1;
+}
+
+/** Compile a pattern to an NFA program, or throw a PATTERN_ERROR. @param {string} src */
+function compilePattern(src) {
+  if (src.length > MAX_PATTERN_LENGTH)
+    throw patternError(`longer than ${MAX_PATTERN_LENGTH} characters`);
+  const tree = parsePattern(src);
+  if (treeSize(tree) + 1 > MAX_NFA_STATES)
+    throw patternError(`too large: it needs more than ${MAX_NFA_STATES} matcher states`);
+  const op = [];
+  const x = [];
+  const y = [];
+  const sets = [];
+  const add = (code, a = 0, b = 0) => {
+    op.push(code);
+    x.push(a);
+    y.push(b);
+    return op.length - 1;
+  };
+  // A SPLIT whose first branch is the next instruction; its second is patched to `out` later.
+  const split = () => add(OP_SPLIT, op.length + 1);
+  function emit(node) {
+    if (node.type === "set") {
+      sets.push(Int32Array.from(node.ranges.flat()));
+      add(OP_SET, sets.length - 1);
+    } else if (node.type === "bol") add(OP_BOL);
+    else if (node.type === "eol") add(OP_EOL);
+    else if (node.type === "seq") for (const item of node.items) emit(item);
+    else if (node.type === "alt") {
+      const jumps = [];
+      for (const option of node.options.slice(0, -1)) {
+        const s = split();
+        emit(option);
+        jumps.push(add(OP_JMP));
+        y[s] = op.length;
       }
-      if (q.repeats && group?.nested)
-        return "it repeats a group that holds a quantifier or an alternation (exponential backtracking)";
-      frames[frames.length - 1].nested = true;
-      i += q.length;
-      if (src[i] === "?") i++; // a lazy quantifier's "?" is not a second quantifier
+      emit(node.options[node.options.length - 1]);
+      for (const j of jumps) x[j] = op.length;
+    } else if (node.type === "repeat") {
+      for (let k = 0; k < node.min; k++) emit(node.node);
+      if (node.max === Number.POSITIVE_INFINITY) {
+        const s = split();
+        emit(node.node);
+        add(OP_JMP, s);
+        y[s] = op.length;
+      } else
+        for (let k = node.min; k < node.max; k++) {
+          const s = split();
+          emit(node.node);
+          y[s] = op.length;
+        }
     }
   }
-  return null;
+  emit(tree);
+  add(OP_MATCH);
+  const size = op.length;
+  // Most sets are one range (a literal, \d, a-z): their bounds sit inline, so the hot loop needs no
+  // call. lo is -1 for a set of several ranges, which inSet then scans.
+  const lo = new Int32Array(size).fill(-1);
+  const hi = new Int32Array(size);
+  for (let pc = 0; pc < size; pc++)
+    if (op[pc] === OP_SET && sets[x[pc]].length === 2) {
+      lo[pc] = sets[x[pc]][0];
+      hi[pc] = sets[x[pc]][1];
+    }
+  return {
+    op: Int32Array.from(op),
+    x: Int32Array.from(x),
+    y: Int32Array.from(y),
+    lo,
+    hi,
+    sets,
+    // Work buffers, reused by every run of this program (runs are synchronous, never nested).
+    current: new Int32Array(size),
+    next: new Int32Array(size),
+    seen: new Int32Array(size),
+    stack: new Int32Array(2 * size + 1),
+  };
+}
+
+/** Is code unit `c` in the flat, sorted [lo, hi, lo, hi, …] ranges? */
+function inSet(flat, c) {
+  for (let k = 0; k < flat.length && flat[k] <= c; k += 2) if (c <= flat[k + 1]) return true;
+  return false;
+}
+
+/**
+ * Does the program match anywhere in `text` (RegExp.test without flags)? One pass over the text
+ * with the set of live states; each state is entered at most once per position, so the cost is
+ * O(states × text length) whatever the pattern.
+ */
+function runProgram(program, text) {
+  const { op, x, y, lo, hi, sets, seen, stack } = program;
+  const length = text.length;
+  let current = program.current;
+  let next = program.next;
+  seen.fill(-1);
+  /** Add the states reachable from `start` by free moves at position `pos` to `list`. Returns the
+   * new count, or -1 when MATCH is reachable. */
+  function close(list, count, start, pos) {
+    let top = 0;
+    stack[top++] = start;
+    while (top > 0) {
+      const pc = stack[--top];
+      if (seen[pc] === pos) continue;
+      seen[pc] = pos;
+      switch (op[pc]) {
+        case OP_SET:
+          list[count++] = pc;
+          break;
+        case OP_SPLIT:
+          stack[top++] = y[pc];
+          stack[top++] = x[pc];
+          break;
+        case OP_JMP:
+          stack[top++] = x[pc];
+          break;
+        case OP_BOL:
+          if (pos === 0) stack[top++] = pc + 1;
+          break;
+        case OP_EOL:
+          if (pos === length) stack[top++] = pc + 1;
+          break;
+        default:
+          return -1;
+      }
+    }
+    return count;
+  }
+  let count = close(current, 0, 0, 0);
+  for (let pos = 0; pos < length && count >= 0; pos++) {
+    const c = text.charCodeAt(pos);
+    const to = pos + 1;
+    let nextCount = 0;
+    for (let k = 0; k < count && nextCount >= 0; k++) {
+      const pc = current[k];
+      // A state already entered at pos + 1 adds nothing; skip the call (most do, in long chains).
+      if (seen[pc + 1] === to) continue;
+      const l = lo[pc];
+      if (l >= 0 ? c >= l && c <= hi[pc] : inSet(sets[x[pc]], c))
+        nextCount = close(next, nextCount, pc + 1, to);
+    }
+    // An unanchored search, as RegExp.test: a match may also start at the next position.
+    if (nextCount >= 0) nextCount = close(next, nextCount, 0, to);
+    [current, next] = [next, current];
+    count = nextCount;
+  }
+  return count < 0;
 }
 
 // ── The expected format ─────────────────────────────────────────────────────
@@ -145,21 +476,22 @@ function compileArg(want, at, errors) {
     errors.push(`${at}.match: must be a string (a regular expression)`);
     return null;
   }
-  const problem = patternProblem(want.match);
-  if (problem) {
-    errors.push(`${at}.match: refused, ${problem}`);
-    return null;
-  }
-  let re;
+  let program;
   try {
-    re = new RegExp(want.match);
+    program = compilePattern(want.match);
+    // The matcher's grammar is a subset of RegExp's; compiling (never running) the pattern with
+    // RegExp too keeps that true, so a pattern RegExp would reject is never accepted here.
+    RegExp(want.match);
   } catch (e) {
-    errors.push(`${at}.match: not a valid regular expression (${e.message})`);
+    if (e?.code === PATTERN_ERROR) errors.push(`${at}.match: ${e.message}`);
+    else if (e instanceof SyntaxError)
+      errors.push(`${at}.match: not a valid regular expression (${e.message})`);
+    else throw e;
     return null;
   }
   return (value) => {
     const text = typeof value === "string" ? value : JSON.stringify(value);
-    return typeof text === "string" && text.length <= MAX_MATCH_INPUT && re.test(text);
+    return typeof text === "string" && text.length <= MAX_MATCH_INPUT && runProgram(program, text);
   };
 }
 

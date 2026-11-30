@@ -61,7 +61,10 @@ through its exported functions and does not change.
   the run through `src/harness_trace.js` (`readHarnessRun`, `listHarnessSteps`,
   `readHarnessStep`), so the run's checks (event chain, safe file shapes) still apply.
 - A regular expression in an expected file must not be able to hang the process on input from a
-  run: a length limit, a one-pass structure check, and a cap on the text it is tested against.
+  run. Patterns run on the module's own linear-time matcher (a Thompson NFA, no backtracking),
+  with hand-set bounds on the pattern's length, its counted repeats, its NFA size and the text it
+  is tested against, never on JavaScript's backtracking `RegExp` (see the spec's review
+  clarification).
 - No new empty `catch {}`, no new `readJson`, no new directory walker, no new git spawn
   (`test/ratchet.test.js`); no upward import (`test/layering.test.js`).
 - Only the files this unit owns change.

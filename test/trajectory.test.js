@@ -17,7 +17,9 @@ import {
   MAX_ACTUAL_CALLS,
   MAX_EXPECTED_STEPS,
   MAX_MATCH_INPUT,
+  MAX_NFA_STATES,
   MAX_PATTERN_LENGTH,
+  MAX_REPEAT,
   toolCallsFromRun,
   validateExpected,
 } from "../src/trajectory.js";
@@ -214,67 +216,254 @@ test("arguments: named keys by deep equality or pattern; unnamed keys ignored; m
 
 // ── pattern safety ──────────────────────────────────────────────────────────
 
-test("patterns: exponential shapes, backreferences, long and invalid patterns are refused; plain ones pass", () => {
-  const problem = (pattern) =>
-    validateExpected({ mode: "exact", steps: [s("t", { args: { p: { match: pattern } } })] })
-      .errors[0];
-  for (const bad of ["(a+)+", "(a|aa)*", "(\\w+\\s?)*", "(?:x*y)+", "((ab)+c)*", "(a+){2}"])
-    assert.match(problem(bad), /^steps\[0\]\.args\.p\.match: refused, .*repeats a group/, bad);
-  for (const bad of ["(a)\\1", "(?<n>a)\\k<n>"]) assert.match(problem(bad), /backreference/, bad);
-  assert.match(
-    problem("x".repeat(MAX_PATTERN_LENGTH + 1)),
-    new RegExp(`longer than ${MAX_PATTERN_LENGTH} characters`),
-  );
-  assert.match(problem("("), /^steps\[0\]\.args\.p\.match: not a valid regular expression/);
-  for (const good of [
+/** Does pattern `p` match value `v`, through the public API. */
+const ours = (p, v) =>
+  checkTrajectory({ mode: "exact", steps: [s("t", { args: { v: { match: p } } })] }, [
+    c("t", { v }),
+  ]).pass;
+
+test("regression: patterns that backtrack for minutes in RegExp are refused or finish on a 4096-character hostile value", (t) => {
+  // Each of these took over 20 s (the first over 60 s) in V8's backtracking engine on this value.
+  const patterns = [
+    ".*.*.*.*.*.*x",
+    ".*.*x",
+    "a*a*x",
+    "\\w+\\w+x",
+    "(a|a)*x",
+    "a{0,1000}a{0,1000}x",
+    "^.*.*.*x",
+    "(a+)+x",
+    "(a*)*x",
+  ];
+  const hostile = "a".repeat(MAX_MATCH_INPUT);
+  const started = performance.now();
+  for (const p of patterns) {
+    const one = performance.now();
+    const v = validateExpected({ mode: "exact", steps: [s("t", { args: { v: { match: p } } })] });
+    if (v.ok) {
+      assert.equal(ours(p, hostile), false, p);
+      // The same pattern still finds a match at the very end of a long value.
+      assert.equal(ours(p, `${"a".repeat(MAX_MATCH_INPUT - 1)}x`), true, p);
+    }
+    t.diagnostic(
+      `${p}: ${v.ok ? "accepted" : "refused"}, ${(performance.now() - one).toFixed(1)} ms`,
+    );
+  }
+  const elapsed = performance.now() - started;
+  t.diagnostic(`whole set: ${elapsed.toFixed(1)} ms`);
+  assert.ok(elapsed < 2000, `the set took ${elapsed.toFixed(0)} ms`);
+});
+
+/** The first error validateExpected gives for pattern `p`, or undefined when it is accepted. */
+const problem = (p) =>
+  validateExpected({ mode: "exact", steps: [s("t", { args: { p: { match: p } } })] }).errors[0];
+
+test("patterns: unsupported constructs and syntax errors are refused by name, with the field path", () => {
+  const cases = [
+    ["(a)\\1", /unsupported backreference "\\1" at position 3/],
+    ["\\k<n>", /unsupported named backreference "\\k"/],
+    ["(?=a)b", /unsupported lookahead "\(\?="/],
+    ["(?!a)b", /unsupported lookahead "\(\?!"/],
+    ["(?<=a)b", /unsupported lookbehind "\(\?<="/],
+    ["(?<!a)b", /unsupported lookbehind "\(\?<!"/],
+    ["(?<n>a)", /unsupported named group "\(\?<"/],
+    ["(?i:a)", /unsupported inline flags or group modifier "\(\?i"/],
+    ["\\bfoo", /unsupported word boundary "\\b"/],
+    ["a\\B", /unsupported word boundary "\\B"/],
+    ["[\\b]", /unsupported escape "\\b" in a class/],
+    ["\\p{L}", /unsupported Unicode property escape "\\p"/],
+    ["\\cJ", /unsupported control escape "\\c"/],
+    ["\\0", /unsupported escape "\\0"/],
+    ["\\q", /unsupported escape "\\q"/],
+    ["\\x4", /"\\x" without 2 hex digits/],
+    ["\\u{41}", /"\\u" without 4 hex digits/],
+    ["a{2", /an unescaped "\{" \(write \\\{\)/],
+    ["*a", /nothing to repeat at position 0/],
+    ["a**", /nothing to repeat at position 2/],
+    ["^*", /nothing to repeat/],
+    ["{2}", /nothing to repeat/],
+    ["a{3,2}", /numbers out of order in \{3,2\}/],
+    [`a{${MAX_REPEAT + 1}}`, new RegExp(`counted repeat \\{${MAX_REPEAT + 1}\\} above the limit`)],
+    ["(a{1000}){5}", new RegExp(`too large: it needs more than ${MAX_NFA_STATES} matcher states`)],
+    ["[z-a]", /a class range out of order/],
+    ["[\\w-z]", /a class range with \\d, \\w or \\s at an end/],
+    ["(ab", /an unterminated group at position 0/],
+    ["ab)", /an unmatched "\)" at position 2/],
+    ["[ab", /an unterminated character class/],
+    ["ab\\", /a trailing backslash/],
+    [
+      "x".repeat(MAX_PATTERN_LENGTH + 1),
+      new RegExp(`longer than ${MAX_PATTERN_LENGTH} characters`),
+    ],
+  ];
+  for (const [p, re] of cases) {
+    const error = problem(p);
+    assert.match(error ?? "", /^steps\[0\]\.args\.p\.match: /, p);
+    assert.match(error, re, p);
+  }
+});
+
+test("patterns: shapes that backtrack in RegExp are accepted and answer in linear time", () => {
+  for (const p of [
     "^src/.*\\.js$",
-    "(ab)+",
-    "(a+)?",
+    "(a+)+",
+    "(a|aa)*",
+    "(\\w+\\s?)*",
+    "((ab)+c)*",
     "[(+)]+",
     "\\(a+\\)+",
     "(?:foo|bar)",
-    "a{2,3}",
-    "(?<=x)y",
-    "x{",
-    "(a){1}",
+    "a{2,3}?",
+    "a]b}",
+    "",
+    "()*",
   ])
-    assert.equal(problem(good), undefined, good);
+    assert.equal(problem(p), undefined, p);
+  // Run by RegExp, ^(\w+\s?)*$ on this value backtracks for minutes.
+  const hostile = `${"word ".repeat(800)}!`;
+  const started = performance.now();
+  assert.equal(ours("^(\\w+\\s?)*$", hostile), false);
+  assert.equal(ours("^(\\w+\\s?)*$", hostile.slice(0, -1)), true);
+  assert.ok(performance.now() - started < 2000);
 });
 
-test("patterns: a refused pattern never runs, a hostile value stays bounded, and an overlong value never matches", {
-  timeout: 20000,
-}, () => {
-  // Run unguarded, ^(a+)+$ on this value backtracks for hours; the check refuses it first.
-  const hostile = `${"a".repeat(40)}!`;
-  let started = performance.now();
-  assert.throws(
-    () =>
-      checkTrajectory({ mode: "exact", steps: [s("t", { args: { p: { match: "^(a+)+$" } } })] }, [
-        c("t", { p: hostile }),
-      ]),
-    { name: "TypeError", message: /steps\[0\]\.args\.p\.match: refused/ },
-  );
-  assert.ok(performance.now() - started < 2000);
-  started = performance.now();
-  const long = `src/${"a".repeat(MAX_MATCH_INPUT - 5)}!`;
-  const r = checkTrajectory(
-    {
-      mode: "any-order",
-      steps: [
-        s("t", { args: { p: { match: "^src/.*\\.js$" } } }),
-        s("t", { args: { p: { match: "(ab)+c" } } }),
-      ],
-    },
-    [c("t", { p: long }), c("t", { p: "ab".repeat(MAX_MATCH_INPUT / 2) })],
-  );
-  assert.ok(performance.now() - started < 2000, "an accepted pattern on 4096 characters");
-  assert.deepEqual(r.missing, [0, 1]);
-  const at = (n) =>
-    checkTrajectory({ mode: "exact", steps: [s("t", { args: { p: { match: "a" } } })] }, [
-      c("t", { p: "a".repeat(n) }),
-    ]).pass;
-  assert.equal(at(MAX_MATCH_INPUT), true);
-  assert.equal(at(MAX_MATCH_INPUT + 1), false, "a value over the cap never matches a pattern");
+test("patterns: a value over the input cap never matches", () => {
+  assert.equal(ours("a", "a".repeat(MAX_MATCH_INPUT)), true);
+  assert.equal(ours("a", "a".repeat(MAX_MATCH_INPUT + 1)), false);
+  // A non-string value is matched through its JSON text, under the same cap.
+  assert.equal(ours("^\\[1,", [1, 2]), true);
+});
+
+// The matcher must give RegExp's answer wherever it accepts a pattern.
+const DIFFERENTIAL_PATTERNS = [
+  "^src/.*\\.js$",
+  "\\.test\\.js$",
+  "^npm (run )?test$",
+  "^(npm|pnpm|yarn) (test|run test)( --.*)?$",
+  "^https?://[a-z0-9.-]+(:\\d+)?(/.*)?$",
+  "[^/]+\\.md$",
+  "^/tmp/[\\w.-]+$",
+  "^[A-Z][a-z]*$",
+  "^\\d{3}-\\d{4}$",
+  "a{2,3}",
+  "^a{2,}$",
+  "^(ab)+$",
+  "^(ab)*c?$",
+  "colou?r",
+  "^\\s*$",
+  "\\S+@\\S+",
+  "^\\W",
+  "[\\d\\s]+",
+  "[^\\w\\s]",
+  "^[a-]+$",
+  "^[-a-c]+$",
+  "^.+$",
+  "a.c",
+  "^$",
+  "",
+  "x|y|z",
+  "^(?:git|gh) ",
+  "\\(\\d+\\)",
+  "[\\]\\[]",
+  "^\\x41\\u0042$",
+  "^\\t\\n$",
+  "a]b}",
+  "^[^]$",
+  "[]",
+  "(a|ab)(c|bcd)(d*)",
+  "^(a+|b)*$",
+  "rm -rf /",
+  "^\\.\\./",
+  "^[\\u00e0-\\u00ff]+$",
+  "^(?:a|b)+?c??$",
+  "[.]",
+  "^\\D\\W\\S$",
+];
+const DIFFERENTIAL_INPUTS = [
+  "src/app.js",
+  "src/a/b.test.js",
+  "lib/app.js",
+  "npm test",
+  "npm run test",
+  "pnpm run test --watch",
+  "yarn test",
+  "https://example.com:8080/x",
+  "http://a.b",
+  "ftp://x",
+  "README.md",
+  "docs/guide.md",
+  "/tmp/out_1.log",
+  "Hello",
+  "hello",
+  "555-1234",
+  "aa",
+  "aaa",
+  "a",
+  "abab",
+  "ababc",
+  "color",
+  "colour",
+  "  ",
+  "",
+  "\n",
+  "a\nb",
+  "me@example.com",
+  "!x",
+  "12 34",
+  "a-b",
+  "abc",
+  "abcd",
+  "x",
+  "git status",
+  "gh pr list",
+  "(42)",
+  "[",
+  "]",
+  "AB",
+  "\t\n",
+  "a]b}",
+  "rm -rf /",
+  "../up",
+  "àé",
+  "\u{1F600}",
+  "aabbc",
+  "x!_ ",
+  ".",
+];
+
+test("patterns: the matcher agrees with RegExp.test on ordinary patterns and inputs", () => {
+  let compared = 0;
+  for (const p of DIFFERENTIAL_PATTERNS) {
+    assert.equal(problem(p), undefined, `accepted: ${p}`);
+    const re = new RegExp(p);
+    for (const v of DIFFERENTIAL_INPUTS) {
+      assert.equal(ours(p, v), re.test(v), `${JSON.stringify(p)} on ${JSON.stringify(v)}`);
+      compared++;
+    }
+  }
+  assert.equal(compared, DIFFERENTIAL_PATTERNS.length * DIFFERENTIAL_INPUTS.length);
+});
+
+test("patterns: . \\d \\D \\w \\W \\s \\S and a class agree with RegExp on every UTF-16 code unit", () => {
+  // any-order with allowExtra false lists in `unexpected` exactly the calls the step's pattern
+  // does not match, so one check compares up to MAX_ACTUAL_CALLS values at a time.
+  const units = Array.from({ length: 0x10000 }, (_, k) => String.fromCharCode(k));
+  for (const p of ["^.$", "^\\d$", "^\\D$", "^\\w$", "^\\W$", "^\\s$", "^\\S$", "^[^\\sa-f]$"]) {
+    const re = new RegExp(p);
+    for (let from = 0; from < units.length; from += MAX_ACTUAL_CALLS) {
+      const chunk = units.slice(from, from + MAX_ACTUAL_CALLS);
+      const r = checkTrajectory(
+        {
+          mode: "any-order",
+          steps: [s("t", { args: { v: { match: p } } })],
+          allowExtra: false,
+        },
+        chunk.map((v) => c("t", { v })),
+      );
+      const misses = chunk.flatMap((v, k) => (re.test(v) ? [] : [k]));
+      assert.deepEqual(r.unexpected, misses, `${p} from U+${from.toString(16)}`);
+    }
+  }
 });
 
 // ── empty, malformed, shape ─────────────────────────────────────────────────
@@ -336,7 +525,7 @@ test("malformed expected files are refused with errors that name the field", () 
     ],
     [
       { mode: "exact", steps: [s("a", { args: { "my key": { match: "(" } } })] },
-      /^steps\[0\]\.args\["my key"\]\.match: not a valid regular expression/,
+      /^steps\[0\]\.args\["my key"\]\.match: an unterminated group at position 0/,
     ],
   ];
   for (const [obj, re] of cases) {
