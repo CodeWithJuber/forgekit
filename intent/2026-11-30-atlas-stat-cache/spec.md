@@ -55,7 +55,7 @@ timestamps, then prints median and max per row. It writes nothing into the repos
 - **Stated limit.** A content change that keeps both the size and the mtime exactly (for example `touch -d` back to the old time after an edit) is not seen until the file changes again. A test pins this behaviour so a change to it is deliberate. Comparing `ctime` as well would close the gap; it is left out to keep to the size-and-mtime rule.
 - **Clock skew.** The window compares file mtimes with the process clock. On a network file system whose clock runs more than 2 s behind, an edit in the same mtime step as the build can be missed, as in the limit above.
 - **Cache format.** An older forgekit that reads the new two-line cache fails to parse it and does a cold build (only after a downgrade). The new code reads the old format (FR-005).
-- **Cost of the stat table.** Parsing the whole 23.7 MB cache in `isStale()` would take about 740 ms, more than today's 283 ms; that is why the table is a separate first line that `isStale()` reads on its own (about 170 KB for 1236 files).
+- **Cost of the stat table.** Parsing the whole 23.7 MB cache in `isStale()` would take about 740 ms, more than today's 283 ms; that is why the table is a separate first line that `isStale()` reads on its own (180 KB for 1240 files, measured).
 - **Unreadable file.** A file made unreadable (for example `chmod 000`) without a change to its size or mtime is now reused from the cache instead of dropped. Its content is unchanged, so the graph stays right.
 - **Racy files after a fresh checkout.** Files written within 2 s of a build are re-hashed on the next check; that costs one read each, never a wrong answer.
 
