@@ -1900,6 +1900,18 @@ the default-branch head on 18 November 2026. The repository has no release tags,
 is a commit. It holds four skills: `gemini-api-dev`, `gemini-api-cli`, `gemini-live-api-dev`
 and `gemini-omni-flash-api`.
 
+The second curated pack is Chrome's
+[modern-web-guidance](https://github.com/GoogleChrome/modern-web-guidance) (Apache-2.0):
+`forge skills add modern-web` means
+`GoogleChrome/modern-web-guidance@2b4aa13a72dd47cd135b06ce5abfccd92e19b24f`, the
+default-branch head on 30 November 2026, which is also tag v1.0.2. It holds two skills,
+`modern-web-guidance` and `chrome-extensions`: current web-platform guidance for HTML, CSS and
+client-side JavaScript. The pin covers the guidance text only. The `modern-web-guidance` skill
+tells the agent to run `npx -y modern-web-guidance@latest search|retrieve …`, which fetches
+whatever version is latest on npm at that moment, outside the pin, the skill gate and hash
+verification. The npm package is published by Chrome team maintainers from
+`GoogleChrome/modern-web-guidance-src` (checked 30 November 2026).
+
 ```bash
 forge skills add gemini                                   # every skill, every wired agent
 forge skills add gemini --skill gemini-api-dev --host claude

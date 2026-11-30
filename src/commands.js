@@ -493,7 +493,7 @@ export const COMMANDS = {
     flags: [
       {
         flag: "[<source>]",
-        desc: "add: owner/repo@<40-character commit> (a branch or tag after @ is resolved to its commit, and that commit is recorded), host/owner/repo@… with --allow-host, or a curated pack: gemini",
+        desc: "add: owner/repo@<40-character commit> (a branch or tag after @ is resolved to its commit, and that commit is recorded), host/owner/repo@… with --allow-host, or a curated pack: gemini or modern-web",
       },
       {
         flag: "--skill <name>",

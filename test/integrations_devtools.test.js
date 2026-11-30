@@ -38,6 +38,8 @@ test("devtools network line is honest about the browser, the download and the te
   assert.match(entry.network, /chrome|browser/i);
   assert.match(entry.network, /no usage statistics/i);
   assert.match(entry.network, /crux/i);
+  // The package README: the server checks the npm registry for updates unless this is set.
+  assert.match(entry.network, /CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS/);
 });
 
 test("devtools why names its capabilities", () => {

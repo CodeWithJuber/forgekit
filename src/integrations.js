@@ -72,7 +72,7 @@ export const INTEGRATIONS = {
     },
     pkg: "chrome-devtools-mcp@1.14.0",
     network:
-      "downloads the package; launches Chrome and visits pages chosen by the agent; with these flags no usage statistics are sent and no CrUX lookups are made",
+      "downloads the package; launches Chrome and visits pages chosen by the agent; with these flags no usage statistics are sent and no CrUX lookups are made, but the server still checks the npm registry for updates now and then (set CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS to stop that)",
     why: "performance traces, network requests, console errors with source-mapped stacks and screenshots",
   },
 };
