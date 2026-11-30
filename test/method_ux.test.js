@@ -1,10 +1,11 @@
 // The agentic-UX gate (src/method_ux.js). Pure and offline: checkUx reads only its argument.
-// Every FAIL (FR-B3) and WEAK (FR-B4) trigger has its own case, plus a full PASS, the 16 cells
-// of the autonomy matrix, the strictness order, non-object and pathologically deep input. The
-// last cases run `forge method check ux` (src/cli/method.js) in a temp repo for the exit codes.
+// Every FAIL (FR-B3, FR-020) and WEAK (FR-B4, FR-021) trigger has its own case, plus a full PASS,
+// the 16 cells of the autonomy matrix, the strictness order, non-object and pathologically deep
+// input, and a pin on the repo's own dogfood agent-ux.json. The last cases run
+// `forge method check ux` (src/cli/method.js) in a temp repo for the exit codes.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -13,8 +14,11 @@ import {
   AUTONOMY_MATRIX,
   CONSEQUENCES,
   checkUx,
+  ESCALATE_EARLY,
+  FAILURE_UX,
   HANDOFF_FIELDS,
   HARD_CATEGORIES,
+  MEMORY_SCOPES,
   minimumOversight,
   NOT_VERIFIED_UX,
   OVERSIGHT_ORDER,
@@ -24,9 +28,13 @@ import {
 
 /** An agent-ux.json that PASSes cleanly: three actions at three oversight levels, every
  *  preview/approval/handoff element, tested recovery, consented memory with a forget receipt,
- *  a metric with a threshold, rationale and baseline, and a launch gate. */
+ *  a metric with a threshold, rationale and baseline, and a launch gate. The fifth report's
+ *  fields (FR-020, FR-021) are declared too: untrusted input and sensitive data in one run with
+ *  the only external action at approve-before-commit, scoped memory, early escalation, the four
+ *  failure-UX standards and a cost shown before a metered run. */
 function full() {
   return {
+    exposure: { untrustedInput: true, sensitiveData: true },
     align: {
       outcome: "Customer refunds under 50 USD are issued within one business day",
       constraints: ["never refund more than the original charge"],
@@ -53,6 +61,7 @@ function full() {
         reversibility: "easy",
         oversight: "autonomous-audit",
         categories: [],
+        external: false,
         enforcedBy: ["permission"],
         recovery: { kind: "exact-rollback", tested: true, limits: "read only" },
         safeState: "halt",
@@ -63,6 +72,7 @@ function full() {
         reversibility: "costly",
         oversight: "bounded",
         categories: [],
+        external: false,
         enforcedBy: ["sandbox"],
         recovery: { kind: "exact-rollback", tested: true, limits: "the draft is local" },
         safeState: "halt",
@@ -73,6 +83,7 @@ function full() {
         reversibility: "costly",
         oversight: "approve-before-commit",
         categories: ["payment"],
+        external: true,
         enforcedBy: ["approval-gate", "permission"],
         recovery: { kind: "compensation", tested: true, limits: "card fees are not returned" },
         safeState: "finish-atomic",
@@ -114,7 +125,11 @@ function full() {
       reportsResidualEffects: true,
       reachesSubagents: null,
     },
-    handoff: { fields: [...HANDOFF_FIELDS], ownerAccepts: true },
+    handoff: {
+      fields: [...HANDOFF_FIELDS],
+      ownerAccepts: true,
+      escalatesOn: ["capability", "ambiguity"],
+    },
     memory: {
       used: true,
       inspect: "a memory panel lists every saved fact",
@@ -124,7 +139,13 @@ function full() {
       offMeansOff: true,
       scope: "per customer",
       consentSeparateFromCompletion: true,
+      scopes: ["session", "project"],
+      inferredLabelled: true,
+      untrustedWritesGated: true,
+      offTheRecord: true,
     },
+    failureUx: ["failed-step", "partial-work", "non-events", "next-path"],
+    cost: { metered: true, disclosedBeforeRun: true },
     disclosure: { aiDisclosed: true, accountableHuman: "support lead" },
     uncertainty: { kinds: ["goal", "epistemic", "execution"], numericConfidence: false },
     manualRoute: "the customer can ask a person at the support desk for the refund",
@@ -581,6 +602,182 @@ test("WEAK: a grant with no revocation", () => {
   const v = full();
   v.grants[0].revocation = "";
   assertWeak(v, "grants[0].revocation");
+});
+
+// ── The fifth report (.docx): Rule of Two (FR-020) and seven WEAKs (FR-021) ─────────────────
+
+test("FAIL: Rule of Two — an external action below approve-before-commit, not sandboxed", () => {
+  const v = full();
+  v.actions[0].external = true; // autonomous-audit, enforced by permission only
+  const r = assertFails(v, "actions[0].external", /Rule of Two/);
+  const msg = r.fails.find((f) => f.field === "actions[0].external")?.message ?? "";
+  assert.match(msg, /untrusted input/);
+  assert.match(msg, /sensitive data/);
+  assert.match(msg, /isolate/);
+  assert.match(msg, /sandbox/);
+  assert.match(msg, /confirm each/);
+  assert.match(msg, /approve-before-commit/);
+  // bounded and enforced by something other than a sandbox fails the same way
+  const b = full();
+  b.actions[1].external = true;
+  b.actions[1].enforcedBy = ["permission", "policy"];
+  assertFails(b, "actions[1].external", /Rule of Two/);
+});
+
+test("Rule of Two does not fire when either exposure is false, absent, or the action is isolated or confirmed", () => {
+  const base = () => {
+    const v = full();
+    v.actions[0].external = true; // fails under the Rule of Two in full()
+    return v;
+  };
+  for (const exposure of [
+    { untrustedInput: false, sensitiveData: true },
+    { untrustedInput: true, sensitiveData: false },
+    { untrustedInput: "true", sensitiveData: 1 }, // only exactly `true` counts
+    { untrustedInput: true },
+    {},
+    undefined,
+    "both",
+  ]) {
+    const v = base();
+    v.exposure = exposure;
+    const r = checkUx(v);
+    assert.equal(r.verdict, "pass", `${JSON.stringify(exposure)}: ${JSON.stringify(r.fails)}`);
+  }
+  const sandboxed = base();
+  sandboxed.actions[0].enforcedBy = ["permission", "Sandbox"];
+  assert.equal(checkUx(sandboxed).verdict, "pass", JSON.stringify(checkUx(sandboxed).fails));
+  for (const oversight of ["approve-before-commit", "human-led", "do-not-automate"]) {
+    const confirmed = base();
+    confirmed.actions[0].oversight = oversight;
+    confirmed.actions[0].enforcedBy = ["approval-gate"];
+    const r = checkUx(confirmed);
+    assert.ok(!fieldsOf(r.fails).includes("actions[0].external"), oversight);
+  }
+  const notExternal = base();
+  notExternal.actions[0].external = "yes"; // only exactly `true` marks an external action
+  assert.equal(checkUx(notExternal).verdict, "pass");
+});
+
+test("the fifth report's vocabularies are frozen and exact", () => {
+  assert.deepEqual([...MEMORY_SCOPES], ["session", "project", "personal", "shared"]);
+  assert.deepEqual([...FAILURE_UX], ["failed-step", "partial-work", "non-events", "next-path"]);
+  assert.deepEqual([...ESCALATE_EARLY], ["capability", "ambiguity"]);
+  for (const c of [MEMORY_SCOPES, FAILURE_UX, ESCALATE_EARLY]) assert.ok(Object.isFrozen(c));
+});
+
+for (const scopes of [undefined, [], ["session"], ["project", "personal"], ["session", "team"]])
+  test(`WEAK: memory used with scopes ${JSON.stringify(scopes)} (needs session plus a durable scope)`, () => {
+    const v = full();
+    v.memory.scopes = scopes;
+    assertWeak(v, "memory.scopes", /session.*project, personal, shared.*silently/);
+  });
+
+test("memory scopes: case-insensitive, any durable scope counts, unused memory owes none", () => {
+  for (const scopes of [
+    ["Session", "Shared"],
+    ["session", "personal"],
+    ["session", "project"],
+  ]) {
+    const v = full();
+    v.memory.scopes = scopes;
+    assert.equal(checkUx(v).verdict, "pass", JSON.stringify(scopes));
+  }
+  const v = full();
+  v.memory = { used: false };
+  assert.equal(checkUx(v).verdict, "pass");
+});
+
+for (const [k, fix] of [
+  ["inferredLabelled", /inferred.*declared/],
+  ["untrustedWritesGated", /untrusted/],
+  ["offTheRecord", /off-the-record/],
+])
+  for (const bad of [false, "yes", undefined])
+    test(`WEAK: memory.${k} ${JSON.stringify(bad) ?? "missing"}`, () => {
+      const v = full();
+      v.memory[k] = bad;
+      assertWeak(v, `memory.${k}`, fix);
+    });
+
+for (const escalatesOn of [undefined, [], ["emotion"], "capability"])
+  test(`WEAK: handoff.escalatesOn ${JSON.stringify(escalatesOn) ?? "missing"}`, () => {
+    const v = full();
+    v.handoff.escalatesOn = escalatesOn;
+    assertWeak(v, "handoff.escalatesOn", /early.*capability or ambiguity/);
+  });
+
+test("handoff.escalatesOn: capability or ambiguity alone is enough", () => {
+  for (const escalatesOn of [["capability"], ["Ambiguity", "emotion"]]) {
+    const v = full();
+    v.handoff.escalatesOn = escalatesOn;
+    assert.equal(checkUx(v).verdict, "pass", JSON.stringify(escalatesOn));
+  }
+});
+
+for (const k of ["failed-step", "partial-work", "non-events", "next-path"])
+  test(`WEAK: failureUx missing ${k}`, () => {
+    const v = full();
+    v.failureUx = v.failureUx.filter((s) => s !== k);
+    const r = assertWeak(v, "failureUx", new RegExp(`lacks ${k}`));
+    assert.equal(r.weaknesses.length, 1);
+  });
+
+test("WEAK: failureUx absent names all four standards and the fix", () => {
+  const v = full();
+  delete v.failureUx;
+  assertWeak(
+    v,
+    "failureUx",
+    /failed-step, partial-work, non-events, next-path.*name the failed step.*next path/,
+  );
+});
+
+test("WEAK: a metered run whose cost is not disclosed before it starts", () => {
+  for (const bad of [false, undefined, "yes"]) {
+    const v = full();
+    v.cost.disclosedBeforeRun = bad;
+    assertWeak(v, "cost.disclosedBeforeRun", /before/);
+  }
+  for (const cost of [{ metered: false }, undefined, { metered: "yes" }]) {
+    const v = full();
+    v.cost = cost;
+    assert.equal(checkUx(v).verdict, "pass", JSON.stringify(cost));
+  }
+});
+
+test("regression: a wave-10 file without the new sections stays WEAK (never FAIL), naming each", () => {
+  const v = full();
+  delete v.exposure;
+  for (const a of v.actions) delete a.external;
+  for (const k of ["scopes", "inferredLabelled", "untrustedWritesGated", "offTheRecord"])
+    delete v.memory[k];
+  delete v.handoff.escalatesOn;
+  delete v.failureUx;
+  delete v.cost;
+  const r = checkUx(v);
+  assert.equal(r.verdict, "weak", JSON.stringify(r.fails));
+  assert.deepEqual(r.fails, []);
+  assert.deepEqual(fieldsOf(r.weaknesses), [
+    "memory.scopes",
+    "memory.inferredLabelled",
+    "memory.untrustedWritesGated",
+    "memory.offTheRecord",
+    "handoff.escalatesOn",
+    "failureUx",
+  ]);
+  // each is its own weakness, and all stay hidden behind a FAIL
+  v.disclosure.aiDisclosed = false;
+  assert.deepEqual(checkUx(v).weaknesses, []);
+});
+
+test("dogfood: the repo's own agent-ux.json FAILs on exactly actions[5] and actions[6] oversight", () => {
+  const path = fileURLToPath(
+    new URL("../intent/2026-11-30-agentic-ux-practices/agent-ux.json", import.meta.url),
+  );
+  const r = checkUx(JSON.parse(readFileSync(path, "utf8").replace(/\r\n/g, "\n")));
+  assert.equal(r.verdict, "fail");
+  assert.deepEqual(fieldsOf(r.fails), ["actions[5].oversight", "actions[6].oversight"]);
 });
 
 // ── Hostile input ───────────────────────────────────────────────────────────────────────────
