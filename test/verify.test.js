@@ -278,16 +278,24 @@ test("verify: pnpm repo targets pnpm — with pnpm off PATH it is INCOMPLETE, ne
   assert.ok(r.tests.output.includes("executor unavailable"), r.tests.output);
 });
 
-test("verify: go-only repo is INCOMPLETE with the real label — no built-in executor", () => {
+test("verify: go-only repo without go on PATH is INCOMPLETE with the real label", () => {
+  // Wave 8 (finding G): go has an executor now; without the binary nothing reaches a verdict.
   const root = gitRepo();
   writeFileSync(join(root, "go.mod"), "module example.com/app\n\ngo 1.22\n");
-  const r = verify({ targetRoot: root });
+  const oldPath = process.env.PATH;
+  process.env.PATH = join(root, "no-binaries-here");
+  let r;
+  try {
+    r = verify({ targetRoot: root });
+  } finally {
+    process.env.PATH = oldPath;
+  }
   assert.equal(r.tests.status, "INCOMPLETE");
-  assert.equal(r.tests.ran, false, "go test is detected but never executed by forge");
+  assert.equal(r.tests.ran, false, "go is not on PATH, so nothing reached a verdict");
   assert.equal(r.ok, false);
-  assert.ok(r.tests.output.includes("go test ./..."), r.tests.output);
-  assert.ok(r.tests.output.includes("no built-in executor"), r.tests.output);
-  assert.deepEqual(r.tests.detected, ["go test ./..."]);
+  assert.ok(r.tests.output.includes("go test -count=1 ./..."), r.tests.output);
+  assert.ok(r.tests.output.includes("executor unavailable (go not on PATH)"), r.tests.output);
+  assert.deepEqual(r.tests.detected, ["go test -count=1 ./..."]);
 });
 
 test("verify: an untracked source file appears in provenance (changedFiles + untracked)", () => {
@@ -315,7 +323,7 @@ test("verify: an untracked source file appears in provenance (changedFiles + unt
 // `:`-delimited PATH — a Unix construct. Windows resolves `npm`/`pytest` through PATHEXT to
 // `.cmd`/`.exe`, so an extensionless shell script can never stand in for them. verify.js itself
 // is portable (shell-free execFileSync); only this fake-executable injection is Unix-only.
-test("verify: polyglot — passing Node suite + non-executable go suite ⇒ INCOMPLETE, not PASS", {
+test("verify: polyglot — passing Node suite + non-executable cargo suite ⇒ INCOMPLETE, not PASS", {
   skip:
     process.platform === "win32" &&
     "fake #!/bin/sh runners can't be invoked as npm/pytest on Windows",
@@ -325,7 +333,8 @@ test("verify: polyglot — passing Node suite + non-executable go suite ⇒ INCO
     join(root, "package.json"),
     JSON.stringify({ name: "t", scripts: { test: "true" } }),
   );
-  writeFileSync(join(root, "go.mod"), "module example.com/app\n\ngo 1.22\n");
+  // cargo has no built-in executor (go has one since wave 8, finding G)
+  writeFileSync(join(root, "Cargo.toml"), '[package]\nname = "app"\nversion = "0.1.0"\n');
   const bin = mkdtempSync(join(tmpdir(), "forge-bin-"));
   fakeBin(bin, "npm", 0); // Node suite passes
   const r = withBins(bin, () => verify({ targetRoot: root }));
@@ -340,8 +349,8 @@ test("verify: polyglot — passing Node suite + non-executable go suite ⇒ INCO
     "the Node suite ran and passed",
   );
   assert.ok(
-    r.tests.notExecuted.some((l) => l.includes("go test")),
-    "the go suite is recorded as not executed",
+    r.tests.notExecuted.some((l) => l.includes("cargo test")),
+    "the cargo suite is recorded as not executed",
   );
 });
 
@@ -1083,7 +1092,11 @@ test("F08: a nested suite forge cannot execute leaves its package uncovered → 
 }, () => {
   const root = fixtureWithTestScript("node --test");
   mkdirSync(join(root, "services", "api"), { recursive: true });
-  writeFileSync(join(root, "services", "api", "go.mod"), "module x\n\ngo 1.22\n");
+  // cargo has no built-in executor (go has one since wave 8, finding G)
+  writeFileSync(
+    join(root, "services", "api", "Cargo.toml"),
+    '[package]\nname = "api"\nversion = "0.1.0"\n',
+  );
   const r = verify({ targetRoot: root });
   assert.equal(r.tests.status, "INCOMPLETE");
   assert.deepEqual(r.tests.coverage.uncovered, ["services/api"]);
