@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -9,8 +10,9 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { BRAND } from "../src/brand.js";
 import { processSession } from "../src/cortex_hook.js";
 import { doctor, doctorParams, renderDoctorParams, repairFailure } from "../src/doctor.js";
@@ -380,6 +382,29 @@ test("doctor --params shows the layer a value came from and the warning for an i
   const text = renderDoctorParams(r);
   assert.match(text, /testSelect\.blastRadiusEscalation\s+15\s+global/);
   assert.match(text, /! preflight\.askThreshold: project value 0\.1 ignored — scope user/);
+});
+
+test("the CLI wires doctor --params, as text and as JSON", () => {
+  const cli = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "cli.js");
+  const run = (...args) =>
+    execFileSync(process.execPath, [cli, "doctor", "--params", ...args], {
+      encoding: "utf8",
+      cwd: mkdtempSync(join(tmpdir(), "forge-doctor-params-")),
+    });
+  const json = JSON.parse(run("--json"));
+  assert.deepEqual(
+    json.params.map((p) => p.id),
+    Object.keys(paramDefs()),
+  );
+  assert.match(run(), /parameters uncalibrated/);
+});
+
+test("substrateCheck leaves the ask threshold to the registry", () => {
+  const src = readFileSync(
+    join(dirname(fileURLToPath(import.meta.url)), "..", "src", "substrate.js"),
+    "utf8",
+  );
+  assert.doesNotMatch(src, /askThreshold = 0\.6/);
 });
 
 test("doctor without --params reports no parameter rows", () => {
