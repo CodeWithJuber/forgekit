@@ -2994,6 +2994,7 @@ forge dash --port 0 --json
 | --- | --- | --- |
 | See what needs your attention | **Overview** | Check whether run supervision is set up and how the most recent runs ended. |
 | Understand a failed or paused task | **Runs** | Open the run to inspect its outcome, reason and suggested next step. Copy any command you want to run in your terminal. |
+| Approve or reject a plan the agent is waiting on | **Runs**, then **Plans** | Each pending plan review shows its short hash, age and risky-step count. **Approve** or **Reject** (with optional notes) is the same as replying in the chat, and goes through the page's write token. Reviews older than the approval window drop off the list. |
 | Connect Claude Code, Codex, Kimi or another client | **Coding hosts** | Check which hosts this checkout selected and whether their configuration is on disk. Complete trust or plugin activation in the coding client. |
 | Review a saved fact | **Project memory** | Search existing claims and inspect their evidence before confirming or retracting one. |
 | Review cost or a code change | **Usage** or **Code tools** | Inspect measured activity, available spend data, dependencies and predicted change impact. |
