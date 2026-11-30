@@ -8,6 +8,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { HOSTS } from "../src/hosts.js";
 
 /** [file, launcher path as written, prefix every guard path must start with] */
 const MANIFESTS = [
@@ -85,4 +86,29 @@ test("plugin manifest and settings template wire the SAME guards per event (both
     .map(identity)
     .sort();
   assert.deepEqual(plugin, template);
+});
+
+// The plan review gate (spec FR-005, FR-013, FR-014): Claude Code asks the gate before its own
+// ExitPlanMode dialog, and a SYNCHRONOUS Stop guard shows Codex's proposed plan.
+test("both manifests wire the plan gate: PermissionRequest/ExitPlanMode and the plan-stop guard", () => {
+  for (const file of ["hooks/hooks.json", "global/settings.template.json"]) {
+    const hooks = read(file).hooks;
+    const gate = (hooks.PermissionRequest ?? []).filter((g) => g.matcher === "ExitPlanMode");
+    assert.equal(gate.length, 1, `${file}: one PermissionRequest group for ExitPlanMode`);
+    assert.deepEqual(
+      gate[0].hooks.map((h) => [h.args[2], h.args[3].split("/").pop(), h.args[4]]),
+      [["PermissionRequest", "cortex.sh", "plan-gate"]],
+      file,
+    );
+    const stop = (hooks.Stop ?? []).flatMap((g) => g.hooks).map((h) => h.args.slice(3).join(" "));
+    assert.ok(
+      stop.some((a) => /cortex\.sh plan-stop$/.test(a)),
+      `${file}: plan-stop runs on Stop (not the detached stop mode)`,
+    );
+  }
+});
+
+test("every event in the plugin manifest is one the Claude Code host knows", () => {
+  for (const event of Object.keys(read("hooks/hooks.json").hooks))
+    assert.ok(HOSTS.claude.events[event], `${event}: not a claude host event`);
 });
