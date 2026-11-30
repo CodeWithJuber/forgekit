@@ -113,8 +113,7 @@ export function checkValue(value, resolve = {}) {
 
   // ── Required fields ──────────────────────────────────────────────────────────────────────────
   const pain = v.pain ?? {};
-  for (const k of ["statement", "who", "job"])
-    if (!has(pain[k])) fail(`pain.${k}`, "required");
+  for (const k of ["statement", "who", "job"]) if (!has(pain[k])) fail(`pain.${k}`, "required");
   const alts = Array.isArray(v.alternatives) ? v.alternatives : [];
   if (!alts.length) fail("alternatives", "name at least one alternative (including do-nothing)");
   const insight = v.insight ?? {};
@@ -125,15 +124,15 @@ export function checkValue(value, resolve = {}) {
   if (!evidence.length) fail("evidence", "give at least one evidence item");
   const metric = v.metric ?? {};
   if (!has(metric.name)) fail("metric.name", "required");
-  if (!has(metric.valueAction)) fail("metric.valueAction", "name the valuable action the metric counts");
+  if (!has(metric.valueAction))
+    fail("metric.valueAction", "name the valuable action the metric counts");
   const score = v.score ?? {};
   const reach = num(score.reach);
   const impact = score.impact;
   const effort = num(score.effortPersonMonths);
   if (reach === null) fail("score.reach", "a number of people/events per period");
   else if (reach < 0) fail("score.reach", "cannot be negative");
-  if (!IMPACT_VALUES.includes(impact))
-    fail("score.impact", `one of ${IMPACT_VALUES.join(", ")}`);
+  if (!IMPACT_VALUES.includes(impact)) fail("score.impact", `one of ${IMPACT_VALUES.join(", ")}`);
   if (effort === null || effort <= 0) fail("score.effortPersonMonths", "a number greater than 0");
 
   // ── Field-shape FAILs ────────────────────────────────────────────────────────────────────────
@@ -192,7 +191,10 @@ export function checkValue(value, resolve = {}) {
     // valueAction is already required above, so the name is what reads as vanity here: a
     // vanityOverride (with a reason) is the explicit "it looks vanity, but here is why it counts".
     if (vanity && !has(metric.vanityOverride))
-      warn("metric.name", "a vanity-metric name — rename it, or add vanityOverride saying why it counts value");
+      warn(
+        "metric.name",
+        "a vanity-metric name — rename it, or add vanityOverride saying why it counts value",
+      );
     if (has(metric.target) && !measured(str(metric.target)))
       warn("metric.target", "no number with a unit");
     if (!has(metric.baseline)) warn("metric.baseline", "no baseline to measure the change against");
@@ -203,8 +205,7 @@ export function checkValue(value, resolve = {}) {
       ["pain.statement", str(pain.statement)],
       ["insight.statement", str(insight.statement)],
     ])
-      if (VAGUE_RE.test(s) && !measured(s))
-        warn(field, "a vague word with no measure");
+      if (VAGUE_RE.test(s) && !measured(s)) warn(field, "a vague word with no measure");
   }
 
   // ── FR-005: score ───────────────────────────────────────────────────────────────────────────

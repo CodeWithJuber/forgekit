@@ -28,6 +28,6 @@ forge method check value <change> [--json]
 ## Examples
 
 ```
-forge method check value 2026-11-30-my-change
+forge method check value my-change
 forge method check value my-change --json
 ```

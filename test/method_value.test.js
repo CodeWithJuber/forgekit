@@ -1,14 +1,16 @@
 // The uniqueness/value/pain-point gate (src/method_value.js). Pure and offline: checkValue takes
 // injected resolvers, so no filesystem or network is touched. Every FAIL and WEAK trigger has a
 // case, plus the evidence-vs-inference labelling, the confidence-only-lowered rule, and RICE.
+// The last cases run `forge method check value` (src/cli/method.js) in a temp repo, so the real
+// file:/git: resolvers and the exit codes are covered too.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
-import {
-  checkValue,
-  IMPACT_VALUES,
-  NOT_VERIFIED,
-  VANITY_METRICS,
-} from "../src/method_value.js";
+import { fileURLToPath } from "node:url";
+import { checkValue, IMPACT_VALUES, NOT_VERIFIED, VANITY_METRICS } from "../src/method_value.js";
 
 /** A value.json that PASSes cleanly: two alternatives incl. do-nothing, three people with
  *  observed/committed evidence (one paying money), a measured action-metric with a baseline. */
@@ -23,17 +25,43 @@ function strong() {
     },
     alternatives: [
       { name: "do nothing", kind: "do-nothing", whyInsufficient: "2 hours a day stays lost" },
-      { name: "a saved reply macro", kind: "manual", whyInsufficient: "goes stale when prices change" },
+      {
+        name: "a saved reply macro",
+        kind: "manual",
+        whyInsufficient: "goes stale when prices change",
+      },
     ],
     insight: {
-      statement: "The invoice delta can be computed from the price sheet the portal already prices from",
+      statement:
+        "The invoice delta can be computed from the price sheet the portal already prices from",
       differsFrom: ["a saved reply macro"],
     },
     earlyAdopter: { segment: "Hostlelo support team", channel: "internal rollout" },
     evidence: [
-      { id: "e1", kind: "observed", who: "amir", ref: "file:logs/tickets.csv", date: "2026-11-20", commitment: "none" },
-      { id: "e2", kind: "committed", who: "sana", ref: "human:sana@slack-9", date: "2026-11-21", commitment: "money" },
-      { id: "e3", kind: "observed", who: "raj", ref: "git:deadbeefcafe", date: "2026-11-22", commitment: "time" },
+      {
+        id: "e1",
+        kind: "observed",
+        who: "amir",
+        ref: "file:logs/tickets.csv",
+        date: "2026-11-20",
+        commitment: "none",
+      },
+      {
+        id: "e2",
+        kind: "committed",
+        who: "sana",
+        ref: "human:sana@slack-9",
+        date: "2026-11-21",
+        commitment: "money",
+      },
+      {
+        id: "e3",
+        kind: "observed",
+        who: "raj",
+        ref: "git:deadbeefcafe",
+        date: "2026-11-22",
+        commitment: "time",
+      },
     ],
     metric: {
       name: "tickets closed on first reply",
@@ -137,7 +165,9 @@ test("WEAK: insight names no alternative it differs from", () => {
 
 test("WEAK: only stated evidence (no observed/committed), too few people, no commitment", () => {
   const v = strong();
-  v.evidence = [{ id: "s1", kind: "stated", who: "amir", ref: "", date: "2026-11-20", commitment: "none" }];
+  v.evidence = [
+    { id: "s1", kind: "stated", who: "amir", ref: "", date: "2026-11-20", commitment: "none" },
+  ];
   const r = checkValue(v, resolve);
   assert.equal(r.verdict, "weak");
   assert.ok(r.weaknesses.some((w) => /no observed or committed/.test(w.message)));
@@ -156,7 +186,13 @@ test("FAIL: metric.valueAction is required even when a target is present", () =>
 
 test("WEAK: a vanity-metric NAME (valueAction present); cleared by an override", () => {
   const v = strong();
-  v.metric = { name: "page views", valueAction: "a gated signup", unit: "count", baseline: "1000", target: "2000 views" };
+  v.metric = {
+    name: "page views",
+    valueAction: "a gated signup",
+    unit: "count",
+    baseline: "1000",
+    target: "2000 views",
+  };
   const r = checkValue(v, resolve);
   assert.equal(r.verdict, "weak");
   assert.ok(r.weaknesses.some((w) => w.field === "metric.name"));
@@ -264,4 +300,96 @@ test("non-object input does not throw; it fails every required field", () => {
 test("default resolvers touch no I/O: every ref is inference", () => {
   const r = checkValue(strong()); // no resolve argument
   assert.equal(r.evidence.resolved, 1); // the human:name@id ref still resolves by format
+});
+
+// ── CLI: forge method check value ───────────────────────────────────────────────────────────
+
+const CLI = fileURLToPath(new URL("../src/cli.js", import.meta.url));
+const runCli = (cwd, ...args) =>
+  spawnSync(process.execPath, [CLI, "method", "check", "value", ...args], {
+    cwd,
+    encoding: "utf8",
+  });
+
+/** A temp repo `<tmp>/repo` with intent/demo/ and, when given, a value.json. */
+function tempRepo(value) {
+  const base = mkdtempSync(join(tmpdir(), "forge-method-"));
+  const root = join(base, "repo");
+  mkdirSync(join(root, "intent", "demo"), { recursive: true });
+  if (value !== undefined) {
+    const text = typeof value === "string" ? value : JSON.stringify(value);
+    writeFileSync(join(root, "intent", "demo", "value.json"), text);
+  }
+  return { base, root };
+}
+
+test("cli: no value.json exits 1 and names the fix", () => {
+  const { base, root } = tempRepo();
+  try {
+    const r = runCli(root, "demo", "--json");
+    assert.equal(r.status, 1, r.stderr);
+    assert.match(JSON.parse(r.stdout).error, /no value\.json in intent[\\/]demo/);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test("cli: invalid JSON exits 1 and says so", () => {
+  const { base, root } = tempRepo("{ not json");
+  try {
+    const r = runCli(root, "demo");
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /value\.json is not valid JSON/);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test("cli: an unknown subcommand or a missing change exits 1 with the usage line", () => {
+  const { base, root } = tempRepo();
+  try {
+    const bad = spawnSync(process.execPath, [CLI, "method", "run"], {
+      cwd: root,
+      encoding: "utf8",
+    });
+    assert.equal(bad.status, 1);
+    assert.match(bad.stderr, /usage: .* method check value <change>/);
+    assert.equal(runCli(root).status, 1);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test("cli: a pass exits 0; file: resolves only inside the repo, git: only to a real object", () => {
+  const v = strong();
+  const { base, root } = tempRepo();
+  try {
+    mkdirSync(join(root, "logs"));
+    writeFileSync(join(root, "logs", "tickets.csv"), "id\n1\n");
+    writeFileSync(join(base, "outside.csv"), "x\n"); // exists, but outside the repo
+    spawnSync("git", ["init", "-q"], { cwd: root });
+    const oid = spawnSync("git", ["hash-object", "-w", "logs/tickets.csv"], {
+      cwd: root,
+      encoding: "utf8",
+    }).stdout.trim();
+    assert.match(oid, /^[0-9a-f]{40,64}$/, "git hash-object wrote a blob");
+    v.evidence[0].ref = "file:logs/tickets.csv"; // inside: resolves
+    v.evidence[1].ref = "file:../outside.csv"; // escapes the repo: inference
+    v.evidence[2].ref = `git:${oid}`; // a real object: resolves
+    writeFileSync(join(root, "intent", "demo", "value.json"), JSON.stringify(v));
+    const r = runCli(root, "demo", "--json");
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const out = JSON.parse(r.stdout);
+    assert.equal(out.verdict, "pass");
+    assert.deepEqual(out.evidence, { resolved: 2, inference: 1 });
+
+    v.evidence[2].ref = "git:deadbeefcafe"; // well-formed but not in this repo
+    writeFileSync(join(root, "intent", "demo", "value.json"), JSON.stringify(v));
+    assert.deepEqual(JSON.parse(runCli(root, "demo", "--json").stdout).evidence, {
+      resolved: 1,
+      inference: 2,
+    });
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
 });

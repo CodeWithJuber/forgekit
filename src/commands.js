@@ -1711,13 +1711,9 @@ export const COMMANDS = {
     usage: `forge method check value <change> [--json]`,
     strict: false,
     subcommands: ["check"],
-    flags: [{ flag: "--json", desc: "the full result: verdict, fails, weaknesses, evidence counts, RICE score and the notVerified list" }],
-    exit: [
-      "0  PASS — no deterministic objection",
-      "2  WEAK — the evidence or framing has gaps named in the output",
-      "1  FAIL — a missing/placeholder field, invalid value.json, or no value.json for the change",
-    ],
-    examples: ["forge method check value 2026-11-30-my-change", "forge method check value my-change --json"],
+    flags: [{ flag: "--json", desc: "the full result, notVerified list included" }],
+    exit: ["0  PASS — no objection", "2  WEAK — gaps named", "1  FAIL — or no/invalid value.json"],
+    examples: ["forge method check value my-change", "forge method check value my-change --json"],
   },
   sdlc: {
     summary:
