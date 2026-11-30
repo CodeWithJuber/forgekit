@@ -383,3 +383,122 @@ test("Android: Wear OS minimum, library modules and commented-out targetSdk (rev
   assert.deepEqual(rules(catalog), ["android.target-sdk"]);
   assert.equal(catalog.findings[0].file, "gradle/libs.versions.toml");
 });
+
+// ios.restore-purchases (3.1.1): IAP use without a restore path. Each project is a minimal iOS app.
+const IAP_PLIST = { "App/Info.plist": plist(str("CFBundleName", "App")) };
+const iap = (files) => rules(scan(project({ ...IAP_PLIST, ...files })));
+const SK2_BUY =
+  'import StoreKit\nlet ps = try await Product.products(for: ["pro"])\nlet r = try await ps[0].purchase()\n';
+
+test("iOS restore: native StoreKit 2 needs AppStore.sync or currentEntitlements", () => {
+  const without = scan(project({ ...IAP_PLIST, "App/Store.swift": SK2_BUY }));
+  const [f] = find(without, "ios.restore-purchases");
+  assert.equal(f.file, "App/Store.swift");
+  assert.equal(f.line, 2);
+  assert.equal(f.level, "warn");
+  assert.match(f.message, /confirm whether any product is restorable/);
+  assert.match(f.source, /developer\.apple\.com.*#in-app-purchase$/);
+  for (const restore of [
+    "func restore() async { try? await AppStore.sync() }",
+    "for await t in Transaction.currentEntitlements {}",
+  ])
+    assert.ok(
+      !iap({ "App/Store.swift": SK2_BUY, "App/Restore.swift": restore }).includes(
+        "ios.restore-purchases",
+      ),
+    );
+  const sk1 = iap({ "App/Store.m": "[[SKPaymentQueue defaultQueue] addPayment:p];\n" });
+  assert.ok(sk1.includes("ios.restore-purchases"));
+  assert.ok(
+    !iap({
+      "App/Store.m":
+        "[[SKPaymentQueue defaultQueue] addPayment:p];\n[[SKPaymentQueue defaultQueue] restoreCompletedTransactions];\n",
+    }).includes("ios.restore-purchases"),
+  );
+});
+
+test("iOS restore: a restore call only in a comment still counts as missing", () => {
+  const r = scan(
+    project({
+      ...IAP_PLIST,
+      "App/Store.swift": `${SK2_BUY}// TODO: try await AppStore.sync()\n/* Transaction.currentEntitlements */\n`,
+    }),
+  );
+  assert.equal(find(r, "ios.restore-purchases").length, 1);
+});
+
+test("iOS restore: consumables only do not fire; subscriptions and unknown types do", () => {
+  const consumable = `${SK2_BUY}let t = Product.ProductType.consumable\n`;
+  assert.ok(!iap({ "App/Store.swift": consumable }).includes("ios.restore-purchases"));
+  const sub = scan(
+    project({
+      ...IAP_PLIST,
+      "App/Store.swift": `${consumable}let s = Product.ProductType.autoRenewable\n`,
+    }),
+  );
+  assert.match(
+    find(sub, "ios.restore-purchases")[0].message,
+    /sells non-consumable or subscription/,
+  );
+  const flutterCons = {
+    "pubspec.yaml": "dependencies:\n  in_app_purchase: ^3.0.0\n",
+    "ios/Runner/Info.plist": plist(str("CFBundleName", "App")),
+    "lib/shop.dart":
+      "import 'package:in_app_purchase/in_app_purchase.dart';\nfinal x = InAppPurchase.instance.buyConsumable(purchaseParam: p);\n",
+  };
+  assert.ok(!iap(flutterCons).includes("ios.restore-purchases"));
+});
+
+test("iOS restore: RevenueCat, react-native-iap and Flutter", () => {
+  const rn = (src, dep = "react-native-iap") => ({
+    "package.json": JSON.stringify({ dependencies: { "react-native": "0.76.0", [dep]: "1.0.0" } }),
+    "ios/App/Info.plist": plist(str("CFBundleName", "App")),
+    "src/Shop.tsx": src,
+  });
+  const rcBuy =
+    "import Purchases from 'react-native-purchases';\nPurchases.purchasePackage(pkg);\n";
+  const rc = scan(project(rn(rcBuy, "react-native-purchases")));
+  assert.equal(find(rc, "ios.restore-purchases")[0].file, "src/Shop.tsx");
+  assert.match(
+    find(rc, "ios.restore-purchases")[0].message,
+    /sells non-consumable or subscription/,
+  );
+  assert.ok(
+    !iap(rn(`${rcBuy}Purchases.restorePurchases();\n`, "react-native-purchases")).includes(
+      "ios.restore-purchases",
+    ),
+  );
+  const rniap = "import { requestPurchase } from 'react-native-iap';\nrequestPurchase({ sku });\n";
+  assert.ok(iap(rn(rniap)).includes("ios.restore-purchases"));
+  assert.ok(
+    !iap(rn(`${rniap}const p = await getAvailablePurchases();\n`)).includes(
+      "ios.restore-purchases",
+    ),
+  );
+  // Dependency only, no call site: names the package.
+  const dep = scan(project(rn("export const x = 1;\n")));
+  assert.match(find(dep, "ios.restore-purchases")[0].message, /the react-native-iap package/);
+  const flutter = (extra = "") => ({
+    "pubspec.yaml": "dependencies:\n  in_app_purchase: ^3.0.0\n",
+    "ios/Runner/Info.plist": plist(str("CFBundleName", "App")),
+    "lib/shop.dart": `import 'package:in_app_purchase/in_app_purchase.dart';\nInAppPurchase.instance.buyNonConsumable(purchaseParam: p);\n${extra}`,
+  });
+  assert.ok(iap(flutter()).includes("ios.restore-purchases"));
+  assert.ok(
+    !iap(flutter("InAppPurchase.instance.restorePurchases();\n")).includes("ios.restore-purchases"),
+  );
+});
+
+test("iOS restore: an app with no IAP, or restore only in Android code, is judged correctly", () => {
+  assert.ok(
+    !iap({
+      "App/Main.swift": "import StoreKit\nSKStoreReviewController.requestReview()\n",
+    }).includes("ios.restore-purchases"),
+  );
+  assert.ok(
+    iap({
+      "App/Store.swift": SK2_BUY,
+      "android/app/src/Billing.kt": "fun restorePurchases() {}\n",
+    }).includes("ios.restore-purchases"),
+  );
+});

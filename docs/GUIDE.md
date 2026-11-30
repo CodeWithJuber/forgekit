@@ -26,8 +26,8 @@ Every command is real and wired. Grouped by what it does:
 | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Core**                | `forge init` · `forge sync` · `forge doctor` · `forge tools` · `forge catalog` · `forge docs` · `forge update` · `forge config` · `forge dash` · `forge report` · `forge recap`                                                                                                                                                                                                                                                                                                                                                   |
 | **Substrate**           | `forge substrate` · `forge preflight` · `forge evidence` · `forge team` · `forge develop` · `forge sources` · `forge impact` · `forge scope` · `forge context` · `forge route` · `forge orchestration` · `forge harness` · `forge steer` · `forge sprint` · `forge guides` · `forge research` · `forge crawl` · `forge squeeze` · `forge advisor` · `forge verify` · `forge demo` · `forge precommit` · `forge test-select` · `forge ship` · `forge imagine` · `forge lean` · `forge anchor` · `forge diagnose` · `forge collide` |
-| **Memory**              | `forge hikmah` · `forge cortex` · `forge memory` · `forge recall` · `forge remember` · `forge brain` · `forge ledger` · `forge claim` · `forge handoff` · `forge choose` · `forge decide` · `forge know` · `forge deja` · `forge reuse`                                                                                                                                                                                                                                                                                           |
-| **Quality**             | `forge scan` · `forge vet` · `forge skill-audit` · `forge skills` · `forge spec` · `forge harden` · `forge radar` · `forge hooks` · `forge uicheck` · `forge rank`                                                                                                                                                                                                                                                                                                                                                                |
+| **Memory**              | `forge hikmah` · `forge cortex` · `forge memory` · `forge recall` · `forge remember` · `forge brain` · `forge ledger` · `forge claim` · `forge handoff` · `forge choose` · `forge experiment` · `forge decide` · `forge know` · `forge deja` · `forge reuse`                                                                                                                                                                                                                                                                      |
+| **Quality**             | `forge scan` · `forge vet` · `forge skill-audit` · `forge skills` · `forge spec` · `forge harden` · `forge radar` · `forge hooks` · `forge uicheck` · `forge rank` · `forge mail-audit`                                                                                                                                                                                                                                                                                                                                           |
 | **Config**              | `forge prompts` · `forge discover` · `forge brand` · `forge atlas` · `forge stack` · `forge integrations` · `forge cost` · `forge cache` · `forge budget` · `forge models` · `forge taste`                                                                                                                                                                                                                                                                                                                                        |
 | **Sync**                | `forge cloud` · `forge relay`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | **Labs (experimental)** | `forge codemode` · `forge sheet` · `forge data` · `forge board` · `forge meeting` · `forge humanize` · `forge batch` · `forge loop` · `forge appstore` · `forge sdlc` · `forge aios` · `forge vault` · `forge standup` · `forge brief` · `forge gantt` · `forge discover-audit` · `forge peer` · `forge release-check` · `forge skill` · `forge gemini` · `forge quota` · `forge md`                                                                                                                                              |
@@ -1238,6 +1238,47 @@ The result:
   `unknownInLeader` lists the leader's unknown facts, which the verdict cannot account for;
 - **one sentence** that justifies the pick, a cheap test to run before committing, and the
   `forge decide` line to record it.
+
+### `forge experiment` — plan and read an A/B test and a funnel, with the maths shown
+
+```console
+$ forge experiment size --baseline 5% --mde 10%           # visitors needed per arm
+$ forge experiment srm 50421 49390                        # is the traffic split what you planned?
+$ forge experiment compare --a 480/10000 --b 560/10000    # which arm converts better, and how sure
+$ forge experiment funnel visit:10000,cart:1200,checkout:400,paid:210   # or a .json or .csv file
+$ forge experiment utm links.txt                          # UTM-tagged links, one per line
+```
+
+Each form prints the answer first, then how it was worked out. `--json` gives the full result.
+Rates and weights may be written as `0.05` or `5%`. It works only on the counts you give: no
+network, no model, and no file other than the one you name.
+
+- **size:** visitors per arm for a two-sided two-proportion z test (pooled variance, normal
+  approximation, no continuity correction; Fleiss, Levin and Paik 2003). `--mde` is relative to
+  the baseline (10% takes 5% to 5.5%) unless `--absolute` makes it percentage points; write a
+  drop as `--mde=-10%`. `--alpha` (default 0.05), `--power` (default 0.8) and `--ratio` (visitors
+  in B per visitor in A) change the plan. A size past `Number.MAX_SAFE_INTEGER` is refused.
+- **srm:** a sample-ratio-mismatch check. Pearson's chi-square goodness-of-fit test compares the
+  visitors per arm with the planned split (`--weights 50,50`, default equal). A p-value below
+  0.001, the threshold Harness and Kameleoon document, is a mismatch and exits 1: the assignment
+  or the tracking is broken, so do not read the result.
+- **compare:** arm A (control) against arm B, each as conversions/visitors. The difference has
+  Newcombe's hybrid score interval (Wilson limits joined by MOVER), the relative lift a log-scale
+  MOVER interval, and the p-value is the pooled z test. These hold for one look at a size fixed
+  in advance. A second interval stays valid however often you look: each arm's anytime-valid
+  bounds at alpha/4, joined. Its verdict is "keep running" until that interval leaves 0. It
+  assumes every visitor counted has had the full time to convert, so count only visitors whose
+  conversion window has closed.
+- **funnel:** each step's conversion from the step before and from the first, with exact
+  Clopper–Pearson intervals, and the step that loses the largest share of people. Steps come as
+  `name:count,…` (the count is after the last colon), a JSON array of `{"name", "count"}`, or a
+  two-column CSV (a header row is skipped). A step with more people than the one before is
+  refused: the steps must count the same people over the same dates.
+- **utm:** each link against the nine campaign parameters Google Analytics 4 documents. A missing
+  `utm_source`, `utm_medium` or `utm_campaign`, or a link that does not parse, is an error and
+  exits 1. Warnings cover empty, repeated or unknown keys, spaces, unencoded characters and broken
+  escapes. Across links, one value spelled in two cases (GA4 values are case sensitive) is a
+  warning, and one campaign tagged with several sources is a note. Issues name the file's line.
 
 ### `forge decide "<decision — reason>"` — the append-only decision log
 
@@ -2810,6 +2851,52 @@ another element. It uses CSS scroll-driven animations with feature detection and
 handling, and ships a complete example page and a full-source handoff prompt for AI site
 builders.
 
+### `forge mail-audit <domain>` — will this domain's mail be delivered and trusted?
+
+```console
+$ forge mail-audit example.com                                   # exit 1 on an error-level finding
+$ forge mail-audit example.com --selector google --selector s1   # also check these DKIM keys
+$ forge mail-audit example.com --json
+```
+
+It reads the domain's mail records from DNS and prints the error, warning and note counts first,
+then one line per record, then each finding with the RFC or vendor page it rests on:
+- **MX:** a domain that does not exist (the audit stops there), no MX, a null MX (RFC 7505:
+  preference 0 and exchange "."), a null MX next to other MX records, and an empty exchange at
+  another preference, which is not a null MX;
+- **SPF:** no record or two records, the 10-lookup and 2-void-lookup limits counted through every
+  `include` and `redirect` as a worst case, include loops, an included `+all`, `+all`, `?all`,
+  `ptr`, terms after `all`, and syntax errors (RFC 7208);
+- **DKIM**, at each `--selector` you name: a missing or revoked key, an RSA key under 1024 bits
+  (an error) or under 2048 (a warning), an Ed25519 key that is not 32 bytes, and `t=y`. Selectors
+  appear only in each message's `DKIM-Signature`, so without one DKIM is not checked;
+- **DMARC** at `_dmarc.<domain>` (RFC 9989, which obsoletes RFC 7489): no record or two, no
+  valid `p` (a warning when `rua` holds a valid `mailto:` address or `https:` URI, since receivers
+  then act as `p=none`, else an error), `p=none`, a repeated tag, no usable `rua`, `pct`, `t=y`
+  and the alignment modes. A subdomain without a record gets a warning, because a parent's
+  record may apply and the audit does not walk the tree;
+- **Google and Yahoo:** every sender needs SPF or DKIM (an error when neither is found); bulk
+  senders need both and a DMARC record (warnings, since DNS cannot tell the volume);
+- **MTA-STS:** the `_mta-sts` record, then the policy file: version, mode, `max_age`, and each MX
+  host against the policy's `mx` lines (an error in `enforce` mode);
+- **TLS-RPT** and **BIMI**, both optional; BIMI is reported as notes only.
+
+**Network calls.** It makes live DNS queries through Node's resolver, which uses the system's
+DNS servers: MX and TXT for the domain, TXT at `<selector>._domainkey`, `_dmarc`, `_mta-sts`,
+`_smtp._tls` and `default._bimi`, the targets of SPF `include` and `redirect`, A, AAAA and MX
+for SPF `a`, `mx` and `exists` terms (at most 50 queries for SPF), and A and AAAA of
+`mta-sts.<domain>`. Each query times out after 5 seconds. Only when the domain publishes an
+MTA-STS record and `mta-sts.<domain>` resolves to public addresses does it send one HTTPS GET,
+to `https://mta-sts.<domain>/.well-known/mta-sts.txt`, without following redirects, reading at
+most 64 KB, within 10 seconds. A private address, or a resolver that cannot look up both A and
+AAAA, means no fetch. The fetch resolves the name again, so a DNS answer that changes between
+the check and the request is not caught; the request is a plain GET with no credentials. No
+other host is contacted and no credential is read.
+
+DNS cannot show everything Google and Yahoo require: From alignment on each message, reverse
+DNS of the sending IPs, TLS, the spam rate and one-click unsubscribe. The audit says so in a
+note. DNS text in a message is cut to 100 characters with control characters replaced.
+
 <a id="project-dashboard"></a>
 
 ### `forge dash [--port <n>] [--json]` — the local dashboard
@@ -3190,14 +3277,31 @@ its comments. It makes no network call and runs no build.
   declared (the ITMS-91053 rejection) or declared without an approved reason, for all five of
   Apple's categories; App Tracking Transparency and the manifest disagreeing; account creation
   without in-app deletion (5.1.1(v)); a third-party login without an equivalent option (4.8);
-  placeholder text (2.1); no in-app privacy policy link (5.1.1(i)). Notes: a payment SDK (3.1.1),
-  and App Transport Security turned off.
+  placeholder text (2.1); no in-app privacy policy link (5.1.1(i)); In-App Purchase with no
+  restore path (`ios.restore-purchases`, below). Notes: a payment SDK (3.1.1), and App Transport
+  Security turned off.
 - **Android.** `targetSdk` below 36, Google Play's requirement for new apps and updates since
   2026-08-31 (35 for Wear OS and Automotive, 34 for TV; only the app module counts, and a
   variable is followed to where it is assigned); QUERY_ALL_PACKAGES, background
   location, READ_MEDIA_IMAGES/VIDEO and SMS or Call Log permissions, which need a declaration;
   `android:debuggable` in the main manifest; cleartext traffic; and the sensitive permissions to
   cover in the Data safety form.
+
+`ios.restore-purchases` is a warning that rests on guideline 3.1.1: "you should make sure you have
+a restore mechanism for any restorable in-app purchases". It fires when the code uses In-App
+Purchase (StoreKit 2 or 1, RevenueCat, react-native-iap, expo-iap, expo-in-app-purchases, Flutter
+`in_app_purchase`, cordova-plugin-purchase) and no restore call is found. The fix is a Restore
+Purchases control that calls `AppStore.sync()` in StoreKit 2 (only after a user action, as Apple
+says), `restoreCompletedTransactions` in StoreKit 1, or the library's `restorePurchases` or
+`getAvailablePurchases`. An app that sells only consumables is skipped, since consumables cannot be
+restored. Its limits:
+- an API name inside a string literal still counts as a restore path;
+- built-in restore UI, such as StoreKit's `SubscriptionStoreView` or a RevenueCat paywall, is not
+  recognised, so an app that relies on it can get the warning;
+- an expo-in-app-purchases app that restores through `getPurchaseHistoryAsync` gets the warning.
+
+Which products are restorable is set in App Store Connect, which the scan cannot read: a person
+confirms the product types there.
 
 Every finding names its file and line where it has one, a fix, and the Apple or Google page it
 rests on, checked on 2026-11-29. A rule whose current wording could not be confirmed is `info`.
@@ -3515,6 +3619,18 @@ its source. It checks:
 - **internal links:** pages more than 3 clicks from the home page (a hand-set limit), pages no
   other page links to, internal links to a file the folder does not have, and generic anchor
   text such as "click here";
+- **near-duplicate pages:** pages whose own text is nearly the same, as programmatic SEO makes
+  from one template with a city or product swapped. Text found on most pages (navigation,
+  footer) is left out first. Pages are compared by word 4-shingles: MinHash with LSH banding
+  finds candidates, and exact Jaccard similarity of at least 0.8 (hand-set) confirms them. Each
+  group is a warning citing Google's canonicalization page and its spam policies (scaled content
+  abuse, doorway pages). A pair is not reported when one page's canonical names the other or both
+  name the same original; canonicals are matched by path only, ignoring the host. Only the first
+  2,000 shingles and 50,000 characters of a page are compared, so two long pages that begin with
+  the same text can be reported even when the rest differs; a note says when a cap cut a page.
+  The audit reads 50 pages from a folder and 20 from a URL by default (`--pages` changes it), so
+  a large programmatic section is judged on a sample, and a group whose pages were not read is
+  missed;
 - **each page's markup:** a page whose text needs JavaScript (an empty app root, a script and
   fewer than 50 words before it runs), data tables without `<th>` or `<caption>`, images without
   `alt` (an empty `alt=""` marks a decorative image), and a missing or zoom-blocking viewport;
