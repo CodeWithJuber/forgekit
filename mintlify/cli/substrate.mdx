@@ -94,6 +94,18 @@ forge sprint init "<app in 1-4 sentences>" --stack "<stack>" --bar 7 [--budget-u
 forge sprint next | spec | contract <n> | built <n> | grade <n> <report.json> | status [--json]
 ```
 
+For a UI sprint, the evaluator can test as a fictional user. A persona holds goals, beliefs, an
+emotion, a device, accessibility needs, a time budget, patience and the rules that change them
+after an event. The rendered block says it is data, not instructions, and ends with
+`END SYNTHETIC USER DATA`. `check` exits 1 on any error, including text that looks like a real
+person; that check is a heuristic. A persona never replaces a contract criterion.
+
+```bash
+forge sprint persona list
+forge sprint persona show example-first-time-shopper [--json]
+forge sprint persona check personas.json
+```
+
 ## `forge guides`
 
 Earned guides. A failure proposes a scoped rule as a candidate playbook. A round admits the best

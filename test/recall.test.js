@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { add, consolidate, list } from "../src/recall.js";
 import { fakeGithubPat } from "./_fixtures.js";
 
@@ -80,4 +82,37 @@ test("add: a fact stored under an older, lossier slug is migrated, not duplicate
   assert.equal(slugs.length, 1, `one entry per name, got: ${slugs.join(", ")}`);
   assert.ok(!existsSync(join(dir, "fact.md")), "the pre-upgrade file is gone");
   assert.match(readFileSync(join(dir, `${slugs[0]}.md`), "utf8"), /new\.example/);
+});
+
+test("CLI regression: recall add keeps a fact that starts with a dash or holds a flag, verbatim", (t) => {
+  // `recall raw` checks its flags; `recall add` must not, or facts such as
+  // "--no-verify must never be used here" are refused as unknown flags.
+  const home = mkdtempSync(join(tmpdir(), "forge-recall-cli-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const cli = join(fileURLToPath(new URL("..", import.meta.url)), "src", "cli.js");
+  const run = (...args) =>
+    spawnSync(process.execPath, [cli, "recall", ...args], {
+      encoding: "utf8",
+      env: { ...process.env, FORGE_HOME: home },
+    });
+  const facts = [
+    ["no-verify", "--no-verify must never be used here"],
+    ["unlimited", "-1 means unlimited"],
+    ["json-flag", "pass --json to get one JSON document"],
+  ];
+  for (const [name, fact] of facts) {
+    const r = run("add", name, fact);
+    assert.equal(r.status, 0, `${fact}: ${r.stderr}`);
+    assert.match(r.stdout, new RegExp(`saved: ${name}`));
+  }
+  const s = join(home, "recall");
+  assert.deepEqual(list(s).sort(), facts.map(([n]) => n).sort());
+  for (const [name, fact] of facts)
+    assert.ok(readFileSync(join(s, "facts", `${name}.md`), "utf8").includes(fact), name);
+  const listed = run("list");
+  assert.equal(listed.status, 0, listed.stderr);
+  for (const [name] of facts) assert.match(listed.stdout, new RegExp(`- ${name}$`, "m"));
+  const raw = run("raw", "x", "--bogus");
+  assert.equal(raw.status, 1);
+  assert.match(raw.stderr, /recall: unknown flag --bogus/);
 });

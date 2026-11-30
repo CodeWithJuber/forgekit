@@ -399,7 +399,58 @@ export const COMMANDS = {
       "forge sources aggregate docs usage.csv sum --column minutes",
     ],
   },
-  recall: "manage cross-session memory (list / add / consolidate)",
+  recall: {
+    summary:
+      "manage cross-session memory (list / add / consolidate), or search what was actually said in past sessions (raw): BM25 over overlapping transcript windows, fused with embeddings when FORGE_EMBED is set",
+    usage:
+      'forge recall list | add "<name>" "<fact>" | consolidate | raw "<query>" [--k <n>] [--project <dir> | --all-projects | --from <file.jsonl|file.txt>] [--lexical] [--json]',
+    // Not strict as a whole: `add` takes its name and fact verbatim, so a fact may start with a
+    // dash ("--no-verify must never be used here"). Only `raw` checks its flags, in its handler.
+    strict: false,
+    subcommands: ["list", "add", "consolidate", "raw"],
+    defaultSub: "list",
+    flags: [
+      {
+        flag: "--k <n>",
+        for: ["raw"],
+        int: { min: 1, max: 100 },
+        desc: "how many windows to return (default 10)",
+      },
+      {
+        flag: "--project <dir>",
+        for: ["raw"],
+        desc: "search the Claude Code transcripts of this project folder (default: the current one)",
+      },
+      {
+        flag: "--all-projects",
+        for: ["raw"],
+        desc: "search the Claude Code transcripts of every project",
+      },
+      {
+        flag: "--from <file>",
+        for: ["raw"],
+        desc: "search this log instead of Claude Code transcripts: JSONL, one turn per line, or plain text with `speaker: text` lines",
+      },
+      { flag: "--lexical", for: ["raw"], desc: "BM25 only, even with FORGE_EMBED set" },
+      {
+        flag: "--json",
+        for: ["raw"],
+        desc: "print the mode, query terms, each hit with its provenance, scores and ranks, the warnings and the skipped count",
+      },
+    ],
+    env: [
+      "FORGE_EMBED   raw: also rank by embedding and fuse with BM25 by RRF (k = 60); window text, already redacted, is sent to that provider",
+    ],
+    exit: [
+      "0  done; raw: the search ran, with or without hits",
+      "1  a usage error; raw: an unreadable --from file, a log over a size cap, or no session to search",
+    ],
+    examples: [
+      'forge recall add "db-port" "Postgres runs on 5433 here, not 5432"',
+      'forge recall raw "why did we drop the ENUM columns" --k 5',
+      'forge recall raw "retry budget" --from notes/standup.txt --json',
+    ],
+  },
   catalog: "Start Here — list every tool, crew, and guard with a one-line why",
   scan: {
     summary:
@@ -654,11 +705,11 @@ export const COMMANDS = {
   },
   sprint: {
     summary:
-      "three-agent app harness — a planner writes the spec, a generator builds one sprint against a contract the evaluator agreed, the evaluator grades the running app against hard thresholds; the gate refuses self-grading and tracks time and spend against a budget",
+      "three-agent app harness — a planner writes the spec, a generator builds one sprint against a contract the evaluator agreed, the evaluator grades the running app against hard thresholds; the gate refuses self-grading and tracks time and spend against a budget; `persona` lists, shows and checks the fictional users the evaluator can play",
     usage:
-      'forge sprint init "<app in 1-4 sentences>" --stack "<stack>" [--bar <1-10>] [--budget-usd <n>] [--budget-hours <n>] [--max-attempts <n>] | next | spec | contract <n> | built <n> | grade <n> <report.json> | status   (every form: [--json])',
+      'forge sprint init "<app in 1-4 sentences>" --stack "<stack>" [--bar <1-10>] [--budget-usd <n>] [--budget-hours <n>] [--max-attempts <n>] | next | spec | contract <n> | built <n> | grade <n> <report.json> | status | persona list | persona show <id> | persona check <file.json>   (every form: [--json])',
     strict: true,
-    subcommands: ["init", "next", "spec", "contract", "built", "grade", "status"],
+    subcommands: ["init", "next", "spec", "contract", "built", "grade", "status", "persona"],
     defaultSub: "next",
     flags: [
       {
@@ -694,6 +745,8 @@ export const COMMANDS = {
       'forge sprint init "A retro game maker. Users draw sprites, build levels and play them." --stack "React · Vite · FastAPI · SQLite" --bar 7 --budget-usd 200',
       "forge sprint next",
       "forge sprint grade 3 qa.json",
+      "forge sprint persona show example-first-time-shopper",
+      "forge sprint persona check personas.json",
     ],
   },
   research: {

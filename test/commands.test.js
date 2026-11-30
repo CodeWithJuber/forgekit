@@ -53,7 +53,6 @@ const NO_USAGE = [
   "ledger",
   "preflight",
   "radar",
-  "recall",
   "scope",
   "spec",
   "stack",

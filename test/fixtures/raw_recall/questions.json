@@ -1,0 +1,215 @@
+{
+  "about": "Held-out questions for bench/raw_recall_eval.mjs over sessions.jsonl (synthetic, written for this eval on 2026-11-30). Each question names its session, the turn or turns that answer it, and a short answer phrase that appears in those turns and in no other turn of the session. Questions were written once before the first run and not edited afterwards.",
+  "questions": [
+    {
+      "id": "q01",
+      "session": "billing-migration",
+      "turns": [1],
+      "answer": "PostgreSQL 16",
+      "question": "Which database engine is the billing service moving to?"
+    },
+    {
+      "id": "q02",
+      "session": "billing-migration",
+      "turns": [4],
+      "answer": "5000 rows per batch",
+      "question": "How many rows did we decide to copy in each backfill batch?"
+    },
+    {
+      "id": "q03",
+      "session": "billing-migration",
+      "turns": [6],
+      "answer": "zero date to NULL",
+      "question": "What did we decide to do with the invalid MySQL dates during the load?"
+    },
+    {
+      "id": "q04",
+      "session": "billing-migration",
+      "turns": [9],
+      "answer": "port 5433",
+      "question": "Which port does the read replica listen on?"
+    },
+    {
+      "id": "q05",
+      "session": "billing-migration",
+      "turns": [14],
+      "answer": "Saturday 02:00 UTC",
+      "question": "When exactly is the billing cutover scheduled?"
+    },
+    {
+      "id": "q06",
+      "session": "billing-migration",
+      "turns": [12],
+      "answer": "billing_pg_primary",
+      "question": "What is the feature flag that sends writes back to MySQL called?"
+    },
+    {
+      "id": "q07",
+      "session": "checkout-flaky-test",
+      "turns": [1],
+      "answer": "test_apply_coupon",
+      "question": "Which test was flaky in the checkout suite?"
+    },
+    {
+      "id": "q08",
+      "session": "checkout-flaky-test",
+      "turns": [5],
+      "answer": "8 workers",
+      "question": "How many parallel workers does CI use for the end-to-end suite?"
+    },
+    {
+      "id": "q09",
+      "session": "checkout-flaky-test",
+      "turns": [6],
+      "answer": "SAVE10",
+      "question": "Which shared coupon fixture caused the race between workers?"
+    },
+    {
+      "id": "q10",
+      "session": "checkout-flaky-test",
+      "turns": [12],
+      "answer": "2026-01-15T12:00:00Z",
+      "question": "What timestamp is the test clock pinned to?"
+    },
+    {
+      "id": "q11",
+      "session": "checkout-flaky-test",
+      "turns": [14],
+      "answer": "200 of 200",
+      "question": "How many of the overnight runs passed after the fix?"
+    },
+    {
+      "id": "q12",
+      "session": "marketing-site-move",
+      "turns": [1, 14],
+      "answer": "Frankfurt",
+      "question": "Where is the new server for the marketing site located?"
+    },
+    {
+      "id": "q13",
+      "session": "marketing-site-move",
+      "turns": [8],
+      "answer": "client_max_body_size 12m",
+      "question": "What upload size limit did we set for the contact form?"
+    },
+    {
+      "id": "q14",
+      "session": "marketing-site-move",
+      "turns": [10],
+      "answer": "203.0.113.40",
+      "question": "Which IP address did we test the new box against before switching DNS?"
+    },
+    {
+      "id": "q15",
+      "session": "marketing-site-move",
+      "turns": [12],
+      "answer": "TTL to 300",
+      "question": "What DNS TTL did we drop to ahead of the move?"
+    },
+    {
+      "id": "q16",
+      "session": "marketing-site-move",
+      "turns": [5],
+      "answer": "brotli module is not installed",
+      "question": "Why did we skip brotli compression?"
+    },
+    {
+      "id": "q17",
+      "session": "api-rate-limits",
+      "turns": [2, 14],
+      "answer": "sliding window",
+      "question": "Which rate-limiting algorithm did we choose?"
+    },
+    {
+      "id": "q18",
+      "session": "api-rate-limits",
+      "turns": [5],
+      "answer": "60 requests per minute",
+      "question": "How many requests per minute does the free plan get?"
+    },
+    {
+      "id": "q19",
+      "session": "api-rate-limits",
+      "turns": [8],
+      "answer": "fail closed for anonymous traffic",
+      "question": "What happens to anonymous traffic if Redis is unavailable?"
+    },
+    {
+      "id": "q20",
+      "session": "api-rate-limits",
+      "turns": [12],
+      "answer": "ADR-0042",
+      "question": "Which ADR number documents the rate limit decision?"
+    },
+    {
+      "id": "q21",
+      "session": "api-rate-limits",
+      "turns": [11, 12, 14],
+      "answer": "Marco",
+      "question": "Who will implement the rate limiter?"
+    },
+    {
+      "id": "q22",
+      "session": "signup-a11y",
+      "turns": [1],
+      "answer": "signup form",
+      "question": "Which form was reviewed for accessibility?"
+    },
+    {
+      "id": "q23",
+      "session": "signup-a11y",
+      "turns": [6],
+      "answer": "#C62828",
+      "question": "What colour did we pick to replace the failing error red?"
+    },
+    {
+      "id": "q24",
+      "session": "signup-a11y",
+      "turns": [12],
+      "answer": "website_url",
+      "question": "What is the honeypot field called?"
+    },
+    {
+      "id": "q25",
+      "session": "signup-a11y",
+      "turns": [13],
+      "answer": "NVDA 2026.3",
+      "question": "Which screen reader versions did we test with?"
+    },
+    {
+      "id": "q26",
+      "session": "worker-disk-incident",
+      "turns": [1, 14],
+      "answer": "worker-3",
+      "question": "Which host stopped processing jobs during the incident?"
+    },
+    {
+      "id": "q27",
+      "session": "worker-disk-incident",
+      "turns": [3],
+      "answer": "41 GB",
+      "question": "How big had the application log directory grown?"
+    },
+    {
+      "id": "q28",
+      "session": "worker-disk-incident",
+      "turns": [8],
+      "answer": "4.18.2",
+      "question": "Which release left debug logging switched on?"
+    },
+    {
+      "id": "q29",
+      "session": "worker-disk-incident",
+      "turns": [12],
+      "answer": "80%",
+      "question": "At what disk usage will the new alert fire?"
+    },
+    {
+      "id": "q30",
+      "session": "worker-disk-incident",
+      "turns": [7],
+      "answer": "05:10",
+      "question": "By what time had the backlog been fully processed?"
+    }
+  ]
+}
