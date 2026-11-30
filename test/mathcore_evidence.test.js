@@ -140,6 +140,22 @@ test("rankVulnerabilities orders by EPSS times reach and suppresses only proven-
   assert.ok(blind.every((r) => !r.suppressible));
 });
 
+test("rankVulnerabilities retains missing EPSS after measured zero and still assesses reach", () => {
+  const ranked = rankVulnerabilities([
+    { id: "b", epss: null, reach: "no", graphComplete: true },
+    { id: "a", epss: null, reach: "no" },
+    { id: "z", epss: 0, reach: "yes" },
+  ]);
+  assert.deepEqual(
+    ranked.map((r) => [r.id, r.priority, r.verdict, r.suppressible]),
+    [
+      ["z", 0, "reachable", false],
+      ["a", null, "unknown", false],
+      ["b", null, "unreachable", true],
+    ],
+  );
+});
+
 // ---- occlusion ------------------------------------------------------------------------
 test("visibleFraction is exact on hand cases, including overlapping covers", () => {
   const button = { x: 10, y: 10, w: 100, h: 40 };

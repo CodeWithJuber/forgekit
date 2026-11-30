@@ -118,6 +118,7 @@ const HANDLERS = {
   experiment: async (argv) => (await import("./cli/experiment.js")).handleExperiment(argv),
   "mail-audit": async (argv) => (await import("./cli/mail_audit.js")).handleMailAudit(argv),
   "skill-audit": async (argv) => (await import("./cli/skill_audit.js")).handleSkillAudit(argv),
+  "vuln-rank": async (argv) => (await import("./cli/vuln_rank.js")).handleVulnRank(argv),
   skills: async (argv) => (await import("./cli/skills.js")).handleSkills(argv),
   crawl: async (argv) => (await import("./cli/crawl.js")).handleCrawl(argv),
   squeeze: async (argv) => (await import("./cli/squeeze.js")).handleSqueeze(argv),
