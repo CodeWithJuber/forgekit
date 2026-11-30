@@ -417,7 +417,9 @@ const DIFFERENTIAL_PATTERNS = [
   "^[^]$",
   "[]",
   "(a|ab)(c|bcd)(d*)",
-  "^(a+|b)*$",
+  // A nested repeat under alternation, unambiguous (each turn starts with "a"), because this list
+  // also runs on JavaScript's backtracking RegExp: "^(a+|b)*$" would be exponential there.
+  "^(ab+|c)*$",
   "rm -rf /",
   "^\\.\\./",
   "^[\\u00e0-\\u00ff]+$",
