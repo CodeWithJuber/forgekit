@@ -10,6 +10,7 @@ Use the [ForgeKit web guides](https://jubershaikh.com/forgekit/docs/) for a walk
 | Write a script against a supported command | [CLI contracts, JSON fields and exit statuses](CLI-CONTRACTS.md) |
 | Run a task with a model, a budget and an acceptance criterion | [Supervised harness](HARNESS.md) |
 | Give a coding agent access to a source document | [Sources and evidence](AGENT-EVIDENCE.md) |
+| Fix what a security scanner reports without breaking anything | [Vulnerability remediation](VULNERABILITY-REMEDIATION.md) |
 | Evaluate a feature for your team | [Benchmarks and limitations](EVIDENCE.md) · [Stability policy](STABILITY.md) |
 | Trace a workflow to its implementation | [Architecture](../ARCHITECTURE.md) · [Diagram sources](diagrams/README.md) |
 | Improve the project | [Contributor setup and checks](../CONTRIBUTING.md) · [Release notes](../CHANGELOG.md) |
