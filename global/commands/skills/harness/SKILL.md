@@ -1,7 +1,7 @@
 ---
 name: harness
 description: "run host-neutral supervised tasks with policy, budgets, verification and replayable evidence"
-argument-hint: "init|connect|trust|supervise on|off|routes|run|resume|show|steps|replay|stats|audit|drift|approvals|memory|extensions|skills|jobs|council|map|controls|pause|sample"
+argument-hint: "init|connect|trust|supervise on|off|routes|run|resume|show|steps|replay|expect|stats|audit|drift|approvals|memory|extensions|skills|jobs|council|map|controls|pause|sample"
 disable-model-invocation: true
 ---
 
@@ -18,7 +18,7 @@ Run `forge harness $ARGUMENTS` once with the Bash tool.
 ## Usage
 
 ```
-forge harness init|connect|trust|supervise on|off|routes|run|resume|show|steps|replay|stats|audit|drift|approvals|memory|extensions|skills|jobs|council|map|controls|pause|sample
+forge harness init|connect|trust|supervise on|off|routes|run|resume|show|steps|replay|expect|stats|audit|drift|approvals|memory|extensions|skills|jobs|council|map|controls|pause|sample
 ```
 
 ## Examples
@@ -30,5 +30,6 @@ forge harness run "Fix the retry bug" --accept "Retry tests pass"
 forge harness jobs tick
 forge harness council generation status default
 forge harness steps RUN_ID 12
+forge harness expect RUN_ID expected-tools.json
 forge harness skills list
 ```
