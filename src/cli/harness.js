@@ -362,7 +362,7 @@ const duration = (ms) =>
 /** `harness ux [--json]`: exit 2 when a declared limit is exceeded, 1 when one is invalid. */
 async function harnessUxCommand(root, args) {
   if (args.some((a) => a !== "--json")) throw new Error(`Use ${BRAND.cli} harness ux [--json]`);
-  const { harnessUx, USER_STATES } = await import("../harness_ux.js");
+  const { harnessUx, planLines, USER_STATES } = await import("../harness_ux.js");
   const r = harnessUx(root);
   process.exitCode = r.tripwire.invalid ? 1 : r.tripwire.tripped ? 2 : 0;
   if (args.includes("--json")) return console.log(JSON.stringify(r, null, 2));
@@ -402,6 +402,7 @@ async function harnessUxCommand(root, args) {
     out.push(
       `  ${label.padEnd(19)} ${duration(v).padEnd(9)} ${`n=${r.dwell.n}`.padEnd(10)} ${counts}`,
     );
+  out.push("\n  plans (plan review gate):", ...planLines(r.plans));
   if (r.reverts.ofOtherRuns)
     out.push(
       paint(
@@ -444,6 +445,8 @@ async function harnessUxCommand(root, args) {
 export async function handleHarness(argv) {
   const root = sourceWorkspaceRoot(process.cwd());
   if (argv[1] === "ux") return harnessUxCommand(root, argv.slice(2));
+  if (argv[1] === "plan")
+    return (await import("./harness_plan.js")).handleHarnessPlan(root, argv.slice(2));
   const out = await command(root, argv[1] ?? "status", argv.slice(2));
   console.log(JSON.stringify(out, null, 2));
 }
