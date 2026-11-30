@@ -1961,6 +1961,41 @@ export const COMMANDS = {
       "forge steer --clear",
     ],
   },
+  choose: {
+    summary:
+      "choose between options from a decision file, with the maths shown: musts remove options (an unknown fact on a must removes it too), a weighted score ranks the rest, the exact weight change that would flip the pick, and the share of weightings drawn around yours (seeded) that each option wins, ending in one sentence that justifies the pick; facts come from a sourced catalog (databases: PostgreSQL, MySQL, SQLite, MongoDB, Redis) or the decision file, and nothing calls a model",
+    usage:
+      "forge choose <decision.json> [--catalog <name>] [--samples <n>] [--seed <n>] [--json] | questions <catalog> [--json] | catalogs [--json]",
+    strict: true,
+    subcommands: ["decide", "questions", "catalogs"],
+    defaultSub: "decide",
+    flags: [
+      {
+        flag: "--catalog <name>",
+        for: ["decide"],
+        desc: "the facts catalog to use (overrides the file's catalog field); see `forge choose catalogs`",
+      },
+      {
+        flag: "--samples <n>",
+        for: ["decide"],
+        int: { min: 100, max: 100000 },
+        desc: "weightings drawn around yours for the win shares (default 5000)",
+      },
+      {
+        flag: "--seed <n>",
+        for: ["decide"],
+        int: { min: 0, max: 2147483647 },
+        desc: "seed for the drawn weightings, so a run repeats exactly (default 1)",
+      },
+      { flag: "--json", desc: "machine-readable result, with the one-sentence justification" },
+    ],
+    exit: ["0  a result was printed (including no option meeting every must)", "1  bad input"],
+    examples: [
+      "forge choose questions databases",
+      "forge choose decision.json",
+      "forge choose decision.json --samples 20000 --seed 7 --json",
+    ],
+  },
   decide: "append-only decision log — D-#### ADR-lite entries in .forge/decisions.md",
   know: {
     summary:
@@ -2366,6 +2401,7 @@ export const GROUPS = {
     "ledger",
     "claim",
     "handoff",
+    "choose",
     "decide",
     "know",
     "deja",

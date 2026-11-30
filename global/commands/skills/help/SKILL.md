@@ -81,6 +81,7 @@ If the user typed a command name after the slash command (here: `$ARGUMENTS`), r
 - `/forge:ledger` — evidence-referenced memory — stats / verify / show / blame / query [--hybrid] / compact / at / diff / root / ratify / retract / merge / sync / import
 - `/forge:claim` — claim interop — export the ledger's claims as open JSON any tool can read (step 1 toward claims as a standard)
 - `/forge:handoff` — bounded session snapshot — rewrite .forge/state.md, re-injected each session start
+- `/forge:choose` — choose between options from a decision file, with the maths shown: musts remove options (an unknown fact on a must removes it too), a weighted score ranks the rest, the exact weight change that would flip the pick, and the share of weightings drawn around yours (seeded) that each option wins, ending in one sentence that justifies the pick; facts come from a sourced catalog (databases: PostgreSQL, MySQL, SQLite, MongoDB, Redis) or the decision file, and nothing calls a model
 - `/forge:decide` — append-only decision log — D-#### ADR-lite entries in .forge/decisions.md
 - `/forge:know` — route any fact to its storage home (decision / ledger / recall / …) — total, never dropped; a checkable policy can be compiled into a commit check
 - `/forge:deja` — anti-repetition — have you done this task before? ranks prior solved and verified sessions from the ledger
