@@ -8,8 +8,12 @@
 #     page) + rotates CHANGELOG, and this workflow commits "chore(release): vX.Y.Z"
 #     to branch release/vX.Y.Z and opens a PR (no auto-merge — the maintainer merges
 #     it, same Karo convention as every other PR).
-#   Phase 2 — finalize: the push that MERGES a release PR is detected via the merge
-#     commit's 2nd parent ("chore(release): vX.Y.Z"). The workflow tags the merge
+#   Phase 2 — finalize: the push that MERGES a release PR is detected by
+#     scripts/release_detect.mjs from GitHub's record of the merged pull request: merge
+#     commit == this push, head release/vX.Y.Z, base master, a "chore(release): vX.Y.Z"
+#     commit among its commits, package.json at X.Y.Z. (Not the merge's 2nd parent: when
+#     master had been merged into the release branch, as in PR #347, the 2nd parent is
+#     that merge and v2.1.0/v2.2.0 were never tagged.) The workflow tags the merge
 #     commit vX.Y.Z and dispatches release.yml on the tag.
 #
 # Why two phases: branch protection (required status checks, enforce_admins) rejects
@@ -41,31 +45,30 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Detect whether this push merged a release PR: a merge commit whose 2nd parent
-  # is "chore(release): vX.Y.Z". API-based so no checkout is needed.
+  # Detect whether this push merged a release PR (scripts/release_detect.mjs, the same
+  # decision the finalize guard re-runs). Not a release -> empty release_version, so
+  # propose runs. A release-branch merge that must not be tagged (version mismatch,
+  # missing release commit, tag on another commit) fails this job, so nothing runs.
   detect:
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: read # package.json at this push, the tag lookup
+      pull-requests: read # the pull request this push merged, and its commits
     outputs:
       release_version: ${{ steps.d.outputs.release_version }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          package-manager-cache: false
+          node-version: 22
       - id: d
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          SHA="${{ github.sha }}"
-          VER=""
-          PARENTS="$(gh api "repos/${{ github.repository }}/commits/$SHA" --jq '.parents | length')"
-          if [ "$PARENTS" = "2" ]; then
-            P2="$(gh api "repos/${{ github.repository }}/commits/$SHA" --jq '.parents[1].sha')"
-            SUBJ="$(gh api "repos/${{ github.repository }}/commits/$P2" --jq '.commit.message' | head -n 1)"
-            case "$SUBJ" in
-              "chore(release): v"*) VER="${SUBJ#chore(release): v}" ;;
-            esac
-          fi
-          echo "release_version=$VER" >> "$GITHUB_OUTPUT"
-          if [ -n "$VER" ]; then echo "::notice::Release-PR merge detected: v$VER"; fi
+          REPO: ${{ github.repository }}
+        run: node scripts/release_detect.mjs --repo "$REPO" --sha "$GITHUB_SHA"
 
   # Never cut a release from a tree that fails the FULL quality gate (not just tests).
   # Skipped for release merges — the merge commit already passed every required check.
@@ -83,10 +86,10 @@ jobs:
       contents: write # push the release branch
       pull-requests: write # open / close release PRs
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # full history + tags so "auto" can read commits since the last tag
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           package-manager-cache: false
           node-version: 22
@@ -178,42 +181,44 @@ jobs:
     permissions:
       contents: write # push the tag, delete the release branch
       actions: write # dispatch release.yml on the new tag
+      pull-requests: read # the guard re-reads the merged pull request
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           package-manager-cache: false
           node-version: 22
+      # Defense in depth: re-run the detect decision on the commit this job tags (HEAD).
+      # It refuses unless this is the release of exactly $VERSION: the merged pull request
+      # is release/v$VERSION -> master with its "chore(release): v$VERSION" commit,
+      # package.json says $VERSION, and no tag v$VERSION points at another commit.
+      - name: Re-verify the release merge
+        id: guard
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          VERSION: ${{ needs.detect.outputs.release_version }}
+        run: node scripts/release_detect.mjs --repo "$REPO" --sha "$(git rev-parse HEAD)" --expect "$VERSION"
       - name: Tag the release merge + trigger the release
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.detect.outputs.release_version }}
+          TAG_EXISTS: ${{ steps.guard.outputs.tag_exists }}
         run: |
-          # Defense in depth: re-verify the 2nd parent really is the release commit.
-          P2_SUBJ="$(git log -1 --format=%s HEAD^2)"
-          case "$P2_SUBJ" in
-            "chore(release): v$VERSION") ;;
-            *) echo "::error::2nd parent is '$P2_SUBJ', not 'chore(release): v$VERSION' — refusing to tag."; exit 1 ;;
-          esac
-          # Never clobber an existing tag.
-          if git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" >/dev/null 2>&1; then
-            echo "::error::tag v$VERSION already exists — refusing to clobber. Delete it deliberately, then re-run."
-            exit 1
+          if [ "$TAG_EXISTS" = "true" ]; then
+            # A re-run after the tag was pushed: the guard confirmed it points at this merge.
+            echo "::notice::tag v$VERSION already points at this merge — not re-tagging."
+          else
+            # Annotated tags need a git identity; the checkout action does not set one, so
+            # `git tag -a` dies with `fatal: empty ident name` (exit 128). Same identity
+            # the propose phase uses.
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -a "v$VERSION" -m "v$VERSION" HEAD
+            git push origin "v$VERSION"
           fi
-          # The merged tree must actually be the release: version fields agree with the tag.
-          PKG="v$(node -p "require('./package.json').version")"
-          if [ "$PKG" != "v$VERSION" ]; then
-            echo "::error::package.json says $PKG but the release merge is v$VERSION — refusing to tag."
-            exit 1
-          fi
-          # Annotated tags need a git identity; the checkout action does not set one, so
-          # `git tag -a` dies with `fatal: empty ident name` (exit 128). Same identity
-          # the propose phase uses.
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag -a "v$VERSION" -m "v$VERSION" HEAD
-          git push origin "v$VERSION"
           git push origin --delete "release/v$VERSION" || true
+          # Also on a re-run: release.yml skips an npm version and GitHub Release that exist.
           gh workflow run release.yml --ref "v$VERSION"
