@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { containsPath, physicalPath } from "./private_paths.js";
 import { redactSecrets } from "./secrets.js";
+import { observeWebMCP } from "./ui_webmcp.js";
 import { launchChromium, resolvePlaywright, resolveTarget } from "./uivisual.js";
 
 const KEYS = new Set([
@@ -45,15 +46,29 @@ export function validateJourney(spec) {
       throw new Error(
         "Each step needs an accessible role, exact name and visible/focused expectation",
       );
+    const names = s.observeTools;
+    if (
+      names !== undefined &&
+      (!Array.isArray(names) ||
+        names.length < 1 ||
+        names.length > 16 ||
+        new Set(names).size !== names.length ||
+        !Array.from(names).every(
+          (n) => typeof n === "string" && /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(n),
+        ))
+    )
+      throw new Error("observeTools needs 1–16 distinct tool identifiers of up to 64 characters");
   }
   return { steps: spec.steps, viewport, timeout };
 }
 export async function runJourney(
   target,
   spec,
-  { root = process.cwd(), remote = false, resolve = resolvePlaywright } = {},
+  { root = process.cwd(), remote = false, resolve = resolvePlaywright, webmcpPreview = false } = {},
 ) {
   const { steps, viewport, timeout } = validateJourney(spec);
+  if (webmcpPreview && remote)
+    throw new Error("--webmcp-preview is for local journeys and cannot be combined with --remote");
   const targetInfo = resolveTarget(target, { cwd: root, remote });
   if (!targetInfo.ok)
     throw new Error("reason" in targetInfo ? targetInfo.reason : "Invalid journey target");
@@ -81,7 +96,7 @@ export async function runJourney(
   try {
     const runtime = await resolve();
     if (!runtime) return write("incomplete", "Playwright is unavailable");
-    browser = await launchChromium(runtime, root);
+    browser = await launchChromium(runtime, root, { webmcpPreview });
     const context = await browser.newContext({
       viewport,
       reducedMotion: "reduce",
@@ -112,6 +127,14 @@ export async function runJourney(
     await page.goto(url.href, { waitUntil: "domcontentloaded", timeout });
     for (const [i, s] of steps.entries()) {
       if (s.key) await page.keyboard.press(s.key);
+      const entry = {
+        step: i + 1,
+        role: s.role,
+        name: redactSecrets(s.name),
+        key: s.key ?? null,
+        expect: s.expect,
+        matched: true,
+      };
       let located;
       try {
         located = page.getByRole(s.role, { name: s.name, exact: true });
@@ -122,39 +145,28 @@ export async function runJourney(
         )
           throw new Error("Keyboard focus did not reach the expected control");
       } catch {
-        results.push({
-          step: i + 1,
-          role: s.role,
-          name: redactSecrets(s.name),
-          key: s.key ?? null,
-          expect: s.expect,
-          matched: false,
-        });
-        return write("fail", "The expected accessible control or keyboard focus was not observed");
+        entry.matched = false;
       }
-      const filename = `step-${i + 1}.png`;
-      const screenshot = await located.screenshot({
-        path: join(directory, filename),
-        animations: "disabled",
-        timeout,
-      });
-      if (!screenshot.length || !statSync(join(directory, filename)).size)
-        throw new Error("Missing screenshot evidence");
-      const subtree =
-        typeof located.ariaSnapshot === "function"
-          ? redactSecrets((await located.ariaSnapshot()).slice(0, 4096))
-          : null;
-      results.push({
-        step: i + 1,
-        role: s.role,
-        name: redactSecrets(s.name),
-        key: s.key ?? null,
-        expect: s.expect,
-        matched: true,
-        subtree,
-        screenshot: filename,
-        sha256: createHash("sha256").update(screenshot).digest("hex"),
-      });
+      if (entry.matched) {
+        const filename = `step-${i + 1}.png`;
+        const screenshot = await located.screenshot({
+          path: join(directory, filename),
+          animations: "disabled",
+          timeout,
+        });
+        if (!screenshot.length || !statSync(join(directory, filename)).size)
+          throw new Error("Missing screenshot evidence");
+        entry.subtree =
+          typeof located.ariaSnapshot === "function"
+            ? redactSecrets((await located.ariaSnapshot()).slice(0, 4096))
+            : null;
+        entry.screenshot = filename;
+        entry.sha256 = createHash("sha256").update(screenshot).digest("hex");
+      }
+      if (s.observeTools) entry.webmcp = await observeWebMCP(page, s.observeTools, timeout);
+      results.push(entry);
+      if (!entry.matched)
+        return write("fail", "The expected accessible control or keyboard focus was not observed");
     }
     return write("pass");
   } catch (e) {

@@ -9,4 +9,5 @@ if (!(await resolvePlaywright()))
   throw new Error("Set FORGE_PLAYWRIGHT to an installed Playwright module with Chromium available");
 await import("../test/uivisual.test.js");
 await import("../test/uijourney.test.js");
+await import("../test/ui_webmcp_browser.test.js");
 await import("../test/cloud_dashboard.test.js");

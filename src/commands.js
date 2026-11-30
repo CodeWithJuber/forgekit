@@ -2299,11 +2299,11 @@ export const COMMANDS = {
   },
   uicheck: {
     summary:
-      "deterministic UI checks — contrast <fg> <bg> · fingerprint <file...> · design <file...> · visual <file-or-url> · interact <file-or-url> · scroll <file-or-url>",
+      "deterministic UI checks — contrast <fg> <bg> · fingerprint <file...> · design <file...> · visual <file-or-url> · interact <file-or-url> · scroll <file-or-url> · journey <file-or-url>",
     usage:
-      "forge uicheck contrast <fg> <bg> [--large] [--json] | fingerprint <file...> [--theme <file>]... [--mint] [--json] | design <file...> [--theme <file>]... [--taste <name>] [--json] | visual <file-or-url> [--taste <name>] [--remote] [--json] | interact <file-or-url> [--record] [--enforce] [--remote] [--json] | scroll <file-or-url> [--at 0,25,50,75,100] [--widths 1280,390] [--remote] [--json]",
+      "forge uicheck contrast <fg> <bg> [--large] [--json] | fingerprint <file...> [--theme <file>]... [--mint] [--json] | design <file...> [--theme <file>]... [--taste <name>] [--json] | visual <file-or-url> [--taste <name>] [--remote] [--json] | interact <file-or-url> [--record] [--enforce] [--remote] [--json] | scroll <file-or-url> [--at 0,25,50,75,100] [--widths 1280,390] [--remote] [--json] | journey <file-or-url> --spec <file> [--remote | --webmcp-preview] [--json]",
     strict: true,
-    subcommands: ["contrast", "fingerprint", "design", "visual", "interact", "scroll"],
+    subcommands: ["contrast", "fingerprint", "design", "visual", "interact", "scroll", "journey"],
     defaultSub: "contrast",
     flags: [
       {
@@ -2329,9 +2329,11 @@ export const COMMANDS = {
       },
       {
         flag: "--remote",
-        for: ["visual", "interact", "scroll"],
+        for: ["visual", "interact", "scroll", "journey"],
         desc: "allow a non-loopback URL. Without it only files and localhost are opened, because fetching an arbitrary URL can leak data",
       },
+      { flag: "--spec <file>", for: ["journey"], desc: "keyboard and role checkpoints (JSON)" },
+      { flag: "--webmcp-preview", for: ["journey"], desc: "Chrome WebMCP experiment, local only" },
       {
         flag: "--at <list>",
         for: ["scroll"],
@@ -2359,11 +2361,11 @@ export const COMMANDS = {
     ],
     env: [
       "FORGE_ENFORCE=1      interact: a failing check exits 1, as with --enforce",
-      "FORGE_PLAYWRIGHT     visual/interact/scroll: path to an existing playwright-core install",
+      "FORGE_PLAYWRIGHT     visual/interact/scroll/journey: path to an existing playwright-core install",
     ],
     exit: [
       "0  the check passed; visual, interact or scroll found no browser runtime (skipped, reported as such); interact failed without --enforce; scroll found only warnings",
-      "1  contrast below AA; design or visual verdict fail or insufficient-signal; --mint refused; interact failed with --enforce; scroll found sideways overflow on a phone; a named --theme file missing; or a usage error",
+      "1  contrast below AA; design or visual verdict fail or insufficient-signal; --mint refused; interact failed with --enforce; scroll found sideways overflow on a phone; journey failed or incomplete; a named --theme file missing; or a usage error",
     ],
     examples: [
       'forge uicheck contrast "#777" "#fff"',

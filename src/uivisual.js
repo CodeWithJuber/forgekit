@@ -67,14 +67,18 @@ export async function resolvePlaywright() {
 }
 
 // ---------------------------------------------------------------------------
-export function launchChromium(pw, root) {
+export function launchChromium(pw, root, { webmcpPreview = false } = {}) {
   const configured = process.env.CHROME_BIN;
   if (configured && !isAbsolute(configured))
     throw new Error("CHROME_BIN must be an absolute trusted executable path");
   const executablePath = configured
     ? outsideWorkspace(root, configured, "Browser executable must be outside the workspace")
     : undefined;
-  return pw.chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) });
+  return pw.chromium.launch({
+    headless: true,
+    ...(executablePath ? { executablePath } : {}),
+    ...(webmcpPreview ? { args: ["--enable-features=WebMCP"] } : {}),
+  });
 }
 
 // Target resolution — the security guard lives here, BEFORE any browser exists.

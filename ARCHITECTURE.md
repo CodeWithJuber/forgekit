@@ -753,8 +753,8 @@ flowchart LR
   test -- 10 --> bench
   test -- 10 --> scripts
   src -- 9 --> global
+  scripts -- 5 --> test
   examples -- 4 --> src
-  scripts -- 4 --> test
   global -- 2 --> src
 ```
 <!-- forge:render:repo-map:end -->
