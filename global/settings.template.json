@@ -230,6 +230,24 @@
         ]
       }
     ],
+    "PermissionRequest": [
+      {
+        "matcher": "ExitPlanMode",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "~/.forge/guards/run.mjs",
+              "--event",
+              "PermissionRequest",
+              "~/.forge/guards/cortex.sh",
+              "plan-gate"
+            ]
+          }
+        ]
+      }
+    ],
     "PostToolUse": [
       {
         "matcher": "Edit|Write|MultiEdit",
@@ -360,6 +378,17 @@
               "--event",
               "Stop",
               "~/.forge/guards/completion-gate.sh"
+            ]
+          },
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "~/.forge/guards/run.mjs",
+              "--event",
+              "Stop",
+              "~/.forge/guards/cortex.sh",
+              "plan-stop"
             ]
           },
           {

@@ -140,6 +140,24 @@
         ]
       }
     ],
+    "PermissionRequest": [
+      {
+        "matcher": "ExitPlanMode",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/global/guards/run.mjs",
+              "--event",
+              "PermissionRequest",
+              "${CLAUDE_PLUGIN_ROOT}/global/guards/cortex.sh",
+              "plan-gate"
+            ]
+          }
+        ]
+      }
+    ],
     "PostToolUse": [
       {
         "matcher": "Edit|Write|MultiEdit",
@@ -270,6 +288,17 @@
               "--event",
               "Stop",
               "${CLAUDE_PLUGIN_ROOT}/global/guards/completion-gate.sh"
+            ]
+          },
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/global/guards/run.mjs",
+              "--event",
+              "Stop",
+              "${CLAUDE_PLUGIN_ROOT}/global/guards/cortex.sh",
+              "plan-stop"
             ]
           },
           {
