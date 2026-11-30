@@ -1,6 +1,6 @@
 {
   "name": "forgekit",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "description": "Research existing code and surface workspace evidence before coding. Run ForgeKit guards around tool calls.",
   "license": "MIT",
   "skills": "./global/tools",
