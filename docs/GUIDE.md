@@ -327,6 +327,21 @@ verifier, which still decides. Advice is labelled untrusted and grants nothing. 
 toward the run's budget, and `forge harness stats` reports `advisorCalls` and
 `advisorCostShare`.
 
+**Budget notes, effort per step and model profiles.** The loop carries the harness changes
+LangChain measured on Terminal Bench 2.0 (52.8% to 66.5% with the model held fixed):
+- At 50%, 75% and 90% of the step and time budgets, the next turn reads one note, once each:
+  `6 steps / 4 min left: finish the required work and verify.` A run with no budget gets none.
+- With `"effort": "high"` in `harness/policy.yaml`, planning, checkpoint and verify steps run one
+  level higher and the coding steps at the base (LangChain's xhigh/high/xhigh scored 66.5%,
+  against 63.6% for high only). Claude routes on `api.anthropic.com` get `output_config.effort`,
+  OpenAI reasoning models get `reasoning_effort`, each clamped to what the model takes. Any other
+  route gets nothing unless it declares `effort`.
+- A profile per model id (`claude`, `openai`, `default`) can add a prompt, narrow the tools and
+  switch either change off. Override them with `modelProfiles` in `harness/policy.yaml`. The
+  run records the profile's name and digest.
+
+[Keys, levels and the route table](HARNESS.md#budget-notes-effort-per-step-and-model-profiles)
+
 ### `forge team` — a team only when it beats best-of-n at the same tokens
 
 A team of agents spends many times the tokens of one agent, and a plain vote over independent

@@ -39,6 +39,8 @@ forge verify
 forge harness run "Find the retry limit in the HTTP client" --accept "Report the configured retry limit"
 ```
 
+At 50%, 75% and 90% of a run's step and time budgets the model reads one note each, such as `6 steps / 4 min left: finish the required work and verify.` With `"effort": "high"` in `harness/policy.yaml`, planning, checkpoint and verify steps run one level higher than the coding steps, on routes whose model takes an effort level. A per-model profile can add a prompt, narrow the tools or turn either change off. See [budget notes, effort and model profiles](https://github.com/CodeWithJuber/forgekit/blob/master/docs/HARNESS.md#budget-notes-effort-per-step-and-model-profiles).
+
 Inspect `forge harness show RUN_ID` for the reported limit, its source, verification evidence and usage. The suite receipt records which tests passed. To check an exact file value independently, use the [runnable JSON assertion example](https://github.com/CodeWithJuber/forgekit/blob/master/docs/HARNESS.md#a-first-verifiable-run). For repeated edits, bind a reviewed container verifier with `forge harness verifier set container.json` so tests can run against the changed workspace.
 
 ## Adding a second agent

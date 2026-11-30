@@ -143,6 +143,7 @@ function publicRecord(record, dir) {
     updatedAt,
     certainty,
     prunedAt,
+    modelProfile,
   } = record;
   return {
     id,
@@ -158,6 +159,8 @@ function publicRecord(record, dir) {
     updatedAt,
     certainty,
     prunedAt,
+    // The model profile the run used: {name, digest, model} (absent on older records).
+    modelProfile,
     tracePath: join(dir, "record.json"),
   };
 }
@@ -367,6 +370,11 @@ const retainedKeys = new Set([
   // event carries these keys, so older records replay unchanged).
   "trigger",
   "outcome",
+  // The model profile a run used, and each model call's effort level and step kind (run.*,
+  // provider.*, advisor.* and budget events; no earlier event carries these keys).
+  "modelProfile",
+  "effort",
+  "effortFor",
 ]);
 function retainedData(data) {
   return Object.fromEntries(Object.entries(data).filter(([key]) => retainedKeys.has(key)));
