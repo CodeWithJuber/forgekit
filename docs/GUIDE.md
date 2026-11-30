@@ -2138,6 +2138,54 @@ $ forge recall list
   - db-port
 ```
 
+### `forge recall raw "<query>"` — search what was actually said
+
+A summary keeps the gist of a session and drops the middle. `forge recall raw` searches the raw
+turns instead. It cuts each session into 256-token windows that overlap by 32 tokens, keeps who
+spoke and when, and ranks the windows by BM25. With `FORGE_EMBED` set it also ranks them by
+embedding and fuses the two rankings by reciprocal rank fusion (k = 60); `--lexical` keeps it to
+BM25. Neighbouring windows of one passage take one slot, so one long answer cannot fill the list.
+The idea, searching the raw history rather than a memory built from it, comes from the paper
+cited in `src/raw_recall.js`; the paper's dense retriever and reranker are not reproduced.
+
+```console
+$ forge recall raw "ENUM columns and zero dates" --from test/fixtures/raw_recall/sessions.jsonl --k 2
+mode: lexical — BM25
+searched 6 session(s), 23 window(s): test/fixtures/raw_recall/sessions.jsonl
+
+1. billing-migration  turns 6-9  2026-10-05T09:15:00Z → 2026-10-05T09:24:00Z  assistant, user  fused 0.0164
+   the enums, map each one to a text column with a CHECK constraint listing the allowed values; …
+   [2026-10-05T09:18:00Z] user: What happens to the AUTO_INCREMENT counters? …
+```
+
+It reads this project's Claude Code transcripts by default, another project's with
+`--project <dir>`, every project's with `--all-projects`, or a log you give it with
+`--from <file>`: JSONL with one turn per line, or plain text with `[time] speaker: text` lines.
+Every turn is redacted before it is indexed and every printed window again. It writes nothing.
+With `FORGE_EMBED`, the redacted window text goes to that provider and the vectors are cached in
+your user state folder. `--json` prints each hit with its turns, times, speakers, scores and
+ranks.
+
+**How good is it?** `node bench/raw_recall_eval.mjs` compares it with a summary baseline on a
+small synthetic fixture: 6 sessions, 84 turns, 30 questions. R@k is the share of questions
+answered in the top k; MRR@10 is the mean reciprocal rank of the first answer in the top 10.
+Measured 2026-11-30, lexical mode:
+
+| method | questions | n | R@1 | R@5 | MRR@10 | characters returned at k = 5 |
+| --- | --- | --- | --- | --- | --- | --- |
+| raw recall | summary-answerable | 9 | 0.889 | 1.000 | 0.944 | 3967 |
+| raw recall | middle-turn | 21 | 0.905 | 0.952 | 0.917 | 3841 |
+| summary | summary-answerable | 9 | 1.000 | 1.000 | 1.000 | 631 |
+| summary | middle-turn | 21 | 0.000 | 0.000 | 0.000 | 695 |
+
+Read the split, not the total. The baseline is an extract of each session's first and last turn,
+weak by construction: it cannot answer a question about a middle turn, so the middle-turn rows
+show only that raw recall finds those turns. Where both can answer, the extract does as well or
+better (R@1 1.000 against 0.889) with about a sixth of the text. Raw recall also missed one
+question that shares no word with its turn, because there is no stemming. The fixture is small
+and hand-written, so these numbers show that the mechanism works and where it fails. They are
+not evidence about real transcripts.
+
 ### `forge cortex [status | why <symbol>]` — self-correcting memory
 
 Status of the lessons Cortex has learned from _this repo's_ correction history.

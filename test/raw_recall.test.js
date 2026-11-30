@@ -752,3 +752,131 @@ test("eval: the script runs on its own and prints the same numbers as JSON", () 
   assert.match(table.stdout, /first and last turn/);
   assert.match(table.stdout, /MRR@10/);
 });
+
+// ── the CLI: forge recall raw ───────────────────────────────────────────────
+
+const FIXTURE = join(ROOT, "test", "fixtures", "raw_recall", "sessions.jsonl");
+/** Run `recall raw …` with no embedding provider unless `env` names one. */
+const recallRaw = (args, { cwd = ROOT, env = {} } = {}) =>
+  spawnSync(process.execPath, [join(ROOT, "src", "cli.js"), "recall", "raw", ...args], {
+    cwd,
+    encoding: "utf8",
+    env: { ...process.env, FORGE_EMBED: "", ...env },
+  });
+
+test("recall raw --from: the fixture through the CLI, printed and as JSON, equal to the library", () => {
+  const query = "ENUM columns and zero dates";
+  const r = recallRaw([query, "--from", FIXTURE, "--k", "3"]);
+  assert.equal(r.status, 0, r.stderr);
+  const lines = r.stdout.split("\n");
+  assert.equal(lines[0], "mode: lexical — BM25");
+  assert.match(lines[1], /^searched 6 session\(s\), 23 window\(s\): .*sessions\.jsonl$/);
+  const hits = lines.filter((l) => /^\d+\. /.test(l));
+  assert.equal(hits.length, 3);
+  assert.match(
+    hits[0],
+    /^1\. billing-migration {2}turns \d+-\d+ {2}2026-10-05T\S+ → 2026-10-05T\S+ {2}\S.* {2}fused 0\.\d{4}$/,
+  );
+  assert.ok(r.stdout.includes("CHECK constraint"), "the window text is printed");
+
+  const json = JSON.parse(recallRaw([query, "--from", FIXTURE, "--k", "3", "--json"]).stdout);
+  const { sessions } = parseSessionLog(readFileSync(FIXTURE, "utf8"));
+  const lib = rawRecall(buildIndex(chunkSessions(sessions)), query, { k: 3 });
+  assert.equal(json.mode, "lexical");
+  assert.equal(json.query, query);
+  assert.equal(json.sessions, 6);
+  assert.equal(json.skipped, 0);
+  assert.deepEqual(
+    json.results.map((x) => [x.session, x.seq, x.text]),
+    lib.results.map((x) => [x.session, x.seq, x.text]),
+  );
+  assert.ok(json.results.every((x) => x.source === "sessions.jsonl"));
+});
+
+test("recall raw --from: plain text, redaction, terminal escapes, skipped lines, no hits", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "raw-recall-cli-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const notes = join(dir, "standup.txt");
+  writeFileSync(
+    notes,
+    [
+      "[09:00] Dana: the retry budget is three attempts with jittered backoff",
+      `[09:01] Sam: the deploy token is ${fakeGithubPat()} \u001b[31mred\u001b[0m`,
+      "and the budget resets every hour",
+    ].join("\n"),
+  );
+  const r = recallRaw(["retry budget", "--from", notes]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^1\. standup\.txt {2}turns 1-2 {2}09:00 → 09:01 {2}Dana, Sam/m);
+  assert.match(r.stdout, /resets every hour/);
+  assert.ok(!r.stdout.includes(fakeGithubPat()), "the token is redacted");
+  assert.ok(!r.stdout.includes("\u001b"), "no escape character reaches the terminal");
+
+  const log = join(dir, "log.jsonl");
+  writeFileSync(log, ['{"speaker":"a","text":"alpha beta"}', "not json", "{}"].join("\n"));
+  const skipped = recallRaw(["gamma", "--from", log]);
+  assert.equal(skipped.status, 0, skipped.stderr);
+  assert.match(skipped.stdout, /^no hits$/m);
+  assert.match(skipped.stdout, /skipped 2 line\(s\) that did not parse or held no text/);
+});
+
+test("recall raw: Claude Code transcripts of --project, and nothing to search is an error", (t) => {
+  const config = mkdtempSync(join(tmpdir(), "raw-recall-claude-"));
+  t.after(() => rmSync(config, { recursive: true, force: true }));
+  const work = join(config, "work", "demo");
+  mkdirSync(work, { recursive: true });
+  const slug = work.replace(/[^A-Za-z0-9]/g, "-");
+  mkdirSync(join(config, "projects", slug), { recursive: true });
+  const entry = (type, text, i) =>
+    JSON.stringify({
+      type,
+      sessionId: "S1",
+      timestamp: `2026-11-0${i}T00:00:00Z`,
+      message: { role: type, content: text },
+    });
+  writeFileSync(
+    join(config, "projects", slug, "S1.jsonl"),
+    [
+      entry("user", "why is the flaky login test skipped?", 1),
+      entry("assistant", "it races the token refresh", 2),
+    ].join("\n"),
+  );
+  const env = { CLAUDE_CONFIG_DIR: config };
+  const r = recallRaw(["flaky login", "--project", work], { env });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /searched 1 session\(s\), 1 window\(s\): Claude Code transcripts of /);
+  assert.match(r.stdout, /^1\. S1 {2}turns 1-2 /m);
+
+  const none = recallRaw(["flaky login"], { cwd: config, env });
+  assert.equal(none.status, 1);
+  assert.match(none.stderr, /no session to search in Claude Code transcripts of .*--all-projects/);
+  assert.equal(recallRaw(["flaky login", "--all-projects"], { cwd: config, env }).status, 0);
+});
+
+test("recall raw: usage errors exit 1 with a reason; --k matches MAX_K", async () => {
+  const { COMMANDS } = await import("../src/commands.js");
+  const k = COMMANDS.recall.flags.find((f) => f.flag.startsWith("--k "));
+  assert.deepEqual(k.int, { min: 1, max: MAX_K });
+  for (const [args, message] of [
+    [["--from", FIXTURE], /name what to look for/],
+    [["x", "--k", "0"], /--k must be a whole number from 1 to 100/],
+    [["x", "--k", "101"], /--k must be a whole number from 1 to 100/],
+    [["x", "--from", FIXTURE, "--all-projects"], /use one of --from, --project and --all-projects/],
+    [["x", "--project", ROOT, "--all-projects"], /use one of/],
+    [["x", "--from", join(ROOT, "no-such-log.jsonl")], /cannot read .*no-such-log\.jsonl: ENOENT/],
+    [["x", "--lexicl"], /unknown flag --lexicl \(did you mean --lexical\?\)/],
+  ]) {
+    const r = recallRaw(args);
+    assert.equal(r.status, 1, `${args.join(" ")}: ${r.stdout}`);
+    assert.match(r.stderr, message, args.join(" "));
+  }
+  const list = spawnSync(
+    process.execPath,
+    [join(ROOT, "src", "cli.js"), "recall", "list", "--k", "3"],
+    {
+      encoding: "utf8",
+    },
+  );
+  assert.equal(list.status, 1);
+  assert.match(list.stderr, /--k applies to raw, not list/);
+});

@@ -25,6 +25,24 @@ forge recall add "db port" "Postgres is on 5433 here, not 5432"
 forge recall consolidate   # summarize (advisory, human-reviewable)
 ```
 
+`forge recall raw` searches what was actually said in past sessions instead of a summary of
+them. It cuts each session into 256-token windows with a 32-token overlap and ranks them by
+BM25. With `FORGE_EMBED` set, it also ranks them by embedding and fuses the two rankings by
+reciprocal rank fusion (k = 60). Every turn is redacted before indexing, and nothing is written.
+
+```bash
+forge recall raw "why did we drop the ENUM columns" --k 5      # this project's Claude Code transcripts
+forge recall raw "retry budget" --all-projects --lexical       # every project, BM25 only
+forge recall raw "retry budget" --from standup.txt --json      # a JSONL or plain-text log
+```
+
+On the repository's small synthetic eval (`bench/raw_recall_eval.mjs`, measured 2026-11-30), raw
+recall found the answer in the top 5 for 20 of 21 questions about a middle turn of a session,
+where a first-and-last-turn summary found none. On the 9 questions that summary can answer, the
+summary did as well or better (recall@1 1.000 against 0.889) with about a sixth of the text. The
+summary baseline is weak by construction and the fixture is hand-written, so these numbers are
+not evidence about real transcripts.
+
 ## `forge remember`
 
 Add a durable, repo-committable fact to this repo's portable memory.
