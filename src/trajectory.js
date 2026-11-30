@@ -17,10 +17,13 @@ export const MAX_ACTUAL_CALLS = 10000;
 // pattern; 4096 sits just above the 4000 bytes the harness keeps of a step's arguments.
 export const MAX_PATTERN_LENGTH = 256;
 export const MAX_MATCH_INPUT = 4096;
-// Hand-set bounds of the pattern matcher: a counted repeat {n,m} up to 1000, and at most 4096 NFA
-// states. One match then costs at most states × input length steps: 4096 × 4096, about 16.8 M.
+// Hand-set bounds of the pattern matcher: a counted repeat {n,m} up to 1000, and at most 2048 NFA
+// states. One match then costs at most states × input length steps: 2048 × 4096, about 8.4 M,
+// measured at 130–200 ms on the runner (Node 24, 2026-11-30, load average about 13). 4096 states
+// doubled that and left a 2 s test bound little margin under load; one {0,1000} per pattern (2001
+// states) still fits.
 export const MAX_REPEAT = 1000;
-export const MAX_NFA_STATES = 4096;
+export const MAX_NFA_STATES = 2048;
 
 const TOP_KEYS = new Set(["mode", "steps", "allowExtra"]);
 const STEP_KEYS = new Set(["tool", "args", "optional"]);
