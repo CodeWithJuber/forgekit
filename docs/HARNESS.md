@@ -296,9 +296,9 @@ A route can declare what it takes, `"effort": {"field": "reasoning_effort", "lev
 | Key | Meaning |
 | --- | --- |
 | `name` | Required. A built-in name replaces only the fields given; a new name is checked before the built-ins. `default` always comes last and matches `*`. |
-| `match` | A model-id pattern or a list of up to 16. `*` matches any run of characters, and case is ignored. Required for a new name. |
+| `match` | A model-id pattern or a list of up to 16. `*` matches any run of characters, case is ignored, and the whole id must match. Matching never uses a regular expression, so a pattern with many stars cannot stall a run. Required for a new name. |
 | `prompt` | An addendum to the run's rules, at most 4,000 characters, never secret-shaped. |
-| `tools` | `{allow?, deny?}` tool names. They only narrow what the policy shows. A hidden tool is unknown to the gate, and an audit does not require it. |
+| `tools` | `{allow?, deny?}` tool names, matched exactly (case counts). They only narrow what the policy shows. An empty `allow` is refused: leave it out to keep the policy's tools. A hidden tool is unknown to the gate, and an audit does not require it. |
 | `budgetWarnings` | `false` turns the budget notes off. |
 | `sandwich` | `false` runs every step at the base level. |
 | `levels` | Explicit levels for `plan`, `code` (the base, in place of the policy's `effort`), `checkpoint` and `verify`. |

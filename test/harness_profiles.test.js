@@ -2,10 +2,12 @@
 // engineering", 17 Feb 2026): budget warnings the model can see, effort per step (the
 // "reasoning sandwich") and per-model harness profiles. Scripted fake models only; no network.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import {
   HARNESS_MODEL_PROFILES,
   harnessModelProfile,
@@ -452,6 +454,10 @@ test("model profiles from the policy file are validated: unknown keys refused, t
       /tools\.allow must be/,
     ],
     [{ modelProfiles: [{ name: "x", match: "*", tools: { block: [] } }] }, /unknown key "block"/],
+    [
+      { modelProfiles: [{ name: "x", match: "*", tools: { allow: [] } }] },
+      /tools\.allow must name at least one tool/,
+    ],
   ];
   for (const [change, message] of bad)
     assert.throws(
@@ -558,4 +564,40 @@ test("the active profile is in the trace and the summary; its prompt and tool li
   pruneHarnessRuns(o.root, { now: Date.now() + 31 * 86400000 });
   const kept = replayHarnessRun(o.root, r.id).events.find((e) => e.type === "run.planned");
   assert.deepEqual(kept.data, { modelProfile: r.modelProfile });
+});
+
+test("a model-id pattern matches in linear time, however many stars it has", () => {
+  // A regex built from the pattern backtracks exponentially on a long id that does not match
+  // (`a*a*…*b` against `aaa…`), which would hang every run's start. Run it in a child process
+  // with a time limit, so a regression fails instead of hanging the suite.
+  const config = fileURLToPath(new URL("../src/harness_config.js", import.meta.url));
+  const script = `
+    const { harnessModelProfile } = await import(${JSON.stringify(config)});
+    const policy = { modelProfiles: [{ name: "stars", match: ["${"a*".repeat(30)}b"] }] };
+    process.stdout.write(harnessModelProfile(policy, "${"a".repeat(150)}").name);`;
+  const run = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
+    encoding: "utf8",
+    timeout: 5000,
+  });
+  assert.equal(run.error, undefined, "matching must finish well inside 5 s");
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(run.stdout, "default", "the id does not end in b, so the default profile applies");
+});
+
+test("model-id patterns: * matches any run of characters, case is ignored, the whole id must match", () => {
+  const policy = (match) => ({ modelProfiles: [{ name: "mine", match: [match] }] });
+  const pick = (match, id) => harnessModelProfile(policy(match), id).name === "mine";
+  assert.equal(pick("claude-*", "claude-opus-5-5"), true);
+  assert.equal(pick("CLAUDE-*", "claude-opus-5-5"), true, "case is ignored");
+  assert.equal(pick("*-5-5", "claude-opus-5-5"), true);
+  assert.equal(pick("claude-*-5-5", "claude-opus-5-5"), true);
+  assert.equal(pick("claude-*-5-5", "claude-opus-5-5-fast"), false, "the whole id must match");
+  assert.equal(pick("gpt-5*", "xgpt-5"), false, "no match in the middle");
+  assert.equal(pick("gpt-5", "gpt-5"), true);
+  assert.equal(pick("gpt-5", "gpt-5.1"), false);
+  assert.equal(pick("gpt-5.1", "gpt-5x1"), false, "a dot is a dot, not any character");
+  assert.equal(pick("a**b", "ab"), true, "a run of stars is one star");
+  assert.equal(pick("*", "anything/at-all"), true);
+  assert.equal(pick("a*a*a*b", "aaaab"), true);
+  assert.equal(pick("a*a*a*b", "aaaa"), false);
 });

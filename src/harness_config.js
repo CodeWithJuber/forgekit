@@ -119,6 +119,9 @@ function checkProfile(raw, builtin) {
       )
         fail(`tools.${key} must be a list of distinct tool names`);
     }
+    // An empty allow list would hide every tool, which is never what a profile means.
+    if (Array.isArray(merged.tools.allow) && merged.tools.allow.length === 0)
+      fail("tools.allow must name at least one tool; leave it out to keep the policy's tools");
   }
   if (merged.levels !== undefined) {
     if (!plainObject(merged.levels)) fail(`levels must be {${HARNESS_EFFORT_STEPS.join(", ")}}`);
@@ -165,14 +168,30 @@ export function harnessModelProfiles(policy) {
   return [...all.filter((p) => p.name !== "default"), ...all.filter((p) => p.name === "default")];
 }
 
-const globMatch = (pattern, id) =>
-  new RegExp(
-    `^${pattern
-      .split("*")
-      .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
-      .join(".*")}$`,
-    "i",
-  ).test(id);
+/**
+ * Does `id` match `pattern`, where `*` stands for any run of characters (case ignored, the
+ * whole id must match)? No regex: the pieces between the stars are found left to right, the
+ * first must start the id and the last must end it, so the time is polynomial in the lengths.
+ * A regex built from `a*a*…*b` backtracks exponentially on a long id that does not match, and
+ * patterns come from the project's policy file.
+ * @param {string} pattern @param {string} id
+ */
+function globMatch(pattern, id) {
+  const parts = pattern.toLowerCase().split("*");
+  const text = id.toLowerCase();
+  const first = parts[0] ?? "";
+  if (parts.length === 1) return first === text;
+  const last = parts[parts.length - 1] ?? "";
+  if (text.length < first.length + last.length || !text.startsWith(first)) return false;
+  let at = first.length;
+  for (const part of parts.slice(1, -1)) {
+    if (!part) continue;
+    const found = text.indexOf(part, at);
+    if (found === -1) return false;
+    at = found + part.length;
+  }
+  return text.length - last.length >= at && text.endsWith(last);
+}
 
 /** The run's profile: the first that matches the model id, with a digest of its content. */
 export function harnessModelProfile(policy, modelId = "") {
