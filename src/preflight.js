@@ -7,6 +7,7 @@ import { adjudicate, asText, asUnit, buildRunner, llmEnabled } from "./adjudicat
 import { build as buildAtlas, has, load as loadAtlas } from "./atlas.js";
 import { askDecision } from "./decisions.js";
 import { jevEnabled, noul } from "./jev.js";
+import { getParam } from "./params.js";
 import { sigmoid } from "./predictor.js";
 import { CODE_EXT } from "./util.js";
 
@@ -232,7 +233,9 @@ export function ambiguityMarkers(text) {
 // concrete anchor (the filename); since 2026-09-21 a named code identifier is a second anchor
 // (countAnchors), so it now scores 0.88 → proceed, low risk. The weights were not re-fit, and
 // they are not calibrated on data; a labeled task bank could refine them via predictor.js's
-// trainLogistic without changing this call site.
+// trainLogistic without changing this call site. τ itself is the registry parameter
+// `preflight.askThreshold` (source/params.json, src/params.js): hand-set, and scope `user`, so
+// only the user-level config may change it — a repository cannot loosen the gate.
 export const COMPLETENESS_WEIGHTS = {
   bias: -0.858,
   concreteness: 1.44, // each concrete anchor (example, call signature, quoted literal, filename)
@@ -287,7 +290,12 @@ function countAnchors(text) {
   );
 }
 
-export function assessTask(text, { askThreshold = 0.6 } = {}) {
+/**
+ * The deterministic completeness gate for one task.
+ * @param {string} text
+ * @param {{askThreshold?: number}} [opts] τ; default: the registry's `preflight.askThreshold`
+ */
+export function assessTask(text, { askThreshold = getParam("preflight.askThreshold") } = {}) {
   const raw = String(text || "");
   const words = raw.trim().split(/\s+/).filter(Boolean).length;
   // Every feature below scans the task with its URLs/links removed (stripUrls).
@@ -544,7 +552,7 @@ export function clarifyBlock(result, { threshold = 0.5 } = {}) {
  * @param {string} text
  * @param {object} [opts]
  * @param {boolean} [opts.allowBuild]
- * @param {number} [opts.askThreshold]
+ * @param {number} [opts.askThreshold] τ; default: the registry's `preflight.askThreshold` for `root`
  * @param {boolean} [opts.llm]
  * @param {string} [opts.model]
  * @param {number} [opts.timeoutMs]
@@ -558,7 +566,7 @@ export function preflightRepo(
   text,
   {
     allowBuild = true,
-    askThreshold = 0.6,
+    askThreshold,
     llm,
     model,
     timeoutMs,
@@ -576,7 +584,9 @@ export function preflightRepo(
     hasSymbol,
     fileExists: (f) => existsSync(join(root, f)),
   });
-  const det = assessTask(text, { askThreshold });
+  const det = assessTask(text, {
+    askThreshold: askThreshold ?? getParam("preflight.askThreshold", root),
+  });
   // M2 proposer: only when opted in. The rubric is the external judge; the model refines it
   // within bounds and can add grounded questions. Fail-safe: null proposal keeps `det`.
   if (!llmEnabled({ llm }) && !jevEnabled({ root, llm }))
