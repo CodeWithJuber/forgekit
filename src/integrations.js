@@ -57,6 +57,24 @@ export const INTEGRATIONS = {
     network: "downloads the package; controls a browser and visits pages chosen by the agent",
     why: "browser automation, accessibility snapshots and UI tests",
   },
+  // Google's defaults send usage statistics and performance-trace URLs (CrUX) off the machine, so
+  // both are switched off here; --isolated uses a temporary profile, never the person's own.
+  devtools: {
+    server: {
+      command: "npx",
+      args: [
+        "-y",
+        "chrome-devtools-mcp@1.14.0",
+        "--no-usage-statistics",
+        "--no-performance-crux",
+        "--isolated",
+      ],
+    },
+    pkg: "chrome-devtools-mcp@1.14.0",
+    network:
+      "downloads the package; launches Chrome and visits pages chosen by the agent; with these flags no usage statistics are sent and no CrUX lookups are made",
+    why: "performance traces, network requests, console errors with source-mapped stacks and screenshots",
+  },
 };
 
 export function listIntegrations() {
