@@ -38,6 +38,13 @@ doesn't win them.
 - State the date of the evidence and the version you verified. If you couldn't
   verify, say so — don't assert currency from memory.
 
+## Weigh it with `forge choose`
+When the choice has musts and trade-offs (a database, a queue), put the finalists and what
+matters in a decision file and run `forge choose <file>`. It removes options that fail a must,
+shows the exact weight change that would flip the pick and how often each option wins across
+nearby weightings, and ends with a one-sentence justification. For databases,
+`forge choose questions databases` starts the file from a sourced catalog.
+
 ## Output
 A short table: option · fit · maintenance (last release) · license · why/why-not,
 then a one-line pick with the specific version and the trade-off you accepted.

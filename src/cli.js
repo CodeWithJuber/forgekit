@@ -114,6 +114,7 @@ const HANDLERS = {
   sprint: async (argv) => (await import("./cli/sprint.js")).handleSprint(argv),
   guides: async (argv) => (await import("./cli/guides.js")).handleGuides(argv),
   research: async (argv) => (await import("./cli/research.js")).handleResearch(argv),
+  choose: async (argv) => (await import("./cli/choose.js")).handleChoose(argv),
   "skill-audit": async (argv) => (await import("./cli/skill_audit.js")).handleSkillAudit(argv),
   skills: async (argv) => (await import("./cli/skills.js")).handleSkills(argv),
   crawl: async (argv) => (await import("./cli/crawl.js")).handleCrawl(argv),
