@@ -51,6 +51,11 @@ export async function runProjectHarness(root, raw, options = {}) {
   );
   const route = createHarnessModel(config.routing, { root, ceilings: config.budgets.ceilings });
   let model = route;
+  // The run's model profile is chosen by the model its coding steps go to first: a worker's
+  // assigned route, else the head of the code step's chain or its cheapest route.
+  const modelId = options.route
+    ? config.routing.routes.find((r) => r.id === options.route)?.model
+    : route.routeFor("code")?.model;
   if (options.route) {
     if (!config.routing.routes.some((r) => r.id === options.route))
       throw new Error("Unknown worker route");
@@ -82,6 +87,7 @@ export async function runProjectHarness(root, raw, options = {}) {
       policy: config.policy,
       budget,
       model,
+      modelId,
       verify: createHarnessVerifier(options.verifier ?? (await localVerifier(root))),
       memory: createHarnessMemory(root, {
         team: config.policy.memory?.team,

@@ -21,8 +21,8 @@ Fresh initialization creates five files under `harness/` and records a private a
 
 | File | What the team chooses |
 | --- | --- |
-| `policy.yaml` | Profiles, stages, tool permissions, native host mode, optional memory scopes and trusted extension hooks. |
-| `routing.yaml` | OpenAI-compatible Chat Completions endpoints, model IDs, step types, strength, request limits and prices. |
+| `policy.yaml` | Profiles, stages, tool permissions, native host mode, optional memory scopes, trusted extension hooks, and the optional base effort and per-model profiles. |
+| `routing.yaml` | OpenAI-compatible Chat Completions endpoints, model IDs, step types, strength, request limits, prices and, where needed, the effort a route takes. |
 | `budgets.yaml` | Per-priority turns, tokens, elapsed milliseconds, tool calls, cost, repairs and context window, plus daily and total project spend ceilings. |
 | `jobs.yaml` | Cron jobs, missed-run behavior and named condition or authenticated webhook triggers. |
 | `lockfile.json` | Names, exact versions, workspace directories and reviewed digests of extension packages. |
@@ -263,6 +263,48 @@ Loading the controls refuses an unknown key, a value out of range, a model no ro
 
 With no advisor configured, a run's events, usage fields and tools are the same as before. A test pins this against an existing scenario's event sequence. The [advisor tests](../test/harness_advisor.test.js) check when each trigger fires, the `maxCalls` refusal, draft, revise and accept, and a failed verification after an `accept`. They also check the retry, advice that claims to grant permission, and separate accounting against the budget.
 
+## Budget notes, effort per step and model profiles
+
+These are the loop's share of the harness changes LangChain measured on Terminal Bench 2.0 (52.8% to 66.5% with the model held fixed). The host hooks carry theirs, listed under [What the hooks add to a native session](#what-the-hooks-add-to-a-native-session).
+
+**Budget notes.** Each budget the run was given counts down: steps (`turns`, every model call counts), time (`milliseconds`), `tokens`, tool calls (`toolCalls`) and cost (`costUsd`). At 50%, 75% and 90% of one, the next coding turn reads a note saying what is left of it, once per threshold: `6 steps left: finish the required work and verify.` A jump past two thresholds says only the higher one. Budgets that cross on the same turn share one note, in that order: `4 min / 1200 tokens / 3 tool calls / $0.40 left: finish the required work and verify.` A budget the run was not given gets no note, so a run started with no budget gets none, and a cost budget of 0 (free routes only) is not counted down. `forge harness run` passes its priority class from `budgets.yaml`, which sets all of them. Each crossing logs `budget.warned` with `budgetName` (`steps`, `time`, `tokens`, `tool calls` or `cost`) and `threshold`. These notes replace the earlier one that every turn repeated from 70% of any budget.
+
+**Effort per step (the reasoning sandwich).** Set a base level in `harness/policy.yaml`, for example `"effort": "high"`, then run `forge harness trust`. Without it, no effort is sent. The run's opening turn (planning), every checkpoint, and the turn that reads a failed verification run one level higher (`high` becomes `xhigh`, and `max` stays `max`). The coding and tool turns in between run at the base. An advisor's final review is a verify step, and its other consultations are checkpoints. LangChain measured this shape: xhigh, high, xhigh scored 66.5%, against 63.6% for high throughout and 53.9% for xhigh throughout.
+
+The router sends the level in the field the route's endpoint takes, clamped to the levels its model accepts: the highest one at or below the level asked for.
+
+| Route | Field | Levels |
+| --- | --- | --- |
+| `api.anthropic.com`, Claude Fable, Mythos 5.x, Opus 5.5/5/4.8/4.7, Sonnet 5.5/5, Haiku 5.5 | `output_config.effort` | low to max |
+| `api.anthropic.com`, Claude Opus 4.6, Sonnet 4.6, Mythos Preview | `output_config.effort` | low, medium, high, max |
+| `api.anthropic.com`, Claude Opus 4.5 | `output_config.effort` | low, medium, high |
+| `api.openai.com`, `gpt-5` family (`-mini`, `-nano`, `-codex`), `o3`, `o3-mini`, `o4-mini` | `reasoning_effort` | low, medium, high |
+| Any other route or model (Claude Sonnet 4.5 and Haiku 4.5 included) | none | — |
+
+A route can declare what it takes, `"effort": {"field": "reasoning_effort", "levels": ["low", "medium", "high"]}`, or refuse effort with `"effort": false`. The declaration is part of the route's fingerprint, so re-pin it after adding one. A route without one keeps its fingerprint. `forge harness routes` shows each route's `effort`. Every model call logs `effort` and `effortFor` (`plan`, `code`, `checkpoint` or `verify`) on `provider.started`, and the level actually sent on `provider.completed`. The router also records it on each route attempt. Retention keeps both.
+
+**Model profiles.** A profile is chosen by the model id the run's coding steps go to first: a worker's assigned route, else the head of `chains.code`, else the cheapest route for the code step. Built-in profiles are matched in order: `claude` (`claude-*`, `*/claude-*`, `anthropic.claude-*`), `openai` (`gpt-*`, `o1*`, `o3*`, `o4*` and their `*/` forms), then `default` (`*`). The first match wins. Override or add profiles with `modelProfiles` in `harness/policy.yaml`:
+
+```json
+"modelProfiles": [
+  {"name": "claude", "sandwich": false},
+  {"name": "local-coder", "match": ["qwen*"], "prompt": "Read a file before you edit it.",
+   "tools": {"deny": ["write_file"]}, "levels": {"plan": "high", "code": "medium"}}
+]
+```
+
+| Key | Meaning |
+| --- | --- |
+| `name` | Required. A built-in name replaces only the fields given; a new name is checked before the built-ins. `default` always comes last and matches `*`. |
+| `match` | A model-id pattern or a list of up to 16. `*` matches any run of characters, case is ignored, and the whole id must match. Matching never uses a regular expression, so a pattern with many stars cannot stall a run. Required for a new name. |
+| `prompt` | An addendum to the run's rules, at most 4,000 characters, never secret-shaped. |
+| `tools` | `{allow?, deny?}` tool names, matched exactly (case counts). They only narrow what the policy shows. An empty `allow` is refused: leave it out to keep the policy's tools. A hidden tool is unknown to the gate, and an audit does not require it. |
+| `budgetWarnings` | `false` turns the budget notes off. |
+| `sandwich` | `false` runs every step at the base level. |
+| `levels` | Explicit levels for `plan`, `code` (the base, in place of the policy's `effort`), `checkpoint` and `verify`. |
+
+Loading the controls refuses an unknown key, a wrong type, a duplicate name or a level off the scale. The run records the profile as `modelProfile: {name, digest, model}` on `run.planned` (and `run.resumed`), and in the summary `forge harness run` and `forge harness show` print. `forge harness status` lists `effort` and the profiles in match order.
+
 ## Skills and extensions
 
 For an extension under `extensions/retry/`, place this `plugin.json` beside `references/guide.md`. Its tool reads only the reviewed bytes of that reference.
@@ -359,6 +401,7 @@ Run `node --test --import ./test/_setup.js test/harness*.test.js` from a ForgeKi
 | Schedule uses the same rules | A background job parks on approval and resumes through the ordinary loop. An idempotent replay cannot repeat the action. [Jobs](../test/harness_jobs.test.js) |
 | Multi-agent adoption is measured | Observed trial records select keep or revert. A missing trial defaults to one worker and simulated measurements cannot unlock a shape. A live team rollout requires its own observed data. [Council](../test/harness_council.test.js) |
 | A script is gated call by call | A denied write inside a script rejects there, and the script carries on. Step files carry `via`. The call cap, the `toolCalls` budget, the time limit, the 4-call concurrency cap, the output cap and refused writes, processes and network are each checked. [Code Mode](../test/harness_codemode.test.js) |
+| Budget notes, effort and profiles | Notes fire once each at 50%, 75% and 90% of each budget the run was given (steps, time, tokens, tool calls and cost), budgets crossing together share one note, and a budget not given stays silent. Planning, checkpoint and verify steps run one level above the base. Each route is sent the field and the clamped level its model takes, or nothing. Profiles match by model id, and a bad override refuses to load. [Profiles](../test/harness_profiles.test.js) · [Router](../test/harness_router.test.js) |
 | Advice is not permission | An advisor answer that claims to grant a shell and an outside write leaves every gate decision unchanged. An advisor `accept` cannot pass a failing verifier. Each trigger fires only at its moment, and `maxCalls` holds. [Advisor](../test/harness_advisor.test.js) |
 | Audit covers the registry | A smoke run executes each built-in registered tool and matches tool evidence to its trace. The runtime also records denied and failed attempts. [Loop](../test/harness_loop.test.js) |
 | Drift is caught | Six selected hosts are generated. Kimi MCP, Codex TOML and Cursor hook tampering are detected. Unrelated user configuration survives the read-only comparison. [Drift](../test/harness_drift.test.js) |

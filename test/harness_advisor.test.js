@@ -111,7 +111,9 @@ const index = (r, type, pred = () => true) =>
   r.events.findIndex((e) => e.type === type && pred(e.data));
 
 // The baseline scenario's events, recorded on the loop before the advisor existed: a read, two
-// failures of one tool (a repeated-error checkpoint), a failed verification and its repair.
+// failures of one tool (a repeated-error checkpoint), a failed verification and its repair. The
+// last turn starts with half of the 10-turn step budget used, so it carries the 50% budget note
+// (budget.warned), which the loop added later.
 const BASELINE = [
   "run.started",
   "tools.registered",
@@ -149,6 +151,7 @@ const BASELINE = [
   "run.folded",
   "workspace.context",
   "context.window",
+  "budget.warned",
   "provider.started",
   "provider.completed",
   "verify.started",

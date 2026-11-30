@@ -11,6 +11,86 @@ const STRONG_STEPS = new Set(["security", "approval", "decide", "review"]);
 const MAX_REPLY_BYTES = 2 * 1024 * 1024;
 const MAX_CALLS = 32;
 
+/** Effort levels, lowest first. A step's level is clamped onto the levels its route takes. */
+export const HARNESS_EFFORT_LEVELS = Object.freeze(["low", "medium", "high", "xhigh", "max"]);
+/** The request fields effort can travel in: OpenAI's, and the Anthropic effort setting. */
+const EFFORT_FIELDS = ["reasoning_effort", "output_config"];
+const [LOW, MEDIUM, HIGH, , MAX] = HARNESS_EFFORT_LEVELS;
+const ALL_LEVELS = HARNESS_EFFORT_LEVELS;
+const NO_XHIGH = [LOW, MEDIUM, HIGH, MAX];
+const BASIC = [LOW, MEDIUM, HIGH];
+// What a known route takes, by host and model id. Anything else is unknown and gets no effort
+// unless the route declares `effort`, so a request never carries a field its endpoint rejects.
+// Claude: the effort docs (platform.claude.com/docs/en/build-with-claude/effort), read
+// 2026-11-30. Sonnet 4.5, Haiku 4.5 and older take none.
+/** @type {Array<[RegExp, readonly string[]]>} */
+const CLAUDE_EFFORT = [
+  [/^claude-(?:fable|mythos)-5(?:-[12])?$/, ALL_LEVELS],
+  [/^claude-mythos-preview$/, NO_XHIGH],
+  [/^claude-opus-(?:5|5-5|4-8|4-7)$/, ALL_LEVELS],
+  [/^claude-sonnet-(?:5|5-5)$/, ALL_LEVELS],
+  [/^claude-haiku-5-5$/, ALL_LEVELS],
+  [/^claude-(?:opus|sonnet)-4-6$/, NO_XHIGH],
+  [/^claude-opus-4-5$/, BASIC],
+];
+// OpenAI reasoning models. Their ranges differ by model and move between releases (some take
+// minimal, none or xhigh, some reject one of them), so only low, medium and high, which these
+// families all take, are sent; a route can declare more.
+/** @type {Array<[RegExp, readonly string[]]>} */
+const OPENAI_EFFORT = [
+  [/^(?:o3|o3-mini|o4-mini)$/, BASIC],
+  [/^gpt-5(?:\.\d+)?(?:-(?:mini|nano|codex|codex-mini))?$/, BASIC],
+];
+const DATED = /-(?:\d{8}|\d{4}-\d{2}-\d{2})$/;
+
+/** The effort a route takes, `{field, levels}`, or null: declared on the route, else known. */
+export function harnessRouteEffort(route) {
+  if (route.effort === false) return null;
+  if (route.effort) return route.effort;
+  const host = new URL(route.baseUrl).hostname;
+  /** @type {[Array<[RegExp, readonly string[]]>, string|null]} */
+  const [table, field] =
+    host === "api.anthropic.com"
+      ? [CLAUDE_EFFORT, "output_config"]
+      : host === "api.openai.com"
+        ? [OPENAI_EFFORT, "reasoning_effort"]
+        : [[], null];
+  const id = route.model.replace(DATED, "");
+  const known = table.find(([pattern]) => pattern.test(id));
+  return known ? { field, levels: [...known[1]] } : null;
+}
+
+/** The highest level a route takes at or below the one asked for, else its lowest; null when
+ * nothing was asked or the route takes none. Never above the level asked for unless the route
+ * takes nothing lower. */
+export function clampHarnessEffort(level, levels) {
+  const at = HARNESS_EFFORT_LEVELS.indexOf(level);
+  if (at < 0 || !levels?.length) return null;
+  const below = levels.filter((l) => HARNESS_EFFORT_LEVELS.indexOf(l) <= at);
+  return below.length ? below[below.length - 1] : levels[0];
+}
+
+function validateEffort(effort) {
+  if (effort === undefined || effort === false) return effort;
+  const fail = () => {
+    throw new Error(
+      `Invalid route effort: expected false or {field: ${EFFORT_FIELDS.join("|")}, levels: [${HARNESS_EFFORT_LEVELS.join(", ")}]}`,
+    );
+  };
+  if (!effort || typeof effort !== "object" || Array.isArray(effort)) fail();
+  if (Object.keys(effort).some((k) => k !== "field" && k !== "levels")) fail();
+  const { field, levels } = effort;
+  if (
+    !EFFORT_FIELDS.includes(field) ||
+    !Array.isArray(levels) ||
+    !levels.length ||
+    new Set(levels).size !== levels.length ||
+    levels.some((l) => !HARNESS_EFFORT_LEVELS.includes(l))
+  )
+    fail();
+  return { field, levels: HARNESS_EFFORT_LEVELS.filter((l) => levels.includes(l)) };
+}
+
 export function defaultHarnessRouting() {
   return {
     routes: [
@@ -78,8 +158,10 @@ function validateRoute(route) {
     (typeof route.apiKeyEnv !== "string" || !/^[A-Z][A-Z_0-9]{0,95}$/.test(route.apiKeyEnv))
   )
     throw new Error("Invalid API credential variable name");
+  const effort = validateEffort(route.effort);
   // All transport settings belong to the content digest. Keep the public slot
   // name separate so reviewers can see which credential they are authorizing.
+  // A declared effort joins the digest only when present, so existing pins stay valid.
   const settings = {
     id: route.id,
     model: route.model,
@@ -92,6 +174,7 @@ function validateRoute(route) {
     limitField,
     inputUsdPerMillion: route.inputUsdPerMillion,
     outputUsdPerMillion: route.outputUsdPerMillion,
+    ...(effort === undefined ? {} : { effort }),
   };
   const digest = createHash("sha256").update(JSON.stringify(settings)).digest("hex");
   const envName = route.apiKeyEnv ?? null;
@@ -137,6 +220,7 @@ export function describeHarnessRoutes(routing = defaultHarnessRouting()) {
   return routeList(routing).map((route) => ({
     ...route,
     requiresPin: requiresPin(route),
+    effort: harnessRouteEffort(route),
   }));
 }
 
@@ -389,6 +473,20 @@ export function createHarnessModel(
     )
       throw new Error("Routing chain references an unknown or duplicate route");
   }
+  /** A step's routes in the order they are tried: its declared chain, else cheapest first. */
+  function eligibleFor(step, input) {
+    const declared = Object.hasOwn(chain, step) ? chain[step] : undefined;
+    let eligible = declared
+      ? declared.map((id) => routes.find((r) => r.id === id))
+      : routes
+          .filter((r) => r.steps.includes("*") || r.steps.includes(step))
+          .sort((a, b) => price(a, input, 128) - price(b, input, 128));
+    if (STRONG_STEPS.has(step) && eligible.length) {
+      const highest = Math.max(...eligible.map((r) => r.strength));
+      eligible = eligible.filter((r) => r.strength === highest);
+    }
+    return eligible;
+  }
   const model = async ({
     messages,
     tools = [],
@@ -399,6 +497,7 @@ export function createHarnessModel(
     authorRoute,
     pin,
     pinReason,
+    effort,
   }) => {
     if (
       !positiveInt(maxTokens, Number.MAX_SAFE_INTEGER) ||
@@ -416,16 +515,7 @@ export function createHarnessModel(
       Buffer.byteLength(JSON.stringify({ messages: history, tools: schemas })) +
       128 +
       32 * (history.length + schemas.length);
-    const declared = Object.hasOwn(chain, step) ? chain[step] : undefined;
-    let eligible = declared
-      ? declared.map((id) => routes.find((r) => r.id === id))
-      : routes
-          .filter((r) => r.steps.includes("*") || r.steps.includes(step))
-          .sort((a, b) => price(a, input, 128) - price(b, input, 128));
-    if (STRONG_STEPS.has(step) && eligible.length) {
-      const highest = Math.max(...eligible.map((r) => r.strength));
-      eligible = eligible.filter((r) => r.strength === highest);
-    }
+    let eligible = eligibleFor(step, input);
     if (step === "review" && authorRoute) {
       const author = routes.find((r) => r.id === authorRoute);
       if (!author) throw failure("unknown_author_route", used, attempts);
@@ -489,6 +579,14 @@ export function createHarnessModel(
       };
       let result;
       let status = "ok";
+      // The step's effort on this route: clamped to what it takes, or left out entirely.
+      const taken = harnessRouteEffort(route);
+      const sent = taken ? clampHarnessEffort(effort, taken.levels) : null;
+      const effortField = !sent
+        ? {}
+        : taken.field === "output_config"
+          ? { output_config: { effort: sent } }
+          : { reasoning_effort: sent };
       try {
         const res = await fetchImpl(`${route.baseUrl}/chat/completions`, {
           method: "POST",
@@ -500,6 +598,7 @@ export function createHarnessModel(
             messages: history,
             ...(schemas.length ? { tools: schemas } : {}),
             [route.limitField]: budget.output,
+            ...effortField,
           }),
         });
         if (!res.ok) {
@@ -536,6 +635,7 @@ export function createHarnessModel(
         costUsd: charge.costUsd,
         estimated: charge.estimated,
         latencyMs,
+        ...(sent ? { effort: sent } : {}),
       };
       attempts.push(attempt);
       if (reservation) {
@@ -554,6 +654,7 @@ export function createHarnessModel(
           usageEstimated: estimated,
           route: route.id,
           routeAttempts: attempts,
+          ...(sent ? { effort: sent } : {}),
           ...(pin ? { pin, pinReason } : {}),
         };
       reason = status;
@@ -565,6 +666,12 @@ export function createHarnessModel(
       attempts,
       lastFailed ? routeFailureHint(lastFailed, reason) : undefined,
     );
+  };
+  /** The route a step would try first (its chain's head, else the cheapest that serves it),
+   * or null. No call, no trust check: the loop uses it to choose the run's model profile. */
+  model.routeFor = (step = "code") => {
+    const first = eligibleFor(step, 4096)[0];
+    return first ? { id: first.id, model: first.model } : null;
   };
   model.statistics = () => Object.fromEntries([...stats].map(([id, v]) => [id, { ...v }]));
   model.recordVerification = (ok, ids) => {

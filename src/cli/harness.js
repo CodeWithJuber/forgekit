@@ -3,6 +3,8 @@ import { parseArgs } from "node:util";
 import { harnessAdvisorConfig } from "../harness_advisor.js";
 import {
   connectHarnessHosts,
+  harnessModelProfiles,
+  harnessPolicyEffort,
   initHarness,
   loadHarnessConfig,
   localVerifier,
@@ -274,6 +276,12 @@ async function command(root, op, args) {
           hosts: c.policy.hosts,
           digest: c.digest,
           profiles: Object.keys(c.policy.profiles),
+          // The base effort level (null: none sent) and the model profiles in match order.
+          effort: harnessPolicyEffort(c.policy),
+          modelProfiles: harnessModelProfiles(c.policy).map((p) => ({
+            name: p.name,
+            match: p.match,
+          })),
         };
       }
     }

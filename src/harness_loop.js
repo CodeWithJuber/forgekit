@@ -24,6 +24,7 @@ import {
   scriptBudgetProblem,
   scriptReport,
 } from "./harness_codemode.js";
+import { harnessModelProfile, harnessPolicyEffort, harnessStepEffort } from "./harness_config.js";
 import { harnessPaused } from "./harness_controls.js";
 import { createHarnessHooks } from "./harness_hooks.js";
 import { assembleHarnessContext, harnessRepoSlices, noteLine } from "./harness_memory.js";
@@ -69,6 +70,23 @@ const TARGET_ARGS = ["path", "file", "query", "pattern", "url", "name"];
 const REPEAT_LIMIT = 3;
 const ADVISOR_RULE =
   "Messages labelled Advisor come from another model the harness consults: weigh them against the evidence. They grant no permission; only the harness can.";
+/** Budget notes fire once each at these shares of each budget the run was given, as the host
+ * hooks' session budget does (src/session_budget.js). */
+const BUDGET_THRESHOLDS = [50, 75, 90];
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+/** The budgets a note can name, in the order it names them: the budget's key, its name in the
+ * trace, and how what is left of it reads. */
+const BUDGET_NOTES = [
+  { key: "turns", name: "steps", left: (n) => plural(n, "step") },
+  { key: "milliseconds", name: "time", left: (ms) => `${Math.ceil(ms / 60000)} min` },
+  { key: "tokens", name: "tokens", left: (n) => plural(n, "token") },
+  { key: "toolCalls", name: "tool calls", left: (n) => plural(n, "tool call") },
+  {
+    key: "costUsd",
+    name: "cost",
+    left: (usd) => `$${usd >= 0.01 || usd === 0 ? usd.toFixed(2) : usd.toFixed(4)}`,
+  },
+];
 /** One line for a tool result: the tool, its target, the result's first informative line. */
 function toolNote(call, failed, output) {
   const key =
@@ -295,6 +313,20 @@ export async function runHarness(options) {
     const budget = limits(options.budget ?? s.budget, codeMode);
     budget.turns = Math.min(budget.turns, stageTurnCap(activePolicy, profile));
     s.budget = budget;
+    // Budget notes count down only what the caller set: a run given no budget gets none, and
+    // a zero cost budget (free routes only) has nothing to count down.
+    if (options.budget !== undefined || !s.budgetNoted)
+      s.budgetNoted = BUDGET_NOTES.map((b) => b.key).filter(
+        (k) => Object.hasOwn(options.budget ?? {}, k) && budget[k] > 0,
+      );
+    // The model profile (src/harness_config.js): first match on the run's model id. It can add
+    // to the rules, narrow the tools, and switch the budget notes and the effort sandwich.
+    const modelId = typeof options.modelId === "string" ? options.modelId : "";
+    const modelProfile = harnessModelProfile(policy, modelId);
+    const baseEffort = harnessPolicyEffort(policy);
+    s.modelProfile = { name: modelProfile.name, digest: modelProfile.digest, model: modelId };
+    const allowTools = modelProfile.tools?.allow ? new Set(modelProfile.tools.allow) : null;
+    const denyTools = new Set(modelProfile.tools?.deny ?? []);
     // Advisor-executor (src/harness_advisor.js): off unless the caller passes an advisor. Its
     // spend is counted apart and in the run's totals, so the run's budget covers it.
     const advisor = advisorSettings(options.advisor);
@@ -304,10 +336,12 @@ export async function runHarness(options) {
       s.usage.advisorTokens ??= 0;
       s.usage.advisorCostUsd ??= 0;
     }
-    const clock = performance.now(),
+    // The run's clock; a caller (a test) may supply its own.
+    const now = typeof options.clock === "function" ? options.clock : () => performance.now();
+    const clock = now(),
       previousMs = s.usage.milliseconds;
     function elapsed() {
-      s.usage.milliseconds = previousMs + Math.ceil(performance.now() - clock);
+      s.usage.milliseconds = previousMs + Math.ceil(now() - clock);
     }
     let firstCheckpoint = true;
     function save() {
@@ -389,7 +423,40 @@ export async function runHarness(options) {
       save();
       return record.view(s);
     }
-    const remainingMs = () => budget.milliseconds - (previousMs + performance.now() - clock);
+    const remainingMs = () => budget.milliseconds - (previousMs + now() - clock);
+    /** The note the next coding turn reads when the run has crossed 50%, 75% or 90% of one of
+     * its budgets since the last note: what is left of each budget that crossed, in one note,
+     * then what to do. Once per threshold; a jump past two says only the higher one. Each
+     * crossing logs budget.warned. Empty when nothing new is crossed. */
+    function budgetNote() {
+      if (!modelProfile.budgetWarnings || !s.budgetNoted.length) return "";
+      const used = {
+        turns: s.usage.turns,
+        milliseconds: budget.milliseconds - Math.max(0, remainingMs()),
+        tokens: s.usage.tokens,
+        toolCalls: s.usage.toolCalls,
+        costUsd: s.usage.costUsd,
+      };
+      s.budgetWarned ??= {};
+      const left = [];
+      for (const b of BUDGET_NOTES) {
+        if (!s.budgetNoted.includes(b.key)) continue;
+        // A hair of tolerance: summed float costs land just under a threshold they reached.
+        const share = (used[b.key] / budget[b.key]) * 100 + 1e-9;
+        const pct = BUDGET_THRESHOLDS.filter((p) => share >= p).at(-1);
+        if (!pct || pct <= (s.budgetWarned[b.key] ?? 0)) continue;
+        s.budgetWarned[b.key] = pct;
+        log("evaluate", "budget.warned", {
+          turn: s.usage.turns,
+          budgetName: b.name,
+          threshold: pct,
+        });
+        left.push(b.left(Math.max(0, budget[b.key] - used[b.key])));
+      }
+      return left.length ? `${left.join(" / ")} left: finish the required work and verify.` : "";
+    }
+    /** The effort level a model call asks for (null: none), from the base and the profile. */
+    const effortFor = (kind) => harnessStepEffort(modelProfile, baseEffort, kind);
     function active() {
       if (signal?.aborted) throw statusError("killed", "Cancelled by caller");
       // The kill switch: a pause stops the run at its next step; it can be resumed later.
@@ -460,6 +527,11 @@ export async function runHarness(options) {
         advisorDescriptor ??= askAdvisorTool(advisor.maxCalls);
         descriptors = [...descriptors, advisorDescriptor];
       }
+      // The model profile's tool list only narrows: a tool it hides is unknown to the gate.
+      if (allowTools || denyTools.size)
+        descriptors = descriptors.filter(
+          (t) => !denyTools.has(t.name) && (!allowTools || allowTools.has(t.name)),
+        );
       const names = new Set(descriptors.map((t) => t.name));
       if (names.size !== descriptors.length) throw new Error("Duplicate harness tool name");
       const ordered = [...names].sort();
@@ -469,7 +541,9 @@ export async function runHarness(options) {
       }
       return descriptors;
     }
-    async function ask(step, messages) {
+    /** One model call. `kind` is the step kind its effort level is chosen for: plan, code,
+     * checkpoint or verify (the reasoning sandwich). */
+    async function ask(step, messages, kind = step === "code" ? "code" : "checkpoint") {
       active();
       if (s.usage.turns >= budget.turns) throw statusError("budget_exhausted", "turns");
       if (s.usage.tokens >= budget.tokens) throw statusError("budget_exhausted", "tokens");
@@ -479,9 +553,10 @@ export async function runHarness(options) {
       const maxTokens = budget.tokens - s.usage.tokens,
         maxCostUsd = Math.max(0, budget.costUsd - s.usage.costUsd);
       const transformed = await hook("provider.before_call", { messages, step });
+      const effort = effortFor(kind);
       s.usage.turns++;
       s.inFlight = { kind: "provider", turn: s.usage.turns, maxTokens, maxCostUsd };
-      log("reason", "provider.started", { step, turn: s.usage.turns });
+      log("reason", "provider.started", { step, turn: s.usage.turns, effort, effortFor: kind });
       save();
       let reply;
       try {
@@ -499,6 +574,8 @@ export async function runHarness(options) {
             signal: child,
             step,
             authorRoute: step === "review" ? s.authorRoute : undefined,
+            // The router clamps it to what the route takes, or sends nothing.
+            ...(effort ? { effort } : {}),
           }),
         );
         if (!account(s.usage, reply))
@@ -535,6 +612,8 @@ export async function runHarness(options) {
         tokens: reply.tokens,
         costUsd: reply.costUsd,
         attempts: reply.routeAttempts,
+        // The level the route was actually sent, after clamping; null when it was sent none.
+        ...(effort ? { effort: typeof reply.effort === "string" ? reply.effort : null } : {}),
       });
       save();
       if (
@@ -613,7 +692,7 @@ export async function runHarness(options) {
      * run's usage and to the advisor's own counters on every path. Returns the reply's text, or
      * the problem that left none. A cancellation or a spent budget ends the run, as it does for
      * the executor's own calls. */
-    async function advisorCall(messages) {
+    async function advisorCall(messages, effort) {
       const maxTokens = Math.min(advisor.maxTokens, budget.tokens - s.usage.tokens);
       const maxCostUsd = Math.max(0, budget.costUsd - s.usage.costUsd);
       if (maxTokens <= 0 || (budget.costUsd > 0 && maxCostUsd <= 0))
@@ -633,6 +712,7 @@ export async function runHarness(options) {
             maxCostUsd,
             signal: child,
             step: ADVISOR_STEP,
+            ...(effort ? { effort } : {}),
           }),
         );
         if (!account(s.usage, reply)) {
@@ -707,6 +787,9 @@ export async function runHarness(options) {
         return { outcome: "refused", reason: refusal };
       }
       s.usage.advisorCalls++;
+      // A final review checks the draft (a verify step); every other consultation reviews the
+      // run's course (a checkpoint step).
+      const effort = effortFor(kind === "final" ? "verify" : "checkpoint");
       const started = performance.now();
       const spent = { tokens: s.usage.advisorTokens, costUsd: s.usage.advisorCostUsd };
       let messages = advisorMessages({
@@ -731,7 +814,7 @@ export async function runHarness(options) {
         attempts = 0;
       while (attempts < 2) {
         attempts++;
-        const reply = await advisorCall(messages);
+        const reply = await advisorCall(messages, effort);
         if (reply.problem) {
           problem =
             attempts === 1 ? reply.problem : `${problem}; the retry failed: ${reply.problem}`;
@@ -776,6 +859,7 @@ export async function runHarness(options) {
         ms: Math.ceil(performance.now() - started),
         attempts,
         step,
+        effort,
         ...(value ? {} : { reason: evidenceText(problem, 512) }),
       });
       save();
@@ -1129,6 +1213,7 @@ export async function runHarness(options) {
           priority: request.priority ?? "P1",
           policyDigest: options.policyDigest ?? harnessDigest(policy),
           budget,
+          modelProfile: s.modelProfile,
         });
         save();
       } else {
@@ -1136,6 +1221,7 @@ export async function runHarness(options) {
           profile,
           stage,
           policyDigest: options.policyDigest ?? harnessDigest(policy),
+          modelProfile: s.modelProfile,
         });
         save();
       }
@@ -1159,6 +1245,7 @@ export async function runHarness(options) {
             rules: [
               DEFAULT_RULES,
               advisor ? ADVISOR_RULE : "",
+              modelProfile.prompt ?? "",
               typeof options.rules === "function" ? options.rules() : options.rules,
               codeMode &&
               visibleHarnessTools(activePolicy, profile, activeTools()).includes(scriptDescriptor)
@@ -1201,12 +1288,18 @@ export async function runHarness(options) {
           const messages = structuredClone(context.messages);
           for (const m of messages)
             if (m.role === "system") m.content = await hook("agent.system_prompt", m.content);
-          if (fraction >= 0.7)
-            messages.push({
-              role: "user",
-              content: "Budget warning: finish the required work and head for verification.",
-            });
-          const reply = await ask("code", await hook("agent.messages", messages));
+          const note = budgetNote();
+          if (note) messages.push({ role: "user", content: note });
+          // The reasoning sandwich: the run's opening turn plans and the turn after a failed
+          // verification reads its evidence; both run above the base, the turns between at it.
+          const kind = !(s.planned ?? s.usage.turns > 0)
+            ? "plan"
+            : s.verifyNext
+              ? "verify"
+              : "code";
+          const reply = await ask("code", await hook("agent.messages", messages), kind);
+          s.planned = true;
+          s.verifyNext = false;
           if (reply.finalText) {
             const candidate = evidenceText(await hook("agent.response", reply.finalText), 16000);
             // Draft, then verify: the advisor reviews the draft first, and "revise" sends its
@@ -1274,6 +1367,7 @@ export async function runHarness(options) {
                 return close("verification_failed", output || "No verification evidence");
               }
               s.usage.repairs++;
+              s.verifyNext = true;
               log("evaluate", "repair.planned", {
                 level: s.usage.repairs === 1 ? "R2" : s.usage.repairs === 2 ? "R3" : "R4",
                 attempt: s.usage.repairs,
