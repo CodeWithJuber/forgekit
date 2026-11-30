@@ -27,7 +27,7 @@ Every command is real and wired. Grouped by what it does:
 | **Core**                | `forge init` · `forge sync` · `forge doctor` · `forge tools` · `forge catalog` · `forge docs` · `forge update` · `forge config` · `forge dash` · `forge report` · `forge recap`                                                                                                                                                                                                                                                                                                                                                   |
 | **Substrate**           | `forge substrate` · `forge preflight` · `forge evidence` · `forge team` · `forge develop` · `forge sources` · `forge impact` · `forge scope` · `forge context` · `forge route` · `forge orchestration` · `forge harness` · `forge steer` · `forge sprint` · `forge guides` · `forge research` · `forge crawl` · `forge squeeze` · `forge advisor` · `forge verify` · `forge demo` · `forge precommit` · `forge test-select` · `forge ship` · `forge imagine` · `forge lean` · `forge anchor` · `forge diagnose` · `forge collide` |
 | **Memory**              | `forge hikmah` · `forge cortex` · `forge memory` · `forge recall` · `forge remember` · `forge brain` · `forge ledger` · `forge claim` · `forge handoff` · `forge choose` · `forge experiment` · `forge decide` · `forge know` · `forge deja` · `forge reuse`                                                                                                                                                                                                                                                                      |
-| **Quality**             | `forge scan` · `forge vet` · `forge skill-audit` · `forge skills` · `forge spec` · `forge harden` · `forge radar` · `forge hooks` · `forge uicheck` · `forge rank`                                                                                                                                                                                                                                                                                                                                                                |
+| **Quality**             | `forge scan` · `forge vet` · `forge skill-audit` · `forge skills` · `forge spec` · `forge harden` · `forge radar` · `forge hooks` · `forge uicheck` · `forge rank` · `forge mail-audit`                                                                                                                                                                                                                                                                                                                                           |
 | **Config**              | `forge prompts` · `forge discover` · `forge brand` · `forge atlas` · `forge stack` · `forge integrations` · `forge cost` · `forge cache` · `forge budget` · `forge models` · `forge taste`                                                                                                                                                                                                                                                                                                                                        |
 | **Sync**                | `forge cloud` · `forge relay`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | **Labs (experimental)** | `forge codemode` · `forge sheet` · `forge data` · `forge board` · `forge meeting` · `forge humanize` · `forge batch` · `forge loop` · `forge appstore` · `forge sdlc` · `forge aios` · `forge vault` · `forge standup` · `forge brief` · `forge gantt` · `forge discover-audit` · `forge peer` · `forge release-check` · `forge skill` · `forge gemini` · `forge quota` · `forge md`                                                                                                                                              |
@@ -2834,6 +2834,52 @@ reveals, layered parallax, self-drawing SVG paths, pinned horizontal reels, and 
 another element. It uses CSS scroll-driven animations with feature detection and reduced-motion
 handling, and ships a complete example page and a full-source handoff prompt for AI site
 builders.
+
+### `forge mail-audit <domain>` — will this domain's mail be delivered and trusted?
+
+```console
+$ forge mail-audit example.com                                   # exit 1 on an error-level finding
+$ forge mail-audit example.com --selector google --selector s1   # also check these DKIM keys
+$ forge mail-audit example.com --json
+```
+
+It reads the domain's mail records from DNS and prints the error, warning and note counts first,
+then one line per record, then each finding with the RFC or vendor page it rests on:
+- **MX:** a domain that does not exist (the audit stops there), no MX, a null MX (RFC 7505:
+  preference 0 and exchange "."), a null MX next to other MX records, and an empty exchange at
+  another preference, which is not a null MX;
+- **SPF:** no record or two records, the 10-lookup and 2-void-lookup limits counted through every
+  `include` and `redirect` as a worst case, include loops, an included `+all`, `+all`, `?all`,
+  `ptr`, terms after `all`, and syntax errors (RFC 7208);
+- **DKIM**, at each `--selector` you name: a missing or revoked key, an RSA key under 1024 bits
+  (an error) or under 2048 (a warning), an Ed25519 key that is not 32 bytes, and `t=y`. Selectors
+  appear only in each message's `DKIM-Signature`, so without one DKIM is not checked;
+- **DMARC** at `_dmarc.<domain>` (RFC 9989, which obsoletes RFC 7489): no record or two, no
+  valid `p` (a warning when `rua` holds a valid `mailto:` address or `https:` URI, since receivers
+  then act as `p=none`, else an error), `p=none`, a repeated tag, no usable `rua`, `pct`, `t=y`
+  and the alignment modes. A subdomain without a record gets a warning, because a parent's
+  record may apply and the audit does not walk the tree;
+- **Google and Yahoo:** every sender needs SPF or DKIM (an error when neither is found); bulk
+  senders need both and a DMARC record (warnings, since DNS cannot tell the volume);
+- **MTA-STS:** the `_mta-sts` record, then the policy file: version, mode, `max_age`, and each MX
+  host against the policy's `mx` lines (an error in `enforce` mode);
+- **TLS-RPT** and **BIMI**, both optional; BIMI is reported as notes only.
+
+**Network calls.** It makes live DNS queries through Node's resolver, which uses the system's
+DNS servers: MX and TXT for the domain, TXT at `<selector>._domainkey`, `_dmarc`, `_mta-sts`,
+`_smtp._tls` and `default._bimi`, the targets of SPF `include` and `redirect`, A, AAAA and MX
+for SPF `a`, `mx` and `exists` terms (at most 50 queries for SPF), and A and AAAA of
+`mta-sts.<domain>`. Each query times out after 5 seconds. Only when the domain publishes an
+MTA-STS record and `mta-sts.<domain>` resolves to public addresses does it send one HTTPS GET,
+to `https://mta-sts.<domain>/.well-known/mta-sts.txt`, without following redirects, reading at
+most 64 KB, within 10 seconds. A private address, or a resolver that cannot look up both A and
+AAAA, means no fetch. The fetch resolves the name again, so a DNS answer that changes between
+the check and the request is not caught; the request is a plain GET with no credentials. No
+other host is contacted and no credential is read.
+
+DNS cannot show everything Google and Yahoo require: From alignment on each message, reverse
+DNS of the sending IPs, TLS, the spam rate and one-click unsubscribe. The audit says so in a
+note. DNS text in a message is cut to 100 characters with control characters replaced.
 
 <a id="project-dashboard"></a>
 

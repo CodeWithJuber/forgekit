@@ -27,3 +27,13 @@
   restore UI (StoreKit's `SubscriptionStoreView`, RevenueCat paywalls) is not recognised, and an
   API name inside a string still counts, so a person confirms in App Store Connect which
   products are restorable.
+- **`forge mail-audit <domain> [--selector <s>]…`** checks whether a domain's mail can be
+  delivered and trusted, from DNS: MX and null MX (RFC 7505), SPF (one record, the 10-lookup and
+  2-void-lookup limits counted through every include and redirect, loops, `+all`, `ptr`), DKIM
+  keys at the selectors you name (revoked, RSA under 1024 or 2048 bits, Ed25519 size), DMARC
+  (RFC 9989: policy, a `rua` with a valid `mailto:` or `https:` URI, repeated tags, `pct`, `t=y`,
+  alignment), Google's and Yahoo's sender rules, MTA-STS (the record, the policy file and its
+  `mx` lines against the real MX hosts), TLS-RPT and BIMI. Each finding cites its RFC or the
+  vendor's page; it exits 1 on an error. It makes live DNS queries and, only when the domain
+  publishes an MTA-STS record and the policy host resolves to public addresses, one HTTPS GET of
+  the policy file, without following redirects.
