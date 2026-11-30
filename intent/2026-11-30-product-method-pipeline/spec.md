@@ -33,11 +33,13 @@ other stages are phase 2 (a later change on this branch).
 
 - **FR-002 FAIL (exit 1).** Any of: a required field missing/empty (`pain.statement`, `pain.who`,
   `pain.job`, at least one `alternatives[]`, `insight.statement`, `earlyAdopter.segment`, at least
-  one `evidence[]`, `metric.name`, `metric.valueAction`, `score.reach`, `score.impact`,
-  `score.effortPersonMonths`); placeholder text (sdlc `PLACEHOLDER`); a `[NEEDS CLARIFICATION]`
-  marker (sdlc_spec `NEEDS`); a duplicate `evidence[].id`; a malformed or future `date`; an
-  `impact` not in {0.25,0.5,1,2,3}; a `declaredConfidence`/`reach`/`effortPersonMonths` that is not
-  a finite number (effort > 0).
+  one `evidence[]`, `metric.name`, `metric.valueAction` — always required, never excused by a
+  `target`, `score.reach`, `score.impact`, `score.effortPersonMonths`); placeholder text (sdlc
+  `PLACEHOLDER`); a `[NEEDS CLARIFICATION]` marker (sdlc_spec `NEEDS`); a duplicate `evidence[].id`;
+  a `date` that is not a real calendar date in `YYYY-MM-DD` form (it must round-trip, so
+  `2026-02-30` fails) or is after `today`; an `impact` not in {0.25,0.5,1,2,3}; a `reach` that is
+  negative; a `declaredConfidence`/`reach`/`effortPersonMonths` that is not a finite number
+  (effort > 0).
 
 - **FR-003 WEAK (exit 2).** No FAIL, and any of: fewer than 2 `alternatives`; no alternative of
   kind `do-nothing` or `manual`; `insight.differsFrom` names no listed alternative; no `evidence`
@@ -65,9 +67,12 @@ other stages are phase 2 (a later change on this branch).
   "quotes and numbers are real", "the metric measures the right thing", "the insight is actually
   unique", "any Kano class came from a real survey". PASS means only "no deterministic objection".
 
-- **FR-007 Determinism.** `checkValue` makes no network, clock or filesystem call of its own (I/O
-  only through `resolve`), and is linear in the input size. The vanity denylist and the `impact`
-  set are exported, hand-set constants with a comment.
+- **FR-007 Determinism.** `checkValue` makes no network or filesystem call of its own (I/O only
+  through `resolve`). Its only clock is `resolve.today` (a `YYYY-MM-DD` string, defaulting to the
+  real date), so a test pins "today" and the result is reproducible. The string scan is iterative
+  with a depth cap (`MAX_DEPTH`), so a pathologically deep input neither overflows the stack nor
+  runs unbounded; the whole function is linear in the input size. The vanity denylist, the `impact`
+  set and `MAX_DEPTH` are exported, hand-set constants with a comment.
 
 - **FR-008 CLI.** `forge method check value <change> [--json]` resolves the change with sdlc
   `changeDir`, reads `intent/<change>/value.json`, builds `resolve` from the repo (`file:` →

@@ -1174,7 +1174,7 @@ HANDLERS.method = async (argv) => {
   const root = process.cwd();
   const { changeDir } = await import("../sdlc_spec.js");
   const { checkValue } = await import("../method_value.js");
-  const { existsSync, readFileSync } = await import("node:fs");
+  const { existsSync, readFileSync, statSync } = await import("node:fs");
   const { execFileSync } = await import("node:child_process");
   const { join, relative, isAbsolute } = await import("node:path");
   let dir;
@@ -1192,13 +1192,24 @@ HANDLERS.method = async (argv) => {
   let value;
   try {
     value = JSON.parse(readFileSync(file, "utf8"));
-  } catch {
+  } catch (e) {
     process.exitCode = 1;
-    const msg = `${relative(root, file)} is not valid JSON`;
+    const why = e instanceof SyntaxError ? "is not valid JSON" : "could not be read";
+    const msg = `${relative(root, file)} ${why}`;
     return json ? console.log(JSON.stringify({ error: msg })) : console.error(`  ${BRAND.cli} method: ${msg}`);
   }
+  // An evidence `file:` ref resolves only to a real file inside the repo — never a directory,
+  // an absolute path or a `../` escape.
   const resolve = {
-    file: (p) => existsSync(isAbsolute(p) ? p : join(root, p)),
+    file: (p) => {
+      try {
+        const abs = isAbsolute(p) ? p : join(root, p);
+        const rel = relative(root, abs);
+        return !rel.startsWith("..") && !isAbsolute(rel) && statSync(abs).isFile();
+      } catch {
+        return false;
+      }
+    },
     git: (oid) => {
       try {
         execFileSync("git", ["cat-file", "-e", `${oid}^{object}`], { cwd: root, stdio: "ignore" });

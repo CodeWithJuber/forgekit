@@ -57,19 +57,39 @@ const hit = (re, s) => new RegExp(re.source, re.flags.replace("g", "")).test(s);
 const PERCENT = /\d+(?:\.\d+)?\s*%/;
 const measured = (s) => MEASURED.test(s) || PERCENT.test(s);
 
-/** Every string value in the object tree, with a dotted path, for the placeholder/NEEDS scan. */
-function strings(node, path = "", out = []) {
-  if (typeof node === "string") out.push([path, node]);
-  else if (Array.isArray(node)) node.forEach((v, i) => strings(v, `${path}[${i}]`, out));
-  else if (node && typeof node === "object")
-    for (const [k, v] of Object.entries(node)) strings(v, path ? `${path}.${k}` : k, out);
+/** How deep the string scan descends before it stops — a hostile value.json cannot be nested
+ *  deeper than this, so the scan never overflows the stack. Hand-set; a real value.json is 2–3. */
+export const MAX_DEPTH = 100;
+
+/** Every string value in the object tree, with a dotted path, for the placeholder/NEEDS scan.
+ *  Iterative with a depth cap, so a pathologically deep input can neither overflow the stack nor
+ *  run unbounded. */
+function strings(root) {
+  const out = [];
+  const stack = [[root, "", 0]];
+  while (stack.length) {
+    const [node, path, depth] = stack.pop();
+    if (typeof node === "string") out.push([path, node]);
+    else if (depth >= MAX_DEPTH) continue;
+    else if (Array.isArray(node))
+      for (let i = node.length - 1; i >= 0; i--) stack.push([node[i], `${path}[${i}]`, depth + 1]);
+    else if (node && typeof node === "object")
+      for (const [k, val] of Object.entries(node))
+        stack.push([val, path ? `${path}.${k}` : k, depth + 1]);
+  }
   return out;
 }
+
+/** True only for a real calendar date in YYYY-MM-DD form (2026-02-30 rolls over, so it is false). */
+const validDate = (d) =>
+  ISO_DATE.test(d) && new Date(`${d}T00:00:00Z`).toISOString().slice(0, 10) === d;
 
 /**
  * @typedef {{field: string, message: string}} Issue
  * @param {any} value the parsed value.json
- * @param {{file?: (p: string) => boolean, git?: (oid: string) => boolean}} [resolve]
+ * @param {{file?: (p: string) => boolean, git?: (oid: string) => boolean, today?: string}} [resolve]
+ *   file/git resolve evidence refs; `today` (YYYY-MM-DD) is the only clock, injectable so the
+ *   gate stays deterministic in tests (default: the real date).
  * @returns {{verdict: "pass"|"weak"|"fail", fails: Issue[], weaknesses: Issue[],
  *   evidence: {resolved: number, inference: number}, score: {rice: number|null, confidence: number},
  *   notVerified: string[]}}
@@ -77,6 +97,8 @@ function strings(node, path = "", out = []) {
 export function checkValue(value, resolve = {}) {
   const fileOk = typeof resolve.file === "function" ? resolve.file : () => false;
   const gitOk = typeof resolve.git === "function" ? resolve.git : () => false;
+  const today =
+    typeof resolve.today === "string" ? resolve.today : new Date().toISOString().slice(0, 10);
   /** @type {Issue[]} */ const fails = [];
   /** @type {Issue[]} */ const weak = [];
   const v = value && typeof value === "object" ? value : {};
@@ -103,13 +125,13 @@ export function checkValue(value, resolve = {}) {
   if (!evidence.length) fail("evidence", "give at least one evidence item");
   const metric = v.metric ?? {};
   if (!has(metric.name)) fail("metric.name", "required");
-  if (!has(metric.valueAction) && !has(metric.target))
-    fail("metric.valueAction", "name the valuable action the metric counts");
+  if (!has(metric.valueAction)) fail("metric.valueAction", "name the valuable action the metric counts");
   const score = v.score ?? {};
   const reach = num(score.reach);
   const impact = score.impact;
   const effort = num(score.effortPersonMonths);
   if (reach === null) fail("score.reach", "a number of people/events per period");
+  else if (reach < 0) fail("score.reach", "cannot be negative");
   if (!IMPACT_VALUES.includes(impact))
     fail("score.impact", `one of ${IMPACT_VALUES.join(", ")}`);
   if (effort === null || effort <= 0) fail("score.effortPersonMonths", "a number greater than 0");
@@ -121,10 +143,8 @@ export function checkValue(value, resolve = {}) {
     if (id && ids.has(id)) fail(`evidence[${i}].id`, `duplicate id "${id}"`);
     if (id) ids.add(id);
     const d = str(e?.date);
-    if (d && (!ISO_DATE.test(d) || Number.isNaN(Date.parse(d))))
-      fail(`evidence[${i}].date`, "not an ISO YYYY-MM-DD date");
-    else if (d && d > new Date().toISOString().slice(0, 10))
-      fail(`evidence[${i}].date`, "is in the future");
+    if (d && !validDate(d)) fail(`evidence[${i}].date`, "not a real YYYY-MM-DD date");
+    else if (d && d > today) fail(`evidence[${i}].date`, "is in the future");
     if (e?.kind && !EVIDENCE_KINDS.has(e.kind))
       fail(`evidence[${i}].kind`, `one of ${[...EVIDENCE_KINDS].join(", ")}`);
     if (e?.commitment && !COMMITMENTS.has(e.commitment))
@@ -169,8 +189,10 @@ export function checkValue(value, resolve = {}) {
 
     const mname = str(metric.name).toLowerCase();
     const vanity = VANITY_METRICS.some((w) => hit(new RegExp(`\\b${w}\\b`, "i"), mname));
-    if (vanity && !has(metric.valueAction) && !has(metric.vanityOverride))
-      warn("metric.name", "looks like a vanity metric — tie it to a valuable action");
+    // valueAction is already required above, so the name is what reads as vanity here: a
+    // vanityOverride (with a reason) is the explicit "it looks vanity, but here is why it counts".
+    if (vanity && !has(metric.vanityOverride))
+      warn("metric.name", "a vanity-metric name — rename it, or add vanityOverride saying why it counts value");
     if (has(metric.target) && !measured(str(metric.target)))
       warn("metric.target", "no number with a unit");
     if (!has(metric.baseline)) warn("metric.baseline", "no baseline to measure the change against");

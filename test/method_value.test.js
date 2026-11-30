@@ -145,15 +145,55 @@ test("WEAK: only stated evidence (no observed/committed), too few people, no com
   assert.ok(r.weaknesses.some((w) => /Mom Test/.test(w.message)));
 });
 
-test("WEAK: a vanity metric with no valueAction; cleared by an override", () => {
+test("FAIL: metric.valueAction is required even when a target is present", () => {
   const v = strong();
-  v.metric = { name: "page views", unit: "count", baseline: "1000", target: "2000 views" };
+  v.metric.valueAction = "";
+  v.metric.target = "80% within 30 days";
+  const r = checkValue(v, resolve);
+  assert.equal(r.verdict, "fail");
+  assert.ok(r.fails.some((f) => f.field === "metric.valueAction"));
+});
+
+test("WEAK: a vanity-metric NAME (valueAction present); cleared by an override", () => {
+  const v = strong();
+  v.metric = { name: "page views", valueAction: "a gated signup", unit: "count", baseline: "1000", target: "2000 views" };
   const r = checkValue(v, resolve);
   assert.equal(r.verdict, "weak");
   assert.ok(r.weaknesses.some((w) => w.field === "metric.name"));
   v.metric.vanityOverride = "views here are gated signups, measured server-side";
   assert.ok(!checkValue(v, resolve).weaknesses.some((w) => w.field === "metric.name"));
   assert.ok(VANITY_METRICS.includes("page views"));
+});
+
+test("FAIL: a negative reach", () => {
+  const v = strong();
+  v.score.reach = -5;
+  const r = checkValue(v, resolve);
+  assert.equal(r.verdict, "fail");
+  assert.ok(r.fails.some((f) => f.field === "score.reach"));
+});
+
+test("FAIL: an impossible calendar date (2026-02-30 rolls over)", () => {
+  const v = strong();
+  v.evidence[0].date = "2026-02-30";
+  const r = checkValue(v, resolve);
+  assert.equal(r.verdict, "fail");
+  assert.ok(r.fails.some((f) => f.field === "evidence[0].date"));
+});
+
+test("a future date fails against an injected clock, deterministically", () => {
+  const v = strong();
+  v.evidence[0].date = "2026-11-25";
+  assert.equal(checkValue(v, { ...resolve, today: "2026-11-20" }).verdict, "fail");
+  assert.equal(checkValue(v, { ...resolve, today: "2026-11-30" }).verdict, "pass");
+});
+
+test("deep nesting does not throw; it is scanned only to the depth cap", () => {
+  const v = strong();
+  let deep = { note: "ok" };
+  for (let i = 0; i < 5000; i++) deep = { n: deep };
+  v.extra = deep;
+  assert.doesNotThrow(() => checkValue(v, resolve));
 });
 
 test("WEAK: a target with no number+unit, and a missing baseline", () => {
