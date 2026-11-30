@@ -5,7 +5,12 @@
 // it when any answer is refused, and hands node:http / node:https a `lookup` that can answer
 // only those addresses. The original name stays the Host header, the TLS server name (SNI) and
 // the name the certificate is checked against. Every redirect hop is checked the same way.
-// The resolver and the transport are injected in tests, so the tests run offline.
+// A proxy resolves the name itself, so pinning cannot apply through one: when the process is
+// configured for a proxy that would carry the request, the request is refused with
+// PROXY_UNSUPPORTED instead of going direct or falling back to an unpinned fetch.
+// There is no built-in timeout: callers pass an AbortSignal (crawl and mail-audit do), which
+// covers the lookup, the connection and the body.
+// The resolver, the transport and the environment are injected in tests, so they run offline.
 import { lookup as dnsLookup } from "node:dns/promises";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
@@ -23,6 +28,100 @@ export const MAX_REDIRECTS = 20;
 
 /** The `code` of the error a refused address rejects with. */
 export const ADDRESS_REFUSED = "ERR_ADDRESS_REFUSED";
+
+/** The `code` of the error a request that a configured proxy would carry rejects with. */
+export const PROXY_UNSUPPORTED = "ERR_PROXY_UNSUPPORTED";
+
+/**
+ * The proxy URL variables per scheme, upper and lower case, as Node's built-in proxy support
+ * reads them (https://nodejs.org/api/http.html, "Built-in Proxy Support", read 2026-11-30).
+ */
+const PROXY_VARS = {
+  "http:": ["HTTP_PROXY", "http_proxy"],
+  "https:": ["HTTPS_PROXY", "https_proxy"],
+};
+
+/**
+ * Values of NODE_USE_ENV_PROXY that do not turn Node's proxy support on. Node documents only
+ * "1" as the switch; any other non-empty value is counted as on, to fail closed. Hand-set.
+ */
+const PROXY_SWITCH_OFF = /^(?:0|false|no|off)$/i;
+
+/** A canonical spelling of an IP literal (IPv6 compressed and lower case), else the input. */
+function canonicalIp(ip) {
+  if (isIP(ip) !== 6) return ip;
+  try {
+    return new URL(`http://[${ip}]/`).hostname.slice(1, -1);
+  } catch {
+    return ip;
+  }
+}
+
+/**
+ * Whether a NO_PROXY list sends `url` direct. Comma-separated entries, case-insensitive:
+ * `*` matches every host; a name matches itself and every subdomain (`.name` and `*.name` the
+ * same); an IP address matches only itself (IPv6 with or without brackets); `name:port`
+ * matches only that port (the scheme's default port when the URL has none). Sources, read
+ * 2026-11-30: Node's built-in proxy support (https://nodejs.org/api/http.html) and curl's
+ * CURLOPT_NOPROXY ("matched as either a domain which contains the hostname, or the hostname
+ * itself", https://curl.se/libcurl/c/CURLOPT_NOPROXY.html). They differ on a plain `name`
+ * (Node: exact; curl: also subdomains); curl's wider reading is used. CIDR blocks (curl) and
+ * address ranges (Node) are not read: such an entry matches nothing, so the request is refused
+ * rather than sent direct by mistake.
+ * @param {URL} url
+ * @param {unknown} list
+ */
+export function noProxyMatches(url, list) {
+  if (typeof list !== "string") return false;
+  const host = canonicalIp(url.hostname.replace(/^\[|\]$/g, "").toLowerCase());
+  const port = url.port || (url.protocol === "https:" ? "443" : "80");
+  for (const raw of list.split(",")) {
+    const entry = raw.trim().toLowerCase();
+    if (!entry) continue;
+    if (entry === "*") return true;
+    const bracketed = /^\[([^\]]*)\](?::(\d+))?$/.exec(entry);
+    const withPort =
+      bracketed || entry.split(":").length !== 2 ? null : /^([^:]+):(\d+)$/.exec(entry);
+    const m = bracketed ?? withPort;
+    const name = m ? m[1] : entry;
+    if (m?.[2] !== undefined && m[2] !== port) continue;
+    if (isIP(name) || isIP(host)) {
+      if (canonicalIp(name) === host) return true;
+      continue;
+    }
+    const domain = name.replace(/^\*?\./, "");
+    if (domain && (host === domain || host.endsWith(`.${domain}`))) return true;
+  }
+  return false;
+}
+
+/**
+ * Names (never values: a proxy URL can carry credentials) of the set variables under which a
+ * request to `url` would go through a proxy; empty when it goes direct. NO_PROXY / no_proxy
+ * (no_proxy wins when both are set, as in Node) excludes hosts.
+ * @param {URL} url
+ * @param {Record<string, string|undefined>} [env]
+ * @returns {string[]}
+ */
+export function proxyVariablesFor(url, env = process.env) {
+  const set = (name) => typeof env[name] === "string" && env[name].trim() !== "";
+  const names = (PROXY_VARS[url.protocol] ?? []).filter(set);
+  if (set("NODE_USE_ENV_PROXY") && !PROXY_SWITCH_OFF.test(String(env.NODE_USE_ENV_PROXY).trim()))
+    names.push("NODE_USE_ENV_PROXY");
+  if (!names.length) return names;
+  return noProxyMatches(url, env.no_proxy ?? env.NO_PROXY) ? [] : names;
+}
+
+/** The refusal for a request a proxy would carry; it names the variables, never their values. */
+function proxyRefusal(names, host) {
+  const list = names.join(" and ");
+  return Object.assign(
+    new TypeError(
+      `refused: ${list} ${names.length > 1 ? "are" : "is"} set, so this request would go through a proxy, and DNS pinning cannot apply through a proxy (the proxy resolves the name itself). Unset ${list} for this command, or add ${host} to NO_PROXY to connect directly.`,
+    ),
+    { code: PROXY_UNSUPPORTED, variables: names },
+  );
+}
 
 /**
  * Request headers dropped when a followed redirect changes origin. The Fetch Standard drops
@@ -255,15 +354,18 @@ function send(url, method, headers, host, addrs, signal, transport) {
  * addresses. `init` takes `method` (GET or HEAD), `headers`, `redirect` ("follow", "manual" or
  * "error") and `signal`; there is no request body.
  * @param {{resolve?: (host: string) => Promise<any>, refuse?: (ip: string) => boolean,
- *   transport?: (options: any, onResponse: (res: any) => void) => any}} [deps]
+ *   transport?: (options: any, onResponse: (res: any) => void) => any,
+ *   env?: Record<string, string|undefined>}} [deps]
  *   `resolve` answers `[{address}]` (default `dns.lookup` with `all: true`); `refuse` says
  *   which addresses are never connected to (default: private and reserved space); `transport`
- *   is `http.request`-shaped (default: node:http or node:https by protocol).
+ *   is `http.request`-shaped (default: node:http or node:https by protocol); `env` holds the
+ *   proxy variables, read on every request (default `process.env`).
  */
 export function createPinnedFetch({
   resolve = defaultResolve,
   refuse = isPrivateAddress,
   transport = defaultTransport,
+  env = process.env,
 } = {}) {
   /**
    * @param {string|URL} input
@@ -286,6 +388,8 @@ export function createPinnedFetch({
     for (let hops = 0; ; hops++) {
       signal?.throwIfAborted();
       const host = url.hostname.replace(/^\[|\]$/g, "");
+      const proxied = proxyVariablesFor(url, env);
+      if (proxied.length) throw proxyRefusal(proxied, host);
       const addrs = await untilAborted(checkedAddresses(host, resolve, refuse), signal);
       const res = await send(url, method, headers, host, addrs, signal, transport);
       const location = res.headers.get("location");

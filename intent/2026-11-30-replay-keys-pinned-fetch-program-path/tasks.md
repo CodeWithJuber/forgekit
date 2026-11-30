@@ -21,3 +21,8 @@
 - [x] T017 Test: A crawl with a rebinding lookup never reaches the local server; a private-start crawl connects to the address its lookup gave (FR-004, FR-008)
 - [x] T018 Test: The MTA-STS policy fetch connects only to the addresses the resolver gave (FR-009)
 - [x] T019 Test: A dispatcher that needs the name `git` runs through `installedHarnessProgram`; workspace links are still refused (FR-010)
+- [x] T020 Write the failing proxy tests (FR-011) — `test/pinned_fetch.test.js`
+- [x] T021 Refuse proxied requests and read NO_PROXY; document the AbortSignal (FR-011, FR-012) — `src/pinned_fetch.js`
+- [x] T022 Say why the policy was not fetched behind a proxy (FR-011) — `src/mail_audit.js`
+- [x] T023 Test: A proxy variable refuses with the code and a message naming variables, never values; NO_PROXY host, parent domain, `*` and port proceed pinned; no proxy is unchanged; crawl and mail-audit say why (FR-011)
+- [x] T024 Test: A stalled lookup or body ends when the caller's AbortSignal fires (FR-012)

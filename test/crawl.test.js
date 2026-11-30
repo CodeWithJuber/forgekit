@@ -30,6 +30,10 @@ import {
   terms,
 } from "../src/crawl.js";
 
+// Hermetic: a proxy exported in the developer's shell would make the default transport refuse.
+for (const k of ["HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "NODE_USE_ENV_PROXY"])
+  delete process.env[k];
+
 // ── the test site ────────────────────────────────────────────────────────────────────
 
 const CRAWL_DELAY_S = 0.04;
@@ -485,6 +489,26 @@ test("without fetchImpl, each request connects only to the address it checked (D
   } finally {
     site.close();
   }
+});
+
+test("without fetchImpl, a configured proxy refuses the crawl's requests and says why", async (t) => {
+  const site = await startSite();
+  t.after(() => {
+    delete process.env.HTTP_PROXY;
+    delete process.env.NO_PROXY;
+    site.close();
+  });
+  process.env.HTTP_PROXY = "http://user:s3cret@proxy.corp.example:3128";
+  const r = await crawl(`${site.base}/`, { ...quick, sitemaps: false });
+  assert.deepEqual(site.paths(), [], "nothing went direct and nothing fell back");
+  assert.match(
+    r.failed[0]?.error ?? "",
+    /HTTP_PROXY is set.*DNS pinning cannot apply through a proxy.*add 127\.0\.0\.1 to NO_PROXY/,
+  );
+  assert.ok(!JSON.stringify(r).includes("s3cret"));
+  process.env.NO_PROXY = "127.0.0.1";
+  const direct = await crawl(`${site.base}/`, { ...quick, sitemaps: false, maxPages: 1 });
+  assert.equal(direct.pages.length, 1);
 });
 
 test("the CLI writes one Markdown file per page with provenance front matter, and pages.jsonl", async () => {

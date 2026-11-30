@@ -56,6 +56,23 @@
   then runs. Measured by `test/harness_program_path.test.js` (skipped on Windows, where the
   test cannot make a shebang script runnable through a link).
 
+- **FR-011**: When a proxy is configured for a request — `NODE_USE_ENV_PROXY` set to any value
+  but empty, `0`, `false`, `no` or `off`, or `HTTPS_PROXY`/`https_proxy` (https URLs) or
+  `HTTP_PROXY`/`http_proxy` (http URLs) non-empty — and the host is not excluded by `NO_PROXY`
+  (`no_proxy` wins when both are set), the pinned fetch refuses it before any DNS lookup or
+  connection with a TypeError whose `code` is `ERR_PROXY_UNSUPPORTED` and whose `variables`
+  lists the variable names. The message says DNS pinning cannot apply through a proxy and how
+  to proceed (unset the variables for this command, or add the host to `NO_PROXY`). It never
+  falls back to an unpinned fetch and never prints a variable's value. Every redirect hop is
+  judged again. `NO_PROXY`: comma-separated, case-insensitive; `*` matches all; a name matches
+  itself and its subdomains (`.name` and `*.name` alike); an IP matches only itself; `name:port`
+  matches only that port. `crawl()` reports the refusal in `failed[]`; `mailAudit()` reports a
+  warning (not an error: the domain is not at fault) and leaves the policy "not fetched".
+  Measured by `test/pinned_fetch.test.js`, `test/crawl.test.js` and `test/mail_audit.test.js`.
+- **FR-012**: The pinned fetch has no built-in timeout; its module header says callers must pass
+  an `AbortSignal`, which covers the lookup, the connection and the body (crawl and mail-audit
+  do). Measured by the abort tests in `test/pinned_fetch.test.js`.
+
 ## Design
 
 **FR-001/002.** Assign with `Object.defineProperty(obj, key, {value, writable: true,
@@ -107,6 +124,16 @@ test that pinned that comment is replaced by a behavioural test of the pinning.
   https://fetch.spec.whatwg.org/ (Last Updated 30 November 2026).
 - RFC 9110 §12.5.3: "If no Accept-Encoding header field is in the request, any content coding
   is considered acceptable by the user agent." https://www.rfc-editor.org/rfc/rfc9110.html.
+- Node.js "Built-in Proxy Support" (`HTTP_PROXY`/`http_proxy`, `HTTPS_PROXY`/`https_proxy`,
+  `NO_PROXY`/`no_proxy`, lower case wins; `NODE_USE_ENV_PROXY=1`; `NO_PROXY` entries `*`,
+  `example.com` "Exact host name match", `.example.com`, `*.example.com`, IP, IP range,
+  `example.com:8080`): https://nodejs.org/api/http.html (v26.13.1 docs).
+- curl `CURLOPT_NOPROXY` (same format as `NO_PROXY`): "Each name in this list is matched as
+  either a domain which contains the hostname, or the hostname itself"; a single `*` matches all
+  hosts; IPv6 without brackets; CIDR since 7.86.0: https://curl.se/libcurl/c/CURLOPT_NOPROXY.html.
+  Where Node and curl differ (a plain `name`: exact in Node, subdomains too in curl), curl's
+  wider reading is used. CIDR blocks and address ranges are not read and match nothing, so such
+  a host is refused rather than sent direct by mistake.
 - Node's fetch default request headers (`accept: */*`, `user-agent: node`,
   `accept-encoding: gzip, deflate`): observed with Node v24.22.3 against a local server on
   2026-11-30, not from a document.
@@ -127,14 +154,20 @@ test that pinned that comment is replaced by a behavioural test of the pinning.
   certificate the test cannot make without a dependency, so the option checks are asserted on
   the transport instead.
 - `mailAudit` gains a `transport` option; the CLI never passes it.
-- An HTTP proxy is not used by the pinned fetch (a proxy resolves the name itself, which is
-  what pinning prevents). Node's fetch uses one only when `NODE_USE_ENV_PROXY` is set; a user
-  who relied on that for `forge crawl` or `forge mail-audit` now connects directly.
+- An HTTP proxy cannot carry a pinned request (the proxy resolves the name itself). A request
+  a configured proxy would carry is refused with `ERR_PROXY_UNSUPPORTED` (FR-011), not sent
+  direct and not sent unpinned. `NODE_USE_ENV_PROXY` alone (no proxy URL) also refuses, as the
+  review asked; Node itself would then connect direct. `ALL_PROXY` is not read (Node does not).
+- On Windows `process.env` is case-insensitive, so the message may name both spellings of one
+  variable.
 
 ## Clarifications
 
 - 2026-11-30: Q Throw on prototype keys or keep them? → A Keep them as own properties
   (lossless, no new error path); see Design.
+- 2026-11-30 (review follow-up): Q What happens when a proxy is configured? → A Refuse with
+  `ERR_PROXY_UNSUPPORTED` and say how to proceed; never fall back. Q Socket idle timeout or a
+  documented AbortSignal? → A Documented AbortSignal (FR-012); both callers pass one.
 - 2026-11-30: Q Which address classifier? → A `isPrivateAddress` in `src/discover_audit.js`
   (already used by `src/mail_audit.js`, fails closed on unreadable input); `crawl()` keeps
   `privateAddress` for its pre-check.

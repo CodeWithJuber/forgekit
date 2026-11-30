@@ -7,7 +7,7 @@ import { createPublicKey } from "node:crypto";
 import { isIP } from "node:net";
 import { domainToASCII } from "node:url";
 import { isPrivateAddress } from "./discover_audit.js";
-import { createPinnedFetch } from "./pinned_fetch.js";
+import { createPinnedFetch, PROXY_UNSUPPORTED } from "./pinned_fetch.js";
 
 /** The date the sources below were read. */
 export const CHECKED = "2026-11-30";
@@ -1148,7 +1148,7 @@ function describe(err) {
 
 /**
  * GET the MTA-STS policy: no redirects, at most MAX_POLICY_BYTES, within a.timeoutMs.
- * @returns {Promise<{ok: boolean, text?: string, type?: string, message?: string}>}
+ * @returns {Promise<{ok: boolean, text?: string, type?: string, message?: string, proxy?: boolean}>}
  */
 async function fetchPolicy(a, url, fetchFn) {
   // A plain timer, not AbortSignal.timeout(): that one is unref'd, so a request that holds no
@@ -1213,6 +1213,18 @@ async function fetchPolicy(a, url, fetchFn) {
     done = true;
     return { ok: true, text, type };
   } catch (err) {
+    if (err?.code === PROXY_UNSUPPORTED) {
+      // Names only: they come from a fixed list in src/pinned_fetch.js; values may hold credentials.
+      const names = (Array.isArray(err.variables) ? err.variables : [])
+        .filter((n) => typeof n === "string" && /^[A-Za-z_]{1,40}$/.test(n))
+        .join(" and ");
+      const host = new URL(url).hostname;
+      return {
+        ok: false,
+        proxy: true,
+        message: `the MTA-STS policy was not fetched: ${names || "a proxy variable"} is set, and DNS pinning cannot apply through a proxy. Unset ${names || "the proxy variables"} for this command, or add ${host} to NO_PROXY.`,
+      };
+    }
     const timedOut =
       err?.name === "TimeoutError" ||
       (controller.signal.aborted && controller.signal.reason?.name === "TimeoutError");
@@ -1319,6 +1331,11 @@ async function checkMtaSts(a) {
       transport: a.transport,
     });
   const got = await fetchPolicy(a, url, fetchFn);
+  if (got.proxy) {
+    // Not the domain's fault: the policy stays "not fetched" and the audit says why.
+    a.add("warn", "mta-sts", got.message, SOURCES.stsPolicy);
+    return;
+  }
   if (!got.ok) {
     s.policy = "failed";
     a.add("error", "mta-sts", got.message, SOURCES.stsFetch);

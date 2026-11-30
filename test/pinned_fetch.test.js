@@ -9,7 +9,18 @@ import { createServer as createTcpServer } from "node:net";
 import { PassThrough } from "node:stream";
 import { test } from "node:test";
 import { brotliCompressSync, deflateSync, gzipSync } from "node:zlib";
-import { ADDRESS_REFUSED, createPinnedFetch, MAX_REDIRECTS } from "../src/pinned_fetch.js";
+import {
+  ADDRESS_REFUSED,
+  createPinnedFetch,
+  MAX_REDIRECTS,
+  noProxyMatches,
+  PROXY_UNSUPPORTED,
+  proxyVariablesFor,
+} from "../src/pinned_fetch.js";
+
+// Hermetic: a proxy exported in the developer's shell would make every default-env case refuse.
+for (const k of ["HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "NODE_USE_ENV_PROXY"])
+  delete process.env[k];
 
 // ── helpers ─────────────────────────────────────────────────────────────────────────────
 
@@ -380,12 +391,17 @@ test("abort, network errors and refused inputs", async () => {
   const pf = createPinnedFetch({ resolve, transport });
   const reason = new DOMException("stop", "AbortError");
   await assert.rejects(pf("http://a.test/", { signal: AbortSignal.abort(reason) }), reason);
-  // A resolver that never answers still ends when the signal fires.
+  // A resolver that never answers still ends when the signal fires. A plain (ref'd) timer, not
+  // AbortSignal.timeout(): that timer is unref'd, and a bare pending promise holds no handle, so
+  // the event loop could empty before it fired.
   const stuck = createPinnedFetch({ resolve: () => new Promise(() => {}), transport });
+  const expiry = new AbortController();
+  const timer = setTimeout(() => expiry.abort(new DOMException("late", "TimeoutError")), 50);
   const t0 = Date.now();
-  await assert.rejects(stuck("http://a.test/", { signal: AbortSignal.timeout(50) }), {
+  await assert.rejects(stuck("http://a.test/", { signal: expiry.signal }), {
     name: "TimeoutError",
   });
+  clearTimeout(timer);
   assert.ok(Date.now() - t0 < 5000);
   for (const [url, init] of [
     ["http://a.test/", { method: "POST" }],
@@ -420,4 +436,125 @@ test("abort, network errors and refused inputs", async () => {
   await gone.close();
   const real = createPinnedFetch({ resolve: scripted(LOOPBACK), refuse: () => false });
   await assert.rejects(real(`http://gone.test:${gone.port}/`), fetchFailed("ECONNREFUSED"));
+});
+
+// ── proxies: pinning cannot apply through one, so a proxied request is refused ──────────
+
+const SECRET_PROXY = "http://user:s3cret-pw@proxy.corp.example:3128";
+
+test("a configured proxy refuses the request with a typed error that names variables, never values", async () => {
+  const cases = [
+    [{ HTTPS_PROXY: SECRET_PROXY }, "https://site.test/", ["HTTPS_PROXY"]],
+    [{ https_proxy: SECRET_PROXY }, "https://site.test/", ["https_proxy"]],
+    [{ HTTP_PROXY: SECRET_PROXY }, "http://site.test/", ["HTTP_PROXY"]],
+    [{ http_proxy: SECRET_PROXY }, "http://site.test/", ["http_proxy"]],
+    [{ NODE_USE_ENV_PROXY: "1" }, "http://site.test/", ["NODE_USE_ENV_PROXY"]],
+    [
+      { HTTPS_PROXY: SECRET_PROXY, NODE_USE_ENV_PROXY: "1" },
+      "https://site.test/",
+      ["HTTPS_PROXY", "NODE_USE_ENV_PROXY"],
+    ],
+    // The proxy for another scheme still sees nothing of a request it would not carry...
+    [{ HTTP_PROXY: SECRET_PROXY }, "https://site.test/", []],
+    [{ HTTPS_PROXY: SECRET_PROXY }, "http://site.test/", []],
+    // ...and an empty or switched-off variable is no proxy.
+    [{ HTTPS_PROXY: "  ", NODE_USE_ENV_PROXY: "0" }, "https://site.test/", []],
+    [{ NODE_USE_ENV_PROXY: "false" }, "https://site.test/", []],
+  ];
+  for (const [env, url, names] of cases) {
+    assert.deepEqual(proxyVariablesFor(new URL(url), env), names, `${JSON.stringify(env)} ${url}`);
+    const resolve = scripted(PUBLIC);
+    const transport = recorder();
+    const pf = createPinnedFetch({ resolve, transport, env });
+    if (!names.length) {
+      assert.equal((await pf(url)).status, 200, "no proxy: unchanged");
+      continue;
+    }
+    await assert.rejects(pf(url), (err) => {
+      assert.ok(err instanceof TypeError);
+      assert.equal(err.code, PROXY_UNSUPPORTED);
+      assert.deepEqual(err.variables, names);
+      for (const n of names) assert.ok(err.message.includes(n), err.message);
+      assert.match(err.message, /DNS pinning cannot apply through a proxy/);
+      assert.match(err.message, /Unset .* for this command, or add site\.test to NO_PROXY/);
+      assert.ok(!err.message.includes("s3cret"), "a proxy URL can carry credentials");
+      assert.ok(!err.message.includes("proxy.corp.example"), "values are never printed");
+      return true;
+    });
+    assert.deepEqual(resolve.calls, [], "refused before any DNS lookup");
+    assert.equal(transport.seen.length, 0, "refused before any connection");
+  }
+});
+
+test("NO_PROXY: the host listed, a parent domain, `*` or a matching port proceeds pinned", async () => {
+  const bypass = [
+    ["*", "https://site.test/"],
+    ["site.test", "https://site.test/"],
+    ["site.test", "https://www.site.test/"],
+    [".site.test", "https://a.b.site.test/"],
+    ["*.site.test", "https://a.site.test/"],
+    ["other.test, SITE.TEST ", "https://site.test/"],
+    ["site.test:8443", "https://site.test:8443/"],
+    ["site.test:443", "https://site.test/"],
+    ["203.0.113.9", "http://203.0.113.9/"],
+    ["2001:db8::1", "http://[2001:db8::1]/"],
+    ["[2001:db8::1]:8080", "http://[2001:db8::1]:8080/"],
+  ];
+  const direct = [
+    ["", "https://site.test/"],
+    ["other.test", "https://site.test/"],
+    ["te.test", "https://site.test/"],
+    ["site.test", "https://site.test.evil/"],
+    ["site.test:8443", "https://site.test/"],
+    ["203.0.113.0/24", "http://203.0.113.9/"],
+    ["113.9", "http://203.0.113.9/"],
+    [",,", "https://site.test/"],
+    ["__proto__,constructor", "https://site.test/"],
+  ];
+  for (const [list, url] of bypass)
+    assert.equal(noProxyMatches(new URL(url), list), true, `${list} ${url}`);
+  for (const [list, url] of direct)
+    assert.equal(noProxyMatches(new URL(url), list), false, `${list} ${url}`);
+  // A long hostile list still answers quickly (linear in its length).
+  const long = `${"x.".repeat(50_000)}test,`.repeat(4);
+  const t0 = Date.now();
+  assert.equal(noProxyMatches(new URL("https://site.test/"), long), false);
+  assert.ok(Date.now() - t0 < 2000);
+
+  // Through the fetch: a bypassed host goes direct and is still pinned to the checked answer.
+  for (const env of [
+    { HTTPS_PROXY: SECRET_PROXY, NO_PROXY: "site.test" },
+    { HTTPS_PROXY: SECRET_PROXY, no_proxy: "*" },
+    { https_proxy: SECRET_PROXY, NODE_USE_ENV_PROXY: "1", NO_PROXY: ".test" },
+  ]) {
+    const resolve = scripted(PUBLIC, LOOPBACK);
+    const probes = [];
+    const transport = recorder(async (options) => {
+      probes.push(await ask(options, { all: true }));
+      return { status: 200, body: "direct" };
+    });
+    const pf = createPinnedFetch({ resolve, transport, env });
+    assert.equal(await (await pf("https://site.test/")).text(), "direct", JSON.stringify(env));
+    assert.deepEqual(probes, [[{ address: "203.0.113.5", family: 4 }]]);
+    assert.equal(resolve.calls.length, 1);
+  }
+  // no_proxy wins over NO_PROXY when both are set (Node's rule).
+  const both = { HTTPS_PROXY: SECRET_PROXY, no_proxy: "other.test", NO_PROXY: "site.test" };
+  assert.deepEqual(proxyVariablesFor(new URL("https://site.test/"), both), ["HTTPS_PROXY"]);
+});
+
+test("every redirect hop is judged against the proxy settings again", async () => {
+  const transport = recorder((o) =>
+    o.hostname === "inside.test"
+      ? { status: 302, headers: { location: "https://outside.test/" } }
+      : { status: 200, body: "never" },
+  );
+  const env = { HTTPS_PROXY: SECRET_PROXY, NO_PROXY: "inside.test" };
+  const pf = createPinnedFetch({ resolve: scripted(PUBLIC), transport, env });
+  await assert.rejects(pf("https://inside.test/"), { code: PROXY_UNSUPPORTED });
+  assert.deepEqual(
+    transport.seen.map((o) => o.hostname),
+    ["inside.test"],
+    "the hop outside NO_PROXY was refused before it was requested",
+  );
 });

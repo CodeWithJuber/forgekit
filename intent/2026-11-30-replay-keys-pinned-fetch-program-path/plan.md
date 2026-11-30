@@ -23,6 +23,9 @@
 8. Use the pinned fetch in the MTA-STS check (FR-009) — `src/mail_audit.js`
 9. Write the failing program path test (FR-010) — `test/harness_program_path.test.js`
 10. Return the PATH entry (FR-010) — `src/harness_python.js`
+11. Write the failing proxy tests (FR-011) — `test/pinned_fetch.test.js`
+12. Refuse proxied requests and read NO_PROXY; document the AbortSignal (FR-011, FR-012) — `src/pinned_fetch.js`
+13. Say why the policy was not fetched behind a proxy (FR-011) — `src/mail_audit.js`
 
 ## Tests that prove it
 
@@ -35,6 +38,8 @@
 - A crawl with a rebinding lookup never reaches the local server; a private-start crawl connects to the address its lookup gave (FR-004, FR-008)
 - The MTA-STS policy fetch connects only to the addresses the resolver gave (FR-009)
 - A dispatcher that needs the name `git` runs through `installedHarnessProgram`; workspace links are still refused (FR-010)
+- A proxy variable refuses with the code and a message naming variables, never values; NO_PROXY host, parent domain, `*` and port proceed pinned; no proxy is unchanged; crawl and mail-audit say why (FR-011)
+- A stalled lookup or body ends when the caller's AbortSignal fires (FR-012)
 
 ## Constitution check
 
@@ -45,6 +50,6 @@
 - C5 (MUST take brand strings from `src/brand.js`.): pass because the change adds no user-facing brand string.
 - C6 (MUST NOT read, store, proxy or transmit any vendor login or token.): pass because no credential is read; cross-origin redirects drop credential headers.
 - C7 (MUST NOT add a model-visible skill or rule without a measured reason.): pass because no skill or rule is added.
-- C8 (MUST label every threshold or weight as calibrated (dataset, date, metric) or hand-set.): pass because the one new limit, `MAX_REDIRECTS` = 20, is taken from the Fetch Standard with its URL and date, and the dropped header list is labelled hand-set.
+- C8 (MUST label every threshold or weight as calibrated (dataset, date, metric) or hand-set.): pass because the one new limit, `MAX_REDIRECTS` = 20, is taken from the Fetch Standard with its URL and date, and the dropped header list and the NODE_USE_ENV_PROXY off-values are labelled hand-set.
 - C9 (MUST NOT replace a baseline with a learned formula unless it wins on held-out data.): pass because no learned formula is involved.
 - C10 (SHOULD keep each change small enough to review alone.): pass because the three findings are independent, small and each has its own tests; the new module is about 250 lines.

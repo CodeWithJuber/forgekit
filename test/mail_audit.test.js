@@ -18,6 +18,10 @@ import {
   parseTlsRpt,
 } from "../src/mail_audit.js";
 
+// Hermetic: a proxy exported in the developer's shell would make the default policy fetch refuse.
+for (const k of ["HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "NODE_USE_ENV_PROXY"])
+  delete process.env[k];
+
 // ── fakes ───────────────────────────────────────────────────────────────────
 
 /** A DNS error as node:dns/promises throws it; the message must never reach a finding. */
@@ -1002,6 +1006,42 @@ test("review: the default policy fetch connects only to the addresses it checked
     mailAudit({ domain: "example.com", resolver: fakeResolver(healthy()), fetch: 42 }),
     /no fetch function/,
   );
+});
+
+test("review: with a proxy configured the policy is not fetched, and the finding says why", async (t) => {
+  t.after(() => {
+    delete process.env.HTTPS_PROXY;
+    delete process.env.NO_PROXY;
+  });
+  process.env.HTTPS_PROXY = "http://user:s3cret@proxy.corp.example:3128";
+  const seen = [];
+  const transport = (options) => {
+    seen.push(options);
+    throw new Error("no request may be sent");
+  };
+  const resolver = fakeResolver(healthy());
+  const r = await mailAudit({ domain: "example.com", selectors: ["sel1"], resolver, transport });
+  assert.equal(seen.length, 0);
+  assert.equal(r.summary.mtaSts.policy, "not fetched");
+  assert.equal(r.summary.counts.error, 0, "the domain is not at fault");
+  has(
+    r,
+    "mta-sts",
+    "warn",
+    /not fetched: HTTPS_PROXY is set, and DNS pinning cannot apply through a proxy\. Unset HTTPS_PROXY for this command, or add mta-sts\.example\.com to NO_PROXY/,
+  );
+  assert.ok(!JSON.stringify(r.findings).includes("s3cret"), "a proxy value is never shown");
+  // The host in NO_PROXY: fetched directly, pinned as before (the transport is reached).
+  process.env.NO_PROXY = "mta-sts.example.com";
+  const direct = await mailAudit({
+    domain: "example.com",
+    selectors: ["sel1"],
+    resolver,
+    transport,
+  });
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].hostname, "mta-sts.example.com");
+  assert.equal(direct.summary.mtaSts.policy, "failed", "the stub transport refuses to send");
 });
 
 test("review: Google's TLS rule is quoted", async () => {
