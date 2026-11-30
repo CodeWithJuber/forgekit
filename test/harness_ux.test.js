@@ -45,6 +45,8 @@ test("END_STATES maps every terminal status to what a person sees, and is frozen
     recovered: "partial",
     interrupted: "partial",
     approval_denied: "stopped",
+    // An approval nobody answered in time is a person not proceeding, not the agent failing.
+    approval_timeout: "stopped",
     killed: "stopped",
     running: "running",
   };
@@ -59,7 +61,6 @@ test("END_STATES maps every terminal status to what a person sees, and is frozen
     "verification_failed",
     "stuck_repeat",
     "harness_failed",
-    "approval_timeout",
     "tool_timeout",
     "operation_timeout",
   ])

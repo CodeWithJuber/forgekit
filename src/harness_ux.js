@@ -35,8 +35,9 @@ export const END_STATES = Object.freeze({
   recovered: "partial",
   interrupted: "partial",
   approval_denied: "stopped",
+  // An approval nobody answered in time is a person not proceeding, not the agent failing.
+  approval_timeout: "stopped",
   killed: "stopped",
-  approval_timeout: "failed",
   checkpoint_failed: "failed",
   drift: "failed",
   harness_failed: "failed",

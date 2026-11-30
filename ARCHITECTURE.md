@@ -746,7 +746,7 @@ flowchart LR
   global["global<br/>9 files"]
   docs["docs<br/>1 file"]
   examples["examples<br/>1 file"]
-  test -- 790+ --> src
+  test -- 800+ --> src
   bench -- 20+ --> src
   scripts -- 20+ --> src
   test -- 11 --> global
