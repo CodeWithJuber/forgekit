@@ -689,6 +689,10 @@ test("PLAN_GATE_LIMITS: the gate says what it cannot stop", () => {
   assert.ok(Object.isFrozen(PLAN_GATE_LIMITS));
   assert.ok(PLAN_GATE_LIMITS.length >= 1);
   assert.ok(PLAN_GATE_LIMITS.some((l) => /same (OS )?user/i.test(l) && /record/i.test(l)));
+  // The terminal refusal is an environment check, and the dash token is in its page: an agent
+  // with a shell can get past both, and the limits must say so (review, 2026-11-30).
+  assert.ok(PLAN_GATE_LIMITS.some((l) => /CLAUDECODE/.test(l) && /environment/i.test(l)));
+  assert.ok(PLAN_GATE_LIMITS.some((l) => /dashboard/i.test(l) && /token/i.test(l)));
 });
 
 // ── the hook, end to end ───────────────────────────────────────────────────────────────────
