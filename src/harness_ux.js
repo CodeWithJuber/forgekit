@@ -132,9 +132,9 @@ export const UX_METRICS = Object.freeze({
 export const PLAN_METRICS = Object.freeze({
   plansReviewed: "plan review cards shown (one per review record)",
   planAcceptance:
-    "plans approved with no different plan reviewed after the approval ÷ plans decided (approved or rejected)",
+    "plans approved as first shown, with no revision before the approval ÷ plans decided (approved or rejected)",
   revisionsBeforeApproval:
-    "mean number of other plans reviewed in a session before its approved plan (0 is approved first time)",
+    "mean number of other plans reviewed in a session since its previous decision and before the approved plan (0 is approved first time)",
   planOverrides: "plans rejected ÷ plans decided",
   medianPlanDecisionMs:
     "median time from a plan's card to the person's decision (nearest rank; n is the decisions timed)",
@@ -206,11 +206,26 @@ function planMetrics(records) {
       continue;
     }
     approved++;
-    const mine = reviews.filter((r) => r.session === d.session);
-    if (!mine.some((r) => r.hash !== d.hash && time(r.at) > time(d.at))) unrevised++;
-    revisions += new Set(
-      mine.filter((r) => r.hash !== d.hash && time(r.at) <= time(d.at)).map((r) => r.hash),
-    ).size;
+    // The revision chain of this plan starts after the session's previous decision on another
+    // plan: an earlier task decided in the same session is not a revision of this one.
+    let start = -Infinity;
+    for (const [k2, d2] of decision)
+      if (k2 !== k && d2.session === d.session && time(d2.at) < time(d.at))
+        start = Math.max(start, time(d2.at));
+    const before = new Set(
+      reviews
+        .filter(
+          (r) =>
+            r.session === d.session &&
+            r.hash !== d.hash &&
+            time(r.at) > start &&
+            time(r.at) <= time(d.at),
+        )
+        .map((r) => r.hash),
+    );
+    revisions += before.size;
+    // FR-011: accepted means approved as first shown, with no revision before it.
+    if (before.size === 0) unrevised++;
   }
   const decided = approved + rejected;
   waits.sort((x, y) => x - y);

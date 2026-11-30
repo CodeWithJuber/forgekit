@@ -11,8 +11,10 @@
     - is bound to the plan's SHA-256 and the session;
     - is used once and expires after `FORGE_PLAN_APPROVAL_MINUTES` (default 30);
     - is revoked by a later reject.
-  - **No self-approval.** The agent cannot approve its own plan: tool output never reaches the reply
-    path, and the terminal commands refuse inside an agent session.
+  - **Approval comes from the person.** Only a typed chat reply approves through the hook; nothing
+    the agent prints can produce one. The terminal commands refuse a detected agent session, and
+    the dashboard needs its write token. An agent with a shell running as the same OS user could
+    still get past those two and the records file; the limits are printed by `plan status`.
   - **Policy.** `FORGE_PLAN_REVIEW` selects `risky` (default), `always`, `native` (keep Claude Code's
     own dialog) or `off`.
   - **Codex.** Codex gets the same card for a `<proposed_plan>` through its Stop hook.

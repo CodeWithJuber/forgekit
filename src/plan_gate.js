@@ -63,7 +63,9 @@ export const PLAN_LOCK_STALE_MS = 5000;
 export const PLAN_LOCK_WAIT_MS = 2000;
 /** What the gate cannot stop, for `harness plan` and the docs to print. Hand-set, 2026-11-30. */
 export const PLAN_GATE_LIMITS = Object.freeze([
-  "The records are a file of the same OS user the agent runs as, so an agent with a shell could write an approval into it. Run the agent as another user or in a sandbox when that matters.",
+  "Only the person's chat reply is a guaranteed approval path: nothing the agent prints can produce one. The records are a file of the same OS user the agent runs as, so an agent with a shell could write an approval into it. Run the agent as another user or in a sandbox when that matters.",
+  "The terminal commands refuse a detected agent session by an environment check (CLAUDECODE or the hook marker), which an agent with a shell can unset, and hosts that set neither are not detected.",
+  "The dashboard's write token is in its own page, so a local agent with a shell can read it and post a decision; the dashboard guards against other sites and hosts, not against the agent.",
   "The review is a word-list heuristic: a step it cannot place is listed as unclassified, never judged safe, and effects outside the listed steps are not checked.",
   "An allowed ExitPlanMode skips Claude Code's own dialog and its clear-context choice; the native policy keeps that dialog.",
 ]);

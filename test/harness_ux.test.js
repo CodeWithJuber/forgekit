@@ -561,14 +561,41 @@ test("plan metrics over hand-built records", () => {
   ];
   const p = uxReport({ plans }).plans;
   assert.deepEqual(nvd(p.plansReviewed), { num: 6, den: 6, value: 6 });
-  // Decided plans: s1/H2, s2/H1, s3/H1. Approved with no later revision: s1/H2 only.
+  // Decided plans: s1/H2, s2/H1, s3/H1. Approved with no revision before it (FR-011): s2/H1
+  // only; s1 revised H1 into H2 first. A plan reviewed after an approval is a new plan.
   assert.deepEqual(nvd(p.planAcceptance), { num: 1, den: 3, value: 1 / 3 });
+  assert.equal(p.planAcceptance.value, 1 / 3);
   assert.deepEqual(nvd(p.planOverrides), { num: 1, den: 3, value: 1 / 3 });
   // Revisions before approval: s1 had H1 before approving H2 (1), s2 had none (0).
   assert.deepEqual(nvd(p.revisionsBeforeApproval), { num: 1, den: 2, value: 0.5 });
   // Card-to-decision: 60 s, 20 s, 100 s; nearest-rank median 60 s.
   assert.equal(p.medianPlanDecisionMs.value, 60_000);
   assert.equal(p.medianPlanDecisionMs.den, 3);
+});
+
+test("plan acceptance counts only plans approved with no revision before them", () => {
+  // Review A, revise to B, approve B: one revision, so not accepted as first shown.
+  const revised = uxReport({
+    plans: [
+      planRev("s", H1, T),
+      planRev("s", H2, T + 1000),
+      planDecision("approval", "s", H2, T + 2000),
+    ],
+  }).plans;
+  assert.deepEqual(nvd(revised.planAcceptance), { num: 0, den: 1, value: 0 });
+  assert.deepEqual(nvd(revised.revisionsBeforeApproval), { num: 1, den: 1, value: 1 });
+  // Two separate tasks in one session, each approved first time: an earlier decided plan is
+  // not a revision of the next one.
+  const twoTasks = uxReport({
+    plans: [
+      planRev("s", H1, T),
+      planDecision("approval", "s", H1, T + 1000),
+      planRev("s", H2, T + 2000),
+      planDecision("approval", "s", H2, T + 3000),
+    ],
+  }).plans;
+  assert.deepEqual(nvd(twoTasks.planAcceptance), { num: 2, den: 2, value: 1 });
+  assert.deepEqual(nvd(twoTasks.revisionsBeforeApproval), { num: 0, den: 2, value: 0 });
 });
 
 test("revisions before approval is null without approvals", () => {

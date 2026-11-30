@@ -205,6 +205,9 @@ test("dash.html has the Plans panel with named Approve and Reject buttons and a 
   assert.match(html, />Approve</);
   assert.match(html, />Reject</);
   assert.match(html, /same as replying <code>approve<\/code> in the chat/);
-  assert.match(html, /agent session itself cannot approve/);
+  // The page must not claim the agent cannot approve: its token is readable by a local agent.
+  assert.doesNotMatch(html, /cannot approve/);
+  assert.match(html, /<h2>Plans<\/h2>/);
+  assert.match(html, /Only\s+the person at this machine should use it/);
   assert.match(html, /\/api\/plans\/decision/);
 });
