@@ -1707,13 +1707,13 @@ export const COMMANDS = {
   },
   method: {
     summary:
-      "the product-development pipeline's uniqueness/value/pain-point gate (phase 1): reads intent/<change>/value.json and prints FAIL/WEAK/PASS with a RICE score and what it cannot verify — it structures and scores the author's own evidence, never calls a model, and a PASS means only 'no deterministic objection' (like sdlc analyze), never 'good idea'. FAIL on a missing field, placeholder or [NEEDS CLARIFICATION]; WEAK on fewer than two alternatives, no do-nothing/manual baseline, only claimed (not observed/committed) evidence, fewer than three people, no one who paid time/money/reputation (the Mom Test), a vanity metric, or a target with no number; author-declared confidence is only ever lowered by the evidence, never raised",
-    usage: `forge method check value <change> [--json]`,
+      "the product-development pipeline's deterministic gates. `check value`: the uniqueness/value/pain-point gate over intent/<change>/value.json — FAIL on a missing field, placeholder or [NEEDS CLARIFICATION]; WEAK on fewer than two alternatives, no do-nothing/manual baseline, only claimed (not observed/committed) evidence, fewer than three people, no one who paid time/money/reputation (the Mom Test), a vanity metric or an unmeasured target; RICE with author confidence only ever lowered. `check ux`: the agentic-UX gate over intent/<change>/agent-ux.json — each action's oversight against the consequence × reversibility matrix (a proposed synthesis, Dec 2026), limits enforced outside the model, stop and pause, failure states, a handoff owner, memory inspect/correct/forget with off meaning off, AI disclosure; WEAK on blanket confirmation, untested recovery, a thin approval card, or missing thresholds and launch gates. Neither calls a model; a PASS means only 'no deterministic objection', and every run prints what it cannot verify",
+    usage: `forge method check value|ux <change> [--json]`,
     strict: false,
     subcommands: ["check"],
     flags: [{ flag: "--json", desc: "the full result, notVerified list included" }],
-    exit: ["0  PASS — no objection", "2  WEAK — gaps named", "1  FAIL — or no/invalid value.json"],
-    examples: ["forge method check value my-change", "forge method check value my-change --json"],
+    exit: ["0  PASS — no objection", "2  WEAK — gaps named", "1  FAIL — or a missing/invalid file"],
+    examples: ["forge method check value my-change", "forge method check ux my-change --json"],
   },
   sdlc: {
     summary:
