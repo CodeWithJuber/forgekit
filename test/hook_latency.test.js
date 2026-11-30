@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ENTRY = fileURLToPath(new URL("../src/cortex_hook_main.js", import.meta.url));
 const COUNTER = fileURLToPath(new URL("./_module_count.mjs", import.meta.url));
@@ -20,7 +20,8 @@ function loadedModules(mode, payload) {
   const home = mkdtempSync(join(tmpdir(), "forge-modcount-"));
   try {
     const log = join(home, "modules.log");
-    const r = spawnSync(process.execPath, ["--import", COUNTER, ENTRY, mode], {
+    // --import takes a module specifier, not a path: on Windows `D:\…` reads as a URL scheme.
+    const r = spawnSync(process.execPath, ["--import", pathToFileURL(COUNTER).href, ENTRY, mode], {
       input: JSON.stringify({ ...payload, cwd: home }),
       encoding: "utf8",
       env: {

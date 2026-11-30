@@ -43,7 +43,8 @@ test("the skill folders equal the registry's commands plus help (FR-001)", () =>
 
 test("every committed skill is user-only, unprivileged, injection-free and named after its folder (FR-002)", () => {
   for (const name of readdirSync(skillsDir)) {
-    const text = readFileSync(join(skillsDir, name, "SKILL.md"), "utf8");
+    // A Windows checkout (core.autocrlf) has CRLF line ends; the renderer accepts those too.
+    const text = readFileSync(join(skillsDir, name, "SKILL.md"), "utf8").replace(/\r\n/g, "\n");
     const fm = frontmatter(text);
     assert.equal(fm.name, name, `${name}: name matches the folder`);
     assert.equal(fm["disable-model-invocation"], "true", `${name}: user-only`);

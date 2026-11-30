@@ -30,7 +30,9 @@ import { fileURLToPath } from "node:url";
 import { profileOf } from "../src/repo_profile.js";
 import { selectTests } from "../src/test_select.js";
 
-const ROOT = new URL("..", import.meta.url).pathname.replace(/\/$/, "");
+// fileURLToPath, not URL.pathname: on Windows the pathname is `/D:/…`, which is no path, and
+// profileOf() would then find no package.json and drop the JavaScript high-risk patterns.
+const ROOT = fileURLToPath(new URL("..", import.meta.url)).replace(/[\\/]$/, "");
 
 // forgekit's own layout, kept out of src/test_select.js: the derived profile knows what a
 // JavaScript repository looks like, this adds what only forgekit's tree has. The source
