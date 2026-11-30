@@ -33,6 +33,7 @@ import {
   reindex,
   repoLedger,
 } from "./ledger_store.js";
+import { promptTask } from "./prompt_wrappers.js";
 import { redactSecrets } from "./secrets.js";
 import { epochDay, gitAuthor } from "./util.js";
 
@@ -68,11 +69,11 @@ const isTestRun = (command) => TEST_RE.test(command) && !MASKED_RE.test(command)
 // session these can be the only "prompts" left, and a summary minted from one records
 // the wrapper as solved work ("<task-notification> <task-type>queued-remote-…"), which
 // then comes back as a déjà-vu hit on the next notification.
-const HARNESS_PROMPT_RE =
-  /^\s*<(task-notification|system-reminder|wake|agent-message|local-command-stdout|local-command-stderr|command-name|command-message)\b/;
+// A bare slash command is no task either: it names a command, not the work.
 
-/** Was this prompt injected by the host (a notification wrapper), not typed by a person? */
-export const isHarnessPrompt = (text) => HARNESS_PROMPT_RE.test(String(text ?? ""));
+/** Was this prompt injected by the host, or a bare slash command, not a task a person typed? */
+export const isHarnessPrompt = (text) =>
+  promptTask(text) === "" && String(text ?? "").trim() !== "";
 
 /**
  * Distill a session's normalized event log into a deterministic summary body, or null
@@ -88,14 +89,12 @@ export function buildSummary(events = []) {
   const files = [
     ...new Set(events.filter((e) => e.type === "edit" && e.file).map((e) => e.file)),
   ].sort();
-  const first = events.find(
-    (e) =>
-      e.type === "prompt" &&
-      typeof e.text === "string" &&
-      e.text.trim() &&
-      !isHarnessPrompt(e.text),
-  );
-  const gist = first ? redactSecrets(first.text).replace(/\s+/g, " ").trim().slice(0, 280) : "";
+  // The task text of the first prompt a person typed: a command contributes its arguments only.
+  const first = events
+    .filter((e) => e.type === "prompt" && typeof e.text === "string")
+    .map((e) => promptTask(e.text))
+    .find(Boolean);
+  const gist = first ? redactSecrets(first).replace(/\s+/g, " ").trim().slice(0, 280) : "";
   if (!gist && !files.length) return null;
   const text = gist || `touched ${files.join(", ")}`;
   const tested = events.some(
@@ -235,12 +234,15 @@ export function dejaLine(top, nowDay = 0, jevP = null) {
  * @param {string} root
  * @param {string} task
  * @param {number} [nowDay]
- * @param {{llm?: boolean, call?: (payload: object) => object}} [opts]
+ * @param {{llm?: boolean, call?: (payload: object) => object, parsed?: boolean}} [opts]
  * @returns {string}
  */
-export function dejaAdvisory(root, task, nowDay = epochDay(), { llm, call } = {}) {
+export function dejaAdvisory(root, task, nowDay = epochDay(), { llm, call, parsed } = {}) {
   if (process.env.FORGE_DEJA === "0") return "";
-  if (!task || !String(task).trim() || isHarnessPrompt(task)) return "";
+  // `parsed`: the caller already reduced the prompt to its task text (the hook does), so it is
+  // not parsed a second time — `/cmd /login is broken` must keep "/login is broken".
+  if (!parsed) task = promptTask(task);
+  if (!task || !String(task).trim()) return "";
   try {
     const hits = dejaFromLedger(root, task, { nowDay, budget: 3 });
     const pick = chooseReplay(task, hits, { root, llm, call, floor: DEJA_REL_FLOOR });
