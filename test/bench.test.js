@@ -167,7 +167,8 @@ function listFiles(dir, base = dir) {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     const p = join(dir, e.name);
     if (e.isDirectory()) out.push(...listFiles(p, base));
-    else out.push(p.slice(base.length + 1));
+    // Report with "/" so the assertion holds on Windows, where join gives "\".
+    else out.push(p.slice(base.length + 1).replaceAll("\\", "/"));
   }
   return out.sort();
 }

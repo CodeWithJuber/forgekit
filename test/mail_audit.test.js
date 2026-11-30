@@ -1028,7 +1028,8 @@ test("review: with a proxy configured the policy is not fetched, and the finding
     r,
     "mta-sts",
     "warn",
-    /not fetched: HTTPS_PROXY is set, and DNS pinning cannot apply through a proxy\. Unset HTTPS_PROXY for this command, or add mta-sts\.example\.com to NO_PROXY/,
+    // Windows env is case-insensitive, so the message may name both spellings of HTTPS_PROXY.
+    /not fetched: HTTPS_PROXY\b.*\bset, and DNS pinning cannot apply through a proxy\. Unset HTTPS_PROXY\b.*for this command, or add mta-sts\.example\.com to NO_PROXY/,
   );
   assert.ok(!JSON.stringify(r.findings).includes("s3cret"), "a proxy value is never shown");
   // The host in NO_PROXY: fetched directly, pinned as before (the transport is reached).

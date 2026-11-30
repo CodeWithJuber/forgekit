@@ -503,7 +503,9 @@ test("without fetchImpl, a configured proxy refuses the crawl's requests and say
   assert.deepEqual(site.paths(), [], "nothing went direct and nothing fell back");
   assert.match(
     r.failed[0]?.error ?? "",
-    /HTTP_PROXY is set.*DNS pinning cannot apply through a proxy.*add 127\.0\.0\.1 to NO_PROXY/,
+    // Windows env is case-insensitive, so the message may name both spellings ("HTTP_PROXY and
+    // http_proxy are set"); match either.
+    /HTTP_PROXY\b.*\bset\b.*DNS pinning cannot apply through a proxy.*add 127\.0\.0\.1 to NO_PROXY/,
   );
   assert.ok(!JSON.stringify(r).includes("s3cret"));
   process.env.NO_PROXY = "127.0.0.1";
