@@ -261,3 +261,53 @@ test("every finding has the shape discover-audit uses and a Google source", () =
     assert.ok(Array.isArray(f.where));
   }
 });
+
+test("a slash link finds a url-mode page stored without the slash", () => {
+  const r = linkFindings(
+    folder({ "/": doc(a("/about/")), "/about": doc(a("/team/")), "/team": doc() }, { mode: "url" }),
+  );
+  assert.equal(r.summary.orphans, 0);
+  assert.equal(r.summary.unreachable, 0);
+  assert.equal(r.summary.maxDepth, 2);
+});
+
+test("a folder-mode href with a slash finds about.html", () => {
+  const r = linkFindings(folder({ "/": doc(a("/about/")), "/about.html": doc() }));
+  assert.equal(r.summary.broken, 0);
+  assert.equal(r.summary.orphans, 0);
+});
+
+test("with an unknown site host, unclassified absolute links make the findings info", () => {
+  const r = linkFindings(folder({ "/": doc(a("https://x.test/a")), "/a": doc() }));
+  const [f] = checks(r, "link-orphan");
+  assert.equal(f.level, "info");
+  assert.match(f.message, /1 absolute link\(s\) could not be classified/);
+});
+
+test("www.host and host are the same site", () => {
+  const r = linkFindings(
+    folder(
+      { "https://x.test/": doc(a("https://www.x.test/a")), "https://x.test/a": doc() },
+      { mode: "url" },
+    ),
+  );
+  assert.equal(r.summary.internalLinks, 1);
+  assert.equal(r.summary.orphans, 0);
+});
+
+test("a folder without a root index reports that and skips depth and orphans", () => {
+  const r = linkFindings(folder({ "/a": doc(a("/b")), "/b": doc(), "/c": doc() }));
+  assert.deepEqual(
+    r.findings.map((f) => f.check),
+    ["link-home-missing"],
+  );
+  assert.equal(r.findings[0].level, "info");
+  assert.equal(r.summary.orphans, 0);
+  assert.equal(r.summary.maxDepth, 0);
+});
+
+test("sources match what they say", () => {
+  const r = linkFindings(folder({ "/": doc(a("/gone")), "/x": doc(a("/y")), "/y": doc() }));
+  assert.match(checks(r, "link-unreachable")[0].source, /seo-starter-guide$/);
+  assert.match(checks(r, "link-broken")[0].message, /own check/);
+});

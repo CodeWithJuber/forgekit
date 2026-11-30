@@ -6,8 +6,9 @@ import { attrs, readPage, scan } from "./discover_audit.js";
 const SRC = {
   crawlable: "https://developers.google.com/search/docs/crawling-indexing/links-crawlable",
   starter: "https://developers.google.com/search/docs/fundamentals/seo-starter-guide",
-  nofollow: "https://developers.google.com/search/docs/crawling-indexing/qualify-outbound-links",
 };
+// For findings no search-engine page documents (home page not found).
+const OWN = "forgekit: own check, no search-engine source";
 
 // Hand-set, not calibrated: no search engine documents a click-depth limit. The starter guide
 // only says Google "primarily finds pages through links from other pages it already crawled",
@@ -57,7 +58,8 @@ function pageKey(where) {
 /** The host of an absolute URL, or null. */
 function hostOf(u) {
   try {
-    return new URL(u).host.toLowerCase();
+    // www.example.com and example.com are one site for link purposes (the usual redirect pair).
+    return new URL(u).host.toLowerCase().replace(/^www\./, "");
   } catch (e) {
     if (e instanceof TypeError) return null;
     throw e;
@@ -99,7 +101,9 @@ function resolve(href, fromKey, host) {
     // mailto:, tel:, javascript:, data: and the like are not pages; http(s) only if same host.
     if (scheme && !/^https?$/i.test(scheme[1])) return { skip: true };
     const abs = hostOf(h.startsWith("//") ? `https:${h}` : h);
-    if (!host || abs !== host) return { skip: true };
+    // With no known site host an absolute link cannot be told apart; the caller counts these.
+    if (!host) return { skip: true, unclassified: true };
+    if (abs !== host) return { skip: true };
     const m = /^(?:[a-z][a-z0-9+.-]*:)?\/\/[^/?#]*(.*)$/is.exec(h);
     rest = m ? m[1] : "";
   }
@@ -129,7 +133,12 @@ function resolve(href, fromKey, host) {
 }
 
 /** The keys a link target could be stored under: `x`, `x/` and `x.html` (`x/index.html` is `x/`). */
-const candidates = (p) => (p.endsWith("/") ? [p] : [p, `${p}/`, `${p}.html`]);
+const candidates = (p) => {
+  if (p === "/") return [p];
+  // Symmetric: readUrl() keeps the raw URL path ("/about") while a nav link may say "/about/".
+  if (p.endsWith("/")) return [p, p.slice(0, -1), `${p.slice(0, -1)}.html`];
+  return [p, `${p}/`, `${p}.html`];
+};
 
 /** Anchor text lowercased with surrounding punctuation and arrows removed: "Read more »" is "read more". */
 const normAnchor = (t) =>
@@ -202,6 +211,7 @@ export function linkFindings(site) {
   const brokenExamples = [];
   let internalLinks = 0;
   let broken = 0;
+  let unclassified = 0;
   // Only folder mode knows every file, so only there is an unknown target a broken link; and
   // only when every page was read (the cap in readFolder leaves some files unread).
   const truncated = (site.totalPages ?? nodes.length) > site.pages.length;
@@ -210,7 +220,10 @@ export function linkFindings(site) {
   nodes.forEach((n, from) => {
     for (const a of anchors(n.html)) {
       const r = resolve(a.href, n.key, host);
-      if (r.skip) continue;
+      if (r.skip) {
+        if (r.unclassified) unclassified++;
+        continue;
+      }
       internalLinks++;
       const to = find(r.path);
       if (to < 0) {
@@ -230,11 +243,15 @@ export function linkFindings(site) {
     }
   });
 
-  // Breadth-first from the home page (the first page read).
+  // The home page: the first page read in url mode (readUrl puts it first). A folder is sorted
+  // with index.html first only when there is one; without it the first file is arbitrary, so
+  // depth and orphans would be measured from the wrong page and are skipped.
+  const home = site.mode === "folder" ? (byKey.get("/") ?? -1) : nodes.length ? 0 : -1;
+  const noHome = nodes.length > 0 && home < 0;
   const depth = new Array(nodes.length).fill(-1);
-  if (nodes.length) {
-    depth[0] = 0;
-    const queue = [0];
+  if (home >= 0) {
+    depth[home] = 0;
+    const queue = [home];
     for (let q = 0; q < queue.length; q++)
       for (const to of nodes[queue[q]].out)
         if (depth[to] < 0) {
@@ -243,8 +260,8 @@ export function linkFindings(site) {
         }
   }
   const maxDepth = Math.max(0, ...depth);
-  const unreachable = nodes.filter((_, i) => depth[i] < 0);
-  const orphans = nodes.filter((n, i) => i > 0 && n.inbound === 0);
+  const unreachable = noHome ? [] : nodes.filter((_, i) => depth[i] < 0);
+  const orphans = noHome ? [] : nodes.filter((n, i) => i !== home && n.inbound === 0);
   const orphanSet = new Set(orphans);
   const mapped = new Set(
     site.sitemaps.flatMap((s) =>
@@ -255,10 +272,26 @@ export function linkFindings(site) {
 
   // When some pages were not read, a "missing" link may sit on a page we never saw, so these
   // checks are reported as information with the reason instead of as a warning.
-  const lvl = truncated ? "info" : "warn";
-  const why = truncated
+  const cutShort = truncated
     ? ` Only ${site.pages.length} of ${site.totalPages} pages were read, so this may be wrong.`
     : "";
+  // Likewise when the site's own host is unknown: absolute links to the site itself were taken
+  // as external, so a page may look unlinked only because they were not followed.
+  const blind =
+    host === null && unclassified > 0
+      ? ` ${unclassified} absolute link(s) could not be classified as internal or external because the site's host is unknown, so this may be wrong.`
+      : "";
+  const lvl = truncated || blind ? "info" : "warn";
+  const why = cutShort + blind;
+  const lvlBroken = truncated ? "info" : "warn";
+
+  if (noHome)
+    add(
+      "info",
+      "link-home-missing",
+      "No home page (index.html at the folder root) was found, so click depth and orphan pages were not checked.",
+      OWN,
+    );
 
   const deep = nodes.filter((_, i) => depth[i] > MAX_CLICKS);
   if (deep.length)
@@ -287,15 +320,15 @@ export function linkFindings(site) {
       lvl,
       "link-unreachable",
       `${cut.length} page(s) are linked only from pages that cannot be reached from the home page (or only through nofollow links).${why}`,
-      SRC.nofollow,
+      SRC.starter,
       list(cut.map((n) => n.where)),
     );
 
   if (broken)
     add(
-      lvl,
+      lvlBroken,
       "link-broken",
-      `${broken} internal link(s) on ${brokenPages.size} page(s) point to no page in the folder (for example ${brokenExamples.join("; ")}).${why}`,
+      `${broken} internal link(s) on ${brokenPages.size} page(s) point to no page in the folder (for example ${brokenExamples.join("; ")}). This is this tool's own check; the cited page covers crawlable links, not broken ones.${cutShort}`,
       SRC.crawlable,
       list([...brokenPages]),
     );
