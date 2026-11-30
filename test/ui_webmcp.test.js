@@ -36,7 +36,12 @@ test("the journey CLI reports incomplete when its optional runtime is missing", 
 
 test("simulated producer signals every route until its late registration settles", async () => {
   const html = readFileSync(new URL("../examples/webmcp/index.html", import.meta.url), "utf8");
-  const script = /<script>([\s\S]*?)<\/script>/.exec(html)[1];
+  // Our own demo page, not a filter over untrusted HTML: take the text between its one exact
+  // <script> and </script> markers (a regex here reads as a tag filter to CodeQL).
+  const open = html.indexOf("<script>");
+  const close = html.indexOf("</script>", open);
+  assert.ok(open >= 0 && close > open, "the demo page has one inline <script> block");
+  const script = html.slice(open + "<script>".length, close);
   const batches = [];
   const tools = new Set();
   const timers = new Set();
