@@ -10,7 +10,7 @@ import { CRUX_KEY_ENV, discoverExtras, printMetrics } from "../src/discover_run.
 
 const FAKE_KEY = ["fake", "crux", "test", "value", "0123456789"].join("-");
 
-test("extras: the link and page checks always run, and their findings reach the audit", async () => {
+test("extras: the link, page and near-duplicate checks always run, and their findings reach the audit", async () => {
   const dir = mkdtempSync(join(tmpdir(), "forge-discover-run-"));
   writeFileSync(
     join(dir, "index.html"),
@@ -19,7 +19,7 @@ test("extras: the link and page checks always run, and their findings reach the 
   const extra = await discoverExtras({ target: dir });
   assert.deepEqual(
     extra.map((e) => e.name),
-    ["links", "page"],
+    ["links", "page", "dupes"],
   );
   const r = audit(readFolder(dir), { extra });
   assert.ok(
@@ -30,7 +30,11 @@ test("extras: the link and page checks always run, and their findings reach the 
     r.findings.some((f) => f.check === "images"),
     "an image without alt is found",
   );
-  assert.ok(r.extra.links && r.extra.page, "each extra keeps its summary");
+  assert.ok(r.extra.links && r.extra.page && r.extra.dupes, "each extra keeps its summary");
+  assert.ok(
+    r.findings.some((f) => f.check === "near-duplicates" && f.level === "info"),
+    "the near-duplicate check says what it compared",
+  );
 });
 
 test("--crux: needs a URL and the key variable; --form-factor needs --crux", async () => {
@@ -63,11 +67,11 @@ test("--crux: field data for the site's origin is queried once and joins the SXO
   });
   assert.deepEqual(
     extra.map((e) => e.name),
-    ["links", "page", "crux"],
+    ["links", "page", "dupes", "crux"],
   );
   assert.equal(calls.length, 1, "one request, before audit() runs");
   assert.equal(calls[0].body.origin, "https://example.com", "the origin, not the page");
-  const crux = extra[2].run();
+  const crux = extra[3].run();
   assert.equal(crux.summary.status, "no data");
   assert.ok(crux.findings.every((f) => f.pillar === "sxo"));
   assert.ok(!JSON.stringify(crux).includes(FAKE_KEY), "the key never appears in the result");

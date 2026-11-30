@@ -3499,6 +3499,18 @@ its source. It checks:
 - **internal links:** pages more than 3 clicks from the home page (a hand-set limit), pages no
   other page links to, internal links to a file the folder does not have, and generic anchor
   text such as "click here";
+- **near-duplicate pages:** pages whose own text is nearly the same, as programmatic SEO makes
+  from one template with a city or product swapped. Text found on most pages (navigation,
+  footer) is left out first. Pages are compared by word 4-shingles: MinHash with LSH banding
+  finds candidates, and exact Jaccard similarity of at least 0.8 (hand-set) confirms them. Each
+  group is a warning citing Google's canonicalization page and its spam policies (scaled content
+  abuse, doorway pages). A pair is not reported when one page's canonical names the other or both
+  name the same original; canonicals are matched by path only, ignoring the host. Only the first
+  2,000 shingles and 50,000 characters of a page are compared, so two long pages that begin with
+  the same text can be reported even when the rest differs; a note says when a cap cut a page.
+  The audit reads 50 pages from a folder and 20 from a URL by default (`--pages` changes it), so
+  a large programmatic section is judged on a sample, and a group whose pages were not read is
+  missed;
 - **each page's markup:** a page whose text needs JavaScript (an empty app root, a script and
   fewer than 50 words before it runs), data tables without `<th>` or `<caption>`, images without
   `alt` (an empty `alt=""` marks a decorative image), and a missing or zoom-blocking viewport;

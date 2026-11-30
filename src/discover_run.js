@@ -1,6 +1,8 @@
 // forge discover-audit: what runs around audit(). The extra checks it always adds (internal
-// links, page checks), the Chrome UX Report field data it adds on request, and the `metrics`
-// subcommand. Kept out of src/cli/labs.js, which sits at its file-size ratchet.
+// links, page checks, near-duplicate pages), the Chrome UX Report field data it adds on
+// request, and the `metrics` subcommand. Kept out of src/cli/labs.js, which sits at its
+// file-size ratchet.
+import { dupeFindings } from "./discover_dupes.js";
 import { linkFindings } from "./discover_links.js";
 import { pageFindings } from "./discover_page.js";
 
@@ -22,6 +24,7 @@ export async function discoverExtras({
   const extra = [
     { name: "links", run: linkFindings },
     { name: "page", run: pageFindings },
+    { name: "dupes", run: dupeFindings },
   ];
   if (formFactor && !crux) throw new Error("--form-factor needs --crux");
   if (!crux) return extra;

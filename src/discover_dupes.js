@@ -670,7 +670,7 @@ export function dupeFindings(site, opts = {}) {
           : ""
       }${empty ? ` ${empty} page(s) had no text to compare.` : ""}${
         canonicalized
-          ? ` ${canonicalized} page(s) name another page as canonical; pairs a canonical settles are not reported.`
+          ? ` ${canonicalized} page(s) name another page as canonical; pairs a canonical settles are not reported. Canonicals are matched by path only, ignoring the host, so a canonical on another domain with the same path counts as settled.`
           : ""
       }${total > given.length ? ` Only ${given.length} of ${total} pages of the site were read.` : ""}`,
       SRC.method,
@@ -690,10 +690,19 @@ export function dupeFindings(site, opts = {}) {
       `only the first ${o.maxShingles} shingles were used on ${capped.shingles} page(s)`,
     capped.checks && `exact checks stopped at ${o.maxChecks}`,
   ].filter(Boolean);
+  // A cut page is compared by its start alone: two long pages that share their first
+  // maxShingles shingles score 1.0 however different the rest is, so a group can be wrong.
+  const startOnly = capped.text || capped.shingles;
   if (cuts.length)
     add(
       "info",
-      `the near-duplicate check was cut short, so groups may be missing or incomplete: ${cuts.join("; ")}.`,
+      `the near-duplicate check was cut short, so groups may be missing or incomplete${
+        startOnly ? ", or wrongly reported" : ""
+      }: ${cuts.join("; ")}.${
+        startOnly
+          ? " A cut page is compared by its start only, so two long pages that begin with the same text are reported as near-duplicates even when the rest differs."
+          : ""
+      }`,
       SRC.method,
     );
 

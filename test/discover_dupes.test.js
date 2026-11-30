@@ -1,7 +1,12 @@
 // discover-audit near-duplicates: page text without the site's shared frame, word shingles,
 // MinHash with LSH banding for candidates, exact Jaccard to confirm, union-find for groups.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { audit } from "../src/discover_audit.js";
 import {
   BOILERPLATE_MIN_PAGES,
@@ -545,4 +550,75 @@ test("audit() runs the check as an extra and keeps its summary", () => {
   assert.equal(mine.filter((f) => f.level === "warn").length, 1);
   assert.equal(r.pillars.seo.warn >= 1, true);
   assert.deepEqual(r.extra.dupes, dupeFindings(s).summary);
+});
+
+// ── Review notes applied at integration (wave 6) ────────────────────────────
+
+test("the shingle cap says a group may be wrongly reported: long pages that begin alike score 1.0", () => {
+  // Two pages share their first 2,500 words and then differ for 2,000 more. Only the first
+  // MAX_SHINGLES shingles are kept, so both keep the same set and score exactly 1.
+  const start = prose(90, 2500);
+  const pages = [
+    ["/long-a/", page(`<p>${start} ${prose(91, 2000)}</p>`)],
+    ["/long-b/", page(`<p>${start} ${prose(92, 2000)}</p>`)],
+  ];
+  const r = dupeFindings(site(pages));
+  assert.equal(r.summary.capped.shingles, 2);
+  assert.equal(r.summary.groups.length, 1);
+  assert.equal(r.summary.groups[0].max, 1);
+  const note = infos(r).find((f) => /cut short/.test(f.message));
+  assert.ok(note, "a cut-short note");
+  assert.match(note.message, /missing or incomplete, or wrongly reported/);
+  assert.match(note.message, /begin with the same text are reported as near-duplicates/);
+  // Read whole, the same two pages are far apart.
+  const whole = dupeFindings(site(pages), { maxShingles: 10_000 });
+  assert.equal(whole.summary.groups.length, 0);
+  // A cap that only drops pages cannot report a wrong group, and does not say so.
+  const few = dupeFindings(site([...OTHERS, ...cityPages()]), { maxPages: 4 });
+  const fewNote = infos(few).find((f) => /cut short/.test(f.message));
+  assert.doesNotMatch(fewNote.message, /wrongly/);
+});
+
+test("the info line says canonicals are matched by path, ignoring the host", () => {
+  // A canonical on another domain with the original's path still settles the pair.
+  const pair = [
+    [cityPath("Dubai"), page(template("Dubai"))],
+    [
+      cityPath("Sharjah"),
+      page(template("Sharjah"), {
+        head: `<link rel="canonical" href="https://another-site.example${cityPath("Dubai")}">`,
+      }),
+    ],
+  ];
+  const r = dupeFindings(site([...OTHERS, ...pair]));
+  assert.equal(warns(r).length, 0);
+  assert.equal(r.summary.canonicalized, 1);
+  assert.match(infos(r)[0].message, /matched by path only, ignoring the host/);
+});
+
+test("cli: discover-audit on a template site folder reports the near-duplicate group", () => {
+  const dir = mkdtempSync(join(tmpdir(), "forge-dupes-cli-"));
+  for (const [where, html] of [...OTHERS, ...cityPages()]) {
+    const folder = join(dir, ...where.split("/").filter(Boolean));
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "index.html"), html);
+  }
+  const CLI = fileURLToPath(new URL("../src/cli.js", import.meta.url));
+  const run = (...a) =>
+    spawnSync(process.execPath, [CLI, "discover-audit", ".", ...a], { encoding: "utf8", cwd: dir });
+  const json = run("--json");
+  const r = JSON.parse(json.stdout);
+  const dupes = r.findings.filter((f) => f.check === "near-duplicates");
+  const warn = dupes.find((f) => f.level === "warn");
+  assert.ok(warn, json.stdout.slice(0, 400));
+  assert.equal(warn.pillar, "seo");
+  // readFolder() reads the files in path order.
+  const cities = CITIES.map(cityPath).sort();
+  assert.deepEqual(warn.where, cities);
+  assert.deepEqual(r.extra.dupes.groups[0].pages, cities);
+  assert.ok(dupes.some((f) => f.level === "info" && /^compared 10 of 10 page/.test(f.message)));
+  // The text report prints it under SEO, before the AEO heading.
+  const text = run();
+  assert.match(text.stdout, /5 pages have nearly the same main text/);
+  assert.ok(text.stdout.indexOf("near-duplicates") < text.stdout.indexOf("AEO —"));
 });

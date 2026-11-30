@@ -263,7 +263,11 @@ It checks whether search engines and AI answer engines can find, read and cite a
 - titles, descriptions, canonicals, noindex and Open Graph;
 - the structured data;
 - whether the name, address and phone match across pages;
-- answer-ready content.
+- answer-ready content;
+- near-duplicate pages, such as template pages with only a city swapped (word shingles, MinHash
+  and exact Jaccard similarity of at least 0.8). Canonicals are matched by path only, and only
+  the first 2,000 shingles of a page are compared. The audit reads 50 pages from a folder and 20
+  from a URL by default (`--pages N`), so a large template section is judged on a sample.
 
 Each finding links to its source. `track` logs where the brand appeared, query by query and
 surface by surface, and reports the weekly trend. The `discovery-visibility` skill covers the
