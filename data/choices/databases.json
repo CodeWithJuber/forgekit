@@ -1,0 +1,493 @@
+{
+  "category": "databases",
+  "checked": "2026-11-30",
+  "criteria": {
+    "multi_record_acid_transactions": {
+      "label": "Multi-record ACID transactions",
+      "type": "boolean",
+      "higherIsBetter": true,
+      "desc": "Several writes, to one or more records, either all take effect or none do, even when one of them fails or the server crashes."
+    },
+    "foreign_keys": {
+      "label": "Foreign keys",
+      "type": "boolean",
+      "higherIsBetter": true,
+      "desc": "The database refuses a value that points at a record in another table or collection that does not exist."
+    },
+    "joins": {
+      "label": "Joins",
+      "type": "boolean",
+      "higherIsBetter": true,
+      "desc": "One query combines records from two or more tables or collections by a matching field."
+    },
+    "schema_enforced": {
+      "label": "Enforced schema",
+      "type": "boolean",
+      "higherIsBetter": true,
+      "desc": "The database can reject a write whose fields or value types do not match a declared structure. The note says when this is opt-in."
+    },
+    "json_documents": {
+      "label": "JSON documents",
+      "type": "boolean",
+      "higherIsBetter": true,
+      "desc": "Stores JSON documents and reads or changes fields inside them with built-in types, functions or commands."
+    },
+    "full_text_search": {
+      "label": "Full-text search",
+      "type": "boolean",
+      "higherIsBetter": true,
+      "desc": "A built-in index and query for words in text, without running a separate search server."
+    },
+    "geospatial": {
+      "label": "Geospatial queries",
+      "type": "boolean",
+      "higherIsBetter": true,
+      "desc": "Built-in types, indexes or commands that store points or shapes and find those near a point, inside an area or overlapping it."
+    },
+    "embedded_in_process": {
+      "label": "Embedded, no server",
+      "type": "boolean",
+      "higherIsBetter": true,
+      "desc": "Runs inside the application's own process as a library, with no database server to install or run."
+    },
+    "built_in_replication": {
+      "label": "Built-in replication",
+      "type": "boolean",
+      "higherIsBetter": true,
+      "desc": "Keeps a live copy of the data on other servers with features that ship with the database."
+    },
+    "built_in_sharding": {
+      "label": "Built-in sharding",
+      "type": "boolean",
+      "higherIsBetter": true,
+      "desc": "Splits one dataset across several servers and routes each request to the right one, with features that ship with the database."
+    },
+    "open_source_license": {
+      "label": "Open-source licence",
+      "type": "boolean",
+      "higherIsBetter": true,
+      "desc": "The released database is available under a licence on the Open Source Initiative's approved list, or dedicated to the public domain. SSPL and other source-available licences count as false."
+    }
+  },
+  "options": [
+    {
+      "id": "postgresql",
+      "name": "PostgreSQL",
+      "version": "19.0",
+      "facts": {
+        "multi_record_acid_transactions": {
+          "value": true,
+          "source": "https://www.postgresql.org/docs/current/tutorial-transactions.html",
+          "checked": "2026-11-30",
+          "note": "A transaction bundles multiple steps into a single, all-or-nothing operation."
+        },
+        "foreign_keys": {
+          "value": true,
+          "source": "https://www.postgresql.org/docs/current/ddl-constraints.html",
+          "checked": "2026-11-30"
+        },
+        "joins": {
+          "value": true,
+          "source": "https://www.postgresql.org/docs/current/tutorial-join.html",
+          "checked": "2026-11-30"
+        },
+        "schema_enforced": {
+          "value": true,
+          "source": "https://www.postgresql.org/docs/current/ddl-basics.html",
+          "checked": "2026-11-30",
+          "note": "Every column has a data type that constrains the values it accepts."
+        },
+        "json_documents": {
+          "value": true,
+          "source": "https://www.postgresql.org/docs/current/datatype-json.html",
+          "checked": "2026-11-30",
+          "note": "json and jsonb types; jsonb can be indexed (GIN, btree, hash)."
+        },
+        "full_text_search": {
+          "value": true,
+          "source": "https://www.postgresql.org/docs/current/textsearch-intro.html",
+          "checked": "2026-11-30",
+          "note": "tsvector and tsquery types with built-in parsers, dictionaries and language configurations."
+        },
+        "geospatial": {
+          "value": true,
+          "source": "https://www.postgresql.org/docs/current/functions-geometry.html",
+          "checked": "2026-11-30",
+          "note": "Two-dimensional geometric types (point, line, lseg, box, path, polygon, circle) with distance (<->), contains (@>) and overlap (&&) operators. The core docs read do not describe latitude/longitude (earth-surface) types."
+        },
+        "embedded_in_process": {
+          "value": false,
+          "source": "https://www.postgresql.org/docs/current/tutorial-arch.html",
+          "checked": "2026-11-30",
+          "note": "Client/server model: the postgres server process accepts connections from client applications."
+        },
+        "built_in_replication": {
+          "value": true,
+          "source": "https://www.postgresql.org/docs/current/different-replication-solutions.html",
+          "checked": "2026-11-30",
+          "note": "Streaming (physical) replication to standby servers, and logical replication per table."
+        },
+        "built_in_sharding": {
+          "value": false,
+          "source": "https://www.postgresql.org/docs/current/different-replication-solutions.html",
+          "checked": "2026-11-30",
+          "note": "The docs' comparison of solutions leaves splitting data across servers to the application, and names the PL/Proxy tool set for splitting one query across servers; it lists no built-in feature for it."
+        },
+        "open_source_license": {
+          "value": true,
+          "source": "https://www.postgresql.org/about/licence/",
+          "checked": "2026-11-30",
+          "note": "PostgreSQL License, which is on the OSI approved list (https://opensource.org/licenses)."
+        }
+      }
+    },
+    {
+      "id": "mysql",
+      "name": "MySQL Community Server",
+      "version": "9.7.4.1",
+      "facts": {
+        "multi_record_acid_transactions": {
+          "value": true,
+          "source": "https://dev.mysql.com/doc/refman/9.7/en/mysql-acid.html",
+          "checked": "2026-11-30",
+          "note": "Through the InnoDB storage engine (autocommit, COMMIT, ROLLBACK)."
+        },
+        "foreign_keys": {
+          "value": true,
+          "source": "https://dev.mysql.com/doc/refman/9.7/en/create-table-foreign-keys.html",
+          "checked": "2026-11-30",
+          "note": "Checked on InnoDB and NDB tables only."
+        },
+        "joins": {
+          "value": true,
+          "source": "https://dev.mysql.com/doc/refman/9.7/en/join.html",
+          "checked": "2026-11-30"
+        },
+        "schema_enforced": {
+          "value": true,
+          "source": "https://dev.mysql.com/doc/refman/9.7/en/sql-mode.html",
+          "checked": "2026-11-30",
+          "note": "The default SQL mode includes STRICT_TRANS_TABLES, so an invalid or missing value aborts and rolls back the statement on transactional tables."
+        },
+        "json_documents": {
+          "value": true,
+          "source": "https://dev.mysql.com/doc/refman/9.7/en/json.html",
+          "checked": "2026-11-30",
+          "note": "Native JSON type; invalid documents are rejected with an error."
+        },
+        "full_text_search": {
+          "value": true,
+          "source": "https://dev.mysql.com/doc/refman/9.7/en/fulltext-search.html",
+          "checked": "2026-11-30",
+          "note": "FULLTEXT indexes on InnoDB or MyISAM tables, for CHAR, VARCHAR and TEXT columns."
+        },
+        "geospatial": {
+          "value": true,
+          "source": "https://dev.mysql.com/doc/refman/9.7/en/spatial-types.html",
+          "checked": "2026-11-30",
+          "note": "OGC spatial types and functions; SPATIAL indexes on InnoDB and MyISAM tables."
+        },
+        "built_in_replication": {
+          "value": true,
+          "source": "https://dev.mysql.com/doc/refman/9.7/en/replication.html",
+          "checked": "2026-11-30",
+          "note": "Built-in asynchronous replication from a source to replicas; semisynchronous replication is also supported."
+        },
+        "open_source_license": {
+          "value": true,
+          "source": "https://dev.mysql.com/doc/refman/9.7/en/what-is-mysql.html",
+          "checked": "2026-11-30",
+          "note": "The manual says MySQL software uses the GPL; the GPL is on the OSI approved list. A commercially licensed version is also sold."
+        }
+      }
+    },
+    {
+      "id": "sqlite",
+      "name": "SQLite",
+      "version": "3.54.1",
+      "facts": {
+        "multi_record_acid_transactions": {
+          "value": true,
+          "source": "https://www.sqlite.org/transactional.html",
+          "checked": "2026-11-30",
+          "note": "Serializable transactions that are atomic, consistent, isolated and durable, even after a program crash, an operating system crash or a power failure."
+        },
+        "foreign_keys": {
+          "value": true,
+          "source": "https://www.sqlite.org/foreignkeys.html",
+          "checked": "2026-11-30",
+          "note": "Disabled by default; each connection must run PRAGMA foreign_keys = ON."
+        },
+        "joins": {
+          "value": true,
+          "source": "https://www.sqlite.org/fullsql.html",
+          "checked": "2026-11-30",
+          "note": "Up to 64-way joins, including LEFT, RIGHT and FULL OUTER JOIN."
+        },
+        "schema_enforced": {
+          "value": true,
+          "source": "https://www.sqlite.org/stricttables.html",
+          "checked": "2026-11-30",
+          "note": "Opt-in per table: only STRICT tables (since 3.37.0) reject a value of the wrong type; ordinary tables use flexible typing and try to convert the value instead."
+        },
+        "json_documents": {
+          "value": true,
+          "source": "https://www.sqlite.org/json1.html",
+          "checked": "2026-11-30",
+          "note": "JSON functions and operators are built in by default since 3.38.0; a build can omit them with -DSQLITE_OMIT_JSON."
+        },
+        "full_text_search": {
+          "value": true,
+          "source": "https://www.sqlite.org/fts5.html",
+          "checked": "2026-11-30",
+          "note": "FTS5 module, part of the amalgamation since 3.9.0; enabled by default by the amalgamation's configure script, otherwise compile with SQLITE_ENABLE_FTS5."
+        },
+        "geospatial": {
+          "value": true,
+          "source": "https://www.sqlite.org/rtree.html",
+          "checked": "2026-11-30",
+          "note": "R*Tree index finds entries inside or overlapping a query rectangle. Its source is in the amalgamation but may not be enabled by default (compile with SQLITE_ENABLE_RTREE)."
+        },
+        "embedded_in_process": {
+          "value": true,
+          "source": "https://www.sqlite.org/serverless.html",
+          "checked": "2026-11-30",
+          "note": "The engine runs in the application's process and reads and writes the database files directly; there is no server process."
+        },
+        "open_source_license": {
+          "value": true,
+          "source": "https://www.sqlite.org/copyright.html",
+          "checked": "2026-11-30",
+          "note": "Dedicated to the public domain, free for any purpose. This is not an OSI-listed licence; the criterion counts public domain as open."
+        }
+      }
+    },
+    {
+      "id": "mongodb",
+      "name": "MongoDB Community Server",
+      "version": "9.0.8",
+      "facts": {
+        "multi_record_acid_transactions": {
+          "value": true,
+          "source": "https://www.mongodb.com/docs/manual/core/transactions/",
+          "checked": "2026-11-30",
+          "note": "Multi-document ACID transactions across documents, collections, databases and shards."
+        },
+        "foreign_keys": {
+          "value": false,
+          "source": "https://www.mongodb.com/docs/manual/data-modeling/data-consistency/",
+          "checked": "2026-11-30",
+          "note": "The docs tell the application to keep references consistent in its own logic; they describe no database-enforced reference constraint."
+        },
+        "joins": {
+          "value": true,
+          "source": "https://www.mongodb.com/docs/manual/reference/operator/aggregation/lookup/",
+          "checked": "2026-11-30",
+          "note": "$lookup aggregation stage: a left outer join to a collection in the same database."
+        },
+        "schema_enforced": {
+          "value": true,
+          "source": "https://www.mongodb.com/docs/manual/core/schema-validation/",
+          "checked": "2026-11-30",
+          "note": "Opt-in per collection: by default documents need not share fields or types; with validation rules, invalid inserts and updates are rejected by default."
+        },
+        "json_documents": {
+          "value": true,
+          "source": "https://www.mongodb.com/docs/manual/core/document/",
+          "checked": "2026-11-30",
+          "note": "Records are BSON documents, a binary form of JSON with more types; fields hold documents and arrays."
+        },
+        "full_text_search": {
+          "value": true,
+          "source": "https://www.mongodb.com/docs/manual/core/indexes/index-types/index-text/",
+          "checked": "2026-11-30",
+          "note": "Text indexes support $text queries on self-managed deployments; MongoDB recommends its MongoDB Search indexes instead."
+        },
+        "geospatial": {
+          "value": true,
+          "source": "https://www.mongodb.com/docs/manual/geospatial-queries/",
+          "checked": "2026-11-30",
+          "note": "2dsphere and 2d indexes with $near and $geoWithin queries."
+        },
+        "embedded_in_process": {
+          "value": false,
+          "source": "https://www.mongodb.com/docs/manual/reference/program/mongod/",
+          "checked": "2026-11-30",
+          "note": "Data requests are handled by mongod, the primary daemon process."
+        },
+        "built_in_replication": {
+          "value": true,
+          "source": "https://www.mongodb.com/docs/manual/replication/",
+          "checked": "2026-11-30",
+          "note": "Replica sets keep copies of the data on several servers."
+        },
+        "built_in_sharding": {
+          "value": true,
+          "source": "https://www.mongodb.com/docs/manual/sharding/",
+          "checked": "2026-11-30",
+          "note": "Sharded clusters distribute a collection's data across shards, routed by mongos."
+        },
+        "open_source_license": {
+          "value": false,
+          "source": "https://www.mongodb.com/legal/licensing/server-side-public-license/faq",
+          "checked": "2026-11-30",
+          "note": "Community Server releases since 2018-10-16 are under the SSPL, which the FAQ says has not been approved by the OSI."
+        }
+      }
+    },
+    {
+      "id": "redis",
+      "name": "Redis Open Source",
+      "version": "8.12.0",
+      "facts": {
+        "multi_record_acid_transactions": {
+          "value": false,
+          "source": "https://redis.io/docs/latest/develop/using-commands/transactions/",
+          "checked": "2026-11-30",
+          "note": "MULTI/EXEC runs queued commands as one isolated step, but a command that fails after EXEC does not stop the others, and Redis does not support rollbacks."
+        },
+        "json_documents": {
+          "value": true,
+          "source": "https://redis.io/docs/latest/develop/data-types/json/",
+          "checked": "2026-11-30",
+          "note": "JSON data type, part of Redis Open Source, with JSONPath to read and update nested elements."
+        },
+        "full_text_search": {
+          "value": true,
+          "source": "https://redis.io/docs/latest/develop/ai/search-and-query/",
+          "checked": "2026-11-30",
+          "note": "Redis Search, available in Redis Open Source, includes full-text search over hash and JSON documents."
+        },
+        "geospatial": {
+          "value": true,
+          "source": "https://redis.io/docs/latest/develop/data-types/geospatial/",
+          "checked": "2026-11-30",
+          "note": "Geospatial indexes: GEOADD stores coordinates, GEOSEARCH finds members within a radius or box."
+        },
+        "embedded_in_process": {
+          "value": false,
+          "source": "https://redis.io/docs/latest/develop/reference/protocol-spec/",
+          "checked": "2026-11-30",
+          "note": "A client connects to a Redis server over TCP (default port 6379) and speaks RESP."
+        },
+        "built_in_replication": {
+          "value": true,
+          "source": "https://redis.io/docs/latest/operate/oss_and_stack/management/replication/",
+          "checked": "2026-11-30",
+          "note": "Leader-follower (master-replica) replication, asynchronous by default."
+        },
+        "built_in_sharding": {
+          "value": true,
+          "source": "https://redis.io/docs/latest/operate/oss_and_stack/management/scaling/",
+          "checked": "2026-11-30",
+          "note": "Redis Cluster shards data automatically across multiple nodes."
+        },
+        "open_source_license": {
+          "value": true,
+          "source": "https://redis.io/legal/licenses/",
+          "checked": "2026-11-30",
+          "note": "From Redis 8, a choice of RSALv2, SSPLv1 or AGPLv3; AGPLv3 is on the OSI approved list. The AGPLv3 option applies from the Redis 8 general availability release."
+        }
+      }
+    }
+  ],
+  "questions": [
+    {
+      "id": "related_records",
+      "ask": "Do your records point at each other, such as customers, their invoices and the items on each invoice?",
+      "answers": {
+        "yes": [
+          { "criterion": "joins", "weight": 5 },
+          { "criterion": "foreign_keys", "weight": 4 }
+        ],
+        "unsure": [
+          { "criterion": "joins", "weight": 2 },
+          { "criterion": "foreign_keys", "weight": 2 }
+        ],
+        "no": []
+      }
+    },
+    {
+      "id": "all_or_nothing",
+      "ask": "Must several records change together or not at all, for example when you move money between accounts?",
+      "answers": {
+        "yes": [{ "criterion": "multi_record_acid_transactions", "must": true }],
+        "unsure": [{ "criterion": "multi_record_acid_transactions", "weight": 3 }],
+        "no": []
+      }
+    },
+    {
+      "id": "no_server",
+      "ask": "Must the database run inside your app with no database server, as in a mobile, desktop or command-line app?",
+      "answers": {
+        "yes": [{ "criterion": "embedded_in_process", "must": true }],
+        "unsure": [{ "criterion": "embedded_in_process", "weight": 2 }],
+        "no": []
+      }
+    },
+    {
+      "id": "fixed_shape",
+      "ask": "Should the database itself refuse a record whose fields or value types are wrong?",
+      "answers": {
+        "yes": [{ "criterion": "schema_enforced", "weight": 4 }],
+        "unsure": [{ "criterion": "schema_enforced", "weight": 2 }],
+        "no": []
+      }
+    },
+    {
+      "id": "nested_documents",
+      "ask": "Do your records have nested or changing fields, such as JSON from other services, that you want to store and query as they are?",
+      "answers": {
+        "yes": [{ "criterion": "json_documents", "weight": 4 }],
+        "unsure": [{ "criterion": "json_documents", "weight": 2 }],
+        "no": []
+      }
+    },
+    {
+      "id": "word_search",
+      "ask": "Do people search your text by words, as in a search box over articles or products?",
+      "answers": {
+        "yes": [{ "criterion": "full_text_search", "weight": 4 }],
+        "unsure": [{ "criterion": "full_text_search", "weight": 2 }],
+        "no": []
+      }
+    },
+    {
+      "id": "location",
+      "ask": "Do you search by location, such as places near a point or inside an area on a map?",
+      "answers": {
+        "yes": [{ "criterion": "geospatial", "weight": 4 }],
+        "unsure": [{ "criterion": "geospatial", "weight": 2 }],
+        "no": []
+      }
+    },
+    {
+      "id": "survive_server_loss",
+      "ask": "If one server fails, must a live copy of the data on another machine be ready to take over?",
+      "answers": {
+        "yes": [{ "criterion": "built_in_replication", "weight": 5 }],
+        "unsure": [{ "criterion": "built_in_replication", "weight": 2 }],
+        "no": []
+      }
+    },
+    {
+      "id": "outgrow_one_server",
+      "ask": "Will your data or traffic outgrow one machine, so it must be split across several servers?",
+      "answers": {
+        "yes": [{ "criterion": "built_in_sharding", "weight": 4 }],
+        "unsure": [{ "criterion": "built_in_sharding", "weight": 2 }],
+        "no": []
+      }
+    },
+    {
+      "id": "open_licence",
+      "ask": "Must the database be open source, so you may change it, ship it or offer it as a hosted service without buying a licence?",
+      "answers": {
+        "yes": [{ "criterion": "open_source_license", "must": true }],
+        "unsure": [{ "criterion": "open_source_license", "weight": 3 }],
+        "no": []
+      }
+    }
+  ],
+  "trial": "Before you commit, load one day of your real data into the top two choices, run your three heaviest queries and your most important write on each, compare the results and timings on your own hardware, and delete the copy you do not keep."
+}
