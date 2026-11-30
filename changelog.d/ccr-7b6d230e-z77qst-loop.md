@@ -1,10 +1,11 @@
 ### Added
 
-- **Budget notes in `forge harness run`.** At 50%, 75% and 90% of a run's step budget (`turns`)
-  and of its time budget (`milliseconds`), the next coding turn reads one note, once per
-  threshold: `6 steps / 4 min left: finish the required work and verify.` A jump past two
-  thresholds says only the higher one, a run given no budget gets none, and each note logs
-  `budget.warned`. This is the loop's share of LangChain's harness changes ("Improving Deep
+- **Budget notes in `forge harness run`.** At 50%, 75% and 90% of each budget a run was given
+  (steps, time, tokens, tool calls and cost), the next coding turn reads a note naming what is
+  left of it, once per threshold: `6 steps left: finish the required work and verify.` Budgets
+  that cross on the same turn share one note (`4 min / 1200 tokens left: …`), a jump past two
+  thresholds says only the higher one, a budget the run was not given gets none, and each
+  crossing logs `budget.warned` with its `budgetName` and `threshold`. This is the loop's share of LangChain's harness changes ("Improving Deep
   Agents with harness engineering", 17 Feb 2026: 52.8% to 66.5% on Terminal Bench 2.0 with the
   model held fixed); the host hooks got theirs earlier.
 - **Effort per step (the reasoning sandwich).** `"effort"` in `harness/policy.yaml` sets the
@@ -29,4 +30,5 @@
 ### Changed
 
 - **The loop's budget warning.** The note that every turn repeated from 70% of any budget is
-  replaced by the once-each 50/75/90% step and time notes above.
+  replaced by the once-each 50/75/90% notes above, which cover the same budgets (steps, time,
+  tokens, tool calls and cost) but only those the run was given.

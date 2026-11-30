@@ -43,6 +43,11 @@ const continueVerdict = () => final('{"verdict":"continue","next":"carry on"}');
 const NOTE = /left: finish the required work and verify\.$/;
 /** The budget note a code turn was sent, or null. */
 const noteOf = (x) => x.messages.map((m) => m.content).find((c) => NOTE.test(c)) ?? null;
+/** Each budget.warned event as [budget, threshold]. */
+const warnedOf = (r) =>
+  r.events
+    .filter((e) => e.type === "budget.warned")
+    .map((e) => [e.data.budgetName, e.data.threshold]);
 
 test("budget warnings: once each at 50%, 75% and 90% of the step budget, with what is left", async (t) => {
   const o = fixture(t);
@@ -66,16 +71,17 @@ test("budget warnings: once each at 50%, 75% and 90% of the step budget, with wh
   });
   assert.equal(r.status, "done", r.reason);
   // Checkpoints every 5 turns spend turns too: the code turns see 10, 15 and 18 of 20 used.
+  // A note names only the budgets that crossed: time, tokens and tool calls are still low.
   assert.deepEqual(notes, [
-    "10 steps / 10 min left: finish the required work and verify.",
-    "5 steps / 10 min left: finish the required work and verify.",
-    "2 steps / 10 min left: finish the required work and verify.",
+    "10 steps left: finish the required work and verify.",
+    "5 steps left: finish the required work and verify.",
+    "2 steps left: finish the required work and verify.",
   ]);
-  const warned = r.events.filter((e) => e.type === "budget.warned");
-  assert.deepEqual(
-    warned.map((e) => e.data.names),
-    [["steps 50%"], ["steps 75%"], ["steps 90%"]],
-  );
+  assert.deepEqual(warnedOf(r), [
+    ["steps", 50],
+    ["steps", 75],
+    ["steps", 90],
+  ]);
 });
 
 test("budget warnings: the time budget crosses its thresholds once each, a jump says only the higher one", async (t) => {
@@ -100,13 +106,135 @@ test("budget warnings: the time budget crosses its thresholds once each, a jump 
   });
   assert.equal(r.status, "done", r.reason);
   assert.deepEqual(notes, [
-    "21 steps / 4 min left: finish the required work and verify.",
-    "19 steps / 1 min left: finish the required work and verify.",
+    "4 min left: finish the required work and verify.",
+    "1 min left: finish the required work and verify.",
   ]);
-  assert.deepEqual(
-    r.events.filter((e) => e.type === "budget.warned").map((e) => e.data.names),
-    [["time 50%"], ["time 90%"]],
-  );
+  assert.deepEqual(warnedOf(r), [
+    ["time", 50],
+    ["time", 90],
+  ]);
+});
+
+/** Code turns that each spend `spend`, then a final answer once `done(note)` says so. */
+const spender = (spend, notes, done) => {
+  let n = 0;
+  return async (x) => {
+    if (x.step !== "code") return continueVerdict();
+    const note = noteOf(x);
+    if (note) notes.push(note);
+    if (note && done(note)) return final();
+    n++;
+    return { ...batch(call("read_file", { path: `f${n}.txt` })), ...spend };
+  };
+};
+
+test("budget warnings: a token budget gives its 50%, 75% and 90% notes once each", async (t) => {
+  const o = fixture(t);
+  const notes = [];
+  const r = await runHarness({
+    ...o,
+    budget: { tokens: 1000 },
+    model: spender({ tokens: 100 }, notes, (note) => note.startsWith("95 ")),
+  });
+  assert.equal(r.status, "done", r.reason);
+  // 100 tokens a coding turn, 5 for the checkpoint after the fifth: 505, 805 and 905 used.
+  assert.deepEqual(notes, [
+    "495 tokens left: finish the required work and verify.",
+    "195 tokens left: finish the required work and verify.",
+    "95 tokens left: finish the required work and verify.",
+  ]);
+  assert.deepEqual(warnedOf(r), [
+    ["tokens", 50],
+    ["tokens", 75],
+    ["tokens", 90],
+  ]);
+});
+
+test("budget warnings: a cost budget gives its 50%, 75% and 90% notes once each", async (t) => {
+  const o = fixture(t);
+  const notes = [];
+  const r = await runHarness({
+    ...o,
+    budget: { costUsd: 10 },
+    model: spender({ costUsd: 1 }, notes, (note) => note.startsWith("$1.00")),
+  });
+  assert.equal(r.status, "done", r.reason);
+  // $1 a coding turn: $5, $8 (past 75%, short of 90%) and $9 spent.
+  assert.deepEqual(notes, [
+    "$5.00 left: finish the required work and verify.",
+    "$2.00 left: finish the required work and verify.",
+    "$1.00 left: finish the required work and verify.",
+  ]);
+  assert.deepEqual(warnedOf(r), [
+    ["cost", 50],
+    ["cost", 75],
+    ["cost", 90],
+  ]);
+});
+
+test("budget warnings: budgets crossing on the same turn share one note, each crossing logged", async (t) => {
+  const o = fixture(t);
+  const notes = [];
+  const script = [
+    {
+      ...batch(call("read_file", { path: "f1.txt" }), call("read_file", { path: "f2.txt" })),
+      tokens: 500,
+    },
+    { ...batch(call("read_file", { path: "f3.txt" })), tokens: 300 },
+    final(),
+  ];
+  const r = await runHarness({
+    ...o,
+    budget: { tokens: 1000, toolCalls: 4, turns: 20 },
+    model: async (x) => {
+      if (x.step !== "code") return continueVerdict();
+      const note = noteOf(x);
+      if (note) notes.push(note);
+      return script.shift();
+    },
+  });
+  assert.equal(r.status, "done", r.reason);
+  // Turn 2: half the tokens and half the tool calls. Turn 3: 80% of tokens, 75% of tool calls.
+  assert.deepEqual(notes, [
+    "500 tokens / 2 tool calls left: finish the required work and verify.",
+    "200 tokens / 1 tool call left: finish the required work and verify.",
+  ]);
+  assert.deepEqual(warnedOf(r), [
+    ["tokens", 50],
+    ["tool calls", 50],
+    ["tokens", 75],
+    ["tool calls", 75],
+  ]);
+});
+
+test("budget warnings: a budget the run did not set stays silent, however much of it is used", async (t) => {
+  const o = fixture(t);
+  let n = 0;
+  const r = await runHarness({
+    ...o,
+    // Only steps are set, and a zero cost budget (free routes only) is not a budget to count
+    // down. The default token (24000) and tool-call (24) limits still apply, unannounced.
+    budget: { turns: 20, costUsd: 0 },
+    model: async (x) => {
+      if (x.step !== "code") return continueVerdict();
+      assert.ok(
+        !x.messages.some((m) => /Budget warning|left: finish/.test(m.content)),
+        "no note for a budget the run did not set",
+      );
+      n++;
+      if (n > 6) return final();
+      return {
+        ...batch(
+          call("read_file", { path: `f${2 * n - 1}.txt` }),
+          call("read_file", { path: `f${2 * n}.txt` }),
+        ),
+        tokens: 3000,
+      };
+    },
+  });
+  assert.equal(r.status, "done", r.reason);
+  assert.ok(r.usage.tokens >= 18000 && r.usage.toolCalls === 12, "past 75% and 50% of defaults");
+  assert.deepEqual(warnedOf(r), []);
 });
 
 test("budget warnings: none without a configured budget, and a profile can switch them off", async (t) => {

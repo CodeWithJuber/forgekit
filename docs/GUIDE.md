@@ -329,8 +329,9 @@ toward the run's budget, and `forge harness stats` reports `advisorCalls` and
 
 **Budget notes, effort per step and model profiles.** The loop carries the harness changes
 LangChain measured on Terminal Bench 2.0 (52.8% to 66.5% with the model held fixed):
-- At 50%, 75% and 90% of the step and time budgets, the next turn reads one note, once each:
-  `6 steps / 4 min left: finish the required work and verify.` A run with no budget gets none.
+- At 50%, 75% and 90% of each budget the run was given (steps, time, tokens, tool calls,
+  cost), the next turn reads a note, once each: `6 steps left: finish the required work and
+  verify.` Budgets crossing together share one note. A budget not given gets none.
 - With `"effort": "high"` in `harness/policy.yaml`, planning, checkpoint and verify steps run one
   level higher and the coding steps at the base (LangChain's xhigh/high/xhigh scored 66.5%,
   against 63.6% for high only). Claude routes on `api.anthropic.com` get `output_config.effort`,

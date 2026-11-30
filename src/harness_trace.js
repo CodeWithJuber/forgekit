@@ -375,6 +375,9 @@ const retainedKeys = new Set([
   "modelProfile",
   "effort",
   "effortFor",
+  // A budget note's budget and threshold (budget.warned events only).
+  "budgetName",
+  "threshold",
 ]);
 function retainedData(data) {
   return Object.fromEntries(Object.entries(data).filter(([key]) => retainedKeys.has(key)));
