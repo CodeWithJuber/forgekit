@@ -77,10 +77,6 @@ async function enrichCreated(root, results) {
   }
 }
 
-// A subagent's hand-back and a background-task notice arrive through UserPromptSubmit like a
-// typed prompt. They are reports, not requests.
-const HARNESS_PROMPT = /^\s*(<(agent-message|task-notification)\b|\[SYSTEM NOTIFICATION\b)/;
-
 async function readStdin() {
   const chunks = [];
   for await (const chunk of process.stdin) chunks.push(chunk);
@@ -122,8 +118,9 @@ async function main() {
     if (mode === "prompt" && hook.session_id && typeof hook.prompt === "string") {
       try {
         const { isDialogueTurn } = await import("./intent.js");
-        const text = hook.prompt.trim();
-        if (text && !HARNESS_PROMPT.test(text) && !isDialogueTurn(text, hook.intent)) {
+        const { promptTask } = await import("./prompt_wrappers.js");
+        const text = promptTask(hook.prompt);
+        if (text && !isDialogueTurn(text, hook.intent)) {
           const { recordFirstRequest } = await import("./session.js");
           recordFirstRequest(root, sid, text);
         }
@@ -296,19 +293,24 @@ async function main() {
     // allowBuild:false keeps it cheap and never writes .forge/ from a hook; advisory only.
     // A subagent's hand-back and a background-task notice go through UserPromptSubmit like a
     // typed prompt. They are reports, not requests: no advisory, no card, no lookups.
-    if (
-      typeof hook.prompt === "string" &&
-      hook.prompt.trim() &&
-      !HARNESS_PROMPT.test(hook.prompt)
-    ) {
+    // A slash command is not a task either: bare, it gets no advice (only the harness
+    // instruction); with arguments, the advice is about the arguments alone.
+    const { promptTask, slashCommand } = await import("./prompt_wrappers.js");
+    if (typeof hook.prompt === "string" && slashCommand(hook.prompt)?.args === "") {
+      const instruction = await harnessInstruction(hook);
+      if (instruction) emit("UserPromptSubmit", instruction);
+      return;
+    }
+    const task = typeof hook.prompt === "string" ? promptTask(hook.prompt) : "";
+    if (task) {
       const { intentCard, isDialogueTurn } = await import("./intent.js");
-      if (isDialogueTurn(hook.prompt, hook.intent)) {
+      if (isDialogueTurn(task, hook.intent)) {
         const instruction = await harnessInstruction(hook);
         if (instruction) emit("UserPromptSubmit", instruction);
         return;
       }
       const { enforceDecision, substrateCheck, substrateContext } = await import("./substrate.js");
-      const result = substrateCheck(root, hook.prompt, {
+      const result = substrateCheck(root, task, {
         allowBuild: false,
         sessionId: hook.session_id || null,
       });
@@ -378,14 +380,14 @@ async function main() {
       // SAME emit — one hook process must write one JSON object.
       let card = "";
       try {
-        card = intentCard(root, sid, hook.prompt);
+        card = intentCard(root, sid, task);
       } catch {}
       // Anti-repetition advisory: one line when a prior solved task closely matches this
       // prompt (cache-only ledger read, never a fetch). Kill switch FORGE_DEJA=0.
       let deja = "";
       try {
         const { dejaAdvisory } = await import("./deja.js");
-        deja = dejaAdvisory(root, hook.prompt, today);
+        deja = dejaAdvisory(root, task, today);
       } catch {}
       // Advisor nudge (Claude Code's advisor tool): one line, only when an advisor is configured
       // and this prompt is a decision point — under-specified, premium-tier, or a risk area.
@@ -394,13 +396,11 @@ async function main() {
         const { advisorNudge } = await import("./advisor.js");
         const { resolveRoutePolicy } = await import("./orchestration.js");
         const { riskMatches } = await import("./route_policy.js");
-        const risk = riskMatches(hook.prompt, resolveRoutePolicy(root).riskCategories).length > 0;
+        const risk = riskMatches(task, resolveRoutePolicy(root).riskCategories).length > 0;
         advisorLine = advisorNudge(root, { ...result, risk });
       } catch {}
-      const adoption = await autoAdoptionNotice(root, hook.prompt);
-      const evidence = hook.defer_evidence
-        ? ""
-        : await hookEvidence(root, hook.prompt, result.reuse);
+      const adoption = await autoAdoptionNotice(root, task);
+      const evidence = hook.defer_evidence ? "" : await hookEvidence(root, task, result.reuse);
       const combined = [
         await harnessInstruction(hook),
         evidence,
