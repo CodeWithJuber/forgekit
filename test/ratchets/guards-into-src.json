@@ -1,0 +1,11 @@
+[
+  "global/guards/completion-gate.sh",
+  "global/guards/cortex.sh",
+  "global/guards/dep-gate.mjs",
+  "global/guards/format-on-edit.sh",
+  "global/guards/injection-watch.mjs",
+  "global/guards/protect-paths.mjs",
+  "global/guards/quota-watch.mjs",
+  "global/guards/secret-redact.mjs",
+  "global/guards/usage-save.mjs"
+]

@@ -1,0 +1,3 @@
+The repository has three top-level folders: docs, src and test.
+
+Tests live under test/ and run with node --test.

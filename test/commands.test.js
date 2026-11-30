@@ -36,6 +36,42 @@ test("registry ↔ dispatch stay in sync: every COMMANDS entry has a handler, no
   assert.deepEqual(noCommand, [], "handlers wired with no COMMANDS registration");
 });
 
+// Frozen: the commands that still have no `usage` line. Their slash commands fall back to a
+// generic argument hint, so this list may only shrink — give a command a usage, then drop it here.
+const NO_USAGE = [
+  "atlas",
+  "brain",
+  "brand",
+  "catalog",
+  "config",
+  "cortex",
+  "cost",
+  "decide",
+  "demo",
+  "handoff",
+  "harden",
+  "ledger",
+  "preflight",
+  "radar",
+  "recall",
+  "scope",
+  "spec",
+  "stack",
+  "substrate",
+  "tools",
+];
+
+test("commands without a usage line are a frozen list that only shrinks", async () => {
+  const { START_HERE } = await import("../src/commands.js");
+  const lacking = Object.keys(COMMANDS).filter((n) => !commandHelp(n)?.usage);
+  const newlyMissing = lacking.filter((n) => !NO_USAGE.includes(n));
+  const nowHasUsage = NO_USAGE.filter((n) => !lacking.includes(n));
+  assert.deepEqual(newlyMissing, [], "a command outside the frozen list has no usage");
+  assert.deepEqual(nowHasUsage, [], "a listed command now has usage — remove it from NO_USAGE");
+  for (const { name } of START_HERE)
+    assert.ok(commandHelp(name)?.usage, `Start-here command ${name} has a usage line`);
+});
+
 test("bare --help leads with the Start-here commands and still names every command", async () => {
   const { execFileSync } = await import("node:child_process");
   const { START_HERE, commandSummary } = await import("../src/commands.js");

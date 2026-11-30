@@ -1,0 +1,11 @@
+[
+  "src/cortex_hook_main.js",
+  "src/depgate_sources.js",
+  "src/doctor.js",
+  "src/edit_diagnostics.js",
+  "src/edit_review.js",
+  "src/harness_tools.js",
+  "src/harness_verify.js",
+  "src/hosts.js",
+  "src/ship.js"
+]
