@@ -1,0 +1,158 @@
+{
+  "align": {
+    "outcome": "A supervised harness run meets the acceptance criteria given with `forge harness run --accept`, and the verifier's checks pass on the recorded run",
+    "constraints": [
+      "turn, token, time and cost budgets from the profile",
+      "the profile's trust stage and tool table",
+      "protected paths and secrets never written"
+    ],
+    "completionEvidence": "the run ends `done` with the acceptance checks recorded in its trace (`forge harness show <run>`), and `forge verify` passes on the tree",
+    "exceptionConditions": [
+      "a tool needs approval (approval_pending)",
+      "a budget runs out (budget_exhausted)",
+      "a hook vetoes a step (hook_veto)",
+      "the run drifts from its goal (drift)",
+      "the operator pauses the harness"
+    ],
+    "affectedParties": ["the repository owner", "reviewers of the resulting pull request"],
+    "owner": "the person who started the run and grants its approvals"
+  },
+  "grants": [
+    {
+      "actor": "the harness profile's agent, acting for the person who started the run",
+      "action": "read files; edit local files; run allow-listed commands; external effects only at stage 5 and only per approved exact call",
+      "resource": "this repository",
+      "purpose": "the task text and acceptance criteria of this run",
+      "duration": "one run; each approval expires after its lifetime (10 minutes by default)",
+      "sharing": "no external send unless the profile grants a communicate tool and a person approves the exact call",
+      "revocation": "`forge harness pause`, `forge harness supervise off`, or edit the trusted profile"
+    }
+  ],
+  "actions": [
+    {
+      "name": "read repository files",
+      "consequence": "low",
+      "reversibility": "easy",
+      "oversight": "autonomous-audit",
+      "categories": [],
+      "enforcedBy": ["policy"],
+      "recovery": { "kind": "exact-rollback", "tested": true, "limits": "a read changes nothing" },
+      "safeState": "halt"
+    },
+    {
+      "name": "edit local files (write-local)",
+      "consequence": "moderate",
+      "reversibility": "easy",
+      "oversight": "bounded",
+      "categories": [],
+      "enforcedBy": ["policy", "permission"],
+      "recovery": {
+        "kind": "exact-rollback",
+        "tested": false,
+        "limits": "git restores tracked files; untracked files and changes made through a shell command are not covered"
+      },
+      "safeState": "finish-atomic"
+    },
+    {
+      "name": "run a command (execute)",
+      "consequence": "moderate",
+      "reversibility": "costly",
+      "oversight": "approve-before-commit",
+      "categories": [],
+      "enforcedBy": ["policy", "sandbox", "approval-gate"],
+      "recovery": { "kind": "none", "tested": false, "limits": "a command's side effects are not tracked" },
+      "safeState": "finish-atomic"
+    },
+    {
+      "name": "delete files (delete)",
+      "consequence": "moderate",
+      "reversibility": "difficult",
+      "oversight": "approve-before-commit",
+      "categories": ["delete"],
+      "enforcedBy": ["policy", "approval-gate"],
+      "recovery": { "kind": "compensation", "tested": false, "limits": "only what git or a backup holds comes back" },
+      "safeState": "halt"
+    },
+    {
+      "name": "send a message (communicate)",
+      "consequence": "moderate",
+      "reversibility": "irreversible",
+      "oversight": "approve-before-commit",
+      "categories": ["external-send"],
+      "enforcedBy": ["policy", "approval-gate"],
+      "recovery": { "kind": "none", "tested": false, "limits": "a sent message cannot be unsent" },
+      "safeState": "halt"
+    },
+    {
+      "name": "write to an external system (write-external)",
+      "consequence": "high",
+      "reversibility": "difficult",
+      "oversight": "approve-before-commit",
+      "categories": ["publish"],
+      "enforcedBy": ["policy", "approval-gate"],
+      "recovery": { "kind": "compensation", "tested": false, "limits": "depends on the external system" },
+      "safeState": "preserve-and-hand-off"
+    },
+    {
+      "name": "spend money (spend)",
+      "consequence": "high",
+      "reversibility": "irreversible",
+      "oversight": "approve-before-commit",
+      "categories": ["payment"],
+      "enforcedBy": ["policy", "approval-gate"],
+      "recovery": { "kind": "none", "tested": false, "limits": "refunds depend on the seller" },
+      "safeState": "preserve-and-hand-off"
+    }
+  ],
+  "preview": { "shows": ["external-commitments", "checkpoints"] },
+  "approval": {
+    "shows": ["actor", "action", "target", "material-values"],
+    "options": ["approve", "reject"]
+  },
+  "states": ["authorized", "running", "blocked", "paused", "verified", "stopped-with-residual-effects"],
+  "stop": {
+    "pause": "`forge harness pause` stops supervised runs at their next step",
+    "stop": "a killed run ends with status killed; resume needs `forge harness resume`",
+    "revoke": "`forge harness supervise off` or an edit to the trusted profile",
+    "inFlight": "finish",
+    "reportsResidualEffects": false,
+    "reachesSubagents": null
+  },
+  "handoff": {
+    "fields": ["goal", "action-ledger", "current-state", "escalation-reason", "evidence", "next-decision", "receiving-owner"],
+    "ownerAccepts": false
+  },
+  "memory": {
+    "used": true,
+    "inspect": "`forge recall` lists the durable facts; `forge memory` shows the Jev layers",
+    "correct": "`forge recall add <name>` replaces an entry by name",
+    "forget": "`forge memory forget` archives an item (reversible)",
+    "forgetReceipt": false,
+    "offMeansOff": true,
+    "scope": "per user (recall) and per repo (ledger, handoff)",
+    "consentSeparateFromCompletion": true
+  },
+  "disclosure": {
+    "aiDisclosed": true,
+    "accountableHuman": "the person who starts the run and grants its approvals; commits carry a Co-Authored-By trailer"
+  },
+  "uncertainty": { "kinds": ["epistemic", "execution"], "numericConfidence": true },
+  "manualRoute": "every harness step maps to a forge CLI command a person can run by hand; `forge harness supervise off` hands control back",
+  "metrics": [
+    {
+      "name": "reversion rate",
+      "definition": "distinct runs reverted with `forge harness revert` ÷ runs ended done (`forge harness ux`)",
+      "threshold": "0.05",
+      "rationale": "Yocco's proposal (Smashing Magazine, Feb 2026), not validated; a starting point until 20+ decided samples exist",
+      "baseline": ""
+    },
+    {
+      "name": "approval denial rate",
+      "definition": "denied ÷ decided approvals (`forge harness ux`)",
+      "threshold": "",
+      "rationale": "",
+      "baseline": ""
+    }
+  ],
+  "launchGates": []
+}
