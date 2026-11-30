@@ -1,6 +1,6 @@
 {
   "demos": {
-    "input": "3b548fdb129d92155110e9689465956304a9ae300346061f5ebe85d5aca5f3cb",
+    "input": "0bec860b715d63ff6e21bc54f94e5403c45c20371d9955fb7d84a285c7636b91",
     "artifacts": {
       "docs/assets/demo.gif": "d069e21acb1e7c49a1ebf837706cf6f4cfe6c35dd48131443ec606fc97ff1fa8",
       "mintlify/images/supervised-setup.gif": "d069e21acb1e7c49a1ebf837706cf6f4cfe6c35dd48131443ec606fc97ff1fa8",
@@ -27,7 +27,7 @@
     }
   },
   "dashboard": {
-    "input": "f26ff238b4bcd67023538108c9004be9f0a2a16c9cad19cafa1c40f5141fe311",
+    "input": "3bd00b3f2c0552172dc77f3431448171c8b6d560ca9d1ae3fd5838c76e7f6cb7",
     "artifacts": {
       "docs/assets/dashboard.png": "f1304f4ad99250357b52e782b986a4f12dea4f1c5bc644a8868e2e7360fb2ae1",
       "mintlify/images/dashboard.png": "f1304f4ad99250357b52e782b986a4f12dea4f1c5bc644a8868e2e7360fb2ae1"
