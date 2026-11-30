@@ -12,11 +12,15 @@ import {
   ANDROID_RESTRICTED,
   ANDROID_SENSITIVE,
   APPLE_LOGIN,
+  IAP_CONSUMABLE,
+  IAP_RESTORABLE,
+  IAP_USE,
   IOS_PERMISSIONS,
   PAYMENT_SDKS,
   PLAY_MIN_BY_DEVICE,
   PLAY_MIN_TARGET_SDK,
   REQUIRED_REASON,
+  RESTORE_PATH,
   RULE,
   RULES,
   THIRD_PARTY_LOGIN,
@@ -443,6 +447,39 @@ function iosFindings(ctx, root) {
         typeof pay === "string" ? {} : pay,
       ),
     );
+  // Restorable In-App Purchases need a restore path (3.1.1). Android folders are not iOS code.
+  const iosSource = source.filter((f) => !NON_IOS_DIR.test(rel(f)));
+  const anyCode = (re) => firstHit(iosSource, re, root, true);
+  const iapDep = IAP_USE.deps.find((d) => deps.has(d));
+  const iap = /** @type {{file: string, line: number} | null} */ (
+    hit(IAP_USE.native) ??
+      firstHit(
+        iosSource.filter((f) => /\.(js|jsx|ts|tsx|dart|vue|svelte|html)$/.test(f)),
+        IAP_USE.cross,
+        root,
+        true,
+      ) ??
+      null
+  );
+  if ((iap || iapDep) && !anyCode(RESTORE_PATH)) {
+    const consumablesOnly =
+      anyCode(IAP_CONSUMABLE) &&
+      !anyCode(IAP_RESTORABLE) &&
+      !IAP_USE.deps.some((d) => deps.has(d) && IAP_RESTORABLE.test(d));
+    if (!consumablesOnly) {
+      const at = iap ? `${iap.file}:${iap.line}` : `the ${iapDep} package`;
+      const sure = anyCode(IAP_RESTORABLE);
+      out.push(
+        finding(
+          "ios.restore-purchases",
+          sure
+            ? `In-App Purchase at ${at} sells non-consumable or subscription products (${sure.file}:${sure.line}) and no restore call was found`
+            : `In-App Purchase at ${at} and no restore call was found; confirm whether any product is restorable (non-consumable or subscription)`,
+          iap ?? {},
+        ),
+      );
+    }
+  }
   const strings = appFiles.filter(
     (f) => APP_SOURCE.test(f) || /\.(strings|xcstrings|json|xml|plist)$/.test(f),
   );

@@ -1447,7 +1447,7 @@ export const COMMANDS = {
   },
   "discover-audit": {
     summary:
-      "can search engines and AI answer engines find, read and cite a site, reported under five pillars (SEO, AEO, GEO, AIO, SXO): robots.txt per crawler by its vendor-documented token (search, AI search, training, user fetches), the sitemap, llms.txt (a proposal), titles, descriptions, canonicals, noindex and Open Graph, structured data (Organization/LocalBusiness, Article with author and dates, FAQPage), name/address/phone consistency, answer-ready content, internal links (click depth, orphan and broken links, generic anchor text), text before JavaScript, data tables, image alt text, the mobile viewport and, with --crux, Chrome UX Report field data (LCP, INP, CLS at p75), each finding with its source; plus a dated log of where the brand appeared per surface, and Search Console, Bing and GA4 CSV exports compared period over period",
+      "can search engines and AI answer engines find, read and cite a site, reported under five pillars (SEO, AEO, GEO, AIO, SXO): robots.txt per crawler by its vendor-documented token (search, AI search, training, user fetches), the sitemap, llms.txt (a proposal), titles, descriptions, canonicals, noindex and Open Graph, structured data (Organization/LocalBusiness, Article with author and dates, FAQPage), name/address/phone consistency, answer-ready content, internal links (click depth, orphan and broken links, generic anchor text), near-duplicate pages from one template, text before JavaScript, data tables, image alt text, the mobile viewport and, with --crux, Chrome UX Report field data (LCP, INP, CLS at p75), each finding with its source; plus a dated log of where the brand appeared per surface, and Search Console, Bing and GA4 CSV exports compared period over period",
     usage:
       'forge discover-audit <site-folder|url> [--remote] [--pages N] [--crux [--form-factor PHONE|DESKTOP|TABLET]] [--json]  |  forge discover-audit metrics <export.csv> [--previous <export.csv>] [--json]  |  forge discover-audit track add --surface <name> --query "<q>" --found yes|no [--where <rank|url>] [--note <text>] [--date YYYY-MM-DD]  |  forge discover-audit track report [--weeks N] [--json]',
     strict: false,
@@ -1678,9 +1678,29 @@ export const COMMANDS = {
       'forge sdlc bug check intent/bugs/2026-11-29-pager-skips-page-2/bug.md --run "node --test test/orders.test.js"',
     ],
   },
+  "mail-audit": {
+    summary:
+      "can a domain's mail be delivered and trusted, from its DNS: MX and null MX, SPF (one record, the 10-lookup and 2-void-lookup limits counted through every include and redirect, risky terms), DKIM keys at the selectors you name (revoked, RSA size, Ed25519), DMARC (policy, reports, pct, testing, alignment), Google's and Yahoo's sender rules, MTA-STS (the record and the policy file, its mx lines against the real MX hosts), TLS-RPT and BIMI; each finding cites its RFC or the vendor's page. It makes live DNS queries and at most one HTTPS GET, of the MTA-STS policy",
+    usage: "forge mail-audit <domain> [--selector <s>]… [--json]",
+    strict: true,
+    flags: [
+      {
+        flag: "--selector <s>",
+        multiple: true,
+        desc: "a DKIM selector to check, such as google or s1 (repeat for more, at most 10); without one DKIM is not checked",
+      },
+      { flag: "--json", desc: "machine-readable result: findings and a summary" },
+    ],
+    exit: ["0  no error-level finding", "1  an error-level finding, or bad input"],
+    examples: [
+      "forge mail-audit example.com",
+      "forge mail-audit example.com --selector google --selector s1",
+      "forge mail-audit example.com --json",
+    ],
+  },
   appstore: {
     summary:
-      "pre-submission checks for the App Store and Google Play: purpose strings, the privacy manifest and required-reason APIs (ITMS-91053), tracking, account deletion, login options, Play's target API level and restricted permissions, cleartext and debuggable builds; each finding cites Apple's or Google's own page; reads files only, and a clean scan is not an approval",
+      "pre-submission checks for the App Store and Google Play: purpose strings, the privacy manifest and required-reason APIs (ITMS-91053), tracking, account deletion, login options, a restore path for In-App Purchase, Play's target API level and restricted permissions, cleartext and debuggable builds; each finding cites Apple's or Google's own page; reads files only, and a clean scan is not an approval",
     usage:
       'forge appstore scan [<dir>] [--platform ios|android|all] [--with "<command>"] [--json]  |  forge appstore rules [--platform ios|android] [--json]',
     strict: false,
@@ -1995,6 +2015,70 @@ export const COMMANDS = {
       "forge choose questions databases",
       "forge choose decision.json",
       "forge choose decision.json --samples 20000 --seed 7 --json",
+    ],
+  },
+  experiment: {
+    summary:
+      "plan and read an A/B test and a funnel with the maths shown: visitors needed per arm, a sample-ratio-mismatch check of the traffic split, two arms compared with a fixed-sample interval and one that stays valid however often you look, funnel conversion with exact intervals and the biggest drop, and a linter for UTM-tagged links against GA4's campaign parameters; it works on the counts you give and calls no network or model",
+    usage:
+      "forge experiment size --baseline <p> --mde <x> [--absolute] [--alpha <a>] [--power <p>] [--ratio <r>] [--json] | srm <count> <count>… [--weights <a,b,…>] [--json] | compare --a <conversions>/<visitors> --b <conversions>/<visitors> [--alpha <a>] [--json] | funnel <name>:<count>,…|<file.json|file.csv> [--alpha <a>] [--json] | utm <file> [--json]",
+    strict: true,
+    subcommands: ["size", "srm", "compare", "funnel", "utm"],
+    defaultSub: null,
+    flags: [
+      {
+        flag: "--baseline <p>",
+        for: ["size"],
+        desc: "the control's conversion rate now, as 0.05 or 5%",
+      },
+      {
+        flag: "--mde <x>",
+        for: ["size"],
+        desc: "the smallest change worth finding, relative to the baseline (0.1 or 10% is a tenth more); a drop is written --mde=-10%",
+      },
+      {
+        flag: "--absolute",
+        for: ["size"],
+        desc: "read --mde as percentage points added to the baseline (1% takes 5% to 6%)",
+      },
+      {
+        flag: "--alpha <a>",
+        for: ["size", "compare", "funnel"],
+        desc: "the false-positive rate, two-sided (default 0.05); intervals are at 1 - alpha",
+      },
+      {
+        flag: "--power <p>",
+        for: ["size"],
+        desc: "the chance of finding a real change of that size (default 0.8)",
+      },
+      {
+        flag: "--ratio <r>",
+        for: ["size"],
+        desc: "visitors in B for each visitor in A (default 1)",
+      },
+      {
+        flag: "--weights <a,b,…>",
+        for: ["srm"],
+        desc: "the planned split, one weight per arm in any scale, such as 50,50 or 1,2 (default equal)",
+      },
+      {
+        flag: "--a <conversions>/<visitors>",
+        for: ["compare"],
+        desc: "arm A, the control, such as 120/2400",
+      },
+      { flag: "--b <conversions>/<visitors>", for: ["compare"], desc: "arm B, the variant" },
+      { flag: "--json", desc: "machine-readable result" },
+    ],
+    exit: [
+      "0  a result was printed",
+      "1  bad input, a sample ratio mismatch (srm), or a link with an error (utm)",
+    ],
+    examples: [
+      "forge experiment size --baseline 5% --mde 10%",
+      "forge experiment srm 50421 49390",
+      "forge experiment compare --a 480/10000 --b 560/10000",
+      "forge experiment funnel visit:10000,cart:1200,checkout:400,paid:210",
+      "forge experiment utm links.txt --json",
     ],
   },
   decide: "append-only decision log — D-#### ADR-lite entries in .forge/decisions.md",
@@ -2403,6 +2487,7 @@ export const GROUPS = {
     "claim",
     "handoff",
     "choose",
+    "experiment",
     "decide",
     "know",
     "deja",
@@ -2419,6 +2504,7 @@ export const GROUPS = {
     "hooks",
     "uicheck",
     "rank",
+    "mail-audit",
   ],
   Config: [
     "prompts",

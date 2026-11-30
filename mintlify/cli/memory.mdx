@@ -146,6 +146,29 @@ forge choose decision.json             # verdict, ranking, removals, flips
 forge choose decision.json --json      # with the one-sentence justification
 ```
 
+## `forge experiment`
+
+Plan and read an A/B test and a funnel, with the maths shown. Each form prints the answer first,
+then how it was worked out; `--json` gives the full result. Rates may be written as `0.05` or
+`5%`. It works only on the counts you give: no network and no model.
+
+```bash
+forge experiment size --baseline 5% --mde 10%           # visitors needed per arm
+forge experiment srm 50421 49390                        # traffic split vs plan; exit 1 on a mismatch
+forge experiment compare --a 480/10000 --b 560/10000    # fixed-sample and every-look verdicts
+forge experiment funnel visit:10000,cart:1200,paid:210  # or a .json or .csv file
+forge experiment utm links.txt                          # GA4 campaign tags; exit 1 on an error
+```
+
+- `size`: the two-proportion z test (Fleiss, Levin and Paik). `--mde` is relative unless
+  `--absolute`; write a drop as `--mde=-10%`.
+- `srm`: Pearson's chi-square against `--weights` (default equal), flagged below p = 0.001.
+- `compare`: Newcombe's interval for the difference, a log-scale interval for the lift, the pooled
+  z test, and an anytime-valid interval that stays valid however often you look. Count only
+  visitors whose conversion window has closed.
+- `funnel`: exact Clopper–Pearson intervals per step and the biggest drop.
+- `utm`: the nine GA4 campaign parameters, required ones, encoding, and case variants across links.
+
 ## `forge decide`
 
 Append-only decision log — `D-####` ADR-lite entries in `.forge/decisions.md`.

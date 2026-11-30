@@ -105,6 +105,18 @@ export const RULES = /** @type {Rule[]} */ (
       source: `${APPLE_GUIDELINES}#in-app-purchase`,
     },
     {
+      // Apple, App Review Guidelines 3.1.1 "In-App Purchase", read 2026-11-30: "Any credits or
+      // in-game currencies purchased via in-app purchase may not expire, and you should make sure
+      // you have a restore mechanism for any restorable in-app purchases."
+      id: "ios.restore-purchases",
+      platform: "ios",
+      level: "warn",
+      title:
+        "the app uses In-App Purchase and no way to restore purchases was found in the code (3.1.1)",
+      fix: "add a Restore Purchases button that calls AppStore.sync() (StoreKit 2) or restoreCompletedTransactions (StoreKit 1), or the library's restore call (restorePurchases, getAvailablePurchases); consumables are not restorable. Apple says to call AppStore.sync() only after a user action",
+      source: `${APPLE_GUIDELINES}#in-app-purchase`,
+    },
+    {
       id: "ios.placeholder",
       platform: "ios",
       level: "warn",
@@ -415,6 +427,44 @@ export const PAYMENT_SDKS = {
     "flutter_paypal",
   ],
 };
+
+/**
+ * In-App Purchase use, restore paths and purchase types for ios.restore-purchases. API names read
+ * 2026-11-30 from: Apple StoreKit docs (AppStore.sync(), Transaction.currentEntitlements,
+ * SKPaymentQueue.restoreCompletedTransactions(), via developer.apple.com/tutorials/data/documentation/storekit/...);
+ * RevenueCat https://www.revenuecat.com/docs/getting-started/restoring-purchases (restorePurchases on
+ * iOS, React Native, Flutter, Capacitor, Cordova); react-native-iap
+ * https://hyochan.github.io/react-native-iap/docs/api/methods/core-methods (getAvailablePurchases:
+ * "Restore non-consumables and subscriptions") and its useIAP hook (restorePurchases); Flutter
+ * https://pub.dev/packages/in_app_purchase (restorePurchases, buyConsumable, buyNonConsumable);
+ * cordova-plugin-purchase CdvPurchase.Store.restorePurchases. Not confirmed on a page, so only
+ * matched by package name and never as a restore call: expo-iap (assumed to follow react-native-iap),
+ * expo-in-app-purchases, the capacitor-community plugin.
+ */
+export const IAP_USE = {
+  // StoreKit 2 and 1 purchase calls, and RevenueCat's iOS SDK. `import StoreKit` alone is not use:
+  // it also serves review prompts.
+  native: /\bProduct\.products\s*\(|\bSKPaymentQueue\b|\bSKProductsRequest\b|\bimport RevenueCat\b/,
+  cross:
+    /['"](?:react-native-iap|expo-iap|expo-in-app-purchases|react-native-purchases|@revenuecat\/purchases-capacitor|cordova-plugin-purchase)['"]|package:(?:in_app_purchase|purchases_flutter)\/|\bCdvPurchase\b/,
+  deps: [
+    "react-native-iap",
+    "expo-iap",
+    "expo-in-app-purchases",
+    "react-native-purchases",
+    "purchases_flutter",
+    "in_app_purchase",
+    "@revenuecat/purchases-capacitor",
+    "cordova-plugin-purchase",
+  ],
+};
+export const RESTORE_PATH =
+  /\bAppStore\.sync\s*\(|\bTransaction\.currentEntitlements\b|\brestoreCompletedTransactions\b|\brestorePurchases\b|\brestoreTransactions\b|\bgetAvailablePurchases\b/;
+// Hand-set marker lists. Purchase types, to tell consumables-only apps (nothing to restore) from the rest. RevenueCat is
+// entitlement-based, so it never counts as consumables-only.
+export const IAP_CONSUMABLE = /\.consumable\b|\bbuyConsumable\s*\(|\bisConsumable\s*:\s*true/;
+export const IAP_RESTORABLE =
+  /\.nonConsumable\b|\.autoRenewable\b|\.nonRenewing\b|\bbuyNonConsumable\s*\(|\btype\s*:\s*['"]subs['"]|\bgetSubscriptions\b|\bsubscriptionStatus\b|\bRevenueCat\b|\bpurchases_flutter\b|react-native-purchases|purchases-capacitor|\bgetOfferings\b/;
 
 /** Android permissions that Play restricts, by rule. */
 export const ANDROID_RESTRICTED = {
