@@ -81,11 +81,11 @@ Victor Yocco, Smashing Magazine, 2026-02-11 (read 2026-11-30). He calls them "re
 benchmarks based on industry standards" and says to "adjust them based on your specific domain
 risk". The reports label them proposals, not validated thresholds ([SAFE] caveats).
 
-| Metric | Definition | Yocco's proposal |
-| --- | --- | --- |
-| reversion rate | undone actions ÷ actions, per task | above 5%: disable automation for that task |
-| plan acceptance ratio | plans accepted without edit ÷ plans shown | target above 85% |
-| override frequency | "Handle it myself" ÷ plans shown | above 10%: trigger a model review |
+| Metric | Definition | Yocco's proposal | Source |
+| --- | --- | --- | --- |
+| reversion rate | undone actions ÷ actions, per task | above 5%: disable automation for that task | [Smashing Magazine](https://www.smashingmagazine.com/2026/02/designing-agentic-ai-practical-ux-patterns/); [SAFE] §8 |
+| plan acceptance ratio | plans accepted without edit ÷ plans shown | target above 85% | [Smashing Magazine](https://www.smashingmagazine.com/2026/02/designing-agentic-ai-practical-ux-patterns/); [SAFE] §8 |
+| override frequency | "Handle it myself" ÷ plans shown | above 10%: trigger a model review | [Smashing Magazine](https://www.smashingmagazine.com/2026/02/designing-agentic-ai-practical-ux-patterns/); [SAFE] §8 |
 
 He counts an autonomous action as accepted when the person does not intervene or reverse it within
 a set window, for example 24 hours ("success by silence"; Yocco, Smashing Magazine, January 2026,
@@ -109,6 +109,46 @@ starting suggestions to replace with your own threshold, rationale and baseline.
   [SAFE] §3).
 - Autonomy distribution and churn across settings, and regression events (PixelMojo, via
   [HTML] §8).
+
+## Metrics from [DOCX]
+
+Engagement metrics (session length, page views, engagement loops) mislead for agents: less human
+time often means more value, and long interaction can be an endless-loop dark pattern (Figr,
+undated, via [DOCX] §7). Track delegation efficiency, verification burden, escalation timing and
+recovery safety instead. [DOCX] names the metrics below with neither formulas nor thresholds:
+define each before use, and set your own threshold.
+
+| Category | Metric | What it diagnoses |
+| --- | --- | --- |
+| Autonomy calibration | approval-to-execution ratio; human correction rate | whether autonomy fits task risk; frequent overrides mean premature autonomy or misaligned plans |
+| Recovery resilience | rollback / undo frequency; blocked-task rate | how often the agent misjudges, and whether people hit dead-end permission blocks instead of safe recovery |
+| Delegation experience | delegation regret; post-completion confidence | hidden trust damage when an accurate agent crosses the expected preview or scope ([authority.md](authority.md)) |
+| Escalation timing | early-technical to late-emotional escalation ratio | whether handoffs fire at capability limits before frustration lowers ratings and worker effort ([handoff.md](handoff.md)) |
+| UX vs model | verification and recovery success on injected failures | whether people can spot and recover from slow, incomplete or wrong output, whatever the model's quality |
+
+Source: [DOCX] §7, from MVA India, the delegation and Alibaba studies, and Figr, via [DOCX]. The
+escalation ratio is [DOCX]'s own derivation from the Alibaba experiment (arXiv 2605.14830); that
+abstract does not define it.
+
+## After launch: the encoding loop and team practice
+
+- **Test failure, not the happy path.** Run usability tests with deliberately injected slow,
+  incomplete, hallucinated and failed outputs, and check that uncertainty markers, source
+  inspection and reversal paths still work (Figr, via [DOCX] §7).
+- **The encoding loop.** Pair telemetry with a loop that turns every production failure into a
+  deterministic validation rule, escalation boundary or context constraint, so the same class of
+  failure does not come back (NimbleBrain, undated, via [DOCX] §7).
+- **UX distress signals.** Route task abandonment, override spikes and support escalations into
+  the same monitoring loop as server errors (NN/g, "The Role of UX in Agentic Software
+  Factories", undated, via [DOCX] §7).
+- **NN/g's intent-first team workflow** (same source): write the validated user problem into an
+  outcome specification (intent.md) before any solution is generated, and keep a human UX review
+  gate for structural changes such as navigation, information architecture or a departure from
+  convention.
+- **Keep researching with people.** Signals show what broke, not why. NN/g's October 2026 survey
+  found that AI speeds up artifacts and synthesis but not live interviews or contextual
+  observation, which still uncover mental-model mismatches; startups used agentic AI more than
+  twice as often as nonprofit and government teams (iMasters summary, via [DOCX] §7).
 
 ## Launch gates
 
@@ -184,3 +224,15 @@ default just because it might help analysis later.
   needsInputMax }`; below 20 decided samples a limit reports "too few samples" and never trips.
 - `forge harness revert <runId> --reason "<why>"` records an undo so the reversion rate has a
   numerator; `forge harness sample --rate 5` draws a review sample.
+- Against [DOCX]'s metrics: the reversion rate is the nearest to rollback frequency, and the
+  denial and needs-input rates the nearest to blocked-task rate. The acceptance rate is not the
+  approval-to-execution ratio, and nothing in forgekit measures human correction rate, delegation
+  regret or post-completion confidence: those need a survey or a study.
+- The encoding loop: `forge sdlc bug "<symptom>"` opens a bug record whose verdict needs a test
+  that failed before and passes now;
+  `forge sdlc band --config <bands.json> --data <readings> --write-intent` writes a breach in a
+  monitored reading as the next intent.md; `forge diagnose` records a repeated failure. None
+  writes the validation rule for you.
+- Intent-first: `forge sdlc intent "<title>" --source incident` starts a change from an incident
+  as intent.md. Distress signals: `forge harness stats` fires a trip wire when a run metric drifts
+  from its own baseline.

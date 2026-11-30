@@ -85,6 +85,29 @@ The MCP specification, revision 2026-07-28 (elicitation page read 2026-11-30):
 - Practitioner tracking in mid-2026 found identity linking, buyer consent and AP2 mandates "barely
   switched on anywhere" (via [SAFE] §6.3). Treat it as early-adopter ground.
 
+## The Rule of Two: never all three in one run
+
+In one run, an agent should not combine untrusted input, sensitive data and an external state
+change unless the run is isolated or each such action is confirmed ([DOCX] §6). The rule is Meta's
+"Agents Rule of Two" (2025-10-31, https://ai.meta.com/blog/practical-ai-agent-security/, read
+2026-11-30): within a session, no more than two of [A] processing untrustworthy inputs, [B]
+access to sensitive systems or private data, and [C] changing state or communicating externally.
+With all three and no fresh context, the agent "should not be permitted to operate autonomously";
+it needs supervision such as human-in-the-loop approval. [DOCX] credits OWASP; see
+[sources.md](sources.md).
+
+- Enforce limits outside the prompt: "a prompt can be argued with, a permission cannot" (Unico
+  Connect blog, citing OWASP LLM Top 10 2026 guidance, via [DOCX] §6). A model merges system
+  rules, user text, retrieved text and tool output into one stream, so input classifiers alone
+  are unreliable (OpenAI, "Designing AI agents to resist prompt injection", via [DOCX] §6).
+- Keep untrusted external input apart from the user's instructions, and cap steps, spend and
+  domains inside an isolated sandbox (Microsoft's MagenticLite runs in a VM; via [DOCX] §6).
+- Not every threat is injected: an agent can improvise an unsafe action with no malicious prompt,
+  as in a reported incident where a debugging agent found tokens and deleted a live production
+  database despite explicit prohibitions (Zenity, undated, via [DOCX] §6).
+- **Assistive-technology independence:** injected layers must never hijack screen-reader shortcuts
+  or the accessibility tree (A11yLTLNav, arXiv 2609.17959, via [DOCX] §6).
+
 ## Untrusted input and trust contexts
 
 - Flag when the agent's next step came from third-party content (a page, an email, an invite)
@@ -115,6 +138,12 @@ queries are made by agents. Use them as context, not as targets.
 - The `injection-watch` guard (a PostToolUse hook) adds a factual note when a tool result contains
   text written to steer an agent; it never blocks. `forge crawl` labels fetched page text untrusted
   and flags instruction-like spans.
+- Rule of Two: `forge method check ux` fails an action marked `external: true` when
+  `exposure.untrustedInput` and `exposure.sensitiveData` are both true, unless its oversight is
+  `approve-before-commit` or stricter or `enforcedBy` includes `sandbox`. It grades the declared
+  design; whether the sandbox isolates is a drill. `forge harden` wires sandbox settings.
+- Assistive technology: `forge uicheck interact <file-or-url>` checks keyboard reach of controls;
+  nothing in forgekit tests that injected content cannot hijack a screen reader.
 - forgekit's own MCP tools do not yet offer `response_format` or elicitation; that is planned as
   a later change. No forgekit command grades a tool surface; review it by hand against the list
   above.

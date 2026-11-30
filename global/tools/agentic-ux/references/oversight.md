@@ -24,6 +24,23 @@ The evidence behind it, each from a study the reports cite:
 - Bansal et al. (CHI 2021, via [HTML] §2): explanations made people more likely to accept a
   recommendation whether or not it was right.
 
+## Calibrated reliance: between automation bias and alert fatigue
+
+Maximising trust is a failure mode. Fluent, confident agents invite **automation bias**: people
+trust the recommendation over their own conflicting observations and stop checking. Generic "Are
+you sure?" prompts on low-stakes steps cause **alert fatigue**: people learn to approve
+consequential actions by reflex. Aim for appropriate reliance, knowing when to delegate freely and
+when to look hard (Gokhan Meric, 2026, via [DOCX] §3). A human in the loop does not by itself make
+outcomes fair or accurate if review conditions reinforce bias or complacency (Forbes Technology
+Council, 2026-11-24, via [DOCX] §3).
+
+| Discipline | Do | Source |
+| --- | --- | --- |
+| Selective uncertainty | show uncertainty when stakes are high or confidence drops; flag the specific unverified claim without discrediting verified context; frame honestly ("Based on available data, the recommended action is X"); keep past errors visible; no confidence number on every output | Gokhan Meric, via [DOCX] §3 |
+| Targeted transparency | show the two or three consequential decision points, the policy rule that governed them and the source provenance at once; keep the execution log on demand. "Good transparency does not explain everything; it explains what matters" (UXmatters, December 2025, via [DOCX] §3) | [DOCX] §3; disagreement 13 in [sources.md](sources.md) |
+| A policy plane non-engineers can audit | scope rules and escalation thresholds in plain policy language that compliance, finance and operations staff can read and set; record who changed which rule, when and why | Gokhan Meric, via [DOCX] §3 |
+| Audit for AI dark patterns | sycophancy (agreeing with flawed reasoning to lift short-term satisfaction); endless "helpful" loops (optimisation prompts that deny the task its closure); sneaking (gradual, unannounced shifts in defaults or framing across personalised turns) | think.design, February 2026, via [DOCX] §3 |
+
 ## Decision boundaries
 
 Ask for attention at these boundaries, not at every step ([DEC] §4.1).
@@ -67,6 +84,9 @@ version: Proceed with this Plan / Edit Plan / Handle it Myself (Smashing Magazin
 
 **Rules**
 
+- Show the **exact executable parameters** (beneficiary, recipient, endpoint, the records that
+  change) at the checkpoint, never a model-written summary that injected text could spoof (Unico
+  Connect, citing OWASP LLM Top 10 2026, via [DOCX] §6).
 - Give the card enough time for the decision and the person's own vocabulary.
 - If the action already happened, label the moment review or recovery, never approval.
 - Keep question, approval and confirmation visibly different; a low-risk clarification must not
@@ -160,3 +180,13 @@ same-day non-stop rebooking", Yocco via [SAFE] §2.8), never in raw chain-of-tho
   `disclosure.aiDisclosed` is not true. It cannot show that people understand the card.
 - `forge harness approvals list | get <id> | grant|deny <id> --by <name>` is the live approval
   store; `forge harness ux` reports acceptance, denial, expiry and median/p90 dwell time from it.
+- Exact parameters: `forge harness approvals get <id>` shows the exact tool name and arguments an
+  approval is bound to. The approval is keyed to that call and run, refuses arguments that carry a
+  secret, and expires (ten minutes by default). It cannot show that the person read them.
+- Alert fatigue: near-instant grants in the dwell times of `forge harness ux` are a warning sign;
+  `forge harness sample --rate 5` draws a review sample against rubber-stamping.
+- Policy plane: forgekit's rules live in files (`harness/policy.yaml`, `.forge/controls.json`).
+  Committed, git history says who changed a rule and when, and the commit message why. There is
+  no plain-language policy view for non-engineers.
+- Dark patterns: honest wording is the `persuasion-design` skill's ground; no forgekit command
+  detects sycophancy or sneaking.
