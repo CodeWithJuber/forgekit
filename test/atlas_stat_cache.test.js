@@ -189,7 +189,8 @@ test("FR-001: a recorded inode that differs is enough to re-read the file", () =
   const atlas = build({ root, now: LATER });
   const [head, entries] = readFileSync(cacheFile(root), "utf8").split("\n");
   const table = JSON.parse(head);
-  table.stats["src/b.js"].ino += 1;
+  // -1, not +1: inode numbers above 2^53 (overlayfs xino, NTFS file ids) can round back.
+  table.stats["src/b.js"].ino = -1;
   writeFileSync(cacheFile(root), `${JSON.stringify(table)}\n${entries}`);
   const check = counter(root);
   assert.equal(isStale(root, atlas, { read: check.read }), false, "the content is unchanged");
