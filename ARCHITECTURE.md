@@ -742,16 +742,16 @@ flowchart LR
   landing["landing<br/>60+ files"]
   research["research<br/>30+ files"]
   scripts["scripts<br/>20+ files"]
-  bench["bench<br/>12 files"]
+  bench["bench<br/>13 files"]
   global["global<br/>9 files"]
   docs["docs<br/>1 file"]
   examples["examples<br/>1 file"]
-  test -- 760+ --> src
+  test -- 770+ --> src
   bench -- 20+ --> src
   scripts -- 20+ --> src
   test -- 11 --> global
+  test -- 10 --> bench
   src -- 9 --> global
-  test -- 9 --> bench
   test -- 9 --> scripts
   examples -- 4 --> src
   scripts -- 4 --> test
