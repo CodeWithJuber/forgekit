@@ -2,12 +2,23 @@
 // start a benchmark run (it is main-module guarded), and this file never runs one —
 // the full bench is `npm run bench`, on demand, never in CI's test pass.
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import {
+  assertAtlasIndexed,
   coldSketches,
+  copyRepo,
+  environment,
   expectTier,
   fmtMs,
   fmtRate,
@@ -148,4 +159,95 @@ test("bench hooks: children get an allow-list environment, not the parent's", ()
   } finally {
     delete process.env[name];
   }
+});
+
+// FR-001..FR-003: the copy must not depend on what the checkout directory is called.
+function listFiles(dir, base = dir) {
+  const out = [];
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    const p = join(dir, e.name);
+    if (e.isDirectory()) out.push(...listFiles(p, base));
+    else out.push(p.slice(base.length + 1));
+  }
+  return out.sort();
+}
+
+function makeCheckout(parent, name) {
+  const root = join(parent, name);
+  mkdirSync(join(root, "src"), { recursive: true });
+  mkdirSync(join(root, "bench"));
+  mkdirSync(join(root, "node_modules", "x"), { recursive: true });
+  mkdirSync(join(root, ".git"));
+  mkdirSync(join(root, "src", ".cache"));
+  writeFileSync(join(root, "src", "a.js"), "export const a = 1;\n");
+  writeFileSync(join(root, "src", "b.js"), 'import { a } from "./a.js";\nexport const b = a;\n');
+  writeFileSync(join(root, "bench", "h.mjs"), "export {};\n");
+  writeFileSync(join(root, "node_modules", "x", "i.js"), "x\n");
+  writeFileSync(join(root, ".git", "HEAD"), "ref\n");
+  writeFileSync(join(root, "src", ".cache", "c.js"), "x\n");
+  return root;
+}
+
+test("FR-001/002/003 copyRepo admits the root whatever it is named and filters by relative path", () => {
+  const parent = mkdtempSync(join(tmpdir(), "forge-bench-test-"));
+  const copies = [];
+  try {
+    const counts = [];
+    for (const name of ["bench", "node_modules", ".hidden", "current-run"]) {
+      const dst = copyRepo(makeCheckout(parent, name));
+      copies.push(dst);
+      counts.push(listFiles(dst));
+    }
+    assert.deepEqual(counts[0], ["src/a.js", "src/b.js"]);
+    for (const c of counts) assert.deepEqual(c, counts[0], "same file set for every root name");
+  } finally {
+    rmSync(parent, { recursive: true, force: true });
+    for (const c of copies) rmSync(c, { recursive: true, force: true });
+  }
+});
+
+test("FR-004 assertAtlasIndexed refuses an atlas with no files", () => {
+  assert.throws(() => assertAtlasIndexed({ files: 0, symbols: [], edges: [] }), /indexed 0 files/);
+  assert.throws(() => assertAtlasIndexed({}), /indexed 0 files/);
+  assert.doesNotThrow(() => assertAtlasIndexed({ files: 3 }));
+});
+
+test("FR-005 the bench exits non-zero and writes no report when the atlas is empty", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const report = new URL("../reports/benchmarks.md", import.meta.url);
+  const before = readFileSync(report, "utf8");
+  const empty = mkdtempSync(join(tmpdir(), "forge-bench-empty-"));
+  try {
+    const r = spawnSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        'import { main } from "./bench/bench.mjs"; await main({ root: process.argv[1] });',
+        empty,
+      ],
+      { cwd: new URL("..", import.meta.url), encoding: "utf8" },
+    );
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /indexed 0 files/);
+    assert.equal(readFileSync(report, "utf8"), before, "report untouched");
+  } finally {
+    rmSync(empty, { recursive: true, force: true });
+  }
+});
+
+test("FR-006 the environment block records the load average", () => {
+  const env = environment();
+  assert.ok(Array.isArray(env.loadavg) && env.loadavg.length === 3);
+});
+
+test("FR-007 the report prose quotes the same F1 as its table", () => {
+  const text = readFileSync(new URL("../reports/benchmarks.md", import.meta.url), "utf8").replace(
+    /\r\n/g,
+    "\n",
+  );
+  const table = text.match(/\| mean of 6\s*\|[^|]*\|[^|]*\|\s*([0-9.]+)/);
+  const prose = text.match(/F1 \*\*([0-9.]+)\*\*/);
+  assert.ok(table && prose);
+  assert.equal(prose[1], table[1]);
 });

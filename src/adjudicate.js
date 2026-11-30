@@ -105,34 +105,68 @@ function findJson(text, repair) {
 }
 
 /**
+ * Longest failure reason `adjudicate` hands to `onFail`, in characters. Hand-set: room for an
+ * HTTP status or a one-line runner error, short enough to sit in a route result and one line of
+ * human output.
+ */
+export const FAIL_REASON_MAX_CHARS = 200;
+
+/** A runner error as a short reason that is safe to print: capped, and withheld if secret-like. */
+function failReason(err) {
+  const msg = String(err?.message ?? err ?? "").trim() || "runner failed";
+  if (hasSecret(msg)) return "runner failed (message withheld: it looks like a secret)";
+  return msg.slice(0, FAIL_REASON_MAX_CHARS);
+}
+
+/**
  * Run one adjudication: send `prompt`, parse+validate the reply, refuse secrets both ways.
  * The proposer half only — the caller must still verify the returned value against ground truth.
  * A reply that needed a JSON repair is validated exactly like a clean one, and counted: one
  * `json_repair` line in `<root>/.forge/metrics.jsonl` (outcome accepted / rejected, the repairs).
+ * `onFail` (optional) is told why, once, whenever the result is null — so a caller can say why a
+ * requested proposal fell back instead of falling back silently. It never changes the result.
  * @template T
- * @param {{prompt:string, parse:(obj:any)=>(T|null), run?:(p:string)=>string, root?:string}} spec
+ * @param {{prompt:string, parse:(obj:any)=>(T|null), run?:(p:string)=>string, root?:string,
+ *   onFail?:(reason:string)=>void}} spec
  * @returns {T|null} the validated proposal, or null on ANY failure (caller keeps deterministic).
  */
-export function adjudicate({ prompt, parse, run = buildRunner(), root = process.cwd() }) {
+export function adjudicate({ prompt, parse, run = buildRunner(), root = process.cwd(), onFail }) {
+  /** @type {{value?: any, reason?: string}} */
+  let out;
   try {
-    if (hasSecret(prompt)) return null; // never send a secret to the model
-    const raw = run(prompt);
-    if (hasSecret(raw)) return null; // never trust a reply that leaked one back
-    const found = findJson(raw, true);
-    if (found == null) return null;
-    const parsed = parse(found.value) ?? null;
-    if (found.repairs.length)
-      record(root, {
-        stage: "json_repair",
-        outcome: parsed == null ? "rejected" : "accepted",
-        repairs: found.repairs,
-      });
-    return parsed;
+    out = attempt({ prompt, parse, run, root });
   } catch (err) {
     if (process.env.FORGE_DEBUG === "1")
       process.stderr.write(`forge adjudicate: ${err?.message ?? err}\n`);
-    return null;
+    out = { reason: failReason(err) };
   }
+  if (out.reason !== undefined && typeof onFail === "function") {
+    try {
+      onFail(out.reason);
+    } catch (err) {
+      // A broken callback must not break the fail-safe contract: the result is still null.
+      if (process.env.FORGE_DEBUG === "1")
+        process.stderr.write(`forge adjudicate onFail: ${err?.message ?? err}\n`);
+    }
+  }
+  return out.value ?? null;
+}
+
+/** One adjudication attempt: the validated value, or the reason there is none. May throw. */
+function attempt({ prompt, parse, run, root }) {
+  if (hasSecret(prompt)) return { reason: "prompt held back: it contains a secret" }; // never send a secret to the model
+  const raw = run(prompt);
+  if (hasSecret(raw)) return { reason: "reply held back: it contains a secret" }; // never trust a reply that leaked one back
+  const found = findJson(raw, true);
+  if (found == null) return { reason: "no JSON in the reply" };
+  const parsed = parse(found.value) ?? null;
+  if (found.repairs.length)
+    record(root, {
+      stage: "json_repair",
+      outcome: parsed == null ? "rejected" : "accepted",
+      repairs: found.repairs,
+    });
+  return parsed == null ? { reason: "reply rejected by the parser" } : { value: parsed };
 }
 
 import { clamp01 } from "./util.js";

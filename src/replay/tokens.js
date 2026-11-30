@@ -184,16 +184,28 @@ export function flatten(value, path = [], out = []) {
   return out;
 }
 
+/**
+ * An own data property, as JSON.parse makes it. Plain assignment of "__proto__" would call the
+ * prototype setter instead of creating a key.
+ */
+const defineOwn = (obj, key, value) =>
+  Object.defineProperty(obj, key, { value, writable: true, enumerable: true, configurable: true });
+
+/**
+ * The inverse of flatten(). Keys such as "__proto__", "constructor" and "prototype" come back as
+ * own properties; only own properties are walked, so no path can reach a shared prototype.
+ */
 export function unflatten(leaves) {
   if (leaves.length === 1 && leaves[0].path.length === 0) return leaves[0].v;
   const root = typeof leaves[0].path[0] === "number" ? [] : {};
   for (const { path, v } of leaves) {
     let at = root;
     for (let i = 0; i < path.length - 1; i++) {
-      if (at[path[i]] === undefined) at[path[i]] = typeof path[i + 1] === "number" ? [] : {};
+      if (!Object.hasOwn(at, path[i]))
+        defineOwn(at, path[i], typeof path[i + 1] === "number" ? [] : {});
       at = at[path[i]];
     }
-    at[path[path.length - 1]] = v;
+    defineOwn(at, path[path.length - 1], v);
   }
   return root;
 }

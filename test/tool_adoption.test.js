@@ -20,6 +20,7 @@ import {
   installAdoption,
   matchAdoption,
   matchAdoptions,
+  npmCommand,
   registerCatalogTool,
   runAdoption,
   unregisterCatalogTool,
@@ -382,4 +383,19 @@ test("nodeRangeFits reads engines.node ranges the way npm's semver does", async 
   for (const [range, version, want] of table)
     if (want !== null)
       assert.equal(semver.satisfies(version, range), want, `npm semver: ${range} vs ${version}`);
+});
+
+test("npmCommand: no npm beside node is a typed error on Windows, PATH npm elsewhere", () => {
+  assert.deepEqual(npmCommand({ cliPath: "/n/npm-cli.js", execPath: "/n/node" }), {
+    command: "/n/node",
+    prefix: ["/n/npm-cli.js"],
+  });
+  assert.deepEqual(npmCommand({ cliPath: null, platform: "linux" }), {
+    command: "npm",
+    prefix: [],
+  });
+  assert.throws(
+    () => npmCommand({ cliPath: null, platform: "win32", execPath: "C:\\node\\node.exe" }),
+    (err) => err.code === "ENPM_NOT_FOUND" && /npm was not found beside node/.test(err.message),
+  );
 });

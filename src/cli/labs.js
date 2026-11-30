@@ -458,7 +458,7 @@ HANDLERS.humanize = async (argv) => {
       if (!resolveHttpProvider())
         return fail(
           "humanize",
-          `${sub === "rewrite" ? "rewrite" : "--llm"} needs a language model: set ANTHROPIC_API_KEY, OPENAI_API_KEY or GEMINI_API_KEY`,
+          `${sub === "rewrite" ? "rewrite" : "--llm"} needs a language model: set ANTHROPIC_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY or GEMINI_API_KEY`,
         );
       runner = buildHttpRunner({ timeoutMs: 60000 });
     }

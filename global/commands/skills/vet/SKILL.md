@@ -1,7 +1,7 @@
 ---
 name: vet
 description: "vet a package before install (dep-gate) — is the name on its registry, is it listed malicious, how new and thin is it"
-argument-hint: "<ecosystem:name[@version]>… | --cmd \"<install command>\" [--json]"
+argument-hint: "<ecosystem:name[@version]>… | --cmd \"<install command>\" [--timeout <ms>] [--json]"
 disable-model-invocation: true
 ---
 
@@ -18,7 +18,7 @@ Run `forge vet $ARGUMENTS` once with the Bash tool.
 ## Usage
 
 ```
-forge vet <ecosystem:name[@version]>… | --cmd "<install command>" [--json]
+forge vet <ecosystem:name[@version]>… | --cmd "<install command>" [--timeout <ms>] [--json]
 ```
 
 ## Examples

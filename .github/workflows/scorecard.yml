@@ -2,8 +2,8 @@
 # pinned dependencies, ...). publish_results feeds the public viewer/API at
 # https://scorecard.dev/viewer/?uri=github.com/CodeWithJuber/forgekit — required for the
 # Scorecard badge. Results also land in Security -> Code scanning as SARIF.
-# Scorecard itself will flag tag-pinned actions; this repo pins to major tags and lets
-# Dependabot track them (see .github/dependabot.yml) — accepted trade-off, documented here.
+# Every action in this repo is pinned to a full commit SHA with its version in a same-line
+# comment; Dependabot's github-actions updates move both (see .github/dependabot.yml).
 name: Scorecard
 
 on:
@@ -22,16 +22,14 @@ jobs:
       security-events: write # upload SARIF to code scanning
       id-token: write # sign results so scorecard.dev will publish them
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false # scorecard checks for exactly this
-      # scorecard-action publishes exact tags only — there is no floating v2 major tag
-      # (they practice the pinning their own check preaches). Dependabot tracks updates.
-      - uses: ossf/scorecard-action@v2.6.0
+      - uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5 # v2.6.0
         with:
           results_file: results.sarif
           results_format: sarif
           publish_results: true
-      - uses: github/codeql-action/upload-sarif@v4.39.4
+      - uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
         with:
           sarif_file: results.sarif

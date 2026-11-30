@@ -27,19 +27,24 @@ jobs:
       tier: ${{ steps.select.outputs.tier }}
       tests: ${{ steps.select.outputs.tests }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           package-manager-cache: false
           node-version: 22
       - id: select
+        # Expressions reach the shell only through env: (a ref name is untrusted text).
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE_SHA: ${{ github.event.before }}
         run: |
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            BASE="origin/${{ github.base_ref }}"
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            BASE="origin/$BASE_REF"
           else
-            BASE="${{ github.event.before }}"
+            BASE="$BEFORE_SHA"
           fi
           CHANGED=$(git diff --name-only "$BASE"...HEAD | tr '\n' ',' | sed 's/,$//')
           echo "Changed files: $CHANGED"
@@ -67,9 +72,9 @@ jobs:
       - name: Skip matrix for cosmetic changes
         if: needs.smart-select.outputs.tier == 'cosmetic'
         run: echo "Cosmetic (docs-only) change — test matrix skipped; biome check in quality-gate covers it."
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: needs.smart-select.outputs.tier != 'cosmetic'
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         if: needs.smart-select.outputs.tier != 'cosmetic'
         with:
           package-manager-cache: false
@@ -79,9 +84,12 @@ jobs:
         run: npm ci
       - name: Run selected tests
         if: needs.smart-select.outputs.tier != 'cosmetic'
+        # TESTS is built from the pull request's changed file names: data for the shell,
+        # never pasted into the script (a file named `$(…)` would run).
+        env:
+          TIER: ${{ needs.smart-select.outputs.tier }}
+          TESTS: ${{ needs.smart-select.outputs.tests }}
         run: |
-          TIER="${{ needs.smart-select.outputs.tier }}"
-          TESTS="${{ needs.smart-select.outputs.tests }}"
           if [ "$TIER" = "low" ] && [ -n "$TESTS" ]; then
             echo "Running selected tests: $TESTS"
             node --test --import ./test/_setup.js $TESTS
@@ -101,8 +109,8 @@ jobs:
     if: needs.smart-select.outputs.tier != 'cosmetic'
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           package-manager-cache: false
           node-version: 22
@@ -129,8 +137,8 @@ jobs:
     name: Research (Python prototypes + recomputation)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       - name: Install prototype test dependencies
@@ -162,8 +170,8 @@ jobs:
     runs-on: ubuntu-latest
     if: github.event_name == 'pull_request'
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Advisory: needs the repo's Dependency graph enabled (Settings → Security & analysis).
       # continue-on-error keeps the CHECK green until then — this project has zero runtime deps.
-      - uses: actions/dependency-review-action@v5
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         continue-on-error: true

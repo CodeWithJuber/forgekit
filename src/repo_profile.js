@@ -5,7 +5,7 @@
 // nothing the repository itself can set, so a change cannot lower its own risk; a stack that is not detected gets
 // DEFAULT_PROFILE, whose direction is fail-safe (manifests, lockfiles and CI are high risk,
 // every other non-doc file is source).
-import { detectStack } from "./stack.js";
+import { detectStack, LOCKFILE_MANAGERS } from "./stack.js";
 
 /**
  * @typedef {{src: RegExp[], test: RegExp[], cosmetic: RegExp[], highRisk: RegExp[]}} RepoProfile
@@ -42,12 +42,8 @@ const CI = [
 ];
 const COMMON_MANIFESTS = [
   "package.json",
-  "package-lock.json",
-  "npm-shrinkwrap.json",
-  "pnpm-lock.yaml",
-  "yarn.lock",
-  "bun.lockb",
-  "bun.lock",
+  // every lockfile the package-manager resolver reads — one list, so a kind it learns is high risk
+  ...LOCKFILE_MANAGERS.map(([file]) => file),
   "pyproject.toml",
   "setup.py",
   "setup.cfg",

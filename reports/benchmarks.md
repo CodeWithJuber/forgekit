@@ -112,8 +112,8 @@ appear side by side below, labeled, and are never blended.
 > referencers. Two things changed since: `impact()` now walks reverse dependencies
 > transitively by default, and four of the six label sets had gone stale against the source.
 > Re-labelling every case from `git grep` and re-running `npm run bench` gives the generated
-> table below — precision **0.17**, recall **1.00**, F1 **0.29** (edited-file-only baseline
-> recall 0.27), where the precision loss is the transitive closure being scored against
+> table below — precision **0.12**, recall **1.00**, F1 **0.21** (edited-file-only baseline
+> recall 0.24), where the precision loss is the transitive closure being scored against
 > direct-only labels, not a graph that is wrong about who calls what (at one hop the six cases
 > return their labeled sets). Neither figure is field evidence: on nine real Python
 > repositories the paper's prototype oracle reached recall **0.022**
@@ -127,54 +127,67 @@ appear side by side below, labeled, and are never blended.
 
 ```json
 {
-  "node": "v22.22.2",
-  "cpu": "Intel(R) Xeon(R) Processor @ 2.80GHz",
-  "cores": 4,
-  "memGB": 16,
+  "node": "v24.22.3",
+  "cpu": "AMD EPYC 7282 16-Core Processor",
+  "cores": 18,
+  "memGB": 94,
   "platform": "linux",
   "arch": "x64",
   "fsType": "ext2/ext3",
-  "commit": "a56606afd5baebdabee95ad95af626a965557d92 + uncommitted changes",
-  "date": "2026-09-26T20:35:15.125Z"
+  "loadavg": [
+    2.75,
+    5.53,
+    7.63
+  ],
+  "commit": "4c3d934b72e3ff0d5b6fe56296de5033a046a72a",
+  "date": "2026-11-30T13:42:55.872Z"
 }
 ```
 
 ### Measured results
 
-| suite     | benchmark                                    | median  | p95     | runs | notes                                                        |
-|-----------|----------------------------------------------|---------|---------|------|--------------------------------------------------------------|
-| atlas     | full build (this repo)                       | 719 ms  | 753 ms  | 5    | 504 files, 13396 symbols, 37369 edges, cap 20000 not reached |
-| atlas     | incremental rebuild (unchanged)              | 346 ms  | 365 ms  | 5    | per-file hash cache hit                                      |
-| atlas     | impact("claimText") (warm adjacency)         | 1.68 ms | 2.38 ms | 30   | 61 files impacted                                            |
-| ledger    | mint+put 1000 claims                         | 248 ms  | 326 ms  | 5    | 4,038/s                                                      |
-| ledger    | loadClaims at 1000 claims                    | 13.6 ms | 15.3 ms | 5    | full state from disk                                         |
-| ledger    | mergeDirs 2×500-claim replicas (250 shared)  | 191 ms  | 198 ms  | 3    | +250 claims, +313 records                                    |
-| ledger    | val() over 1000 claims                       | 0.85 ms | 1.39 ms | 20   | 1,170,474/s (mean val 0.51)                                  |
-| reuse     | fingerprint 2000 specs                       | 232 ms  | 290 ms  | 5    | 8,636/s                                                      |
-| reuse     | lookup exact hit, cold @ 100 artifacts       | 1.01 ms | 9.43 ms | 10   | tier=exact                                                   |
-| reuse     | lookup exact hit, warm @ 100 artifacts       | 0.67 ms | 5.89 ms | 10   | tier=exact                                                   |
-| reuse     | lookup near hit (LSH), cold @ 100 artifacts  | 18.5 ms | 33.0 ms | 5    | tier=near, j=0.98                                            |
-| reuse     | lookup miss, cold @ 100 artifacts            | 18.2 ms | 25.4 ms | 5    | tier=miss                                                    |
-| reuse     | lookup exact hit, cold @ 1000 artifacts      | 3.98 ms | 6.11 ms | 10   | tier=exact                                                   |
-| reuse     | lookup exact hit, warm @ 1000 artifacts      | 3.38 ms | 4.14 ms | 10   | tier=exact                                                   |
-| reuse     | lookup near hit (LSH), cold @ 1000 artifacts | 128 ms  | 133 ms  | 5    | tier=near, j=0.95                                            |
-| reuse     | lookup miss, cold @ 1000 artifacts           | 123 ms  | 130 ms  | 5    | tier=miss                                                    |
-| context   | assemble() (this repo, 3-symbol task)        | 17.6 ms | 27.0 ms | 10   | 4174/6000 tokens, 9 required, incomplete                     |
-| substrate | substrateCheck (allowBuild, llm off)         | 851 ms  | 995 ms  | 3    | 141 impacted files, route simple                             |
+| suite     | benchmark                                    | median  | p95     | runs | notes                                                          |
+|-----------|----------------------------------------------|---------|---------|------|----------------------------------------------------------------|
+| atlas     | full build (this repo)                       | 3672 ms | 3982 ms | 5    | 1439 files, 39680 symbols, 109440 edges, cap 20000 not reached |
+| atlas     | incremental rebuild (unchanged)              | 2004 ms | 3183 ms | 5    | per-file hash cache hit                                        |
+| atlas     | impact("claimText") (warm adjacency)         | 7.36 ms | 9.35 ms | 30   | 132 files impacted                                             |
+| ledger    | mint+put 1000 claims                         | 564 ms  | 580 ms  | 5    | 1,774/s                                                        |
+| ledger    | loadClaims at 1000 claims                    | 36.9 ms | 39.8 ms | 5    | full state from disk                                           |
+| ledger    | mergeDirs 2×500-claim replicas (250 shared)  | 520 ms  | 526 ms  | 3    | +250 claims, +313 records                                      |
+| ledger    | val() over 1000 claims                       | 0.67 ms | 1.06 ms | 20   | 1,493,776/s (mean val 0.51)                                    |
+| reuse     | fingerprint 2000 specs                       | 458 ms  | 581 ms  | 5    | 4,363/s                                                        |
+| reuse     | lookup exact hit, cold @ 100 artifacts       | 1.04 ms | 1.44 ms | 10   | tier=exact                                                     |
+| reuse     | lookup exact hit, warm @ 100 artifacts       | 0.88 ms | 0.98 ms | 10   | tier=exact                                                     |
+| reuse     | lookup near hit (LSH), cold @ 100 artifacts  | 21.3 ms | 54.9 ms | 5    | tier=near, j=0.98                                              |
+| reuse     | lookup miss, cold @ 100 artifacts            | 14.9 ms | 15.7 ms | 5    | tier=miss                                                      |
+| reuse     | lookup exact hit, cold @ 1000 artifacts      | 6.68 ms | 29.6 ms | 10   | tier=exact                                                     |
+| reuse     | lookup exact hit, warm @ 1000 artifacts      | 6.92 ms | 10.8 ms | 10   | tier=exact                                                     |
+| reuse     | lookup near hit (LSH), cold @ 1000 artifacts | 191 ms  | 218 ms  | 5    | tier=near, j=0.95                                              |
+| reuse     | lookup miss, cold @ 1000 artifacts           | 171 ms  | 202 ms  | 5    | tier=miss                                                      |
+| context   | assemble() (this repo, 3-symbol task)        | 87.6 ms | 113 ms  | 10   | 5000/6000 tokens, 12 required, incomplete                      |
+| substrate | substrateCheck (allowBuild, llm off)         | 2815 ms | 2829 ms | 3    | 344 impacted files, route simple                               |
+| hooks     | floor: node -e 0                             | 159 ms  | 223 ms  | 5    | bare node start                                                |
+| hooks     | SessionStart chain                           | 524 ms  | 916 ms  | 5    | 2 hook commands, started together, cold                        |
+| hooks     | UserPromptSubmit chain                       | 1102 ms | 1130 ms | 5    | 3 hook commands, started together, cold                        |
+| hooks     | PreToolUse chain                             | 830 ms  | 969 ms  | 5    | 5 hook commands, started together, cold                        |
+| hooks     | PostToolUse chain                            | 559 ms  | 592 ms  | 5    | 3 hook commands, started together, cold                        |
+| hooks     | PostToolUseFailure chain                     | 270 ms  | 301 ms  | 5    | 1 hook commands, started together, cold                        |
+| hooks     | PreCompact chain                             | 301 ms  | 404 ms  | 5    | 1 hook commands, started together, cold                        |
+| hooks     | Stop chain                                   | 415 ms  | 504 ms  | 5    | 4 hook commands, started together, cold                        |
 
 ### Impact-oracle quality (hand-labeled cases, this repo)
 
 | case (target) | precision | recall | F1   | predicted | truth |
 |---------------|-----------|--------|------|-----------|-------|
-| normalizeSpec | 0.11      | 1.00   | 0.20 | 18        | 2     |
+| normalizeSpec | 0.11      | 1.00   | 0.19 | 19        | 2     |
 | evalImpact    | 0.29      | 1.00   | 0.44 | 7         | 2     |
-| isStale       | 0.17      | 1.00   | 0.30 | 40        | 7     |
-| mergeStates   | 0.14      | 1.00   | 0.25 | 28        | 4     |
-| claimText     | 0.18      | 1.00   | 0.31 | 61        | 11    |
-| contentHash   | 0.10      | 1.00   | 0.19 | 105       | 11    |
-| mean of 6     | 0.17      | 1.00   | 0.28 |           |       |
+| isStale       | 0.07      | 1.00   | 0.13 | 134       | 9     |
+| mergeStates   | 0.06      | 1.00   | 0.11 | 66        | 4     |
+| claimText     | 0.12      | 1.00   | 0.22 | 132       | 16    |
+| contentHash   | 0.09      | 1.00   | 0.16 | 282       | 25    |
+| mean of 6     | 0.12      | 1.00   | 0.21 |           |       |
 
-Edited-file-only baseline recall over the same cases: **0.26**.
+Edited-file-only baseline recall over the same cases: **0.24**.
 
 Different methodologies, side by side — different codebases, different ground-truth
 derivations, so the rows are comparable in spirit only and are never blended:
@@ -183,7 +196,7 @@ derivations, so the rows are comparable in spirit only and are never blended:
 |------------------------------------------------|-----------|--------|------|------------------------------------------------------------|
 | paper prototype, self-built demo (REFUTED)     | 0.63      | 1.00   | 0.75 | mutation testing on the authors' own fixture               |
 | paper prototype, field study (pooled, 9 repos) | 0.40      | 0.02   | 0.04 | 759 files' mined co-change (research/empirical-refutation) |
-| this repo (regex atlas, hand-labeled)          | 0.17      | 1.00   | 0.28 | 6 hand-labeled cases (bench/impact_cases.mjs)              |
+| this repo (regex atlas, hand-labeled)          | 0.12      | 1.00   | 0.21 | 6 hand-labeled cases (bench/impact_cases.mjs)              |
 
 <!-- BENCH:RESULTS:END -->
 

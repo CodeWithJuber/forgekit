@@ -17,8 +17,8 @@
 //    cleaned up.
 import { execFileSync } from "node:child_process";
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { arch, cpus, platform, tmpdir, totalmem } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { arch, cpus, loadavg, platform, tmpdir, totalmem } from "node:os";
+import { dirname, join, relative, sep } from "node:path";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build as buildAtlas, impact } from "../src/atlas.js";
@@ -128,18 +128,35 @@ export function makeSpec(rand, len = 40) {
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = dirname(HERE);
-const SKIP_COPY = new Set(["node_modules", "bench"]);
 
-function copyRepo() {
+/**
+ * Copy a checkout for the atlas benchmarks. The root is always admitted; what is left out is
+ * decided by the path RELATIVE to the root, never by the name of the directory the checkout
+ * happens to live in (a checkout called `bench` used to be copied as an empty tree).
+ * Left out: the top-level `bench/` (so the harness's own imports don't perturb the impact
+ * eval), `node_modules` at any depth, and dot-entries at any depth (so `.forge` starts cold).
+ */
+export function copyRepo(root = REPO_ROOT) {
   const dst = mkdtempSync(join(tmpdir(), "forge-bench-repo-"));
-  cpSync(REPO_ROOT, dst, {
+  cpSync(root, dst, {
     recursive: true,
     filter: (src) => {
-      const name = basename(src);
-      return !(SKIP_COPY.has(name) || (name.startsWith(".") && src !== REPO_ROOT));
+      const rel = relative(root, src);
+      if (rel === "") return true;
+      const parts = rel.split(sep);
+      if (parts[0] === "bench") return false;
+      return !parts.some((p) => p === "node_modules" || p.startsWith("."));
     },
   });
   return dst;
+}
+
+/** An atlas that indexed nothing says nothing about impact quality: refuse it. */
+export function assertAtlasIndexed(atlas) {
+  if (!atlas?.files || atlas.files < 1)
+    throw new Error(
+      "bench refused: the atlas indexed 0 files, so every impact number would be meaningless. Check the checkout copy.",
+    );
 }
 
 function fillLedger(dir, { count, offset = 0, evidenceEvery = 4 }) {
@@ -245,7 +262,7 @@ export function expectTier(claims, spec, tier) {
 // The run
 // ---------------------------------------------------------------------------
 
-function environment() {
+export function environment() {
   let commit = "unknown";
   try {
     commit = execFileSync("git", ["rev-parse", "HEAD"], { cwd: REPO_ROOT }).toString().trim();
@@ -269,12 +286,14 @@ function environment() {
     platform: platform(),
     arch: arch(),
     fsType,
+    // 1/5/15-minute load averages: timings on a loaded shared runner are inflated, say so.
+    loadavg: loadavg().map((x) => Math.round(x * 100) / 100),
     commit,
     date: new Date().toISOString(),
   };
 }
 
-function runBenchmarks() {
+export function runBenchmarks({ root = REPO_ROOT } = {}) {
   process.env.FORGE_AUTHOR = "bench"; // no git subprocess variance inside timed loops
   const cleanup = [];
   const rows = []; // [suite, benchmark, median, p95, runs, notes]
@@ -283,7 +302,7 @@ function runBenchmarks() {
 
   try {
     // --- atlas: build / incremental / impact query, on a copy of this repo ---------
-    const repo = copyRepo();
+    const repo = copyRepo(root);
     cleanup.push(repo);
     let atlas = null;
     const tFull = timeIt(
@@ -293,6 +312,7 @@ function runBenchmarks() {
       },
       { runs: 5, warmup: 1 },
     );
+    assertAtlasIndexed(atlas);
     push(
       "atlas",
       "full build (this repo)",
@@ -603,10 +623,19 @@ export function hookRows({ floor, events }) {
   ];
 }
 
-async function main() {
+export async function main({ root = REPO_ROOT } = {}) {
+  try {
+    await run(root);
+  } catch (err) {
+    process.stderr.write(`${err instanceof Error ? err.message : String(err)}\n`);
+    process.exitCode = 1;
+  }
+}
+
+async function run(root) {
   const env = environment();
   const t0 = performance.now();
-  const { rows, quality } = runBenchmarks();
+  const { rows, quality } = runBenchmarks({ root });
   rows.push(...hookRows(await runHookBench()));
   const total = performance.now() - t0;
   process.stdout.write(

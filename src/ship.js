@@ -53,7 +53,7 @@ import {
   withAttribution,
 } from "./ship_text.js";
 import { squeeze } from "./squeeze.js";
-import { detectRunners } from "./stack.js";
+import { detectRunners, resolvePackageManager } from "./stack.js";
 import { slug, toPosix } from "./util.js";
 
 export const STAGES = ["preflight", "gate", "commit", "push", "pr", "review", "ci", "fix"];
@@ -443,13 +443,6 @@ export function configuredChecks(raw) {
   });
 }
 
-function packageManager(root) {
-  if (existsSync(join(root, "pnpm-lock.yaml"))) return "pnpm";
-  if (existsSync(join(root, "yarn.lock"))) return "yarn";
-  if (existsSync(join(root, "bun.lockb")) || existsSync(join(root, "bun.lock"))) return "bun";
-  return "npm";
-}
-
 /**
  * The checks a repository declares: package scripts `check`, `lint` and `typecheck`, the docs
  * check of a forgekit-managed repo (its own `docs check`, which fails CI when commands, env
@@ -472,7 +465,8 @@ export function detectChecks(root) {
     pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
   } catch {}
   const scripts = pkg?.scripts && typeof pkg.scripts === "object" ? pkg.scripts : {};
-  const pm = packageManager(root);
+  // The same manager the test runner below uses (src/stack.js), npm when nothing names one.
+  const pm = resolvePackageManager(root).name ?? "npm";
   for (const name of ["check", "lint", "typecheck"])
     if (typeof scripts[name] === "string" && scripts[name].trim()) add(name, [pm, "run", name]);
   const bin = pkg?.bin && typeof pkg.bin === "object" ? pkg.bin[BRAND.cli] : null;

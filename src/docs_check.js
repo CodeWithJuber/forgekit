@@ -6,7 +6,7 @@
 // against the forge package root (BRAND.root), not the host repo.
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join, normalize } from "node:path";
+import { dirname, isAbsolute, join, normalize } from "node:path";
 import { BRAND } from "./brand.js";
 import { FRAGMENT_DIR, fragmentErrors, readFragments } from "./changelog_fragments.js";
 import { COMMANDS, HIDDEN_COMMANDS } from "./commands.js";
@@ -517,6 +517,62 @@ function anchorsFor(text) {
   return set;
 }
 
+// The README ships on npm, where repo-relative links break, so it links to this repository by
+// absolute URL. These are the URL shapes that point back into the working tree; every other
+// host or repository is left alone. The branch is the repository default (checked 2026-11-30).
+const SELF_BRANCH = "master";
+const SELF_LINK_RE = new RegExp(
+  `^https://(?:github\\.com/CodeWithJuber/forgekit/(?:blob|tree)|raw\\.githubusercontent\\.com/CodeWithJuber/forgekit)/${SELF_BRANCH}/([^?#]*)(?:\\?[^#]*)?(?:#(.*))?$`,
+  "i",
+);
+
+/**
+ * Map an absolute link into this repository back to a repo path.
+ * @param {string} href
+ * @returns {{path: string, anchor: string}|null} null when the link points elsewhere.
+ */
+export function selfLinkTarget(href) {
+  const m = SELF_LINK_RE.exec(href);
+  if (!m) return null;
+  let path;
+  try {
+    path = decodeURIComponent(m[1]);
+  } catch {
+    path = m[1];
+  }
+  return { path: path.replace(/\/+$/, ""), anchor: (m[2] || "").toLowerCase() };
+}
+
+/** One absolute self-link: the target must exist, and a Markdown `#anchor` must resolve. */
+function checkSelfLink(root, rel, href, { path, anchor }, anchorsOf, issues) {
+  const target = normalize(path);
+  if (!path || target.startsWith("..") || isAbsolute(target)) {
+    issues.push({
+      check: "links",
+      severity: "error",
+      detail: `${rel}: link \`${href}\` points to ${path || "(empty path)"}, which is outside the repository`,
+    });
+    return;
+  }
+  if (!existsSync(join(root, target))) {
+    issues.push({
+      check: "links",
+      severity: "error",
+      detail: `${rel}: link \`${href}\` points to ${target}, which does not exist in the repository`,
+    });
+    return;
+  }
+  if (!anchor || !target.endsWith(".md")) return;
+  const anchors = anchorsOf(target);
+  if (anchors != null && !anchors.has(anchor)) {
+    issues.push({
+      check: "links",
+      severity: "error",
+      detail: `${rel}: link \`${href}\` points to #${anchor}, which is not a heading in ${target}`,
+    });
+  }
+}
+
 /**
  * Intra-repo link hygiene: every Markdown link with an `#anchor` (same-file `#x` or a
  * `path.md#x` cross-reference) must resolve to a heading/anchor that actually exists in the
@@ -548,9 +604,19 @@ function checkLinks(root, issues) {
     // Strip fenced code blocks so link SYNTAX shown in an example (```md … [x](#y) …```) isn't
     // scanned as a live link — that would false-positive on documentation about links.
     const prose = text.replace(/```[\s\S]*?```/g, "");
+    // Absolute links back into this repository: Markdown targets and HTML attributes
+    // (`<source srcset>`, `<img src>`, `<a href>`), so a `<picture>` is checked too.
+    const absolute = [
+      ...[...prose.matchAll(/\[[^\]]*\]\(([^)\s]+)[^)]*\)/g)].map((m) => m[1]),
+      ...[...prose.matchAll(/\b(?:href|src|srcset)=["']([^"'\s]+)/g)].map((m) => m[1]),
+    ];
+    for (const href of new Set(absolute)) {
+      const self = selfLinkTarget(href);
+      if (self) checkSelfLink(root, rel, href, self, anchorsOf, issues);
+    }
     for (const m of prose.matchAll(/\[[^\]]*\]\(([^)]+)\)/g)) {
       const href = m[1].trim();
-      if (/^https?:/i.test(href)) continue; // external
+      if (/^https?:/i.test(href)) continue; // external (self-links were handled above)
       const hash = href.indexOf("#");
       if (hash < 0) continue; // no anchor to resolve
       const path = href.slice(0, hash);

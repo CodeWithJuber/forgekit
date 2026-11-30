@@ -235,6 +235,29 @@ export function npmCliPath() {
   return path ? realpathSync(path) : null;
 }
 
+/**
+ * How to start npm for the staged install. With npm-cli.js beside this Node it is
+ * `node npm-cli.js` (no shell, works on Windows). Without it, `npm` from PATH is spawned
+ * directly on POSIX; on Windows `npm.cmd` would need a shell, so that case is a typed error
+ * (`code: "ENPM_NOT_FOUND"`) naming where npm was looked for, never `node null install`.
+ * @param {{cliPath?: string|null, platform?: string, execPath?: string}} [opts] injectable for tests
+ * @returns {{command: string, prefix: string[]}}
+ */
+export function npmCommand({
+  cliPath = npmCliPath(),
+  platform = process.platform,
+  execPath = process.execPath,
+} = {}) {
+  if (cliPath) return { command: execPath, prefix: [cliPath] };
+  if (platform !== "win32") return { command: "npm", prefix: [] };
+  const dir = dirname(execPath);
+  const err = new Error(
+    `npm was not found beside node (looked in ${join(dir, "..", "lib", "node_modules", "npm")}, ${join(dir, "node_modules", "npm")} and ${join(dir, "..", "share", "nodejs", "npm")}); install npm with this Node or put it in one of those places`,
+  );
+  /** @type {any} */ (err).code = "ENPM_NOT_FOUND";
+  throw err;
+}
+
 /** "1", "1.2", "1.2.3", "1.x", "*" → [major, minor, patch], a wildcard part as null. */
 function partialVersion(text) {
   const m = /^v?(\d+|[xX*])(?:\.(\d+|[xX*]))?(?:\.(\d+|[xX*]))?$/.exec(text);
@@ -566,8 +589,8 @@ function readReceipt(dir, tool, version, integrity = undefined) {
 function npmInstall(stage, spec) {
   // An isolated cwd ignores the project's .npmrc, manifest, workspaces, and scripts.
   // Resolve npm-cli from this Node distribution on Windows, where npm.cmd needs a shell.
-  const npm = process.execPath;
-  const args = [npmCliPath()];
+  const { command: npm, prefix } = npmCommand();
+  const args = [...prefix];
   args.push(
     "install",
     "--ignore-scripts",

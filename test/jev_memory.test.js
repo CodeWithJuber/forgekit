@@ -145,6 +145,11 @@ test("confident(): only p ≥ 0.8 or ≤ 0.2 is a verdict; anything else is the 
   assert.equal(confident(0.79), null);
   assert.equal(confident(Number.NaN), null);
   assert.equal(confident(undefined), null);
+  // 1 - 0.8 is 0.19999999999999996 in floating point: the documented 0.2 boundary must hold.
+  assert.equal(confident(0.2), false);
+  assert.equal(confident(0.8), true);
+  assert.equal(confident(0.2000001), null);
+  assert.equal(confident(0.7999999), null);
   assert.equal(confidenceOf({ choice: "a", probabilities: { a: 0.7 } }), 0.7);
   assert.equal(confidenceOf({ choice: "a", confidence: 0.9, probabilities: { a: 0.7 } }), 0.9);
 });

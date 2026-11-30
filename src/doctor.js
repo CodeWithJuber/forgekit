@@ -47,6 +47,7 @@ const fail = (label, note = "") => ({ status: "fail", label, note });
 const na = (label, note = "") => ({ status: "na", label, note });
 
 import { adversarialProbes } from "./doctor_adversarial.js";
+import { SANDBOX_INSTALL, SANDBOX_INSTALL_NOTE } from "./sandbox.js";
 import { hasBin } from "./util.js";
 
 /**
@@ -211,6 +212,19 @@ function checkPluginSettings(out, data, source, settingsPath) {
 // node (guards/hookfield.mjs), so node is the security-critical dependency and jq is not
 // needed at all — the grep fallback that used to stand in for it silently mis-parsed
 // commands containing an escaped quote, which is why it is gone.
+/**
+ * The sandbox-runtime row. Without it `forge imagine --run` runs the selected tests unconfined.
+ * @param {boolean} found
+ */
+export function sandboxRow(found) {
+  return found
+    ? ok("sandbox runtime", "srt found — `forge imagine --run` can confine test runs")
+    : warn(
+        "sandbox runtime",
+        `srt not found — \`forge imagine --run\` runs tests UNCONFINED (your network, credentials and files); install: ${SANDBOX_INSTALL} (${SANDBOX_INSTALL_NOTE}), then use --sandbox required`,
+      );
+}
+
 function checkTooling(out) {
   // node powers secret redaction — its absence means tool output is NOT scanned for secrets.
   out.push(
@@ -241,12 +255,13 @@ function checkTooling(out) {
   out.push(
     hasBin("git") ? ok("git", "found") : warn("git", "not found — churn/impact/anchor need it"),
   );
+  out.push(sandboxRow(hasBin("srt")));
   out.push(
     hasBin("claude")
       ? ok("claude CLI", "found — LLM proposer uses it (FORGE_LLM=1)")
       : warn(
           "claude CLI",
-          "not found — LLM proposer falls back to direct HTTP (needs ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN, OPENAI_API_KEY, or GEMINI_API_KEY)",
+          "not found — LLM proposer falls back to direct HTTP (needs ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN, OPENAI_API_KEY, OPENROUTER_API_KEY, or GEMINI_API_KEY)",
         ),
   );
 }

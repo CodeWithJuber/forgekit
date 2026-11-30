@@ -128,6 +128,10 @@ function renderForgetting(r, apply, pruned) {
   );
 }
 
+/** One line for a request that ran out of time; the rubric's answer is what was shown. */
+export const timeoutLine = (t) =>
+  `jev: timed out after ${t.budgetMs} ms in ${t.layers.join(", ")} — the rubric's answer stands (raise it with --timeout <ms>)`;
+
 const LAYER_OF = {
   admit: "working",
   replay: "episodic",
@@ -167,14 +171,20 @@ export async function handleMemory(argv) {
     if (!r.ok) process.exitCode = 1;
     return;
   }
-  const r = await memoryDryRun(root, LAYER_OF[sub], {
-    task: text,
-    fact: text,
-    name: typeof values.name === "string" ? values.name : "",
-    llm,
-    budget: values.budget ? Number(values.budget) : undefined,
-    apply: sub === "skills" && apply,
-  });
+  // An explicit command waits for its answer: --timeout (default 15 s) replaces the hook budgets.
+  const { withExplicitBudget } = await import("../jev_memory.js");
+  const { result: r, timeout } = await withExplicitBudget(
+    values.timeout ? Number(values.timeout) : undefined,
+    () =>
+      memoryDryRun(root, LAYER_OF[sub], {
+        task: text,
+        fact: text,
+        name: typeof values.name === "string" ? values.name : "",
+        llm,
+        budget: values.budget ? Number(values.budget) : undefined,
+        apply: sub === "skills" && apply,
+      }),
+  );
   let pruned = null;
   if (sub === "forget" && apply) {
     // Apply exactly the plan just shown (no second Jev call): the judge hands it back.
@@ -186,10 +196,11 @@ export async function handleMemory(argv) {
     }).pruned;
     store.reindex(dir, epochDay());
   }
-  if (json) return out(sub === "forget" ? { ...r, applied: apply, pruned } : r);
-  if (sub === "admit") return renderWorking(r);
-  if (sub === "replay") return renderEpisodic(r);
-  if (sub === "verify") return renderSemantic(r);
-  if (sub === "skills") return renderProcedural(r, apply);
-  return renderForgetting(r, apply, pruned);
+  if (json) return out({ ...r, ...(sub === "forget" ? { applied: apply, pruned } : {}), timeout });
+  if (sub === "admit") await renderWorking(r);
+  else if (sub === "replay") await renderEpisodic(r);
+  else if (sub === "verify") await renderSemantic(r);
+  else if (sub === "skills") await renderProcedural(r, apply);
+  else await renderForgetting(r, apply, pruned);
+  if (timeout.timedOut) console.log(`\n  ${timeoutLine(timeout)}`);
 }
