@@ -2285,7 +2285,7 @@
       } catch (err) {
         $("plans-result").textContent = "Not recorded: " + err.message;
       }
-      $("plans-list").querySelectorAll("input").forEach((i) => (i.value = ""));
+      for (const input of $("plans-list").querySelectorAll("input")) input.value = "";
       await refreshPlans(true);
       $("plans-result").focus();
     });
