@@ -682,11 +682,11 @@ export const COMMANDS = {
   },
   sprint: {
     summary:
-      "three-agent app harness — a planner writes the spec, a generator builds one sprint against a contract the evaluator agreed, the evaluator grades the running app against hard thresholds; the gate refuses self-grading and tracks time and spend against a budget",
+      "three-agent app harness — a planner writes the spec, a generator builds one sprint against a contract the evaluator agreed, the evaluator grades the running app against hard thresholds; the gate refuses self-grading and tracks time and spend against a budget; `persona` lists, shows and checks the fictional users the evaluator can play",
     usage:
-      'forge sprint init "<app in 1-4 sentences>" --stack "<stack>" [--bar <1-10>] [--budget-usd <n>] [--budget-hours <n>] [--max-attempts <n>] | next | spec | contract <n> | built <n> | grade <n> <report.json> | status   (every form: [--json])',
+      'forge sprint init "<app in 1-4 sentences>" --stack "<stack>" [--bar <1-10>] [--budget-usd <n>] [--budget-hours <n>] [--max-attempts <n>] | next | spec | contract <n> | built <n> | grade <n> <report.json> | status | persona list | persona show <id> | persona check <file.json>   (every form: [--json])',
     strict: true,
-    subcommands: ["init", "next", "spec", "contract", "built", "grade", "status"],
+    subcommands: ["init", "next", "spec", "contract", "built", "grade", "status", "persona"],
     defaultSub: "next",
     flags: [
       {
@@ -722,6 +722,8 @@ export const COMMANDS = {
       'forge sprint init "A retro game maker. Users draw sprites, build levels and play them." --stack "React · Vite · FastAPI · SQLite" --bar 7 --budget-usd 200',
       "forge sprint next",
       "forge sprint grade 3 qa.json",
+      "forge sprint persona show example-first-time-shopper",
+      "forge sprint persona check personas.json",
     ],
   },
   research: {

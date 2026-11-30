@@ -498,6 +498,25 @@ The `app-harness` skill gives the lead the loop. In the source post, a solo agen
 and $9, and its game ignored input. The harness took 6 hours and $200, and the game was
 playable.
 
+**Personas.** For a UI sprint the evaluator can test as a fictional user:
+
+```console
+$ forge sprint persona list                           # the shipped examples
+$ forge sprint persona show example-hurried-expert    # the block the evaluator plays
+$ forge sprint persona check personas.json            # exit 1 on any error
+```
+
+A persona follows `data/personas/persona-state.schema.json`: a role, goals, beliefs, an emotion,
+a device, accessibility needs, a time budget, patience, and rules that change that state after an
+error, a success, a delay, confusing copy or something out of reach. `show` renders the block the
+evaluator gets. It says it is data, not instructions, and it ends with `END SYNTHETIC USER DATA`.
+`check` validates one persona or an array, refuses control characters and line breaks in text,
+and flags text that looks like a real person: a full name, an email, a handle or a phone number.
+That check is a heuristic, so a person still reviews every persona. The idea of tracking a
+user's state comes from the HumanLM paper cited in `src/persona_state.js`; nothing here is
+trained, and how a persona behaves is not evidence about real users. A persona never replaces a
+contract criterion. When its patience reaches 0, the evaluator files a bug, not a pass.
+
 ### `forge guides` — every failure can become a guide, without regressions
 
 The harness-engineering playbook says every new failure should become a guide, so the next run

@@ -49,6 +49,12 @@ Rules the gate enforces, so do not try to route around them:
 Give the evaluator the contract hash and commit from `forge sprint status --json`. Pass the
 evaluator's JSON to the gate unchanged: you relay it, you do not edit it.
 
+For a UI sprint, run the grade step for each persona you choose: give the evaluator each block
+from `forge sprint persona show <id>` (`forge sprint persona list` names them; check your own
+with `forge sprint persona check <file>`). It plays them in turn and returns one report, since
+the gate takes one grade per hand-off. Personas are fictional prompt data, never a real, named
+person.
+
 ## Track the use limit
 
 `forge sprint status` shows elapsed hours and the estimated spend from this project's Claude

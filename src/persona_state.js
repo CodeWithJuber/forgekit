@@ -21,6 +21,9 @@ import { readFileSync } from "node:fs";
 export const MAX_ERRORS = 50;
 /** Longest prompt block `renderPersonaPrompt` returns. Hand-set: the worst-case valid persona fits. */
 export const MAX_PROMPT_CHARS = 4000;
+/** The last line of every prompt block, so a reader can see where the persona data stops. No
+ *  field can hold a line break, so no field can produce this line on its own. */
+export const PROMPT_END = "END SYNTHETIC USER DATA";
 /** Digits in one run (digits, spaces, + ( ) . -) that make a phone number. Hand-set. */
 export const PHONE_MIN_DIGITS = 7;
 /** Longest text, in characters, the real-person check reads per field. Hand-set. */
@@ -369,8 +372,10 @@ function ruleLine(r) {
 }
 
 /**
- * A compact prompt block for an evaluator agent that plays this user. Throws a TypeError that
- * lists the errors when the persona is invalid. At most MAX_PROMPT_CHARS characters.
+ * A compact prompt block for an evaluator agent that plays this user: a header that marks it as
+ * data, one labelled line per field, and PROMPT_END as the last line. Throws a TypeError that
+ * lists the errors when the persona is invalid. At most MAX_PROMPT_CHARS characters, the end
+ * line included.
  * @param {unknown} persona
  * @returns {string}
  */
@@ -396,8 +401,10 @@ export function renderPersonaPrompt(persona) {
     ...p.rules.map(ruleLine),
     "Use the app as this user would: act within the device, accessibility needs and time budget; stop when patience is 0 or no goal is active.",
   ];
-  const out = lines.join("\n");
-  return out.length <= MAX_PROMPT_CHARS ? out : `${out.slice(0, MAX_PROMPT_CHARS - 6)}\n[cut]`;
+  const body = lines.join("\n");
+  const room = MAX_PROMPT_CHARS - PROMPT_END.length - 1;
+  const kept = body.length <= room ? body : `${body.slice(0, room - 6)}\n[cut]`;
+  return `${kept}\n${PROMPT_END}`;
 }
 
 // ---- state update ---------------------------------------------------------------------------

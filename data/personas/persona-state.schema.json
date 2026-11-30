@@ -88,7 +88,7 @@
   },
   "$defs": {
     "slug": { "type": "string", "minLength": 1, "maxLength": 40, "pattern": "^[a-z0-9][a-z0-9-]*$" },
-    "text": { "type": "string", "minLength": 1, "maxLength": 240, "pattern": "^[^\\u0000-\\u001f\\u007f]*$" },
+    "text": { "type": "string", "minLength": 1, "maxLength": 240, "pattern": "^[^\\u0000-\\u001f\\u007f\\u0085\\u2028\\u2029]*$", "description": "No control character and no line break of any kind (U+0085, U+2028, U+2029 included), so each field stays on its own labelled line in the prompt." },
     "eventType": { "enum": ["error", "success", "delay", "confusing-copy", "inaccessible"] },
     "emotionState": { "enum": ["calm", "curious", "confident", "confused", "frustrated", "anxious", "delighted"] },
     "rule": {
