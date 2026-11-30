@@ -6,6 +6,65 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-11-30
+
+### Added
+
+- `forge vuln-rank` imports local SARIF 2.1.0 and normalized JSON reports, groups duplicate findings and ranks them by EPSS and reachability. Findings without EPSS remain visible for review.
+- **`forge harness expect RUN_ID expected.json`** checks that a recorded run called the tools it
+  was expected to, in `exact`, `in-order` or `any-order` mode (as in Vertex AI's trajectory
+  metrics), with optional steps and argument matchers, and exits 1 when it does not pass. Match
+  patterns run on forgekit's own linear-time matcher for a regular-expression subset, so no
+  pattern can hang the check; backreferences, lookaround and flags are refused by name. Denied
+  calls and the loop's own advisor consultations are left out, unreadable arguments fail an
+  argument check, and a missing or pruned run is an error. `src/trajectory.js`.
+- **`forge integrations add devtools`**: Google's Chrome DevTools MCP server
+  (`chrome-devtools-mcp@1.14.0`) for performance traces, network requests, console errors and
+  screenshots. It starts with a temporary profile (`--isolated`) and with usage statistics and
+  CrUX lookups off. It still checks the npm registry for updates now and then; set
+  `CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS` to stop that.
+- **`forge skills add modern-web`**: Chrome's modern-web-guidance pack, pinned to commit
+  `2b4aa13` (tag v1.0.2), with the `modern-web-guidance` and `chrome-extensions` skills. The pin
+  covers the guidance text only: the main skill runs `npx -y modern-web-guidance@latest`, which
+  is outside the pin and the skill gate.
+- **`forge experiment`** plans and reads an A/B test and a funnel with the maths shown, and
+  prints the answer first, then the method. `size` gives visitors per arm for a two-proportion
+  z test; `srm` checks the traffic split against the plan with Pearson's chi-square and exits 1 on
+  a mismatch (p below 0.001); `compare` gives the difference and relative lift with score
+  intervals, the p-value, and a second, anytime-valid interval that stays valid however often you
+  look; `funnel` gives each step's conversion with exact intervals and the biggest drop, from
+  `name:count,…`, a JSON file or a CSV file; `utm` lints UTM-tagged links against GA4's nine
+  campaign parameters and exits 1 on an error. Rates may be written as `5%`; `--json` everywhere.
+  No network and no model.
+- **`forge discover-audit` finds near-duplicate pages**, such as programmatic SEO pages built from
+  one template with a city or product swapped. Text most pages share (navigation, footer) is left
+  out, pages are compared by word 4-shingles with MinHash and LSH banding, and each candidate
+  pair is confirmed by exact Jaccard similarity of at least 0.8 (hand-set). Each group is a
+  warning that cites Google's canonicalization page and spam policies. A pair that a canonical
+  settles is not reported; canonicals are matched by path only, ignoring the host. Only the first
+  2,000 shingles of a page are compared, and a note says when that cap may have made a group
+  wrong. The audit reads 50 pages from a folder and 20 from a URL by default, so a large template
+  section is judged on a sample.
+- **`forge appstore` warns when In-App Purchase has no restore path** (`ios.restore-purchases`,
+  guideline 3.1.1: "you should make sure you have a restore mechanism for any restorable in-app
+  purchases"). It finds StoreKit 2 and 1, RevenueCat, react-native-iap, expo-iap,
+  expo-in-app-purchases, Flutter `in_app_purchase` and cordova-plugin-purchase, and accepts
+  `AppStore.sync()`, `restoreCompletedTransactions`, `restorePurchases` or
+  `getAvailablePurchases` as the restore path. Consumables-only apps are skipped. Built-in
+  restore UI (StoreKit's `SubscriptionStoreView`, RevenueCat paywalls) is not recognised, and an
+  API name inside a string still counts, so a person confirms in App Store Connect which
+  products are restorable.
+- **`forge mail-audit <domain> [--selector <s>]…`** checks whether a domain's mail can be
+  delivered and trusted, from DNS: MX and null MX (RFC 7505), SPF (one record, the 10-lookup and
+  2-void-lookup limits counted through every include and redirect, loops, `+all`, `ptr`), DKIM
+  keys at the selectors you name (revoked, RSA under 1024 or 2048 bits, Ed25519 size), DMARC
+  (RFC 9989: policy, a `rua` with a valid `mailto:` or `https:` URI, repeated tags, `pct`, `t=y`,
+  alignment), Google's and Yahoo's sender rules, MTA-STS (the record, the policy file and its
+  `mx` lines against the real MX hosts), TLS-RPT and BIMI. Each finding cites its RFC or the
+  vendor's page; it exits 1 on an error. It makes live DNS queries and, only when the domain
+  publishes an MTA-STS record and the policy host resolves to public addresses, one HTTPS GET of
+  the policy file, without following redirects.
+
 ## [2.2.0] - 2026-11-30
 
 ### Added
@@ -5064,7 +5123,8 @@ consolidate` reconciles deletions into tombstones. `putClaim` repairs corrupt/tr
   check; coverage + type-checking (`tsc --checkJs`); 2026 production-standard rules;
   OWASP-LLM / NIST SSDF / SLSA control mapping.
 
-[Unreleased]: https://github.com/CodeWithJuber/forgekit/compare/v2.2.0...HEAD
+[Unreleased]: https://github.com/CodeWithJuber/forgekit/compare/v2.3.0...HEAD
+[2.3.0]: https://github.com/CodeWithJuber/forgekit/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/CodeWithJuber/forgekit/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/CodeWithJuber/forgekit/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/CodeWithJuber/forgekit/compare/v1.32.0...v2.0.0
