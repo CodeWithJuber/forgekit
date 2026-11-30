@@ -72,8 +72,10 @@ test("probePackage: records the budget and the lookup that ran out", async () =>
 
 test("probePackage: a later lookup running out is named, an earlier fast one is not", async () => {
   const fetchImpl = (url, init) => {
-    const u = String(url);
-    if (u.includes("registry.npmjs.org")) return Promise.resolve({ status: 200, ok: true });
+    // Match the registry by its exact host, not a substring of the URL (a substring check would
+    // also pass for a URL that merely mentions the host elsewhere — CodeQL js/incomplete-url-substring-sanitization).
+    const host = new URL(String(url)).hostname;
+    if (host === "registry.npmjs.org") return Promise.resolve({ status: 200, ok: true });
     return new Promise((_, reject) =>
       init.signal.addEventListener("abort", () => reject(new Error("aborted"))),
     );
