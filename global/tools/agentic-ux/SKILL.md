@@ -89,7 +89,7 @@ cross-account share and publish are `approve-before-commit` or stricter in every
 | stop drill | `forge harness pause --reason drill`, `forge harness resume --rehearsal` | that stop reaches remote jobs (a running tool finishes) |
 | action ledger | `forge harness replay`, `forge harness audit` | effects outside the harness |
 | end states, UX metrics, reversion tripwire | `forge harness ux`, `forge harness revert <runId> --reason "<why>"` | undo done outside forgekit |
-| forgekit's own memory | `forge recall list`, `forge harness memory review`, `forge memory forget` | that forgetting reaches derived copies |
+| forgekit's own memory | `forge recall list`, `forge harness memory review`, `forge memory forget`; `FORGE_RECALL=0` turns it off | that forgetting reaches derived copies |
 | injected instructions | the `injection-watch` guard, `forge crawl`, `forge scan` | that the agent ignored them |
 | keyboard reach of controls | `forge uicheck interact <file-or-url>` | screen-reader, voice or switch use |
 

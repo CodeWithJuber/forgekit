@@ -126,3 +126,5 @@ is stored and who can see it".
   `forge harness memory review` and `forge harness memory correct <file>` inspect and correct the
   harness memory; `forge memory forget --apply` archives the judged plan to an attic, which is
   reversible, so a receipt for it must say the item still exists there.
+- Off means off: `FORGE_RECALL=0` (or `false`/`off`/`no`) stops forgekit injecting the recall
+  index and the learned lessons at SessionStart; the repo's handoff, goal and history still load.
