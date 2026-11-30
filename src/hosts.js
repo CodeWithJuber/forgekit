@@ -1107,6 +1107,9 @@ export async function runHook({
     // A guard that SPENDS something to say it (a steering message, a once-only budget nudge)
     // must know when this event's context never reaches the model, and keep it for one that does.
     if (!norm.def.context) for (const p of norm.payloads) p.context_dropped = true;
+    // Which agent called. A guard that serves one agent only (the Codex plan-stop) reads it;
+    // a host running the plugin manifest itself (Claude Code) never sets it.
+    for (const p of norm.payloads) p.agent_host = as;
     const defer = as === "cursor" || as === "copilot";
     const sid = pick(payload, FIELDS.session_id);
     if (defer && norm.event === "UserPromptSubmit") first.defer_evidence = true;

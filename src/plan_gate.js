@@ -12,7 +12,16 @@
 // record store at the bottom is the one I/O edge: one private JSON file per workspace holding
 // hashes, counts and redacted notes — never the plan text and never the card.
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname } from "node:path";
 import {
   CARD_MAX_LINES,
@@ -46,6 +55,18 @@ export const PLAN_RECORDS_MAX = 500;
 export const PLAN_REPLY_MAX_BYTES = 6000;
 /** Who may record a decision: the chat reply, a terminal, the dashboard. */
 export const PLAN_DECIDERS = Object.freeze(["prompt", "cli", "dash"]);
+/** Milliseconds after which a records lock is taken to be left by a hook that died. An update
+ *  holds it for a few milliseconds. Hand-set, 2026-11-30. */
+export const PLAN_LOCK_STALE_MS = 5000;
+/** Milliseconds a writer waits for the records lock before it gives up with an error (a hook
+ *  then makes no decision). Hand-set, 2026-11-30. */
+export const PLAN_LOCK_WAIT_MS = 2000;
+/** What the gate cannot stop, for `harness plan` and the docs to print. Hand-set, 2026-11-30. */
+export const PLAN_GATE_LIMITS = Object.freeze([
+  "The records are a file of the same OS user the agent runs as, so an agent with a shell could write an approval into it. Run the agent as another user or in a sandbox when that matters.",
+  "The review is a word-list heuristic: a step it cannot place is listed as unclassified, never judged safe, and effects outside the listed steps are not checked.",
+  "An allowed ExitPlanMode skips Claude Code's own dialog and its clear-context choice; the native policy keeps that dialog.",
+]);
 /** The folder under the private state home that holds the records. */
 export const PLAN_RECORDS_CATEGORY = "plan-reviews";
 
@@ -57,6 +78,7 @@ export const PLAN_STOP_LINE =
   "Show this plan review card to the person verbatim, then stop and wait for their reply. Do not start on the plan until they approve.";
 
 const MINUTE_MS = 60_000;
+const LOCK_POLL_MS = 20;
 const HASH_RE = /^[0-9a-f]{64}$/;
 /** The fewest hex characters a short hash may have to name a review. */
 const MIN_HASH_PREFIX = 8;
@@ -179,6 +201,10 @@ function freshApproval(records, session, hash, now, minutes) {
   return age >= 0 && age <= minutes * MINUTE_MS ? newest : null;
 }
 
+/** @param {unknown} minutes */
+const windowMinutes = (minutes) =>
+  Number.isFinite(minutes) ? Number(minutes) : PLAN_APPROVAL_MINUTES;
+
 /** @param {string} session @param {ReturnType<typeof reviewPlan>} review
  *  @param {PlanPolicy} policy @param {number} now @returns {ReviewRecord} */
 const reviewRecord = (session, review, policy, now) => ({
@@ -235,13 +261,7 @@ export function planGateDecision({ event, policy, records, now, plan, minutes } 
     const card = fittedCard(review, "", MESSAGE_MAX_BYTES).trimEnd();
     return { kind: "none", context: card, pending: reviewRecord(session, review, pol, clock) };
   }
-  const consume = freshApproval(
-    records,
-    session,
-    review.hash,
-    clock,
-    Number.isFinite(minutes) ? Number(minutes) : PLAN_APPROVAL_MINUTES,
-  );
+  const consume = freshApproval(records, session, review.hash, clock, windowMinutes(minutes));
   if (consume) return { kind: "allow", updatedInput: input, consume, review };
   if (pol === "always" || review.needsApproval)
     return {
@@ -287,13 +307,7 @@ export function codexStopDecision({ event, policy, records, now, minutes } = {})
   const review = reviewPlan(text);
   const pending = reviewRecord(session, review, pol, clock);
   if (pol === "native") return { kind: "none", pending };
-  const approved = freshApproval(
-    records,
-    session,
-    review.hash,
-    clock,
-    Number.isFinite(minutes) ? Number(minutes) : PLAN_APPROVAL_MINUTES,
-  );
+  const approved = freshApproval(records, session, review.hash, clock, windowMinutes(minutes));
   if (approved) return { kind: "none", consume: approved };
   if (pol === "always" || review.needsApproval)
     return {
@@ -404,45 +418,158 @@ function writeRecords(root, records) {
   }
 }
 
+/** Block this thread for `ms` (a hook is synchronous; there is nothing else to run). */
+const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/** The lock's content, or "" when it is gone or unreadable. */
+function lockOwner(lock) {
+  try {
+    return readFileSync(lock, "utf8");
+  } catch {
+    return "";
+  }
+}
+
+/** Is the lock older than PLAN_LOCK_STALE_MS? A lock that is gone is not stale: retry it. */
+function lockIsStale(lock) {
+  try {
+    return Date.now() - statSync(lock).mtimeMs > PLAN_LOCK_STALE_MS;
+  } catch {
+    return false;
+  }
+}
+
 /**
- * Add one record. Throws on a record that does not hold together (and on a failed write), so a
- * caller never believes something was stored that was not.
- * @param {string} root @param {unknown} record @returns {PlanRecord} what was stored
+ * Run `fn` holding the workspace's records lock: a file created exclusively (0600) next to the
+ * records, so two hooks never read the same list and write back different copies — which
+ * would let two ExitPlanMode calls spend one approval, or an append bring back a used one.
+ * The lock is released in `finally`, and only by its holder. A lock older than
+ * PLAN_LOCK_STALE_MS was left by a hook that died and is taken over; two takers of one stale
+ * lock in the same instant is the case this does not rule out.
+ * @template T @param {string} root @param {() => T} fn @param {number} [waitMs] @returns {T}
  */
-export function appendPlanRecord(root, record) {
+function withRecordsLock(root, fn, waitMs = PLAN_LOCK_WAIT_MS) {
+  const file = planRecordsFile(root);
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+  const lock = `${file}.lock`;
+  const token = `${process.pid} ${randomUUID()}`;
+  const deadline = Date.now() + Math.max(0, Number(waitMs) || 0);
+  for (;;) {
+    try {
+      const fd = openSync(lock, "wx", 0o600);
+      try {
+        writeFileSync(fd, token);
+      } finally {
+        closeSync(fd);
+      }
+      break;
+    } catch (err) {
+      if (/** @type {NodeJS.ErrnoException} */ (err)?.code !== "EEXIST") throw err;
+    }
+    const seen = lockOwner(lock);
+    if (lockIsStale(lock) && lockOwner(lock) === seen) {
+      rmSync(lock, { force: true });
+      continue;
+    }
+    if (Date.now() >= deadline)
+      throw new Error("the plan review records are locked by another hook; try again");
+    pause(LOCK_POLL_MS);
+  }
+  try {
+    return fn();
+  } finally {
+    if (lockOwner(lock) === token) rmSync(lock, { force: true });
+  }
+}
+
+/**
+ * One read-modify-write of the records under the lock. `change` sees the current list and
+ * returns `{next, value}`; `next` (when given) is written. `beforeWrite` and `waitMs` are test
+ * seams: the first runs between the read and the write, the second bounds the wait.
+ * @template T
+ * @param {string} root
+ * @param {(records: PlanRecord[]) => {next?: PlanRecord[], value: T}} change
+ * @param {{beforeWrite?: () => void, waitMs?: number}} [opts]
+ * @returns {T}
+ */
+function updateRecords(root, change, opts = {}) {
+  return withRecordsLock(
+    root,
+    () => {
+      const { next, value } = change(readPlanRecords(root));
+      if (next) {
+        opts.beforeWrite?.();
+        writeRecords(root, next);
+      }
+      return value;
+    },
+    opts.waitMs,
+  );
+}
+
+/**
+ * Add one record. Throws on a record that does not hold together, on a failed write, and when
+ * the lock stays taken, so a caller never believes something was stored that was not.
+ * @param {string} root @param {unknown} record
+ * @param {{beforeWrite?: () => void, waitMs?: number}} [opts] test seams (see updateRecords)
+ * @returns {PlanRecord} what was stored
+ */
+export function appendPlanRecord(root, record, opts = {}) {
   const clean = cleanRecord(record);
   if (!clean) throw new Error("not a plan review record");
-  writeRecords(root, [...readPlanRecords(root), clean]);
-  return clean;
+  return updateRecords(root, (records) => ({ next: [...records, clean], value: clean }), opts);
 }
 
 /**
- * Mark an approval used. True when this call used it; false when it was not there or already
- * used, so the caller never allows on an approval it could not spend.
- * @param {string} root @param {ApprovalRecord|any} approval @returns {boolean}
+ * Mark an approval used, checked and written under the lock. True only when THIS call used it;
+ * false when it was not there, already used, or no longer the newest decision on its plan (a
+ * rejection came after it), so the caller never allows on an approval it did not spend or that
+ * was revoked after the gate read the records. Throws when the lock stays taken (the hook then
+ * makes no decision).
+ * @param {string} root @param {ApprovalRecord|any} approval
+ * @param {{beforeWrite?: () => void, waitMs?: number}} [opts] test seams (see updateRecords)
+ * @returns {boolean}
  */
-export function consumeApproval(root, approval) {
-  const records = readPlanRecords(root);
-  const i = records.findIndex(
-    (r) =>
-      r.kind === "approval" &&
-      !r.used &&
-      samePlan(r, approval?.session, approval?.hash) &&
-      r.at === approval?.at,
+export function consumeApproval(root, approval, opts = {}) {
+  return updateRecords(
+    root,
+    (records) => {
+      const i = records.findIndex(
+        (r) =>
+          r.kind === "approval" &&
+          !r.used &&
+          samePlan(r, approval?.session, approval?.hash) &&
+          r.at === approval?.at,
+      );
+      if (i < 0) return { value: false };
+      // The same newest-decision rule as freshApproval: a later decision, or an equal time
+      // further down the list, wins.
+      const mine = atMs(records[i].at);
+      const revoked = records.some(
+        (r, j) =>
+          j !== i &&
+          (r.kind === "approval" || r.kind === "rejection") &&
+          samePlan(r, approval?.session, approval?.hash) &&
+          (atMs(r.at) > mine || (atMs(r.at) === mine && j > i)),
+      );
+      if (revoked) return { value: false };
+      const next = [...records];
+      next[i] = { .../** @type {ApprovalRecord} */ (records[i]), used: true };
+      return { next, value: true };
+    },
+    opts,
   );
-  if (i < 0) return false;
-  records[i] = { .../** @type {ApprovalRecord} */ (records[i]), used: true };
-  writeRecords(root, records);
-  return true;
 }
 
 /**
- * Reviews still waiting for the person, newest first: one per session and plan, and only when
- * no approval or rejection of that plan came after it. `ageMs` is how long it has waited.
- * @param {unknown} records @param {number} now
+ * Reviews still waiting for the person, newest first: one per session and plan, only when no
+ * approval or rejection of that plan came after it, and no older than the approval window — a
+ * late `approve` must not approve a plan the agent has long moved on from. `ageMs` is how long
+ * it has waited (null without a clock, and then no age limit applies).
+ * @param {unknown} records @param {number} now @param {number} [minutes] the approval window
  * @returns {(ReviewRecord & {ageMs: number|null})[]}
  */
-export function pendingReviews(records, now) {
+export function pendingReviews(records, now, minutes) {
   if (!Array.isArray(records)) return [];
   const key = (r) => `${r.session}\u0000${r.hash}`;
   /** @type {Map<string, number>} */
@@ -460,45 +587,94 @@ export function pendingReviews(records, now) {
     seen.add(key(r));
     if ((decided.get(key(r)) ?? -Infinity) >= atMs(r.at)) continue;
     const age = Number(now) - atMs(r.at);
+    if (age > windowMinutes(minutes) * MINUTE_MS) continue;
     out.push({ ...r, ageMs: Number.isFinite(age) ? age : null });
   }
   return out;
 }
 
 /**
- * Record the person's decision on a pending review (the chat reply, `harness plan
- * approve|reject`, the dashboard). `hash` may be the full hash or the card's short one;
- * `session`, when given, narrows the match. Throws when no single pending review matches.
+ * Approvals that could still let their plan through: the newest decision for that session and
+ * plan, unused and inside the window.
+ * @param {PlanRecord[]} records @param {number} now @param {number} minutes
+ * @returns {ApprovalRecord[]}
+ */
+function openApprovals(records, now, minutes) {
+  /** @type {ApprovalRecord[]} */
+  const out = [];
+  const seen = new Set();
+  for (const r of records) {
+    const key = `${r.session}\u0000${r.hash}`;
+    if (r.kind !== "approval" || seen.has(key)) continue;
+    seen.add(key);
+    const open = freshApproval(records, r.session, r.hash, now, minutes);
+    if (open) out.push(open);
+  }
+  return out;
+}
+
+/**
+ * Record the person's decision (the chat reply, `harness plan approve|reject`, the dashboard).
+ * An approve answers a pending review. A reject answers a pending review, or revokes an
+ * approval that has not been used yet: the rejection is written after it, and the newest
+ * decision is the one ExitPlanMode reads. `hash` may be the full hash or the card's short one;
+ * `session`, when given, narrows the match; reviews and approvals older than the approval
+ * window (`minutes`) are closed. Throws when not exactly one plan matches, and when the lock
+ * stays taken.
  * @param {string} root
  * @param {{session?: string, hash?: string, decision?: string, notes?: string, by?: string,
- *   now?: number}} o
+ *   now?: number, minutes?: number}} o
+ * @param {{beforeWrite?: () => void, waitMs?: number}} [opts] test seams (see updateRecords)
  * @returns {ApprovalRecord|RejectionRecord} the stored record
  */
-export function recordDecision(root, { session, hash, decision, notes, by, now } = {}) {
+export function recordDecision(
+  root,
+  { session, hash, decision, notes, by, now, minutes } = {},
+  opts = {},
+) {
   if (decision !== "approve" && decision !== "reject")
     throw new Error("a plan decision is approve or reject");
   const want = str(hash).trim().toLowerCase();
   // The edge of the store: with no time given, the decision is made now.
   const clock = Number.isFinite(now) ? Number(now) : Date.now();
-  const open = pendingReviews(readPlanRecords(root), clock).filter(
-    (r) =>
-      want.length >= MIN_HASH_PREFIX &&
-      r.hash.startsWith(want) &&
-      (session === undefined || r.session === session),
-  );
-  if (open.length !== 1)
-    throw new Error(
-      open.length
-        ? `${open.length} pending plan reviews match ${want}; give more of the hash`
-        : `no pending plan review matches ${want || "(no hash)"}`,
-    );
-  const base = { session: open[0].session, hash: open[0].hash, at: isoOf(clock), notes, by };
-  return /** @type {ApprovalRecord|RejectionRecord} */ (
-    appendPlanRecord(
-      root,
-      decision === "approve"
-        ? { kind: "approval", ...base, used: false }
-        : { kind: "rejection", ...base },
-    )
+  const window = windowMinutes(minutes);
+  /** @param {{session: string, hash: string}} r */
+  const named = (r) =>
+    want.length >= MIN_HASH_PREFIX &&
+    r.hash.startsWith(want) &&
+    (session === undefined || r.session === session);
+  return updateRecords(
+    root,
+    (records) => {
+      const open = [
+        ...pendingReviews(records, clock, window),
+        ...(decision === "reject" ? openApprovals(records, clock, window) : []),
+      ].filter(named);
+      const plans = new Map(open.map((r) => [`${r.session}\u0000${r.hash}`, r]));
+      if (plans.size !== 1) {
+        const what =
+          decision === "reject" ? "pending plan review or unused approval" : "pending plan review";
+        throw new Error(
+          plans.size
+            ? `${plans.size} plans match ${want}; give more of the hash`
+            : `no ${what} matches ${want || "(no hash)"}`,
+        );
+      }
+      const [match] = plans.values();
+      // Never dated before the decision it answers, or the newest-decision rule would skip it.
+      const at = isoOf(Math.max(clock, atMs(match.at)));
+      const base = { session: match.session, hash: match.hash, at, notes, by };
+      const clean = cleanRecord(
+        decision === "approve"
+          ? { kind: "approval", ...base, used: false }
+          : { kind: "rejection", ...base },
+      );
+      if (!clean) throw new Error("not a plan review record");
+      return {
+        next: [...records, clean],
+        value: /** @type {ApprovalRecord|RejectionRecord} */ (clean),
+      };
+    },
+    opts,
   );
 }

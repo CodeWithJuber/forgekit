@@ -3,7 +3,15 @@
 // person's `approve` reply, one allow on the matching plan, and the Codex Stop path.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -21,6 +29,8 @@ import {
   PLAN_APPROVAL_MAX_MINUTES,
   PLAN_APPROVAL_MINUTES,
   PLAN_DENY_LINE,
+  PLAN_GATE_LIMITS,
+  PLAN_LOCK_STALE_MS,
   PLAN_NOTES_MAX_CHARS,
   PLAN_RECORDS_MAX,
   PLAN_REPLY_MAX_BYTES,
@@ -503,10 +513,182 @@ test("recordDecision: approve or reject a pending review by full or short hash",
   });
   assert.deepEqual(pendingReviews(readPlanRecords(root), T0 + MIN), []);
   assert.throws(
-    () => recordDecision(root, { hash: short, decision: "reject", by: "cli", now: T0 + MIN }),
+    () => recordDecision(root, { hash: short, decision: "approve", by: "cli", now: T0 + MIN }),
     /no pending plan review/,
-    "a decided review is closed",
+    "an approved review is closed to another approve",
   );
+});
+
+test("recordDecision: a reject revokes an unused approval, and ExitPlanMode is denied again", () => {
+  const root = workspace();
+  const event = exitPlan(RISKY);
+  const decide = (now) =>
+    planGateDecision({ event, policy: "risky", records: readPlanRecords(root), now }).kind;
+  appendPlanRecord(
+    root,
+    planGateDecision({ event, policy: "risky", records: [], now: T0 }).pending,
+  );
+  const short = hashOf(RISKY).slice(0, SHORT_HASH_CHARS);
+  recordDecision(root, { hash: short, decision: "approve", by: "prompt", now: T0 + MIN });
+  assert.equal(decide(T0 + 2 * MIN), "allow", "approved and unused");
+  // Revoked in the same millisecond it was approved: the later record still wins.
+  const rej = recordDecision(root, {
+    hash: short,
+    decision: "reject",
+    notes: "not yet",
+    by: "dash",
+    now: T0 + MIN,
+  });
+  assert.deepEqual(
+    [rej.kind, rej.session, rej.hash, rej.by, rej.notes],
+    ["rejection", "s1", hashOf(RISKY), "dash", "not yet"],
+  );
+  assert.equal(decide(T0 + 2 * MIN), "deny", "the rejection wins");
+  assert.throws(
+    () => recordDecision(root, { hash: short, decision: "reject", by: "cli", now: T0 + 2 * MIN }),
+    /no pending plan review or unused approval/,
+    "nothing left to revoke",
+  );
+  // A used approval has already let the plan through: there is nothing to revoke.
+  const used = workspace();
+  appendPlanRecord(used, approval({ used: true, at: iso(T0) }));
+  assert.throws(
+    () => recordDecision(used, { hash: short, decision: "reject", by: "cli", now: T0 + MIN }),
+    /no pending plan review or unused approval/,
+  );
+});
+
+test("pendingReviews and recordDecision: a review older than the approval window is closed", () => {
+  const review = (at) => ({
+    kind: "review",
+    session: "s1",
+    hash: hashOf(RISKY),
+    at: iso(at),
+    risky: 1,
+    steps: 3,
+    policy: "risky",
+  });
+  assert.equal(pendingReviews([review(T0 - 30 * MIN)], T0).length, 1, "at the window's edge");
+  assert.equal(pendingReviews([review(T0 - 30 * MIN - 1)], T0).length, 0, "one ms past it");
+  assert.equal(pendingReviews([review(T0 - 45 * MIN)], T0, 60).length, 1, "a longer window");
+  assert.equal(pendingReviews([review(T0 - 45 * MIN)], T0, 30).length, 0);
+  const root = workspace();
+  appendPlanRecord(root, review(T0 - 45 * MIN));
+  const short = hashOf(RISKY).slice(0, SHORT_HASH_CHARS);
+  assert.throws(
+    () => recordDecision(root, { hash: short, decision: "approve", by: "cli", now: T0 }),
+    /no pending plan review/,
+  );
+  assert.equal(
+    recordDecision(root, { hash: short, decision: "approve", by: "cli", now: T0, minutes: 60 })
+      .kind,
+    "approval",
+  );
+});
+
+// ── the store under concurrent hooks ───────────────────────────────────────────────────────
+
+/** The value, or the error it threw. */
+const attempt = (fn) => {
+  try {
+    return fn();
+  } catch (err) {
+    return err;
+  }
+};
+
+test("records: two consumers of one approval — exactly one allow", () => {
+  const root = workspace();
+  const a = approval();
+  appendPlanRecord(root, a);
+  let inner;
+  // The second consumer runs between the first one's read and its write.
+  const outer = consumeApproval(root, a, {
+    beforeWrite: () => {
+      inner = attempt(() => consumeApproval(root, a, { waitMs: 50 }));
+    },
+  });
+  assert.notEqual(inner, undefined, "the second consumer ran inside the first one's update");
+  assert.equal([outer, inner].filter((r) => r === true).length, 1, "one allow");
+  assert.equal(readPlanRecords(root)[0].used, true);
+  assert.equal(consumeApproval(root, a), false);
+});
+
+test("records: an append racing a consume never re-arms a used approval", () => {
+  const root = workspace();
+  const a = approval();
+  appendPlanRecord(root, a);
+  const review = planGateDecision({
+    event: exitPlan(SAFE),
+    policy: "always",
+    records: [],
+    now: T0,
+  }).pending;
+  const results = [];
+  appendPlanRecord(root, review, {
+    beforeWrite: () => results.push(attempt(() => consumeApproval(root, a, { waitMs: 50 }))),
+  });
+  assert.equal(results.length, 1, "the consume ran inside the append's update");
+  results.push(attempt(() => consumeApproval(root, a)));
+  results.push(attempt(() => consumeApproval(root, a)));
+  assert.equal(results.filter((r) => r === true).length, 1, "one allow in all");
+  const records = readPlanRecords(root);
+  assert.equal(records.find((r) => r.kind === "approval").used, true, "used stays true");
+  assert.equal(records.filter((r) => r.kind === "review").length, 1, "the append is kept");
+});
+
+test("records: the lock is released, a held lock times out, a stale one is taken over", () => {
+  const root = workspace();
+  appendPlanRecord(root, approval());
+  const lock = `${planRecordsFile(root)}.lock`;
+  assert.equal(existsSync(lock), false, "released after the update");
+  writeFileSync(lock, "another hook");
+  assert.throws(
+    () => appendPlanRecord(root, approval({ session: "s2" }), { waitMs: 50 }),
+    /locked/,
+  );
+  assert.throws(() => consumeApproval(root, approval(), { waitMs: 50 }), /locked/);
+  assert.equal(readPlanRecords(root).length, 1, "nothing written while locked");
+  const old = (Date.now() - PLAN_LOCK_STALE_MS - 1000) / 1000;
+  utimesSync(lock, old, old);
+  appendPlanRecord(root, approval({ session: "s2" }), { waitMs: 50 });
+  assert.equal(readPlanRecords(root).length, 2, "a crashed holder's lock does not block for ever");
+  assert.equal(existsSync(lock), false);
+});
+
+test("consumeApproval: an approval revoked after the gate read it is not spent", () => {
+  const root = workspace();
+  const a = approval({ at: iso(T0) });
+  appendPlanRecord(root, a);
+  // The gate read the records here and saw `a` unused; then the person rejected the plan.
+  appendPlanRecord(root, {
+    kind: "rejection",
+    session: "s1",
+    hash: hashOf(RISKY),
+    at: iso(T0),
+    notes: "",
+    by: "cli",
+  });
+  assert.equal(consumeApproval(root, a), false, "the newer rejection wins");
+  assert.equal(readPlanRecords(root)[0].used, false);
+  // A rejection of another plan or session does not touch it.
+  const other = workspace();
+  appendPlanRecord(other, a);
+  appendPlanRecord(other, {
+    kind: "rejection",
+    session: "s2",
+    hash: hashOf(RISKY),
+    at: iso(T0 + MIN),
+    notes: "",
+    by: "cli",
+  });
+  assert.equal(consumeApproval(other, a), true);
+});
+
+test("PLAN_GATE_LIMITS: the gate says what it cannot stop", () => {
+  assert.ok(Object.isFrozen(PLAN_GATE_LIMITS));
+  assert.ok(PLAN_GATE_LIMITS.length >= 1);
+  assert.ok(PLAN_GATE_LIMITS.some((l) => /same (OS )?user/i.test(l) && /record/i.test(l)));
 });
 
 // ── the hook, end to end ───────────────────────────────────────────────────────────────────
@@ -558,16 +740,91 @@ test("hook: deny → `approve: ok` → allow once → deny again", () => {
   assert.equal(JSON.parse(third.stdout).hookSpecificOutput.decision.behavior, "deny", "used once");
 });
 
-/** The records the hook wrote, read the way the hook does (FORGE_HOME = home). */
-function readRecordsIn(home, root) {
+/** Run `fn` against the store the hook uses (FORGE_HOME = home). */
+function inHome(home, fn) {
   const was = process.env.FORGE_HOME;
   process.env.FORGE_HOME = home;
   try {
-    return readPlanRecords(root);
+    return fn();
   } finally {
     process.env.FORGE_HOME = was;
   }
 }
+/** The records the hook wrote, read the way the hook does. */
+const readRecordsIn = (home, root) => inHome(home, () => readPlanRecords(root));
+
+test("hook: `approve` to a review older than the approval window approves nothing", () => {
+  const root = workspace();
+  const home = mkdtempSync(join(tmpdir(), "forge-plan-hook-"));
+  inHome(home, () =>
+    appendPlanRecord(root, {
+      kind: "review",
+      session: "old",
+      hash: hashOf(RISKY),
+      at: iso(Date.now() - 10 * MIN),
+      risky: 1,
+      steps: 3,
+      policy: "risky",
+    }),
+  );
+  const prompt = { session_id: "old", cwd: root, prompt: "approve" };
+  const late = hook("prompt", prompt, { home, env: { FORGE_PLAN_APPROVAL_MINUTES: "5" } });
+  assert.equal(late.stdout, "", "ten minutes old, five-minute window");
+  assert.deepEqual(
+    readRecordsIn(home, root).map((r) => r.kind),
+    ["review"],
+  );
+  const inTime = hook("prompt", prompt, { home, env: { FORGE_PLAN_APPROVAL_MINUTES: "15" } });
+  assert.match(JSON.parse(inTime.stdout).hookSpecificOutput.additionalContext, /approved/);
+});
+
+test("hook: a reject after the reply revokes it — ExitPlanMode is denied", () => {
+  const root = workspace();
+  const home = mkdtempSync(join(tmpdir(), "forge-plan-hook-"));
+  const event = exitPlan(RISKY, { cwd: root, session_id: "rv" });
+  hook("plan-gate", event, { home });
+  hook("prompt", { session_id: "rv", cwd: root, prompt: "approve" }, { home });
+  inHome(home, () =>
+    recordDecision(root, {
+      hash: hashOf(RISKY).slice(0, SHORT_HASH_CHARS),
+      decision: "reject",
+      by: "cli",
+    }),
+  );
+  const after = hook("plan-gate", event, { home });
+  assert.equal(JSON.parse(after.stdout).hookSpecificOutput.decision.behavior, "deny");
+});
+
+test("hook: plan-stop acts for Codex only — a Claude Code Stop quoting a plan block is a no-op", () => {
+  const root = workspace();
+  const home = mkdtempSync(join(tmpdir(), "forge-plan-hook-"));
+  const payload = {
+    hook_event_name: "Stop",
+    session_id: "cc",
+    cwd: root,
+    stop_hook_active: false,
+    last_assistant_message: `Codex would print:\n<proposed_plan>\n${RISKY}\n</proposed_plan>\n`,
+  };
+  // Claude Code runs the plugin manifest itself: no host is named.
+  assert.equal(hook("plan-stop", payload, { home }).stdout, "");
+  if (process.platform !== "win32")
+    assert.equal(hook("plan-stop", payload, { home, shim: true }).stdout, "");
+  // The project-level Claude Code entry names its host, and it is not Codex.
+  const viaClaude = spawnSync(process.execPath, [CLI, "hooks", "run", "claude", "Stop"], {
+    cwd: root,
+    input: JSON.stringify(payload),
+    encoding: "utf8",
+    env: { ...process.env, FORGE_HOME: home, HOME: home, FORGE_DEPGATE: "0" },
+    timeout: 60_000,
+  });
+  assert.deepEqual([viaClaude.status, viaClaude.stdout], [0, ""], viaClaude.stderr);
+  assert.deepEqual(readRecordsIn(home, root), [], "no review recorded");
+  // The same payload as Codex's is carded.
+  assert.equal(
+    JSON.parse(hook("plan-stop", { ...payload, agent_host: "codex" }, { home }).stdout).decision,
+    "block",
+  );
+});
 
 test("hook: the reply needs a pending review in this session and the person's own prompt", () => {
   const root = workspace();
