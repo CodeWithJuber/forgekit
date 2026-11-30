@@ -137,7 +137,10 @@ const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
  */
 export function parseSource(spec, { allowHosts = [] } = {}) {
   const raw = String(spec ?? "").trim();
-  if (!raw) throw new SkillPackError("name a source: owner/repo@<commit>, or a pack: gemini");
+  if (!raw)
+    throw new SkillPackError(
+      `name a source: owner/repo@<commit>, or a pack: ${Object.keys(PACKS).join(", ")}`,
+    );
   const at = raw.lastIndexOf("@");
   const base = at < 0 ? raw : raw.slice(0, at);
   const refPart = at < 0 ? "" : raw.slice(at + 1);

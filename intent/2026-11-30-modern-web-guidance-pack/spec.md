@@ -21,6 +21,7 @@ One new entry, key `modern-web`, repository `GoogleChrome/modern-web-guidance`, 
 
 - **Pack contents are guidance, not code.** The gate passing is not a safety certification (the CLI says so itself); a person who installs the pack still reads what the skills tell the agent to do.
 - **Pin drift.** The pin ages. `forge skills update modern-web-guidance --to <commit>` re-scans a newer commit; the alias is changed only by a reviewed edit to this table.
+- **The skill runs an unpinned npm package.** `skills/modern-web-guidance/SKILL.md` tells the agent to run `npx -y modern-web-guidance@latest search|retrieve …` (182 mentions across the guides). That package is outside the commit pin, the skill gate and hash verification: the agent runs whatever `@latest` is on npm at that moment. Checked 2026-11-30: version 1.0.2, published by Chrome team maintainers, source `GoogleChrome/modern-web-guidance-src`. The pin covers the guidance text only; the docs and changelog say so.
 - **Two skills.** The pack also installs `chrome-extensions`. `--skill modern-web-guidance` narrows it; the alias does not.
 - **Size growth.** At 2.2 MB the pack is a fifth of the cap. A later pin that crosses the cap is refused by the installer, not by this table.
 

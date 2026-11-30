@@ -187,6 +187,15 @@ test("PACKS: both curated packs are listed, each pinned to a full commit on a re
   }
 });
 
+test("parseSource: an empty source names every curated pack, not only the first", () => {
+  for (const spec of ["", "   "])
+    assert.throws(
+      () => parseSource(spec),
+      (err) => Object.keys(PACKS).every((name) => err.message.includes(name)),
+      "the hint lists each pack",
+    );
+});
+
 test("parseSource: strict owner/repo/ref, a pin required, github.com unless --allow-host", () => {
   assert.equal(parseSource(`acme/skills@${SHA_A}`).url, "https://github.com/acme/skills.git");
   assert.equal(parseSource(`https://github.com/acme/skills.git@${SHA_A}`).slug, "acme/skills");
