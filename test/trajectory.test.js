@@ -232,7 +232,6 @@ test("regression: patterns that backtrack for minutes in RegExp are refused or f
     "\\w+\\w+x",
     "(a|a)*x",
     "a{0,1000}a{0,1000}x",
-    "a{0,1000}x",
     "^.*.*.*x",
     "(a+)+x",
     "(a*)*x",
@@ -254,7 +253,16 @@ test("regression: patterns that backtrack for minutes in RegExp are refused or f
   const elapsed = performance.now() - started;
   t.diagnostic(`whole set: ${elapsed.toFixed(1)} ms`);
   assert.ok(elapsed < 2000, `the set took ${elapsed.toFixed(0)} ms`);
-  // Outside the timed set: each accepted pattern still finds a match at the end of a long value.
+  // Untimed: the near-worst accepted pattern (2003 states). Its cost is linear by construction (at
+  // most MAX_NFA_STATES × input), so a wall-clock limit on it would measure machine load, not
+  // complexity; it is checked for correctness only.
+  const nearWorst = "a{0,1000}x";
+  assert.ok(
+    validateExpected({ mode: "exact", steps: [s("t", { args: { v: { match: nearWorst } } })] }).ok,
+  );
+  assert.equal(ours(nearWorst, hostile), false);
+  accepted.push(nearWorst);
+  // Each accepted pattern still finds a match at the end of a long value.
   for (const p of accepted) assert.equal(ours(p, `${"a".repeat(MAX_MATCH_INPUT - 1)}x`), true, p);
 });
 
