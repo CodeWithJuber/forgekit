@@ -100,7 +100,8 @@ function checkCount(name, v) {
   const msg = `${name} must be a whole number from 0 to ${MAX_COUNT}, got ${describe(v)}`;
   if (typeof v !== "number") throw new TypeError(msg);
   if (!Number.isSafeInteger(v) || v < 0 || v > MAX_COUNT) throw new RangeError(msg);
-  return v;
+  // -0 passes the checks above; return +0 so it cannot leak into results (Object.is, 1 / x).
+  return v === 0 ? 0 : v;
 }
 
 function checkPositive(name, v) {
@@ -270,25 +271,31 @@ function gammaContinuedFraction(a, x) {
 }
 
 /**
- * Regularized lower incomplete gamma P(a, x).
+ * Rounding can carry a probability a few ulps past its range (P(7.7e-15, 0.5524) came out as
+ * 1 + 1.3e-15 unclamped), which would give a negative Q and a p-value above 1.
+ */
+const clampUnit = (v) => Math.min(1, Math.max(0, v));
+
+/**
+ * Regularized lower incomplete gamma P(a, x), clamped to [0, 1].
  * @param {number} a shape, finite and above 0
  * @param {number} x finite and at least 0
  */
 export function gammaP(a, x) {
   checkGammaArgs(a, x);
   if (x === 0) return 0;
-  return x < a + 1 ? gammaSeries(a, x) : 1 - gammaContinuedFraction(a, x);
+  return clampUnit(x < a + 1 ? gammaSeries(a, x) : 1 - gammaContinuedFraction(a, x));
 }
 
 /**
- * Regularized upper incomplete gamma Q(a, x) = 1 - P(a, x).
+ * Regularized upper incomplete gamma Q(a, x) = 1 - P(a, x), clamped to [0, 1].
  * @param {number} a shape, finite and above 0
  * @param {number} x finite and at least 0
  */
 export function gammaQ(a, x) {
   checkGammaArgs(a, x);
   if (x === 0) return 1;
-  return x < a + 1 ? 1 - gammaSeries(a, x) : gammaContinuedFraction(a, x);
+  return clampUnit(x < a + 1 ? 1 - gammaSeries(a, x) : gammaContinuedFraction(a, x));
 }
 
 /**
@@ -350,6 +357,11 @@ export function sampleSize(input) {
   if (!(Number.isFinite(exact.a) && Number.isFinite(exact.b) && exact.a > 0 && exact.b > 0))
     throw new RangeError(`the sample size is not a finite number (ratio ${ratio} is too extreme)`);
   const perArm = { a: Math.ceil(exact.a), b: Math.ceil(exact.b) };
+  // Past 2^53 - 1 whole numbers are no longer exact, so the size could not be stated.
+  if (!Number.isSafeInteger(perArm.a + perArm.b))
+    throw new RangeError(
+      `the sample size (${(perArm.a + perArm.b).toExponential(2)} visitors) is more than ${Number.MAX_SAFE_INTEGER}; the effect is too small to test`,
+    );
   return {
     pA,
     pB,
@@ -395,9 +407,21 @@ export function srm(input) {
   const weightSum = weights.reduce((s, v) => s + v, 0);
   if (!Number.isFinite(weightSum)) throw new RangeError("the expected weights sum to infinity");
   const expectedCounts = weights.map((w) => (total * w) / weightSum);
+  // Weights far apart (1e-300 against 1e300) make an expected count underflow to 0, and 0/0 or
+  // x/0 would reach the chi-square tail as NaN or Infinity.
+  expectedCounts.forEach((e, i) => {
+    if (!(Number.isFinite(e) && e > 0))
+      throw new RangeError(
+        `expected[${i}] gives an expected count of ${e} visitors; the expected weights are too far apart`,
+      );
+  });
   let statistic = 0;
   for (let i = 0; i < counts.length; i++)
     statistic += (counts[i] - expectedCounts[i]) ** 2 / expectedCounts[i];
+  if (!Number.isFinite(statistic))
+    throw new RangeError(
+      "the chi-square statistic is not finite; an expected weight is too small next to the others",
+    );
   const df = counts.length - 1;
   const pValue = chiSquareUpper(statistic, df);
   const warnings = [];
@@ -445,11 +469,12 @@ function wilsonZ(k, n, z) {
  * @param {number} alpha
  */
 export function wilsonInterval(k, n, alpha) {
-  checkCount("k", k);
-  checkCount("n", n);
-  if (n === 0 || k > n) throw new RangeError(`need 0 <= k <= n and n > 0, got k=${k}, n=${n}`);
+  const successes = checkCount("k", k);
+  const trials = checkCount("n", n);
+  if (trials === 0 || successes > trials)
+    throw new RangeError(`need 0 <= k <= n and n > 0, got k=${k}, n=${n}`);
   checkProbability("alpha", alpha);
-  return wilsonZ(k, n, -normalQuantile(alpha / 2));
+  return wilsonZ(successes, trials, -normalQuantile(alpha / 2));
 }
 
 /**

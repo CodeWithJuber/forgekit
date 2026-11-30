@@ -866,3 +866,65 @@ test("FR-010 the module imports only mathcore and is deterministic", () => {
     sampleSize({ baseline: 0.1, mde: 0.1 }),
   );
 });
+
+// Review notes applied at integration (wave 6).
+
+test("review: gammaP and gammaQ stay in [0, 1] where rounding pushed them out", () => {
+  // Unclamped, the series gave P = 1 + 1.3e-15 and Q = -1.3e-15 at this point (probe 2026-11-30).
+  const a = 7.7e-15;
+  const x = 0.5524129112657954;
+  assert.equal(gammaP(a, x), 1);
+  assert.equal(gammaQ(a, x), 0);
+  for (const [s, t] of [
+    [1e-12, 1e-6],
+    [1e-12, 0.4],
+    [1e-6, 0.9],
+    [0.5, 1e-9],
+    [1e4, 1e4],
+    [1e4, 2e4],
+  ]) {
+    for (const v of [gammaP(s, t), gammaQ(s, t)]) assert.ok(v >= 0 && v <= 1, `${s}, ${t}: ${v}`);
+  }
+  assert.ok(chiSquareUpper(1e-300, 1e-14) <= 1);
+});
+
+test("review: srm refuses expected counts that underflow and a statistic that is not finite", () => {
+  // 1e-300 / 1e300 underflows to 0: 0/0 is NaN, 10/0 is Infinity.
+  assert.throws(() => srm({ observed: [0, 10], expected: [1e-300, 1e300] }), /expected\[0\]/);
+  assert.throws(() => srm({ observed: [10, 10], expected: [1e-300, 1e300] }), /expected\[0\]/);
+  // A subnormal expected count is above 0 but squares to Infinity in the statistic.
+  assert.throws(
+    () => srm({ observed: [10, 10], expected: [5e-324, 1] }),
+    (err) =>
+      err instanceof RangeError && /expected/.test(err.message) && !/x must be/.test(err.message),
+  );
+});
+
+test("review: sampleSize refuses a size past Number.MAX_SAFE_INTEGER", () => {
+  // 0.5 against 0.500000001 needs about 3.9e18 visitors per arm.
+  assert.throws(
+    () => sampleSize({ baseline: 0.5, mde: 1e-9, relative: false }),
+    (err) => err instanceof RangeError && /9007199254740991/.test(err.message),
+  );
+  // A tiny effect that still fits is answered.
+  const ok = sampleSize({ baseline: 0.5, mde: 1e-6, relative: false });
+  assert.ok(Number.isSafeInteger(ok.total));
+});
+
+test("review: -0 counts come back as 0", () => {
+  const s = srm({ observed: [-0, 10] });
+  assert.ok(Object.is(s.total, 10));
+  const c = compare({
+    a: { conversions: -0, visitors: 100 },
+    b: { conversions: 5, visitors: 100 },
+  });
+  assert.ok(Object.is(c.a.conversions, 0));
+  assert.ok(Object.is(c.a.rate, 0));
+  const f = funnel([
+    { name: "visit", count: 10 },
+    { name: "buy", count: -0 },
+  ]);
+  assert.ok(Object.is(f.steps[1].count, 0));
+  assert.ok(Object.is(f.overall.rate, 0));
+  assert.ok(Object.is(wilsonInterval(-0, 10, 0.05).estimate, 0));
+});
