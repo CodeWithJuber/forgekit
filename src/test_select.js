@@ -15,6 +15,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { BRAND } from "./brand.js";
 import { heading } from "./cli/shared.js";
+import { getParam } from "./params.js";
 import { DEFAULT_PROFILE, profileOf } from "./repo_profile.js";
 
 // ── Tier 1: deterministic signals ────────────────────────────────────────────
@@ -139,8 +140,6 @@ export async function blastRadius(root, srcFiles) {
 
 // ── The pipeline ─────────────────────────────────────────────────────────────
 
-const BLAST_RADIUS_ESCALATION = 10;
-
 /**
  * Run the tier pipeline over a changed-file list.
  * @param {{root?: string, files?: string[], profile?: import("./repo_profile.js").RepoProfile}} opts
@@ -156,10 +155,12 @@ export async function selectTests({
 
   if (result.tier === "medium" && result.srcFiles) {
     const blast = await blastRadius(root, result.srcFiles);
+    // The escalation threshold is a hand-set registry parameter (source/params.json) that a
+    // repository may override in its own config.
     if (blast === null) {
       result.tier = "high";
       result.reason += " + blast radius unmeasurable (fail-safe)";
-    } else if (blast.count > BLAST_RADIUS_ESCALATION) {
+    } else if (blast.count > getParam("testSelect.blastRadiusEscalation", root)) {
       result.tier = "high";
       result.reason += ` + large heuristic blast radius (${blast.count} files)`;
     } else {

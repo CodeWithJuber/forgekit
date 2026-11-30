@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "intro": "Thresholds and weights that decide behaviour, as data. Each has a provenance: `uncalibrated` + `hand-set` until it is fit on a dataset, when it carries `date`, `dataset` and `metric` instead. Set one under the `params` key of the user-level forge.config.json or the repository's .forge/forge.config.json (the repository wins, except for scope `user`). `forge doctor --params` lists them.",
+  "params": {
+    "testSelect.blastRadiusEscalation": {
+      "value": 10,
+      "desc": "test-select: a src change whose heuristic blast radius exceeds this many files escalates to the full suite instead of the impact-mapped tests",
+      "scope": "repo",
+      "check": { "type": "integer", "min": 1, "max": 100000 },
+      "provenance": { "status": "uncalibrated", "by": "hand-set" }
+    },
+    "preflight.askThreshold": {
+      "value": 0.6,
+      "desc": "completeness gate: a task whose specification-completeness score is below this asks before acting (τ); lowering it lets underspecified tasks through, so only the user may change it",
+      "scope": "user",
+      "check": { "type": "number", "min": 0, "max": 1 },
+      "provenance": { "status": "uncalibrated", "by": "hand-set" }
+    },
+    "route.tierCutoffs": {
+      "value": { "haiku": 0.25, "sonnet": 0.55, "opus": 0.8 },
+      "desc": "routing: the complexity score at which each tier starts (below haiku → haiku, below sonnet → sonnet, below opus → opus, else fable); also the cheap/mid/premium band edges",
+      "scope": "repo",
+      "check": {
+        "type": "ascending",
+        "keys": ["haiku", "sonnet", "opus"],
+        "min": 0.05,
+        "max": 1,
+        "minGap": 0.05
+      },
+      "provenance": { "status": "uncalibrated", "by": "hand-set" }
+    }
+  }
+}

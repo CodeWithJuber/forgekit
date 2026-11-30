@@ -3758,7 +3758,7 @@ the final text.
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `forge init`                     | Emit native config for the tools this repo uses — detected hosts, or `--tools <list|all>` (recorded for later syncs). In `AGENTS.md` forge owns only its `<!-- forge:begin/end -->` block; a hand-written file keeps every line.                                                                                                                                                                                                                                                                                                                                                                |
 | `forge sync`                     | Recompile `source/` → each selected tool's files (idempotent); rewrites only forge's block in `AGENTS.md`. Size checks measure the whole `AGENTS.md`; warns while an older `AGENTS.md.forge-bak` holds rules no agent reads.                                                                                                                                                                                                                                                                                                                                                                            |
-| `forge doctor`                   | Health check: layers, install, drift, cortex. `forge doctor --fix` auto-repairs the safely fixable findings (missing settings hooks/permissions — permissions only when the Forge plugin is enabled, since the plugin already wires the hooks — ledger union-merge rule, stale `AGENTS.md`, non-executable guards) by reusing the same idempotent functions `forge init`/`forge sync` use, then re-checks. `forge doctor --adversarial` attacks Forge's own hooks with real payloads — rerouting attacks, malformed hook JSON, the `--dangerously-skip-permissions` hole — and reports the score (a blocked attack is good news).                                                                                                                                                                                                                                                                                             |
+| `forge doctor`                   | Health check: layers, install, drift, cortex. `forge doctor --fix` auto-repairs the safely fixable findings (missing settings hooks/permissions — permissions only when the Forge plugin is enabled, since the plugin already wires the hooks — ledger union-merge rule, stale `AGENTS.md`, non-executable guards) by reusing the same idempotent functions `forge init`/`forge sync` use, then re-checks. `forge doctor --adversarial` attacks Forge's own hooks with real payloads — rerouting attacks, malformed hook JSON, the `--dangerously-skip-permissions` hole — and reports the score (a blocked attack is good news). `forge doctor --params` lists every tunable parameter in `source/params.json` with its effective value, the layer it came from (`default`, `global` or `project`), its scope and provenance, then how many are uncalibrated ([Tune a parameter](#tune-a-parameter)). |
 | `forge docs check`               | Docs↔code drift: commands, env vars, MCP tools, CHANGELOG, and the Mintlify site (`mintlify/`) reconciled against the code (CI-gated on the forge repo itself).                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `forge docs sync`                | Diff-driven stale-docs sweep: UPDATED / STALE (file:line hits) / VERIFIED-UNAFFECTED per artifact (see the full section above).                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `forge docs impact`              | Documentation-reference graph: extract typed entities (commands/flags/env/MCP/symbols/version), index every doc surface, and report which docs reference the entities THIS diff changed — ranked by confidence (see the full section above).                                                                                                                                                                                                                                                                                                                                                            |
@@ -4316,7 +4316,9 @@ so add it there too.
 
 | To change…                                      | Edit                                                                                                                                  |
 | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| how often it asks                               | `source/substrate.json` → `defaults.askThreshold` (0.6)                                                                               |
+| how often it asks                               | `params` → `preflight.askThreshold` (0.6) in the user-level `forge.config.json` only — see [Tune a parameter](#tune-a-parameter)      |
+| when `forge test-select` runs the full suite    | `params` → `testSelect.blastRadiusEscalation` (10) — see [Tune a parameter](#tune-a-parameter)                                        |
+| the routing tier cutoffs                        | `params` → `route.tierCutoffs` (haiku 0.25, sonnet 0.55, opus 0.8) — see [Tune a parameter](#tune-a-parameter)                       |
 | blast-radius sensitivity                        | `source/substrate.json` → `defaults.impactThreshold` (0.1)                                                                            |
 | a routing outcome                               | `src/route.js` → add a labeled row to `EXEMPLARS` (data, not weights); constants in `RUBRIC`                                          |
 | model tiers / prices                            | `src/model_tiers.json` (tier → family, plus the snapshot of last resort); runtime resolution in `src/model_catalog.js` — `forge models` shows it |
@@ -4327,6 +4329,31 @@ so add it there too.
 | opt-in LLM adjudication                         | `FORGE_LLM=1` (+ `FORGE_LLM_AMBIENT=1` for the hook); config in `source/substrate.json` → `llm`                                       |
 | opt-in enforcing gate (halt, don't just advise) | `FORGE_ENFORCE=1` — blocks a no-anchor prompt or a very-large-blast action (counted over dependents; sibling/forward candidates are named, not counted — `blastRelations` changes that); `src/substrate.js` → `enforceDecision()`. Off by default. |
 | verify test timeout                             | `FORGE_VERIFY_TIMEOUT_MS` (default 600000 per suite on 4+ CPUs, up to 3× that on fewer)                                               |
+
+### Tune a parameter
+
+Thresholds and cutoffs that decide behaviour live as data in `source/params.json`
+([`src/params.js`](../src/params.js) reads them). Each entry has a value, a description, a scope,
+a check, and a provenance: `uncalibrated` and `hand-set` until it is fit on a dataset, when it
+records the date, dataset and metric instead. None is calibrated yet.
+
+Set one under a `params` key, in the same two files the routing policy reads: the user-level
+`forge.config.json` (in the state directory, `FORGE_HOME` or `XDG_STATE_HOME`) and the repository's
+`.forge/forge.config.json`. The repository wins over the user, which wins over the default:
+
+```json
+{ "params": { "testSelect.blastRadiusEscalation": 20,
+              "route.tierCutoffs": { "haiku": 0.2, "sonnet": 0.5, "opus": 0.8 } } }
+```
+
+A value that fails its check (wrong type, out of range, cutoffs out of order or missing a key) is
+ignored and reported. A parameter with scope `user` — one whose loosening would weaken a safety
+check, such as `preflight.askThreshold` — never reads the repository's file, so a cloned
+repository cannot loosen it; only the user-level file sets it. `forge doctor --params` prints each
+parameter's effective value, the layer it came from, its scope and provenance, every ignored value,
+and the number still uncalibrated. Every path that runs the ask gate reads the same value:
+`forge preflight`, `forge substrate` and the per-prompt hook that runs it, and the
+`assumption_gate` and `preflight_check` MCP tools.
 
 ### Opt into LLM-assisted judgments
 
