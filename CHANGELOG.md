@@ -6,6 +6,50 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-11-30
+
+### Added
+
+- **Budget notes in `forge harness run`.** At 50%, 75% and 90% of each budget a run was given
+  (steps, time, tokens, tool calls and cost), the next coding turn reads a note naming what is
+  left of it, once per threshold: `6 steps left: finish the required work and verify.` Budgets
+  that cross on the same turn share one note (`4 min / 1200 tokens left: …`), a jump past two
+  thresholds says only the higher one, a budget the run was not given gets none, and each
+  crossing logs `budget.warned` with its `budgetName` and `threshold`. This is the loop's share of LangChain's harness changes ("Improving Deep
+  Agents with harness engineering", 17 Feb 2026: 52.8% to 66.5% on Terminal Bench 2.0 with the
+  model held fixed); the host hooks got theirs earlier.
+- **Effort per step (the reasoning sandwich).** `"effort"` in `harness/policy.yaml` sets the
+  base level (`low`, `medium`, `high`, `xhigh` or `max`). The opening planning turn, every
+  checkpoint and the turn after a failed verification run one level higher; coding and tool
+  turns run at the base; an advisor's final review counts as a verify step. LangChain's
+  xhigh/high/xhigh sandwich scored 66.5%, against 63.6% for high only. The router sends
+  `output_config.effort` to Claude models on `api.anthropic.com` and `reasoning_effort` to
+  OpenAI reasoning models on `api.openai.com`, clamped to the levels each model takes, and
+  nothing to any other route or model unless the route declares
+  `"effort": {"field", "levels"}` (or refuses it with `false`). Each model call's level and
+  step kind is in the trace (`provider.started`, `provider.completed`, `advisor.consulted`) and
+  survives retention; `forge harness routes` shows each route's `effort`.
+- **Per-model harness profiles.** Built-in `claude`, `openai` and `default` profiles, keyed by
+  model-id pattern, first match wins. Each may set a prompt addendum, a tool `allow`/`deny`
+  list that only narrows, `budgetWarnings`, `sandwich` and explicit `levels`. Override or add
+  them with `modelProfiles` in `harness/policy.yaml`; loading refuses unknown keys and wrong
+  types. The run's profile is chosen by the model its coding steps go to first, and its name and
+  digest go into `run.planned`, `run.resumed` and the run summary as `modelProfile`.
+  `forge harness status` lists `effort` and the profiles in match order.
+- **`docs/VULNERABILITY-REMEDIATION.md`**: a standalone guide to fixing what security scanners
+  report, from any scanner and in any format, for one finding or thousands, without breaking
+  behaviour. Nine steps (collect, normalise, group by fix, triage, prioritise, plan, fix with two
+  proofs, staged rollout, record and watch), playbooks by size and severity, the mistakes that
+  cause outages, and a map of which forgekit command helps at each step, including what forgekit
+  does not do yet (it does not import scanner reports, and the CVE ranking in
+  `src/mathcore/vulnrank.js` has no command).
+
+### Changed
+
+- **The loop's budget warning.** The note that every turn repeated from 70% of any budget is
+  replaced by the once-each 50/75/90% notes above, which cover the same budgets (steps, time,
+  tokens, tool calls and cost) but only those the run was given.
+
 ## [2.0.0] - 2026-11-30
 
 ### Added
@@ -5009,7 +5053,8 @@ consolidate` reconciles deletions into tombstones. `putClaim` repairs corrupt/tr
   check; coverage + type-checking (`tsc --checkJs`); 2026 production-standard rules;
   OWASP-LLM / NIST SSDF / SLSA control mapping.
 
-[Unreleased]: https://github.com/CodeWithJuber/forgekit/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/CodeWithJuber/forgekit/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/CodeWithJuber/forgekit/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/CodeWithJuber/forgekit/compare/v1.32.0...v2.0.0
 [1.32.0]: https://github.com/CodeWithJuber/forgekit/compare/v1.31.0...v1.32.0
 [1.31.0]: https://github.com/CodeWithJuber/forgekit/compare/v1.30.0...v1.31.0
