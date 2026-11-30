@@ -67,6 +67,44 @@ export const JEV_MEMORY_TIMEOUT_MS = 2500;
 /** The per-prompt path (episodic replay in UserPromptSubmit) uses the hooks' 800 ms budget
  *  (development.js) — measured Jev round trips are 200–340 ms. */
 export const JEV_HOOK_TIMEOUT_MS = 800;
+/** Budget for an explicit `forge memory` command, where a person waits for the answer
+ *  (`--timeout <ms>` overrides it; the hooks keep the two budgets above). Hand-set from the
+ *  2026-11-30 review: hosted Jev round trips took 4.39-6.40 s on its connection and 6 of 8
+ *  requests timed out at 2500 ms. */
+export const JEV_CLI_TIMEOUT_MS = 15000;
+
+/** @typedef {{layer: string, budgetMs: number, ms: number, timedOut: boolean}} JevCallNote */
+/** The explicit-command scope: set by withExplicitBudget, never by a hook.
+ *  @type {{timeoutMs: number, calls: JevCallNote[]}|null} */
+let scope = null;
+
+/**
+ * Run `fn` as an explicit command: every Jev call inside gets `timeoutMs` (default
+ * JEV_CLI_TIMEOUT_MS) instead of the hook budgets, and the calls are noted so the result can
+ * say which ran out of time.
+ * @template T
+ * @param {number|undefined} timeoutMs
+ * @param {() => Promise<T>|T} fn
+ * @returns {Promise<{result: T, timeout: {budgetMs: number, timedOut: boolean, layers: string[]}}>}
+ */
+export async function withExplicitBudget(timeoutMs, fn) {
+  const previous = scope;
+  const mine = {
+    timeoutMs: timeoutMs ?? JEV_CLI_TIMEOUT_MS,
+    calls: /** @type {JevCallNote[]} */ ([]),
+  };
+  scope = mine;
+  try {
+    const result = await fn();
+    const layers = [...new Set(mine.calls.filter((c) => c.timedOut).map((c) => c.layer))];
+    return {
+      result,
+      timeout: { budgetMs: mine.timeoutMs, timedOut: layers.length > 0, layers },
+    };
+  } finally {
+    scope = previous;
+  }
+}
 /** Claim kinds that are MEMORY (as opposed to caches like `artifact`/`fingerprint`, which
  *  have their own revalidation) — what the working layer may admit. */
 export const MEMORY_KINDS = Object.freeze(["fact", "lesson", "summary", "decision", "diagnosis"]);
@@ -175,7 +213,9 @@ export const confidenceOf = (answer) =>
 export function confident(p, min = JEV_MEMORY_MIN_CONFIDENCE) {
   if (typeof p !== "number" || !Number.isFinite(p)) return null;
   if (p >= min) return true;
-  if (p <= 1 - min) return false;
+  // `1 - p >= min`, not `p <= 1 - min`: 1 - 0.8 is 0.19999999999999996 in floating point, which
+  // made the documented boundary p = 0.2 read as "not confident".
+  if (1 - p >= min) return false;
   return null;
 }
 
@@ -194,16 +234,27 @@ export function memoryText(claim) {
  * stands), with the latency measured either way.
  * @param {string} layer
  * @param {{root?: string, llm?: boolean, state: any, questions: Record<string, object>,
- *   call?: (payload: object) => object, timeoutMs?: number}} spec
+ *   call?: (payload: object) => object, timeoutMs?: number, now?: () => number}} spec
  */
 export function ask(
   layer,
-  { root = process.cwd(), llm, state, questions, call, timeoutMs = JEV_MEMORY_TIMEOUT_MS },
+  {
+    root = process.cwd(),
+    llm,
+    state,
+    questions,
+    call,
+    timeoutMs = scope?.timeoutMs ?? JEV_MEMORY_TIMEOUT_MS,
+    now = () => performance.now(),
+  },
 ) {
   if (!jevMemoryOn(layer, { root, llm })) return null;
-  const t0 = performance.now();
+  const t0 = now();
   const res = askDecision({ root, llm, state, questions, call, timeoutMs });
-  const ms = Math.round(performance.now() - t0);
+  const ms = Math.round(now() - t0);
+  // src/jev.js turns every failure into null, so a request that ran out of time is told from
+  // one that failed fast by how long it took: the child is killed at the budget.
+  scope?.calls.push({ layer, budgetMs: timeoutMs, ms, timedOut: !res?.answers && ms >= timeoutMs });
   return {
     answers: res?.answers ?? null,
     model: res?.model ?? null,
@@ -397,7 +448,7 @@ export function chooseReplay(task, hits, { root = process.cwd(), llm, call, floo
     root,
     llm,
     call,
-    timeoutMs: JEV_HOOK_TIMEOUT_MS,
+    timeoutMs: scope?.timeoutMs ?? JEV_HOOK_TIMEOUT_MS,
     state: {
       task: clip(task, JEV_TASK_CHARS),
       prior: Object.fromEntries(pool.map(({ h }, i) => [keys[i], clip(memoryText(h.claim))])),
