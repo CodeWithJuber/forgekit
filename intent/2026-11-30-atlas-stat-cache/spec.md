@@ -27,8 +27,8 @@ stat is taken before the file is read.
 taken as unchanged only when its size, `mtimeMs`, `ctimeMs` and `ino` equal the recorded ones and
 the later of its mtime and ctime is more than 2000 ms before `written` (`RACY_MS`, hand-set: FAT
 stores times in 2 s steps, ext3 and HFS+ in 1 s steps). A program can set mtime (`touch -d`,
-`tar`, `cp -p`, `rsync -a`) but not ctime, and every write or `utimes` call moves ctime, so a
-content change shows in ctime even when the old mtime is put back. A rename over the file
+`tar`, `cp -p`, `rsync -a`) but, on POSIX systems, not ctime, and every write or `utimes` call
+moves ctime, so a content change shows in ctime even when the old mtime is put back. A rename over the file
 (`mv`, an editor's save-by-rename) gives it a different inode. `build()` takes an optional
 `now()` for its start time, so tests do not have to wait 2 s after writing a fixture, whose
 ctimes are always "now". Every other file is read and hashed as before, and its extraction is reused
@@ -57,7 +57,7 @@ timestamps, then prints median and max per row. It writes nothing into the repos
 
 ## Areas of concern
 
-- **Stated limit.** A file system that reports stale or constant times (some NFS attribute caching, some FUSE mounts) can hide an edit until the file changes again. Deleting `.forge/atlas.cache.json` forces a full re-read. A test pins that a stat equal to the recorded one is trusted outside the window, so a change to that rule is deliberate.
+- **Stated limit.** A file system that reports stale or constant times (some NFS attribute caching, some FUSE mounts) can hide an edit until the file changes again. So can a Windows program that sets the NTFS change time back after an edit (`SetFileInformationByHandle`); POSIX has no call that sets ctime. Deleting `.forge/atlas.cache.json` forces a full re-read. A test pins that a stat equal to the recorded one is trusted outside the window, so a change to that rule is deliberate.
 - **Clock skew.** The window compares file times with the process clock. On a network file system whose clock runs more than 2 s behind, an edit in the same time step as the build can be missed, as in the limit above.
 - **ctime moves without a content change** (`chmod`, `chown`, a new hard link). Such a file is read and hashed once more; the answer stays right.
 - **Cache format.** An older forgekit that reads the new two-line cache fails to parse it and does a cold build (only after a downgrade). The new code reads the old format (FR-005).

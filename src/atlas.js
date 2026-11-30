@@ -1132,9 +1132,11 @@ const cachePath = (root) => join(root, ".forge", "atlas.cache.json");
 // The stat cache. A file whose size, mtime, ctime and inode equal the ones the last build
 // recorded is taken as unchanged and is neither read nor hashed, unless its mtime or ctime is
 // within RACY_MS of the build. ctime is there because a program can put an old mtime back
-// (`touch -d`, `tar`, `cp -p`, `rsync -a`) but cannot set ctime: writing a file and then
-// restoring its mtime still moves ctime. The inode catches a file replaced by another one (`mv`,
-// an editor's save-by-rename). RACY_MS is hand-set, not calibrated: FAT stores mtimes in 2 s
+// (`touch -d`, `tar`, `cp -p`, `rsync -a`) but, on POSIX systems, cannot set ctime: writing a
+// file and then restoring its mtime still moves ctime. On Windows ctime is the NTFS change
+// time, which a program can set (SetFileInformationByHandle); one that resets it after an edit
+// hides the edit as below. The inode catches a file replaced by another one (`mv`, an editor's
+// save-by-rename). RACY_MS is hand-set, not calibrated: FAT stores mtimes in 2 s
 // steps and ext3 and HFS+ in 1 s steps, so there an edit in the same step as the build keeps
 // the old times; such a file is re-hashed. Limit: a file system or network mount that reports
 // stale or constant times (some NFS caching) can hide an edit until the file changes again;

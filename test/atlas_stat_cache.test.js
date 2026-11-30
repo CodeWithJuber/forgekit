@@ -182,6 +182,20 @@ test("FR-001: a file replaced by a rename is seen even with the old size and mti
   assert.equal(indexedText(build({ root, now: LATER }), "src/b.js", B_EDITED), true);
 });
 
+test("FR-001: a recorded inode that differs is enough to re-read the file", () => {
+  // On ext4 and tmpfs a rename also moves ctime, so the test above passes on ctime alone. Here
+  // the stat table differs from the file in its inode only.
+  const root = fixture();
+  const atlas = build({ root, now: LATER });
+  const [head, entries] = readFileSync(cacheFile(root), "utf8").split("\n");
+  const table = JSON.parse(head);
+  table.stats["src/b.js"].ino += 1;
+  writeFileSync(cacheFile(root), `${JSON.stringify(table)}\n${entries}`);
+  const check = counter(root);
+  assert.equal(isStale(root, atlas, { read: check.read }), false, "the content is unchanged");
+  assert.deepEqual(check.paths, ["src/b.js"], "but the file is read, not taken from its stat");
+});
+
 test("FR-002: atlas.json from a rebuild is byte-identical to a cold build of the same tree", () => {
   const root = fixture();
   build({ root, now: LATER });
@@ -206,11 +220,13 @@ test("FR-002: atlas.json from a rebuild is byte-identical to a cold build of the
 
 test("FR-004: isStale() still compares by content when its atlas is older than the cache", () => {
   const root = fixture();
-  const old = build({ root });
+  // Outside the window, so the stat of src/b.js alone would say "unchanged": only the hash the
+  // stat table pairs with it can tell that `old` indexed other content.
+  const old = build({ root, now: LATER });
   const b = join(root, "src/b.js");
   writeFileSync(b, B_EDITED);
   utimesSync(b, OLD + 60, OLD + 60);
-  build({ root }); // the cache now holds the new stat and hash of src/b.js
+  build({ root, now: LATER }); // the cache now holds the new stat and hash of src/b.js
   assert.equal(isStale(root, old), true, "the older atlas does not match the tree");
   assert.equal(isStale(root, load(root)), false, "the atlas on disk does");
   rmSync(join(root, "tool.py"));

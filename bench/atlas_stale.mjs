@@ -3,11 +3,12 @@
 // atlas, and prints the median of several runs of each. Run: `node bench/atlas_stale.mjs`.
 //
 // The copy is made like bench/bench.mjs makes it (node_modules, bench/ and dot-entries left
-// out), with one difference: timestamps are preserved. A fresh copy would give every file a
-// modification time of "now", and the atlas re-hashes a file modified within 2 s of the
-// cache write, so a plain copy would measure that safety window instead of the stat cache.
+// out). Every copied file's ctime is "now" whatever is done to its mtime, and the atlas
+// re-reads a file changed within 2 s of the build that recorded it, so the bench waits that
+// window out after the copy; otherwise it would measure the safety window instead of the stat
+// cache. The unchanged rebuild counts its reads and the bench fails if there is one.
 // Nothing is written into the repository; the copy is deleted afterwards.
-import { cpSync, mkdtempSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { loadavg, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { performance } from "node:perf_hooks";
@@ -19,6 +20,8 @@ const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const SKIP_COPY = new Set(["node_modules", "bench"]);
 const RUNS = 7;
 const WARMUP = 1;
+// The atlas's RACY_MS (2 s) plus a margin for coarse file-system time steps.
+const SETTLE_MS = 3000;
 
 function copyRepo() {
   const dst = mkdtempSync(join(tmpdir(), "forge-bench-atlas-"));
@@ -51,6 +54,7 @@ function sample(setup, fn) {
 
 function main() {
   const root = copyRepo();
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, SETTLE_MS);
   try {
     const noop = () => {};
     let atlas = null;
@@ -60,9 +64,15 @@ function main() {
         atlas = build({ root });
       },
     );
+    let reads = 0;
+    const read = (/** @type {string} */ path) => {
+      reads++;
+      return readFileSync(path, "utf8");
+    };
     const rebuild = sample(noop, () => {
-      atlas = build({ root });
+      atlas = build({ root, read });
     });
+    if (reads > 0) throw new Error(`bench invalid: the unchanged rebuilds read ${reads} files`);
     const fresh = load(root);
     // A row is only labelled "unchanged" when the check agrees nothing changed.
     if (isStale(root, fresh))
