@@ -351,12 +351,14 @@ test("a custom endpoint or cloud provider is never labelled subscription", posix
     "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
     "CLAUDE_CODE_USE_MANTLE",
   ]) {
-    const value = name === "ANTHROPIC_BASE_URL" ? "https://gateway.example.invalid" : "1";
+    // A marker inside the value: if any part of the value were reported, the marker would be.
+    const marker = "forge-value-marker-7f3a";
+    const value = name === "ANTHROPIC_BASE_URL" ? `https://gateway.example.invalid/${marker}` : "1";
     const agent = await detect({ [name]: value });
     assert.equal(agent.loginMode, "api-key", name);
     assert.equal(agent.keyVar, name);
     if (name === "ANTHROPIC_BASE_URL")
-      assert.ok(!JSON.stringify(agent).includes(value), "the value is never reported");
+      assert.ok(!JSON.stringify(agent).includes(marker), "the value is never reported");
   }
   // The routing variable is the one to name: with Bedrock on, an Anthropic key is not used.
   const both = await detect({ CLAUDE_CODE_USE_BEDROCK: "1", [API_KEY]: "placeholder" });
