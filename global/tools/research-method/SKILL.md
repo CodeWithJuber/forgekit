@@ -36,7 +36,7 @@ decision with `forge decide`. Label each claim as established, inferred, conject
 
 For a genuinely open question (no known answer yet), use the `universal-frontier-research`
 skill when it is installed (from CodeWithJuber/frontier-weaver): it adds an evidence ledger,
-prior-art checks and kill tests. For routing effort by stakes, mizan-mind's Research mode fits.
+prior-art checks and kill tests.
 
 ## Searching, alone or as a team
 
