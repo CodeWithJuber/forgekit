@@ -12,6 +12,7 @@
   "exports": {
     ".": "./src/cli.js",
     "./model-tiers": "./src/model_tiers.js",
+    "./scanner-reports": "./src/scanner_reports.js",
     "./package.json": "./package.json"
   },
   "author": "CodeWithJuber",

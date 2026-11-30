@@ -85,6 +85,21 @@ Each finding has a `file#pointer` and a fix. The audit gets a grade from A to F.
 critical finding and 1 on a high one. `--format sarif|md` gives SARIF 2.1.0 or a Markdown report.
 It reads only and runs nothing.
 
+## `forge vuln-rank`
+
+Rank findings from local SARIF 2.1.0 or normalized JSON reports for the same target.
+
+```bash
+forge vuln-rank code.sarif dependencies.json --json
+```
+
+Each unique fingerprint has a row with its source observations. Priority is EPSS multiplied
+by reach probability. An incomplete graph leaves an apparent negative at the conservative
+prior of 1. Missing EPSS produces a visible unscored row with `priority: null`. A successful
+import exits 0 regardless of the findings. Invalid input exits 1 before printing a ranking.
+Reviewers decide which findings to suppress or fix.
+[Normalized input and ranking examples](https://github.com/CodeWithJuber/forgekit/blob/master/docs/VULNERABILITY-REMEDIATION.md#import-and-rank-scanner-reports)
+
 ## `forge skill-audit`
 
 What each skill costs to carry. Its description is in context on every turn, its body on each

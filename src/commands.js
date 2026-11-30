@@ -440,6 +440,27 @@ export const COMMANDS = {
       "forge scan --config --format sarif > agent-config.sarif",
     ],
   },
+  "vuln-rank": {
+    summary:
+      "import local SARIF or normalized JSON reports and rank unique findings by EPSS and reachability",
+    usage: "forge vuln-rank <report> [<report>...] [--json]",
+    strict: true,
+    flags: [
+      {
+        flag: "<report>...",
+        desc: "local SARIF 2.1.0 or normalized schemaVersion 1 JSON files for the same target",
+      },
+      {
+        flag: "--json",
+        desc: "print counts, stable fingerprints, source evidence and nullable priorities",
+      },
+    ],
+    exit: ["0  imported all reports, including any unscored findings", "1  invalid input or usage"],
+    examples: [
+      "forge vuln-rank config.sarif",
+      "forge vuln-rank code.sarif dependencies.json --json",
+    ],
+  },
   vet: {
     summary:
       "vet a package before install (dep-gate) — is the name on its registry, is it listed malicious, how new and thin is it",
@@ -2410,6 +2431,7 @@ export const GROUPS = {
   ],
   Quality: [
     "scan",
+    "vuln-rank",
     "vet",
     "skill-audit",
     "skills",

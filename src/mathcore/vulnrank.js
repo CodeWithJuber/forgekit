@@ -32,12 +32,13 @@ export function reachProbability(finding, { unknownPrior = 1, residual = 0 } = {
 }
 
 /**
- * @param {{id:string, epss:number, reach:"yes"|"no"|"unknown", graphComplete?:boolean}[]} findings
+ * @param {{id:string, epss:number|null, reach:"yes"|"no"|"unknown", graphComplete?:boolean}[]} findings
  * @param {{unknownPrior?:number, residual?:number}} [options]
- * @returns {{id:string, priority:number, pReach:number, verdict:"reachable"|"unreachable"|"unknown",
- *   suppressible:boolean}[]} highest priority first; ties broken by id
+ * @returns {{id:string, priority:number|null, pReach:number, verdict:"reachable"|"unreachable"|"unknown",
+ *   suppressible:boolean}[]} highest priority first, then unscored (null EPSS); ties broken by id
  */
 export function rankVulnerabilities(findings, options = {}) {
+  // Every measured priority is nonnegative, including a genuine zero.
   return findings
     .map((f) => {
       const pReach = reachProbability(f, options);
@@ -49,11 +50,13 @@ export function rankVulnerabilities(findings, options = {}) {
             : "unknown";
       return {
         id: f.id,
-        priority: clamp01(f.epss, "epss") * pReach,
+        priority: f.epss === null ? null : clamp01(f.epss, "epss") * pReach,
         pReach,
         verdict: /** @type {"reachable"|"unreachable"|"unknown"} */ (verdict),
         suppressible: verdict === "unreachable",
       };
     })
-    .sort((a, b) => b.priority - a.priority || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    .sort(
+      (a, b) => (b.priority ?? -1) - (a.priority ?? -1) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+    );
 }
