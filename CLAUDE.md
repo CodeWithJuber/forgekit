@@ -2,7 +2,7 @@
 
 ## Stack
 
-- Node.js >=20, pure ESM (`"type": "module"`), zero runtime dependencies.
+- Node.js >=22, pure ESM (`"type": "module"`), zero runtime dependencies.
 - Linter/formatter: Biome 2.6.3 (dev dependency; `npx biome migrate --write` after an upgrade).
 - Types: TypeScript via JSDoc annotations — no `.ts` files, checked by `tsc`.
 

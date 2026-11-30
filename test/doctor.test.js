@@ -15,7 +15,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { BRAND } from "../src/brand.js";
 import { processSession } from "../src/cortex_hook.js";
-import { doctor, doctorParams, renderDoctorParams, repairFailure } from "../src/doctor.js";
+import { doctor, doctorParams, nodeRow, renderDoctorParams, repairFailure } from "../src/doctor.js";
 import { mergeSettings } from "../src/init.js";
 import { paramDefs } from "../src/params.js";
 import { writeForgeConfig } from "../src/repo_config.js";
@@ -415,4 +415,18 @@ test("doctor without --params reports no parameter rows", () => {
     false,
     "plain doctor is unchanged",
   );
+});
+
+test("the node row follows the >=22 engines floor: 22+ ok, 20-21 warn, older fail", () => {
+  for (const [version, status] of [
+    ["24.1.0", "ok"],
+    ["22.0.0", "ok"],
+    ["21.7.3", "warn"],
+    ["20.19.0", "warn"],
+    ["19.9.0", "fail"],
+    ["18.20.4", "fail"],
+  ])
+    assert.equal(nodeRow(version).status, status, version);
+  const engines = JSON.parse(readFileSync(join(BRAND.root, "package.json"), "utf8")).engines.node;
+  assert.equal(engines, ">=22", "the doctor thresholds and package.json engines move together");
 });

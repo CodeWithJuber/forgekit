@@ -4,7 +4,7 @@
 #   sh bench/universal-router/reproduce.sh [WORK_DIR]
 #
 # Needs network access (Hugging Face, raw.githubusercontent.com, PyPI), python3 >= 3.10 with
-# the venv module, and node >= 20. Everything goes under WORK_DIR (default:
+# the venv module, and node >= 22. Everything goes under WORK_DIR (default:
 # ${TMPDIR:-/tmp}/forgekit-router-repro), outside the repository: the downloaded per-task
 # results are not redistributed here and must not be committed.
 #

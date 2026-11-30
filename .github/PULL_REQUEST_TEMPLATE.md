@@ -3,7 +3,7 @@
 <!-- what changes, and the problem it solves -->
 
 ## Checklist
-- [ ] `npm test` passes on the supported CI versions (Node 20 and 22)
+- [ ] `npm test` passes on the supported CI versions (Node 22 and 24)
 - [ ] `npm run check` passes (Biome lint + format)
 - [ ] New public functions have a test
 - [ ] Conventional commit message (`feat:`/`fix:`/`docs:` …)

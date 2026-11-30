@@ -8,7 +8,7 @@ ForgeKit is an open-source Node.js CLI for developers working with Claude Code, 
 [![CodeQL](https://github.com/CodeWithJuber/forgekit/actions/workflows/codeql.yml/badge.svg)](https://github.com/CodeWithJuber/forgekit/actions/workflows/codeql.yml)
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/CodeWithJuber/forgekit/badge)](https://scorecard.dev/viewer/?uri=github.com/CodeWithJuber/forgekit)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
-[![node: >=20](https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg)](./package.json)
+[![node: >=22](https://img.shields.io/badge/node-%3E%3D22-brightgreen.svg)](./package.json)
 [![runtime deps: 0](https://img.shields.io/badge/runtime%20dependencies-0-brightgreen.svg)](./package.json)
 
 <p align="center">
@@ -20,7 +20,7 @@ ForgeKit is an open-source Node.js CLI for developers working with Claude Code, 
 
 ## 60-second quickstart
 
-Install the CLI with **Node.js 20 or newer, npm and Git** on your path. The demo creates its own temporary Git repository and uses a real test. It works without a model account or API key.
+Install the CLI with **Node.js 22 or newer, npm and Git** on your path. The demo creates its own temporary Git repository and uses a real test. It works without a model account or API key.
 
 ```sh
 npm install -g @codewithjuber/forgekit

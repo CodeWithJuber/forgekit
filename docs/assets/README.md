@@ -38,7 +38,7 @@ The tool setup verifies the Chromium and DejaVu download hashes and installs a h
 
 ## Rebuild the terminal demos
 
-On Linux, use Node 20+, npm, Git, Bash, Python 3.11+ with SQLite, Pillow
+On Linux, use Node 22+, npm, Git, Bash, Python 3.11+ with SQLite, Pillow
 and the DejaVu Sans and Mono fonts. Run from a ForgeKit checkout:
 
 ```sh

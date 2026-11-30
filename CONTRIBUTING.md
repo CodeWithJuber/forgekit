@@ -18,7 +18,7 @@ The [good first issues](https://github.com/CodeWithJuber/forgekit/issues?q=is%3A
   PRs adding one are rejected unless there's an exceptional, discussed reason. Dev
   dependencies (test/lint tooling) are fine.
 - **Node.js ESM only.** All code is ES modules (`"type": "module"`). No CommonJS.
-- **Supported Node versions:** 20 and 22 (the `>=20` engines floor; Node 18 is EOL).
+- **Supported Node versions:** 22 and 24 (the `>=22` engines floor; Node 20 is EOL).
 - **Cross-tool first.** New behavior should work across the tools forgekit targets
   (Claude Code, Codex, Cursor, Gemini, Aider, OpenClaw, …), emitted from one source — not
   Claude-only. Say so in the PR if a piece is unavoidably tool-specific.
@@ -52,7 +52,7 @@ node src/cli.js docs check
    conflict. The release folds every file into `CHANGELOG.md` verbatim; see
    [changelog.d/README.md](./changelog.d/README.md). (Skip it and the release still cuts,
    synthesizing notes from your commit subjects — but your wording is better.)
-6. Open a PR against `master` with the reason for the change and your verification results. The [pull request template](.github/PULL_REQUEST_TEMPLATE.md) lists the checks. CI covers Node 20/22, Biome, TypeScript and ShellCheck.
+6. Open a PR against `master` with the reason for the change and your verification results. The [pull request template](.github/PULL_REQUEST_TEMPLATE.md) lists the checks. CI covers Node 22/24, Biome, TypeScript and ShellCheck.
 7. Keeping the branch current: `npm run sync:master` merges master and resolves the conflicts
    that have one right answer (`scripts/resolve-conflicts.mjs`): lines both sides only added,
    such as two new rows in the same table, are both kept, and generated `forge:render` blocks

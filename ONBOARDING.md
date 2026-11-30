@@ -1,6 +1,6 @@
 # Get started with ForgeKit
 
-Use the `forge` CLI to check a change in a Git repository, then share one useful fact with the next coding session. You need Node.js 20 or newer, npm and Git. The demo and the local checks below work without a model provider.
+Use the `forge` CLI to check a change in a Git repository, then share one useful fact with the next coding session. You need Node.js 22 or newer, npm and Git. The demo and the local checks below work without a model provider.
 
 [Web quickstart](https://jubershaikh.com/forgekit/docs/quickstart/) · [Host setup and compatibility](docs/INTEGRATIONS.md) · [Command reference](docs/GUIDE.md)
 

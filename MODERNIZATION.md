@@ -27,7 +27,7 @@ Runtime dependencies: none. Dev: Biome, TypeScript, `@types/node`. Python 3 with
 | --- | --- | --- |
 | Does it need to exist? | Ten `src/mathcore/` modules, `src/guard_eval.js`, `src/router/prior.js` and `src/uijourney.js` have no caller in `src/`. | Wire `contextpack` and `sbfl` where they replace an ad hoc constant; leave the rest until something needs them. |
 | Already in this repo? | Duplicate helpers: directory walkers, `readJson`, git wrappers, tokenisers, stop-word lists, token estimators. | Converge each family on one module in `src/core/`, one family per change, after a test pins how the variants differ. |
-| Standard library? | Node 20 reached end-of-life on 2026-04-30; `package.json` still says `>=20`. | Raising the floor to 22 is a breaking change and needs the owner's explicit yes. |
+| Standard library? | Node 20 reached end-of-life on 2026-04-30. | Done 2026-11-30 with the owner's yes: `engines` is `>=22` and CI tests Node 22 and 24. Node 22 itself ends on 2027-04-30. |
 | Standard library? | Node's built-in SQLite could replace the Python SQLite helpers. | Not yet: experimental on Node 22, a release candidate from Node 24.15, full-text search unconfirmed. |
 | New dependency? | None proposed. | An accurate parser tier (`web-tree-sitter`) and any Rust helper are gated on benchmarks. |
 

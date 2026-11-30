@@ -32,7 +32,7 @@ fi
 # A secret-shaped candidate is present but we cannot redact — do NOT silently drop it.
 # FORGE_GUARD_STRICT=1 escalates the degradation to exit 2 (stderr surfaced to Claude);
 # default is advisory. Neither mode can block a PostToolUse — the tool already ran.
-echo "forge secret-redact: DEGRADED — node unavailable or redactor missing; tool output was NOT scanned for secrets. Install Node 20+ to restore redaction." >&2
+echo "forge secret-redact: DEGRADED — node unavailable or redactor missing; tool output was NOT scanned for secrets. Install Node 22+ to restore redaction." >&2
 if [ "${FORGE_GUARD_STRICT:-0}" = "1" ]; then
   exit 2
 fi

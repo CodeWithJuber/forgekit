@@ -20,5 +20,5 @@ if command -v node >/dev/null 2>&1 && [ -f "$MJS" ]; then
   exit "$?"
 fi
 
-echo "BLOCKED by protect-paths guard: node unavailable or protect-paths.mjs missing — the guard cannot evaluate this tool call, so it is blocked (install Node 20+ to restore it)." >&2
+echo "BLOCKED by protect-paths guard: node unavailable or protect-paths.mjs missing — the guard cannot evaluate this tool call, so it is blocked (install Node 22+ to restore it)." >&2
 exit 2
