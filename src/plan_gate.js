@@ -13,7 +13,9 @@
 // hashes, counts and redacted notes — never the plan text and never the card.
 import { randomUUID } from "node:crypto";
 import {
+  chmodSync,
   closeSync,
+  lstatSync,
   mkdirSync,
   openSync,
   readFileSync,
@@ -404,10 +406,22 @@ export function readPlanRecords(root) {
   return /** @type {PlanRecord[]} */ (list.map(cleanRecord).filter(Boolean));
 }
 
+/** The records folder, private: created 0700, and tightened to 0700 when it already exists
+ *  wider (a mkdir mode never changes an existing folder, and a umask such as 022 would leave
+ *  one made elsewhere readable). POSIX only; a symlink in its place is refused. */
+function privateRecordsDir(file) {
+  const dir = dirname(file);
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  if (process.platform === "win32") return;
+  const st = lstatSync(dir);
+  if (!st.isDirectory()) throw new Error(`plan records folder is not a directory: ${dir}`);
+  if (st.mode & 0o077) chmodSync(dir, 0o700);
+}
+
 /** Write the whole list (the newest PLAN_RECORDS_MAX): temp file, then rename. */
 function writeRecords(root, records) {
   const file = planRecordsFile(root);
-  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+  privateRecordsDir(file);
   const temp = `${file}.${randomUUID()}.tmp`;
   try {
     writeFileSync(temp, JSON.stringify({ version: 1, records: records.slice(-PLAN_RECORDS_MAX) }), {
@@ -452,7 +466,7 @@ function lockIsStale(lock) {
  */
 function withRecordsLock(root, fn, waitMs = PLAN_LOCK_WAIT_MS) {
   const file = planRecordsFile(root);
-  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+  privateRecordsDir(file);
   const lock = `${file}.lock`;
   const token = `${process.pid} ${randomUUID()}`;
   const deadline = Date.now() + Math.max(0, Number(waitMs) || 0);

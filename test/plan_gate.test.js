@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -391,6 +392,17 @@ test("records: missing or corrupt files read as [], never a throw", () => {
   }
   // A workspace that does not exist is still [].
   assert.deepEqual(readPlanRecords(join(root, "missing-dir")), []);
+});
+
+test("records: a records folder that already exists wider is tightened to 0700", (t) => {
+  if (process.platform === "win32") return t.skip("POSIX modes");
+  const root = workspace();
+  const dir = dirname(planRecordsFile(root));
+  // Created with a wide mode whatever the process umask (CI runs with 022, some hosts 077).
+  mkdirSync(dir, { recursive: true });
+  chmodSync(dir, 0o755);
+  appendPlanRecord(root, approval({}));
+  assert.equal(statSync(dir).mode & 0o777, 0o700);
 });
 
 test("records: private files, only hashes, counts and redacted notes are stored", () => {
