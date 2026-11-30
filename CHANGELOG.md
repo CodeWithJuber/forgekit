@@ -6,6 +6,130 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-11-30
+
+### Added
+
+- **Parameter registry.** Tunable values now live in `source/params.json`, each with a scope,
+  a range check and its provenance ("uncalibrated, hand-set" until a calibration records a
+  dataset, date and metric). `src/params.js` resolves the effective value from the defaults, the
+  user's `forge.config.json` `params` and the repository's `.forge/forge.config.json` `params`.
+  A parameter with scope `user` (one whose loosening would weaken a safety check) ignores the
+  repository layer and records a warning, so a cloned repository cannot loosen it. The first
+  three entries keep today's values: the test-selection blast-radius escalation (10), the ask
+  threshold of the completeness gate (0.6) and the routing tier cut-offs.
+- **`forge doctor --params`** lists every parameter with its effective value, the layer it came
+  from, its scope and provenance, then the number of uncalibrated parameters. `--json` prints
+  the same as JSON. Plain `forge doctor` is unchanged.
+- **Slash commands for every CLI command.** A second plugin in the marketplace, `forge`,
+  carries one generated skill per command plus `help`: `/forge:impact src/x.js` runs
+  `forge impact src/x.js` and reports the output. Each skill is user-invoked only
+  (`disable-model-invocation: true`), so none of them adds to the model's context, and none
+  pre-approves a tool. The files are generated from the command registry by
+  `src/command_skills.js`; `forge docs check` fails when one is stale, missing or extra, and
+  `forge docs render` repairs it. Install with `/plugin install forge@forge`; the commands need
+  the CLI on PATH.
+- **Repo-derived test selection.** `forge test-select`, `forge develop` and `forge ship`
+  classify a change with a profile of the repository they run in (`src/repo_profile.js`: source,
+  test, cosmetic and high-risk patterns from the detected stack), so a Python or Go project is no
+  longer judged by forgekit's own folders. Manifests, lockfiles, CI workflows and the forge
+  config files are high risk in every profile.
+- **Hook start-up benchmark.** `npm run bench` gains a `hooks` suite (`bench/hooks.mjs`) that
+  starts each event's real hook chain in an isolated temporary environment and reports p50 and
+  p95 per event against a bare `node` start.
+- **Agent drivers (not wired in yet).** `src/drivers/` holds a table of vendor agent CLIs
+  (Claude Code, Codex, Gemini CLI, Kimi), a parser per output stream that maps to one event
+  shape, and a launcher that starts the vendor's own binary: in subscription mode the child gets
+  none of the vendor's key variables, the binary and every PATH entry must lie outside the
+  project, and extra arguments come only from a per-row allow-list. The Kimi row refuses to
+  launch for now, because its print mode approves tool calls on its own.
+- **Ratchet, layering and boundary tests.** `test/ratchet.test.js` records today's count of
+  duplicate helpers, empty `catch` blocks, files that spawn git, strict commands and the largest
+  file, one JSON file per metric under `test/ratchets/`, and fails when a count gets worse.
+  `test/layering.test.js` freezes today's upward imports, and `test/boundary.test.js` freezes
+  the files where guards and core reach into each other by relative path.
+- **`intent/`**: a constitution and one intent, spec, plan and task list per change, and
+  `MODERNIZATION.md` with the pre-flight scan.
+- **ADR 0009**: forgekit stays one repository and one npm package; separately installable
+  pieces ship as plugin entries in the marketplace.
+- **`forge discover-audit` reports under five pillars.** Every finding is grouped under SEO
+  (found in search engines), AEO (being the answer), GEO (cited or recommended by AI and by
+  people), AIO (machine-readable for AI systems) or SXO (the search experience), each with its
+  error, warning and note counts. `--json` adds `pillars` and a `pillar` on every finding.
+- **Internal links.** Pages more than 3 clicks from the home page (a hand-set limit), pages no
+  other page links to, links to files the site folder does not have, and generic anchor text.
+- **Page markup.** A page whose text needs JavaScript, data tables without header cells or a
+  caption, images without alt text, and a missing or zoom-blocking viewport.
+- **Field data with `--crux`.** p75 LCP, INP and CLS for the site's public origin from the Chrome
+  UX Report API, rated against web.dev's thresholds, optionally for one device type with
+  `--form-factor`. It needs `CRUX_API_KEY`; the key goes only to `chromeuxreport.googleapis.com`
+  and never appears in any output.
+- **`forge discover-audit metrics <export.csv> [--previous <export.csv>]`** reads a Search
+  Console (pages or queries), Bing Webmaster Tools or GA4 landing-page CSV export and compares
+  two periods. No API is called and no credential is stored. The vendors do not publish the
+  export column names, so the module accepts the names those exports commonly carry and refuses
+  any other file, listing the headers it expected.
+- **`forge choose <decision.json>`** chooses between options with the maths shown. Musts remove
+  options (an unknown fact on a must removes it too), a weighted score ranks the rest, the exact
+  weight change that would flip the pick is listed, and the share of 5,000 weightings drawn
+  around yours (seeded) shows how robust the pick is. It ends with one sentence that justifies
+  the pick, a cheap test to run before committing, and the `forge decide` line to record it.
+  `forge choose questions databases` prints a yes/no/unsure questionnaire and a decision file
+  to fill in; `forge choose catalogs` lists the catalogs. No model and no network are used.
+- **`data/choices/databases.json`**: documented capabilities of PostgreSQL 19.0, MySQL 9.7.4.1
+  LTS, SQLite 3.54.1, MongoDB 9.0.8 and Redis 8.12.0, each citing the vendor's own page and the
+  date it was read. Facts that could not be confirmed are left out rather than guessed.
+- `src/mathcore/sample.js`: a seeded generator, gamma and Dirichlet sampling, shared by any
+  module that needs repeatable draws.
+
+### Changed
+
+- **Faster atlas freshness checks.** `forge atlas build` and the staleness check skip reading a
+  file whose size, modification time, change time (ctime) and inode all equal the ones the last
+  build recorded, unless the file changed within 2 seconds of that build. On this repository
+  (1,240 files) `isStale()` took about 30 ms, against about 280 ms when it read every file
+  (`node bench/atlas_stale.mjs`, measured on a loaded machine). Limit: a file system that
+  reports stale or constant times (some NFS attribute caching, some FUSE mounts), or a Windows
+  program that sets the NTFS change time back after an edit, can hide an edit until the file
+  changes again. Recovery: delete `.forge/atlas.cache.json` to force a full re-read. The first
+  build after upgrading re-reads every file once.
+- **The capture hook no longer loads the verifier.** Recording the session trail on each tool
+  call used to pull in `src/verify.js` and through it the substrate and the atlas (75 modules).
+  `computeCodeState` and `evidenceMac` moved to `src/code_state.js` and `src/evidence_mac.js`;
+  `src/verify.js` re-exports them, so existing imports keep working. A real hook payload now
+  loads at most 30 modules.
+- `forge verify` and `forge precommit` have a usage line in `--help`.
+- The cortex hook entry loads each mode's modules when that mode runs. For a payload without a
+  session id the capture mode loads 21 modules instead of 89; with a session id it still loads
+  75, because `src/session.js` imports `src/verify.js`.
+- Run by hand inside forgekit's own repository, `forge test-select` now uses the derived
+  JavaScript profile: `src/cli.js` alone is `medium`, not `high`. Forgekit's CI is unchanged; it
+  passes forgekit's own patterns through `scripts/smart-test-select.mjs`.
+- Added public ForgeKit guides for installation, the edit-and-verify workflow, agent integrations and contributing. The homepage, GitHub README and diagram gallery link to the guides. GitHub Pages now publishes a project sitemap.
+- The `discovery-visibility` skill is rewritten around the five pillars, with what the audit
+  checks and what a person has to do for each.
+- The llms.txt note now says what Google's AI optimization guide says: such files are not
+  needed and Google Search ignores them. Whether other AI engines read llms.txt is unverified.
+- The FAQPage finding no longer suggests a Google rich result: Google stopped showing FAQ rich
+  results on May 7, 2026. The markup is still checked.
+
+### Removed
+
+- **Node.js 20 support.** Node 20 reached end-of-life on 2026-04-30. ForgeKit now needs
+  Node.js 22 or newer: `package.json` `engines` is `>=22`, and CI tests Node 22 and 24.
+  `forge doctor` reports Node 20–21 as a warning (end-of-life, no longer tested) and anything
+  older as a failure. Node 22 itself reaches end-of-life on 2027-04-30.
+
+### Fixed
+
+- **No advisory on a bare slash command.** A prompt that is only a slash command (`/forge:help`,
+  or its expanded `<command-name>` form) no longer gets the substrate advisory, the evidence
+  block or a déjà vu line; a slash command with arguments is advised on its arguments only. The
+  list of wrapper tags that UserPromptSubmit hooks skip now lives in one module,
+  `src/prompt_wrappers.js`, instead of two lists that had drifted apart.
+- `ROADMAP.md` no longer says decision maths replaces every keyword heuristic, and the pull
+  request template no longer names Node 18 or asks for edits under `[Unreleased]`.
+
 ## [1.32.0] - 2026-11-29
 
 ### Added
@@ -4885,7 +5009,8 @@ consolidate` reconciles deletions into tombstones. `putClaim` repairs corrupt/tr
   check; coverage + type-checking (`tsc --checkJs`); 2026 production-standard rules;
   OWASP-LLM / NIST SSDF / SLSA control mapping.
 
-[Unreleased]: https://github.com/CodeWithJuber/forgekit/compare/v1.32.0...HEAD
+[Unreleased]: https://github.com/CodeWithJuber/forgekit/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/CodeWithJuber/forgekit/compare/v1.32.0...v2.0.0
 [1.32.0]: https://github.com/CodeWithJuber/forgekit/compare/v1.31.0...v1.32.0
 [1.31.0]: https://github.com/CodeWithJuber/forgekit/compare/v1.30.0...v1.31.0
 [1.30.0]: https://github.com/CodeWithJuber/forgekit/compare/v1.29.0...v1.30.0
