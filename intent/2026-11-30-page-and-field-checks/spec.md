@@ -10,7 +10,7 @@
 - **FR-006**: `cruxFindings({ target, formFactor, key, fetch })` sends one POST to `https://chromeuxreport.googleapis.com/v1/records:queryRecord` with the key in the `key` query parameter and a JSON body of `origin` (a target whose path is `/` with no query) or `url` (any other target), `formFactor` when given (`PHONE`, `DESKTOP` or `TABLET`), and `metrics` = `largest_contentful_paint`, `interaction_to_next_paint`, `cumulative_layout_shift`. It returns `{ findings, summary }`.
 - **FR-007**: Each metric's `percentiles.p75` is rated good at or below 2500 ms (LCP), 200 ms (INP) or 0.1 (CLS); poor above 4000 ms, 500 ms or 0.25; needs improvement in between. A metric that is not good gives a warn finding (pillar sxo) that names the value, the band and both thresholds. A metric missing from the record gives an info finding. The summary carries each metric's p75 and rating and the collection period.
 - **FR-008**: The API's documented no-data answer (HTTP 404 with `error.status` `NOT_FOUND`) gives 1 info finding and `summary.status` `"no data"`, not an error.
-- **FR-009**: Any other HTTP status gives 1 error finding that names the HTTP status and the API's `error.status` word; a network failure gives 1 error finding that names the error's name or code; no answer within `timeoutMs` (default 10000 ms, through `AbortSignal.timeout`) gives 1 error finding that names the timeout. A body that is not JSON or has no `record` gives 1 error finding.
+- **FR-009**: Any other HTTP status gives 1 error finding that names the HTTP status and the API's `error.status` word; a network failure gives 1 error finding that names the error's name or code; no answer within `timeoutMs` (default 10000 ms, through an AbortController and a timer that keeps the process alive until it fires; `AbortSignal.timeout` was replaced because its unref'd timer let a stalled request end the process on Node 22) gives 1 error finding that names the timeout. A body that is not JSON or has no `record` gives 1 error finding.
 - **FR-010**: The key appears in no finding, summary, thrown error or log line, in every path of FR-006 to FR-009 and FR-011 (a test checks `JSON.stringify` of each result and each error, and the error's message and stack). The key is sent only to `https://chromeuxreport.googleapis.com`: an `endpoint` with any other host or protocol is refused before `fetch` is called, and redirects are not followed (`redirect: "error"`).
 - **FR-011**: Bad input is refused with an error before any request: no key, a target that is not an `http:` or `https:` URL, a target on `localhost`, a host without a dot, or a private IP address, and a form factor other than `PHONE`, `DESKTOP` or `TABLET` (any case).
 
@@ -45,7 +45,7 @@ table only. Findings are grouped per check, with the pages in `where` (`"/ (3 wo
 
 **Field data.** The endpoint URL is built from `endpoint` (default the documented one), checked
 for `https:` and the host `chromeuxreport.googleapis.com`, and only then gets the key. `fetch`
-is called with `method: "POST"`, `redirect: "error"`, `signal: AbortSignal.timeout(timeoutMs)`
+is called with `method: "POST"`, `redirect: "error"`, `signal` from an AbortController aborted by a cleared-on-settle `setTimeout(timeoutMs)`
 and a JSON body that holds no key. The answer is read with `text()` and parsed. No message
 built from a failure includes the request URL, the server's free-text message or an exception's
 message; only the HTTP status, the API's upper-case `error.status` word, and an error's name or

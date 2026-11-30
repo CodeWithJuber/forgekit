@@ -24,7 +24,7 @@
 - The request goes to the documented endpoint with the key as a query parameter and an `origin` or `url` body with `formFactor` and the three metrics (FR-006) — `test/discover_crux.test.js`
 - p75 at each good and poor threshold, and one step past it, gets the right band; a missing metric is an info finding (FR-007) — `test/discover_crux.test.js`
 - The documented 404 NOT_FOUND answer is an info finding, not an error (FR-008) — `test/discover_crux.test.js`
-- HTTP 403, a network failure, a timeout through `AbortSignal.timeout` and a non-JSON body each give one error finding (FR-009) — `test/discover_crux.test.js`
+- HTTP 403, a network failure, a timeout through an AbortController timer and a non-JSON body each give one error finding (FR-009) — `test/discover_crux.test.js`
 - The key is absent from every result and error, a wrong host or protocol is refused before `fetch` runs, and redirects are not followed (FR-010) — `test/discover_crux.test.js`
 - A missing key, a bad URL, a local or private host and an unknown form factor are refused before `fetch` runs (FR-011) — `test/discover_crux.test.js`
 

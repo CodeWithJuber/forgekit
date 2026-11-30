@@ -203,7 +203,15 @@ export async function cruxFindings({
   // elsewhere. Redirects are refused, so the request cannot land on another host either.
   const href = url.href;
   if (!sendable(new URL(href))) throw new Error(`refusing to send the key outside ${CRUX_HOST}`);
-  const signal = AbortSignal.timeout(timeoutMs);
+  // A plain timer, not AbortSignal.timeout(): that one's timer is unref'd, so a request that
+  // holds no socket open (a stalled fetch, an injected one) let the process exit before the
+  // timeout fired and the call never settled. This timer keeps it alive and is always cleared.
+  const controller = new AbortController();
+  const { signal } = controller;
+  const timer = setTimeout(
+    () => controller.abort(new DOMException("timed out", "TimeoutError")),
+    timeoutMs,
+  );
   const timedOut = (err) =>
     err?.name === "TimeoutError" || (signal.aborted && signal.reason?.name === "TimeoutError");
   let res;
@@ -223,6 +231,8 @@ export async function cruxFindings({
         ? `the Chrome UX Report API did not answer within ${timeoutMs} ms`
         : `could not reach the Chrome UX Report API (${describe(err)})`,
     );
+  } finally {
+    clearTimeout(timer);
   }
   const status = Number(res?.status);
   let json = null;
