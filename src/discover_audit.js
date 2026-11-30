@@ -3,7 +3,8 @@
 // checks robots.txt for each crawler by its vendor-documented token, the sitemap, llms.txt
 // (a proposal), each page's title, description, canonical, Open Graph and noindex, its
 // structured data (Organization/LocalBusiness, Article with author and dates, FAQPage), name,
-// phone and address consistency, and answer-ready content. Every finding cites its source.
+// phone and address consistency, and answer-ready content. Every finding cites its source and
+// belongs to one of five pillars (PILLARS); other modules add checks through audit()'s `extra`.
 // `track` keeps a dated log of where the brand appeared for a query, entered by a person or
 // an agent; forgekit sends no queries to any search engine or AI itself.
 import {
@@ -44,6 +45,11 @@ const SRC = {
   ogp: "https://ogp.me/",
   lang: "https://developers.google.com/search/docs/specialty/international/localized-versions",
   helpful: "https://developers.google.com/search/docs/fundamentals/creating-helpful-content",
+  // Checked 2026-11-30: Google Search ignores AI text files such as llms.txt, and structured
+  // data is not required for its generative AI features.
+  aiGuide: "https://developers.google.com/search/docs/fundamentals/ai-optimization-guide",
+  // Checked 2026-11-30: FAQ rich results are no longer shown in Google Search (from 2026-05-07).
+  faq: "https://developers.google.com/search/docs/appearance/structured-data/faqpage",
 };
 
 /**
@@ -661,17 +667,157 @@ export async function readUrl(home, { pages = 20, allowHost }) {
 const locs = (xml) =>
   [...String(xml).matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/gi)].map((m) => decode(m[1]));
 
+// ── Pillars ─────────────────────────────────────────────────────────────────
+
+/** @typedef {"seo"|"aeo"|"geo"|"aio"|"sxo"} Pillar */
+/** @typedef {{level: "error"|"warn"|"info", check: string, pillar: Pillar, message: string, source: string, where?: string[]}} Finding */
+/** @typedef {{mode: string, robots: string|null, sitemaps: {where: string, body: string}[], llms: string|null, pages: {where: string, html: string}[], totalPages: number}} Site */
+/** @typedef {{name: string, run: (site: Site) => {findings: Finding[], summary?: object}}} ExtraCheck */
+
+/** The five kinds of visibility a finding affects, in report order. */
+export const PILLARS = /** @type {const} */ ([
+  { id: "seo", name: "SEO", means: "found in search engines" },
+  { id: "aeo", name: "AEO", means: "be the answer" },
+  { id: "geo", name: "GEO", means: "cited or recommended by AI and by people" },
+  { id: "aio", name: "AIO", means: "machine-readable for AI systems" },
+  { id: "sxo", name: "SXO", means: "search experience (mobile, speed, conversions)" },
+]);
+const PILLAR_IDS = PILLARS.map((p) => p.id);
+
+/**
+ * The pillar of each check audit() runs, one each. A check missing here makes pillarOf() throw,
+ * so a new check is placed on purpose, never by a default.
+ * @type {Readonly<Record<string, Pillar>>}
+ */
+export const PILLAR_OF = Object.freeze({
+  // AI search crawlers are reported here too: each vendor documents its token as the search
+  // crawler of its product, and the check keeps its one name in the output.
+  robots: "seo",
+  sitemap: "seo",
+  title: "seo",
+  description: "seo",
+  canonical: "seo",
+  noindex: "seo",
+  lang: "seo",
+  headings: "seo",
+  answers: "aeo",
+  freshness: "geo",
+  NAP: "geo",
+  "open graph": "geo",
+  "llms.txt": "aio",
+  "structured data": "aio",
+});
+
+/**
+ * The pillar of a check name; an unknown name throws.
+ * @param {string} check
+ * @returns {Pillar}
+ */
+export function pillarOf(check) {
+  if (!Object.hasOwn(PILLAR_OF, check))
+    throw new Error(`unknown check "${check}": add it to PILLAR_OF in discover_audit.js`);
+  return PILLAR_OF[check];
+}
+
+const LEVELS = ["error", "warn", "info"];
+const FINDING_KEYS = new Set(["level", "check", "pillar", "message", "source", "where"]);
+
+/** What is wrong with a finding from an extra check, or null when it has the contract's shape. */
+function findingError(f) {
+  if (!f || typeof f !== "object" || Array.isArray(f)) return "is not an object";
+  const unknown = Object.keys(f).filter((k) => !FINDING_KEYS.has(k));
+  if (unknown.length) return `has unknown field(s): ${unknown.join(", ")}`;
+  if (!LEVELS.includes(f.level)) return `level must be one of ${LEVELS.join(", ")}`;
+  for (const k of ["check", "message", "source"])
+    if (typeof f[k] !== "string" || !f[k].trim()) return `${k} must be a non-empty string`;
+  if (!PILLAR_IDS.includes(f.pillar)) return `pillar must be one of ${PILLAR_IDS.join(", ")}`;
+  if (
+    f.where !== undefined &&
+    (!Array.isArray(f.where) || !f.where.every((w) => typeof w === "string"))
+  )
+    return "where must be an array of strings";
+  return null;
+}
+
+/**
+ * Run the extra checks other modules pass to audit(), add their findings to `findings`, and
+ * return each one's summary by name (null when it gave none). Anything off the contract throws,
+ * naming the check: a dropped finding would hide a broken check.
+ * @param {Site} site
+ * @param {ExtraCheck[]} extra
+ * @param {Finding[]} findings
+ */
+function runExtras(site, extra, findings) {
+  if (!Array.isArray(extra)) throw new TypeError("extra must be an array of {name, run}");
+  // A Map, turned into an object at the end: Object.fromEntries defines each name as an own
+  // property, so a name such as "__proto__" cannot reach the object's prototype.
+  /** @type {Map<string, object|null>} */
+  const summaries = new Map();
+  extra.forEach((e, i) => {
+    const name = e && typeof e.name === "string" && e.name.trim() ? e.name : "";
+    if (!name) throw new TypeError(`extra[${i}] needs a non-empty string name`);
+    if (summaries.has(name)) throw new Error(`extra check "${name}" is given twice`);
+    if (typeof e.run !== "function")
+      throw new TypeError(`extra check "${name}": run must be a function`);
+    // Another module's return value: checked field by field below, so typed as anything.
+    /** @type {any} */
+    let out;
+    try {
+      out = e.run(site);
+    } catch (err) {
+      throw new Error(`extra check "${name}" failed: ${err?.message ?? err}`, { cause: err });
+    }
+    if (out && typeof out.then === "function")
+      throw new TypeError(`extra check "${name}": run must return synchronously, not a Promise`);
+    if (!out || typeof out !== "object" || !Array.isArray(out.findings))
+      throw new TypeError(`extra check "${name}": run must return {findings: [...], summary?}`);
+    if (out.summary != null && (typeof out.summary !== "object" || Array.isArray(out.summary)))
+      throw new TypeError(`extra check "${name}": summary must be an object`);
+    out.findings.forEach((f, n) => {
+      const why = findingError(f);
+      if (why) throw new TypeError(`extra check "${name}": finding ${n} ${why}`);
+    });
+    for (const f of out.findings)
+      findings.push({
+        level: f.level,
+        check: f.check,
+        pillar: f.pillar,
+        message: f.message,
+        source: f.source,
+        ...(f.where?.length ? { where: [...f.where] } : {}),
+      });
+    summaries.set(name, out.summary ?? null);
+  });
+  return Object.fromEntries(summaries);
+}
+
+/** Findings per level. */
+const tally = (list) => ({
+  error: list.filter((f) => f.level === "error").length,
+  warn: list.filter((f) => f.level === "warn").length,
+  info: list.filter((f) => f.level === "info").length,
+});
+
 // ── The audit ───────────────────────────────────────────────────────────────
 
 /**
- * Audit a site read by readFolder or readUrl.
- * @param {{mode: string, robots: string|null, sitemaps: {where: string, body: string}[], llms: string|null, pages: {where: string, html: string}[], totalPages: number}} site
+ * Audit a site read by readFolder or readUrl. `extra` checks from other modules run after the
+ * built-in ones; their findings are merged and their summaries kept under `extra[name]`.
+ * @param {Site} site
+ * @param {{extra?: ExtraCheck[]}} [options]
  */
-export function audit(site) {
-  /** @type {{level: "error"|"warn"|"info", check: string, message: string, where?: string[], source: string}[]} */
+export function audit(site, { extra = [] } = {}) {
+  /** @type {Finding[]} */
   const findings = [];
   const add = (level, check, message, source, where) =>
-    findings.push({ level, check, message, source, ...(where?.length ? { where } : {}) });
+    findings.push({
+      level,
+      check,
+      pillar: pillarOf(check),
+      message,
+      source,
+      ...(where?.length ? { where } : {}),
+    });
 
   // Crawlers.
   const robots = site.robots == null ? null : parseRobots(site.robots);
@@ -758,13 +904,13 @@ export function audit(site) {
       );
   }
 
-  // llms.txt: a proposal, labelled as one.
+  // llms.txt: a proposal, labelled as one, with what Google says about it.
   if (site.llms == null)
     add(
       "info",
       "llms.txt",
-      "no llms.txt. It is a proposal (llmstxt.org), not a standard; it is cheap to add, but do not expect it to change rankings or citations.",
-      SRC.llms,
+      "no llms.txt. It is a proposal (llmstxt.org), not a standard. Google Search ignores llms.txt and other AI text files: adding one neither helps nor harms a site there. Whether other AI engines read it is unverified.",
+      SRC.aiGuide,
     );
   else if (!/^\s*#\s+\S/.test(site.llms))
     add(
@@ -891,7 +1037,7 @@ export function audit(site) {
           add(
             "warn",
             "structured data",
-            `${t.join("/")} without ${gaps.join(", ")}: answer engines and Google use the author and dates to judge and cite an article.`,
+            `${t.join("/")} without ${gaps.join(", ")}: Google recommends these properties to show better title text and date information. Structured data is not required for Google's AI features.`,
             SRC.article,
             [p.where],
           );
@@ -903,8 +1049,8 @@ export function audit(site) {
           add(
             "warn",
             "structured data",
-            `FAQPage with ${qs.length ? `${bad} question(s) missing a name or acceptedAnswer.text` : "no mainEntity questions"}.`,
-            SRC.structured,
+            `FAQPage with ${qs.length ? `${bad} question(s) missing a name or acceptedAnswer.text` : "no mainEntity questions"}. Google no longer shows FAQ rich results (from May 7, 2026); other engines may read the markup (unverified), so fix it or remove it.`,
+            SRC.faq,
             [p.where],
           );
       }
@@ -1003,6 +1149,7 @@ export function audit(site) {
       [...new Set(slow.map((q) => q.where))],
     );
 
+  const summaries = runExtras(site, extra, findings);
   const order = { error: 0, warn: 1, info: 2 };
   findings.sort((a, b) => order[a.level] - order[b.level]);
   return {
@@ -1021,12 +1168,46 @@ export function audit(site) {
       source,
     })),
     findings,
-    counts: {
-      error: findings.filter((f) => f.level === "error").length,
-      warn: findings.filter((f) => f.level === "warn").length,
-      info: findings.filter((f) => f.level === "info").length,
-    },
+    counts: tally(findings),
+    pillars: Object.fromEntries(
+      PILLARS.map((p) => [p.id, tally(findings.filter((f) => f.pillar === p.id))]),
+    ),
+    extra: summaries,
   };
+}
+
+/**
+ * An audit() result's findings as printed lines: one heading per pillar in PILLARS order with
+ * its counts, then its findings. All five headings appear every time, so an empty pillar shows
+ * as empty rather than missing.
+ * @param {{findings: Finding[], pillars: Record<string, {error: number, warn: number, info: number}>}} r
+ * @param {(text: string, role: string) => string} [paint] colours a span; plain text by default
+ * @returns {string[]}
+ */
+export function pillarReport(r, paint = (text) => text) {
+  const icon = { error: paint("✗", "err"), warn: paint("!", "warn"), info: paint("·", "dim") };
+  const covered = new Set(Object.values(PILLAR_OF));
+  const lines = [];
+  for (const p of PILLARS) {
+    const n = r.pillars[p.id];
+    lines.push("", `  ${p.name} — ${p.means}: ${n.error} error, ${n.warn} warning, ${n.info} note`);
+    const mine = r.findings.filter((f) => f.pillar === p.id);
+    // Zero counts on a pillar no built-in check reaches are not a pass, so it says so.
+    if (!mine.length && !covered.has(p.id))
+      lines.push(paint("    no built-in check covers this pillar", "dim"));
+    for (const f of mine) {
+      lines.push(`    ${icon[f.level]} ${f.check}: ${f.message}`);
+      if (f.where)
+        lines.push(
+          paint(
+            `        ${f.where.slice(0, 8).join(", ")}${f.where.length > 8 ? ` and ${f.where.length - 8} more` : ""}`,
+            "dim",
+          ),
+        );
+      lines.push(paint(`        ${f.source}`, "dim"));
+    }
+  }
+  return lines;
 }
 
 /** The pages that share a non-empty value with another page. */

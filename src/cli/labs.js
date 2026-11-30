@@ -1804,19 +1804,7 @@ HANDLERS["discover-audit"] = async (argv) => {
         `    ${c.token.padEnd(18)} ${c.kind.padEnd(9)} ${mark}${paint(`  ${c.what}`, "dim")}`,
       );
     }
-    console.log("");
-    const icon = { error: paint("✗", "err"), warn: paint("!", "warn"), info: paint("·", "dim") };
-    for (const f of r.findings) {
-      console.log(`  ${icon[f.level]} ${f.check}: ${f.message}`);
-      if (f.where)
-        console.log(
-          paint(
-            `      ${f.where.slice(0, 8).join(", ")}${f.where.length > 8 ? ` and ${f.where.length - 8} more` : ""}`,
-            "dim",
-          ),
-        );
-      console.log(paint(`      ${f.source}`, "dim"));
-    }
+    for (const line of D.pillarReport(r, paint)) console.log(line);
     console.log(
       `\n  ${r.counts.error} error, ${r.counts.warn} warning, ${r.counts.info} note. A clean audit means the site can be found and read; it does not mean it will rank or be cited.`,
     );

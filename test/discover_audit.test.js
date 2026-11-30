@@ -13,7 +13,11 @@ import {
   CRAWLERS,
   isPrivateAddress,
   isPrivateHost,
+  PILLAR_OF,
+  PILLARS,
   parseRobots,
+  pillarOf,
+  pillarReport,
   readFolder,
   readPage,
   readUrl,
@@ -507,4 +511,251 @@ test("isPrivateHost catches IPv4 carried inside IPv6, as URL hostnames spell it"
     assert.equal(await isPrivateHost(h), true, h);
   for (const h of ["8.8.8.8", "[2606:4700::1111]", "[64:ff9b::808:808]", "[2002:808:808::1]"])
     assert.equal(await isPrivateHost(h), false, h);
+});
+
+// ── Five pillars ────────────────────────────────────────────────────────────
+
+const PILLAR_IDS = ["seo", "aeo", "geo", "aio", "sxo"];
+
+/** One page with no robots.txt, sitemap or llms.txt that trips every built-in check. */
+const everyCheck = () =>
+  site({
+    "index.html":
+      '<!doctype html><html><head><title></title><meta name="robots" content="noindex"></head><body>' +
+      "<p>intro</p><article><p>no date here</p></article><h2>How long does it take?</h2><div>later</div>" +
+      '<a href="tel:+97141234567">call</a>' +
+      '<script type="application/ld+json">{"@type":"Organization","name":"Ex","telephone":"+97149999999"}</script>' +
+      "</body></html>",
+  });
+
+test("pillars: one table names the five pillars and places every check in one", () => {
+  assert.deepEqual(
+    PILLARS.map((p) => p.id),
+    PILLAR_IDS,
+  );
+  for (const p of PILLARS) assert.ok(p.name && p.means, p.id);
+  for (const [check, pillar] of Object.entries(PILLAR_OF))
+    assert.ok(PILLAR_IDS.includes(pillar), `${check} → ${pillar}`);
+  const r = audit(readFolder(everyCheck()));
+  assert.deepEqual(
+    [...new Set(r.findings.map((f) => f.check))].sort(),
+    Object.keys(PILLAR_OF).sort(),
+    "the fixture reaches every check in the table",
+  );
+  for (const f of r.findings) assert.equal(f.pillar, PILLAR_OF[f.check], f.check);
+});
+
+test("pillarOf: a known check gives its pillar; an unknown one throws, never a default", () => {
+  assert.equal(pillarOf("answers"), "aeo");
+  assert.equal(pillarOf("llms.txt"), "aio");
+  assert.throws(() => pillarOf("page speed"), /unknown check "page speed": add it to PILLAR_OF/);
+  assert.throws(() => pillarOf("toString"), /unknown check/);
+});
+
+test("pillars: every check name the source passes to add() is in PILLAR_OF, and no other", () => {
+  const src = readFileSync(join(here, "..", "src", "discover_audit.js"), "utf8");
+  const used = new Set([...src.matchAll(/\badd\(\s*[^,]+?,\s*"([^"]+)"/g)].map((m) => m[1]));
+  assert.ok(used.size >= 14, `found ${used.size} check names`);
+  for (const check of used) assert.ok(Object.hasOwn(PILLAR_OF, check), `"${check}" has no pillar`);
+  for (const check of Object.keys(PILLAR_OF))
+    assert.ok(used.has(check), `PILLAR_OF lists "${check}", which no add() uses`);
+});
+
+test("pillars: all five counted, zeros for an empty pillar, and they sum to counts", () => {
+  for (const r of [audit(readFolder(site(clean()))), audit(readFolder(everyCheck()))]) {
+    assert.deepEqual(Object.keys(r.pillars), PILLAR_IDS);
+    for (const level of ["error", "warn", "info"])
+      assert.equal(
+        PILLAR_IDS.reduce((n, id) => n + r.pillars[id][level], 0),
+        r.counts[level],
+        level,
+      );
+    assert.deepEqual(r.pillars.sxo, { error: 0, warn: 0, info: 0 });
+    assert.deepEqual(r.extra, {});
+  }
+  const r = audit(readFolder(everyCheck()));
+  assert.equal(r.pillars.seo.error, 2); // no <title>, and the home page is noindex
+  assert.equal(r.pillars.aeo.info, 1);
+});
+
+/** A valid finding from an extra check, with fields overridden. */
+const extraFinding = (o = {}) => ({
+  level: "error",
+  check: "LCP",
+  pillar: "sxo",
+  message: "largest contentful paint is 3.1 s at the 75th percentile",
+  source: "https://web.dev/articles/vitals",
+  where: ["/"],
+  ...o,
+});
+
+test("extra: findings merged, sorted and counted; summary kept by name; run sees the site", () => {
+  const s = readFolder(site(clean()));
+  let seen = null;
+  const r = audit(s, {
+    extra: [
+      {
+        name: "speed",
+        run: (x) => {
+          seen = x;
+          return {
+            findings: [extraFinding(), extraFinding({ level: "info", where: [] })],
+            summary: { lcpMs: 3100 },
+          };
+        },
+      },
+      { name: "quiet", run: () => ({ findings: [] }) },
+    ],
+  });
+  assert.equal(seen, s);
+  assert.deepEqual(r.findings[0], extraFinding());
+  assert.equal(r.counts.error, 1);
+  assert.deepEqual(r.pillars.sxo, { error: 1, warn: 0, info: 1 });
+  assert.ok(!("where" in r.findings.find((f) => f.check === "LCP" && f.level === "info")));
+  assert.deepEqual(r.extra, { speed: { lcpMs: 3100 }, quiet: null });
+  // The fields every caller already reads are still there.
+  for (const k of ["mode", "checked", "pages", "totalPages", "sitemapUrls", "crawlers", "counts"])
+    assert.ok(k in r, k);
+  // A name is only a key: "__proto__" is kept as data and never becomes the prototype.
+  const odd = audit(s, { extra: [{ name: "__proto__", run: () => ({ findings: [] }) }] }).extra;
+  assert.ok(Object.hasOwn(odd, "__proto__"));
+  assert.equal(Object.getPrototypeOf(odd), Object.prototype);
+});
+
+test("extra: a malformed entry, result or finding is an error naming the check, never dropped", () => {
+  const s = readFolder(site(clean()));
+  const one =
+    (run, name = "speed") =>
+    () =>
+      audit(s, { extra: [{ name, run }] });
+  const bad = [
+    [one(() => ({ findings: [extraFinding({ pillar: "seoo" })] })), /"speed": finding 0 pillar/],
+    [one(() => ({ findings: [extraFinding({ level: "fatal" })] })), /finding 0 level must be/],
+    [one(() => ({ findings: [extraFinding({ source: "" })] })), /source must be a non-empty/],
+    [one(() => ({ findings: [extraFinding({ where: "/" })] })), /where must be an array/],
+    [
+      one(() => ({ findings: [extraFinding(), extraFinding({ fix: "x" })] })),
+      /finding 1 has unknown field\(s\): fix/,
+    ],
+    [one(() => ({ findings: [null] })), /finding 0 is not an object/],
+    [one(() => ({ findings: "none" })), /run must return \{findings/],
+    [one(() => ({ findings: [], summary: [1] })), /summary must be an object/],
+    [one(() => Promise.resolve({ findings: [] })), /synchronously/],
+    [
+      one(() => {
+        throw new Error("kaput");
+      }),
+      /extra check "speed" failed: kaput/,
+    ],
+    [one(() => ({ findings: [] }), ""), /extra\[0\] needs a non-empty string name/],
+    [() => audit(s, { extra: [{ name: "speed", run: "no" }] }), /run must be a function/],
+    [() => audit(s, { extra: /** @type {any} */ ({ name: "speed" }) }), /extra must be an array/],
+  ];
+  for (const [call, re] of bad) assert.throws(call, re);
+  const twice = { name: "dup", run: () => ({ findings: [] }) };
+  assert.throws(() => audit(s, { extra: [twice, twice] }), /"dup" is given twice/);
+});
+
+test("content: llms.txt is ignored by Google; FAQ rich results are gone; Article claims are Google's", () => {
+  const none = audit(readFolder(site({ "index.html": clean()["index.html"] })));
+  const llms = checks(none, "llms.txt")[0];
+  assert.match(llms.message, /a proposal \(llmstxt\.org\)/);
+  assert.match(llms.message, /Google Search ignores llms\.txt/);
+  assert.match(llms.message, /other AI engines read it is unverified/);
+  assert.equal(
+    llms.source,
+    "https://developers.google.com/search/docs/fundamentals/ai-optimization-guide",
+  );
+  const files = clean();
+  files["post.html"] = page({
+    head: '<script type="application/ld+json">{"@graph":[{"@type":"Article","headline":"H"},{"@type":"FAQPage","mainEntity":[]}]}</script>',
+  });
+  const sd = checks(audit(readFolder(site(files))), "structured data");
+  const faq = sd.find((f) => /^FAQPage/.test(f.message));
+  assert.match(faq.message, /Google no longer shows FAQ rich results \(from May 7, 2026\)/);
+  assert.doesNotMatch(faq.message, /eligible|earns?\b/);
+  assert.equal(
+    faq.source,
+    "https://developers.google.com/search/docs/appearance/structured-data/faqpage",
+  );
+  const article = sd.find((f) => /^Article without/.test(f.message));
+  assert.match(article.message, /Google recommends these properties/);
+  assert.match(article.message, /not required for Google's AI features/);
+  assert.doesNotMatch(article.message, /answer engines/);
+});
+
+test("cli: findings under one heading per pillar, in order, with counts", () => {
+  const d = everyCheck();
+  const out = spawnSync(process.execPath, [CLI, "discover-audit", "."], {
+    encoding: "utf8",
+    cwd: d,
+  });
+  assert.equal(out.status, 1, out.stderr); // the noindex home page is an error
+  const heads = [...out.stdout.matchAll(/^ {2}(SEO|AEO|GEO|AIO|SXO) — .+$/gm)].map((m) => m[0]);
+  assert.deepEqual(
+    heads.map((h) => h.trim().slice(0, 3)),
+    ["SEO", "AEO", "GEO", "AIO", "SXO"],
+  );
+  assert.match(heads[0], /found in search engines: 2 error, \d+ warning, \d+ note$/);
+  assert.match(heads[4], /: 0 error, 0 warning, 0 note$/);
+  assert.match(out.stdout, /no built-in check covers this pillar/);
+  // A finding prints under its own pillar: answers sits between the AEO and GEO headings.
+  const at = (s) => out.stdout.indexOf(s);
+  assert.ok(at("AEO —") < at("answers:") && at("answers:") < at("GEO —"));
+  assert.ok(at("AIO —") < at("llms.txt:") && at("llms.txt:") < at("SXO —"));
+  assert.match(out.stdout, /crawlers \(robots\.txt, for \/\):/);
+  assert.match(out.stdout, /does not mean it will rank or be cited/);
+});
+
+test("pillarReport: five headings with counts, findings under their pillar, painted by role", () => {
+  const many = Array.from({ length: 10 }, (_, i) => `/p${i}`);
+  const r = audit(readFolder(site(clean())), {
+    extra: [
+      {
+        name: "speed",
+        run: () => ({ findings: [extraFinding({ level: "warn", where: many })] }),
+      },
+    ],
+  });
+  const paint = (text, role) => `<${role}>${text}</${role}>`;
+  const lines = pillarReport(r, paint);
+  const heads = lines.filter((l) => / — /.test(l));
+  assert.deepEqual(
+    heads.map((h) => h.trim().slice(0, 3)),
+    ["SEO", "AEO", "GEO", "AIO", "SXO"],
+  );
+  assert.equal(
+    heads[4],
+    "  SXO — search experience (mobile, speed, conversions): 0 error, 1 warning, 0 note",
+  );
+  const sxo = lines.slice(lines.indexOf(heads[4]) + 1);
+  assert.deepEqual(sxo, [
+    `    <warn>!</warn> LCP: ${extraFinding().message}`,
+    "<dim>        /p0, /p1, /p2, /p3, /p4, /p5, /p6, /p7 and 2 more</dim>",
+    "<dim>        https://web.dev/articles/vitals</dim>",
+  ]);
+  // A pillar the built-in checks reach prints no "not covered" line, even when it is empty.
+  assert.ok(!lines.some((l) => /no built-in check/.test(l)));
+  // Without a paint function the lines are plain text.
+  const plain = pillarReport(audit(readFolder(site(clean()))));
+  assert.equal(plain.filter((l) => l === "    no built-in check covers this pillar").length, 1);
+});
+
+test("the discovery-visibility skill is written around the five pillars", () => {
+  const md = readFileSync(
+    join(here, "..", "global", "tools", "discovery-visibility", "SKILL.md"),
+    "utf8",
+  );
+  const fm = md.match(/^---\n([\s\S]*?)\n---\n/)?.[1] ?? "";
+  assert.match(fm, /^name: discovery-visibility$/m);
+  assert.match(fm, /^description: .{40,}$/m);
+  assert.ok(md.split("\n").length < 500);
+  for (const p of PILLARS) assert.match(md, new RegExp(`^## ${p.name}\\b`, "m"), p.name);
+  assert.match(md, /LCP <= 2\.5 s/);
+  assert.match(md, /INP <= 200 ms/);
+  assert.match(md, /CLS <= 0\.1/);
+  assert.match(md, /75th percentile/);
+  // Prose wraps at any space, so the phrase may span lines.
+  assert.match(md, /Google Search\s+ignores\s+llms\.txt/);
+  assert.match(md, /discover-audit track/);
 });
