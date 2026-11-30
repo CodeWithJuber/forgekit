@@ -106,7 +106,10 @@ forge skill-audit --json
 
 Skill packs: Agent Skills from a git repository, pinned to one commit. `forge skills add gemini`
 installs Google's [gemini-skills](https://github.com/google-gemini/gemini-skills) (Apache-2.0)
-at commit `c4d0c62c1240e08a90546186bf320600ab6a039a`.
+at commit `c4d0c62c1240e08a90546186bf320600ab6a039a`. `forge skills add modern-web` installs
+Chrome's [modern-web-guidance](https://github.com/GoogleChrome/modern-web-guidance) (Apache-2.0)
+at commit `2b4aa13a72dd47cd135b06ce5abfccd92e19b24f` (tag v1.0.2). Its main skill runs
+`npx -y modern-web-guidance@latest`, which is outside the pin and the skill gate.
 
 ```bash
 forge skills add gemini                                # every skill, every wired agent

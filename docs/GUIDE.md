@@ -280,6 +280,7 @@ budgets, jobs and an extension lockfile. Select only the hosts you use. The `gen
 | `forge harness run "<task>" --accept "<criterion>"` | Execute through the project policy. Supply a verifier appropriate for the task. |
 | `forge harness show RUN_ID` | Inspect status, reason, evidence and billed or estimated usage. |
 | `forge harness replay RUN_ID` | Reconstruct the recorded trace without executing tools. |
+| `forge harness expect RUN_ID expected.json` | Check that the run called the tools it was expected to, in `exact`, `in-order` or `any-order` mode, with optional steps and argument matchers. Exits 1 when it does not pass. Format in [HARNESS.md](HARNESS.md#expected-tool-calls). |
 | `forge harness map` | The coding-agent harness diagram as a coverage report: interactive (steering queue, priority gate, streamed events), headless core (compaction, agent loop, providers, memory, skills, sandbox, permissions, MCP and LSP), remote (runtime and CLI, cron and webhook triggers, parallel runs) and evals (benchmarks, regressions, replays, telemetry), each set, host-provided or missing with evidence and what to add first. Read-only. The `agent-harness` skill explains the parts and the order to fill them. |
 | `forge harness approvals list` | Inspect actions awaiting an operator decision. |
 | `forge harness approvals grant ID --by NAME` | Grant an approval. A tool listed in a profile's `dual` list needs two different names before it runs; one denial denies it. |
@@ -1915,6 +1916,18 @@ repo is wired for. The first curated pack is Google's
 the default-branch head on 18 November 2026. The repository has no release tags, so the pin
 is a commit. It holds four skills: `gemini-api-dev`, `gemini-api-cli`, `gemini-live-api-dev`
 and `gemini-omni-flash-api`.
+
+The second curated pack is Chrome's
+[modern-web-guidance](https://github.com/GoogleChrome/modern-web-guidance) (Apache-2.0):
+`forge skills add modern-web` means
+`GoogleChrome/modern-web-guidance@2b4aa13a72dd47cd135b06ce5abfccd92e19b24f`, the
+default-branch head on 30 November 2026, which is also tag v1.0.2. It holds two skills,
+`modern-web-guidance` and `chrome-extensions`: current web-platform guidance for HTML, CSS and
+client-side JavaScript. The pin covers the guidance text only. The `modern-web-guidance` skill
+tells the agent to run `npx -y modern-web-guidance@latest search|retrieve …`, which fetches
+whatever version is latest on npm at that moment, outside the pin, the skill gate and hash
+verification. The npm package is published by Chrome team maintainers from
+`GoogleChrome/modern-web-guidance-src` (checked 30 November 2026).
 
 ```bash
 forge skills add gemini                                   # every skill, every wired agent

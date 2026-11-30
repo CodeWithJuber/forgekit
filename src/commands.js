@@ -313,7 +313,7 @@ export const COMMANDS = {
     summary:
       "run host-neutral supervised tasks with policy, budgets, verification and replayable evidence",
     usage:
-      "forge harness init|connect|trust|supervise on|off|routes|run|resume|show|steps|replay|stats|audit|drift|approvals|memory|extensions|skills|jobs|council|map|controls|pause|sample",
+      "forge harness init|connect|trust|supervise on|off|routes|run|resume|show|steps|replay|expect|stats|audit|drift|approvals|memory|extensions|skills|jobs|council|map|controls|pause|sample",
     examples: [
       "forge harness init --hosts claude,codex,kimi,generic --supervised",
       "forge harness supervise off",
@@ -321,6 +321,7 @@ export const COMMANDS = {
       "forge harness jobs tick",
       "forge harness council generation status default",
       "forge harness steps RUN_ID 12",
+      "forge harness expect RUN_ID expected-tools.json",
       "forge harness skills list",
     ],
   },
@@ -493,7 +494,7 @@ export const COMMANDS = {
     flags: [
       {
         flag: "[<source>]",
-        desc: "add: owner/repo@<40-character commit> (a branch or tag after @ is resolved to its commit, and that commit is recorded), host/owner/repo@… with --allow-host, or a curated pack: gemini",
+        desc: "add: owner/repo@<40-character commit> (a branch or tag after @ is resolved to its commit, and that commit is recorded), host/owner/repo@… with --allow-host, or a curated pack: gemini or modern-web",
       },
       {
         flag: "--skill <name>",
