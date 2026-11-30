@@ -26,7 +26,7 @@ Every command is real and wired. Grouped by what it does:
 | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Core**                | `forge init` · `forge sync` · `forge doctor` · `forge tools` · `forge catalog` · `forge docs` · `forge update` · `forge config` · `forge dash` · `forge report` · `forge recap`                                                                                                                                                                                                                                                                                                                                                   |
 | **Substrate**           | `forge substrate` · `forge preflight` · `forge evidence` · `forge team` · `forge develop` · `forge sources` · `forge impact` · `forge scope` · `forge context` · `forge route` · `forge orchestration` · `forge harness` · `forge steer` · `forge sprint` · `forge guides` · `forge research` · `forge crawl` · `forge squeeze` · `forge advisor` · `forge verify` · `forge demo` · `forge precommit` · `forge test-select` · `forge ship` · `forge imagine` · `forge lean` · `forge anchor` · `forge diagnose` · `forge collide` |
-| **Memory**              | `forge hikmah` · `forge cortex` · `forge memory` · `forge recall` · `forge remember` · `forge brain` · `forge ledger` · `forge claim` · `forge handoff` · `forge choose` · `forge decide` · `forge know` · `forge deja` · `forge reuse`                                                                                                                                                                                                                                                                                           |
+| **Memory**              | `forge hikmah` · `forge cortex` · `forge memory` · `forge recall` · `forge remember` · `forge brain` · `forge ledger` · `forge claim` · `forge handoff` · `forge choose` · `forge experiment` · `forge decide` · `forge know` · `forge deja` · `forge reuse`                                                                                                                                                                                                                                                                      |
 | **Quality**             | `forge scan` · `forge vet` · `forge skill-audit` · `forge skills` · `forge spec` · `forge harden` · `forge radar` · `forge hooks` · `forge uicheck` · `forge rank`                                                                                                                                                                                                                                                                                                                                                                |
 | **Config**              | `forge prompts` · `forge discover` · `forge brand` · `forge atlas` · `forge stack` · `forge integrations` · `forge cost` · `forge cache` · `forge budget` · `forge models` · `forge taste`                                                                                                                                                                                                                                                                                                                                        |
 | **Sync**                | `forge cloud` · `forge relay`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
@@ -1222,6 +1222,47 @@ The result:
   `unknownInLeader` lists the leader's unknown facts, which the verdict cannot account for;
 - **one sentence** that justifies the pick, a cheap test to run before committing, and the
   `forge decide` line to record it.
+
+### `forge experiment` — plan and read an A/B test and a funnel, with the maths shown
+
+```console
+$ forge experiment size --baseline 5% --mde 10%           # visitors needed per arm
+$ forge experiment srm 50421 49390                        # is the traffic split what you planned?
+$ forge experiment compare --a 480/10000 --b 560/10000    # which arm converts better, and how sure
+$ forge experiment funnel visit:10000,cart:1200,checkout:400,paid:210   # or a .json or .csv file
+$ forge experiment utm links.txt                          # UTM-tagged links, one per line
+```
+
+Each form prints the answer first, then how it was worked out. `--json` gives the full result.
+Rates and weights may be written as `0.05` or `5%`. It works only on the counts you give: no
+network, no model, and no file other than the one you name.
+
+- **size:** visitors per arm for a two-sided two-proportion z test (pooled variance, normal
+  approximation, no continuity correction; Fleiss, Levin and Paik 2003). `--mde` is relative to
+  the baseline (10% takes 5% to 5.5%) unless `--absolute` makes it percentage points; write a
+  drop as `--mde=-10%`. `--alpha` (default 0.05), `--power` (default 0.8) and `--ratio` (visitors
+  in B per visitor in A) change the plan. A size past `Number.MAX_SAFE_INTEGER` is refused.
+- **srm:** a sample-ratio-mismatch check. Pearson's chi-square goodness-of-fit test compares the
+  visitors per arm with the planned split (`--weights 50,50`, default equal). A p-value below
+  0.001, the threshold Harness and Kameleoon document, is a mismatch and exits 1: the assignment
+  or the tracking is broken, so do not read the result.
+- **compare:** arm A (control) against arm B, each as conversions/visitors. The difference has
+  Newcombe's hybrid score interval (Wilson limits joined by MOVER), the relative lift a log-scale
+  MOVER interval, and the p-value is the pooled z test. These hold for one look at a size fixed
+  in advance. A second interval stays valid however often you look: each arm's anytime-valid
+  bounds at alpha/4, joined. Its verdict is "keep running" until that interval leaves 0. It
+  assumes every visitor counted has had the full time to convert, so count only visitors whose
+  conversion window has closed.
+- **funnel:** each step's conversion from the step before and from the first, with exact
+  Clopper–Pearson intervals, and the step that loses the largest share of people. Steps come as
+  `name:count,…` (the count is after the last colon), a JSON array of `{"name", "count"}`, or a
+  two-column CSV (a header row is skipped). A step with more people than the one before is
+  refused: the steps must count the same people over the same dates.
+- **utm:** each link against the nine campaign parameters Google Analytics 4 documents. A missing
+  `utm_source`, `utm_medium` or `utm_campaign`, or a link that does not parse, is an error and
+  exits 1. Warnings cover empty, repeated or unknown keys, spaces, unencoded characters and broken
+  escapes. Across links, one value spelled in two cases (GA4 values are case sensitive) is a
+  warning, and one campaign tagged with several sources is a note. Issues name the file's line.
 
 ### `forge decide "<decision — reason>"` — the append-only decision log
 

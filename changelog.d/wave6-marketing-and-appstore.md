@@ -1,5 +1,14 @@
 ### Added
 
+- **`forge experiment`** plans and reads an A/B test and a funnel with the maths shown, and
+  prints the answer first, then the method. `size` gives visitors per arm for a two-proportion
+  z test; `srm` checks the traffic split against the plan with Pearson's chi-square and exits 1 on
+  a mismatch (p below 0.001); `compare` gives the difference and relative lift with score
+  intervals, the p-value, and a second, anytime-valid interval that stays valid however often you
+  look; `funnel` gives each step's conversion with exact intervals and the biggest drop, from
+  `name:count,…`, a JSON file or a CSV file; `utm` lints UTM-tagged links against GA4's nine
+  campaign parameters and exits 1 on an error. Rates may be written as `5%`; `--json` everywhere.
+  No network and no model.
 - **`forge discover-audit` finds near-duplicate pages**, such as programmatic SEO pages built from
   one template with a city or product swapped. Text most pages share (navigation, footer) is left
   out, pages are compared by word 4-shingles with MinHash and LSH banding, and each candidate
