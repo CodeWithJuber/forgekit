@@ -234,3 +234,47 @@ test("readExportFile: a missing file error names the path", () => {
     /cannot read \/nonexistent\/example\.com-queries\.csv/,
   );
 });
+
+const SEO_HEAD = "Top queries,Clicks,Impressions,CTR,Position";
+
+test("readExport: decimal commas and malformed grouping are rejected, not misread", () => {
+  for (const bad of ["1.234,5", "0,5", "1,2", "1,2,3", "12,34", "1,2345"])
+    assert.throws(
+      () => readExport(`${SEO_HEAD}\nx,"${bad}",10,1%,1`),
+      /line 2, column "Clicks"/,
+      bad,
+    );
+  const ok = readExport(`${SEO_HEAD}\nx,"1,234,567","12,345.5",1%,1`);
+  assert.equal(ok.rows[0].clicks, 1234567);
+  assert.equal(ok.rows[0].impressions, 12345.5);
+});
+
+test("readExport: a short row throws with its line; empty cells stay 0; extra cells are ignored", () => {
+  assert.throws(() => readExport(`${SEO_HEAD}\na,5`), /line 2: row has 2 cells, the header has 5/);
+  const e = readExport(`${SEO_HEAD}\na,,,,\nb,1,2,3%,4,extra`);
+  assert.equal(e.rows[0].clicks, 0);
+  assert.equal(e.rows[1].clicks, 1);
+});
+
+test("compareExports: a column in only one GA4 export is never counted as zero", () => {
+  const withEvents = readExport("Landing page,Sessions,Key events,Total revenue\n/a,100,10,50");
+  const without = readExport("Landing page,Sessions\n/a,80");
+  const r = compareExports(withEvents, without);
+  assert.equal(r.metric, "sessions");
+  assert.equal(r.totals.delta?.keyEvents, undefined);
+  assert.equal(r.totals.delta?.revenue, undefined);
+  assert.deepEqual(r.changes, [
+    { key: "/a", metric: "sessions", before: 80, after: 100, delta: 20 },
+  ]);
+  const r2 = compareExports(without, withEvents);
+  assert.equal(r2.metric, "sessions");
+  assert.equal(r2.totals.current.keyEvents, null);
+});
+
+test("renderMetrics: absent GA4 columns print 'not in export', not zero", () => {
+  const text = renderMetrics(compareExports(readExport("Landing page,Sessions\n/a,80"))).join("\n");
+  assert.match(text, /key events\s+not in export/);
+  assert.match(text, /revenue\s+not in export/);
+  assert.match(text, /revenue\/session\s+not in export/);
+  assert.doesNotMatch(text, /0\.00/);
+});
