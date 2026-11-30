@@ -7,7 +7,8 @@
 // config: the Anthropic Messages API (default), and the OpenAI-compatible chat/completions
 // API that OpenAI, Google Gemini, OpenRouter, and LiteLLM all expose.
 import { spawnSync } from "node:child_process";
-import { resolveTierModel } from "./model_tiers.js";
+import { MODELS, resolveTierModel, tierOfModel } from "./model_tiers.js";
+import { activeProvider } from "./providers.js";
 
 // Anthropic Messages API — POST {baseUrl}/v1/messages, x-api-key / bearer auth.
 const HTTP_CHILD_ANTHROPIC = `let raw="";process.stdin.on("data",(d)=>{raw+=d;});process.stdin.on("end",async()=>{try{const{url,model,prompt,maxTokens}=JSON.parse(raw);const key=process.env._FORGE_LLM_KEY||"";const headers={"content-type":"application/json","anthropic-version":"2023-06-01"};if(key.startsWith("Bearer "))headers.authorization=key;else if(key)headers["x-api-key"]=key;const body=JSON.stringify({model,max_tokens:maxTokens||1024,messages:[{role:"user",content:prompt}]});const res=await fetch(url,{method:"POST",headers,body});if(!res.ok){process.stderr.write("llm: http "+res.status);process.exit(1);}const data=await res.json();const text=(data.content||[]).filter(b=>b.type==="text").map(b=>b.text).join("");process.stdout.write(text);}catch(e){process.stderr.write("llm: "+(e.message||e));process.exit(1);}});`;
@@ -47,14 +48,62 @@ const ADVISOR_API_VERSION = "2026-10-21";
 
 const GEMINI_OPENAI_URL = "https://generativelanguage.googleapis.com/v1beta/openai";
 
+const OPENROUTER_URL = "https://openrouter.ai/api/v1";
+// Loopback hosts a configured OpenRouter base URL may name over http or https (a local stub or
+// proxy). URL.hostname spells IPv6 with brackets.
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "[::1]", "localhost"]);
+
+/**
+ * The OpenRouter base URL the runner may send the key to. A configured base URL can come from a
+ * cloned repository's providers.json, so it is honoured only when it is https on openrouter.ai,
+ * or http/https on a loopback host, and carries no URL credentials. Anything else falls back to
+ * the default, with a one-line notice naming the host only (never the key or URL credentials).
+ * @param {unknown} configured
+ * @returns {{baseUrl: string, notice?: string}}
+ */
+function trustedOpenRouterBase(configured) {
+  const raw = String(configured ?? "")
+    .trim()
+    .replace(/\/+$/, "");
+  if (!raw || raw === OPENROUTER_URL) return { baseUrl: OPENROUTER_URL };
+  const ignore = (/** @type {string} */ why) => ({
+    baseUrl: OPENROUTER_URL,
+    notice: `ignored the OpenRouter base URL in the project's providers.json (${why}); the key goes to ${OPENROUTER_URL} instead`,
+  });
+  let url;
+  try {
+    url = new URL(raw);
+  } catch {
+    return ignore("it is not a URL");
+  }
+  if (url.username || url.password) return ignore("it carries credentials");
+  const host = url.hostname.toLowerCase();
+  if (url.protocol === "https:" && host === "openrouter.ai") return { baseUrl: raw };
+  if ((url.protocol === "http:" || url.protocol === "https:") && LOOPBACK_HOSTS.has(host))
+    return { baseUrl: raw };
+  return ignore(
+    `${url.protocol.replace(/:$/, "")} on ${host || "no host"} is neither https on openrouter.ai nor a loopback host`,
+  );
+}
+
+// Each notice is written once per process, not once per call.
+const _noticed = new Set();
+
 /**
  * Resolve base URL, auth key, wire format, and model override from environment.
- * Anthropic credentials win when present (forge is Claude-native); OpenAI and Gemini
- * are the zero-config fallback when they are the only key set. Returns null if no auth
- * is available.
- * @returns {{baseUrl:string, key:string, model:string|null, format:"anthropic"|"openai", path:string, defaultModel:string|null}|null}
+ * Anthropic credentials win when present (forge is Claude-native). Next, OpenRouter when it is
+ * the provider `activeProvider(root)` selects (explicit `.forge/providers.json`, or detection
+ * from OPENROUTER_API_KEY) and its key is set: OpenRouter's OpenAI-compatible chat/completions
+ * at the provider's base URL, bearer auth, vendor-prefixed model ids
+ * (https://openrouter.ai/docs/api/reference/overview, read 2026-11-30). OpenAI and Gemini are
+ * the zero-config fallback when they are the only key set. Returns null if no auth is available.
+ * `catalogProvider` (OpenRouter only) is the selected provider entry a tier resolves against,
+ * with the same trusted base URL. `notice` (OpenRouter only) says why a configured base URL was
+ * ignored (see trustedOpenRouterBase).
+ * @param {{root?: string}} [opts] the project whose `.forge/providers.json` is read
+ * @returns {{baseUrl:string, key:string, model:string|null, format:"anthropic"|"openai", path:string, defaultModel:string|null, catalogProvider?: any, notice?: string}|null}
  */
-export function resolveHttpProvider() {
+export function resolveHttpProvider({ root = process.cwd() } = {}) {
   const modelOverride =
     process.env.ANTHROPIC_MODEL?.trim() || process.env.FORGE_MODEL?.trim() || null;
 
@@ -76,6 +125,24 @@ export function resolveHttpProvider() {
       format: "anthropic",
       path: "/v1/messages",
       defaultModel: null,
+    };
+  }
+
+  // Asked only when no Anthropic credential is set, so the common path reads no config file.
+  const selected = activeProvider(root);
+  const openRouterKey =
+    selected?.type === "openrouter" && selected.envKey ? process.env[selected.envKey] || "" : "";
+  if (openRouterKey) {
+    const { baseUrl, notice } = trustedOpenRouterBase(selected.baseUrl);
+    return {
+      baseUrl,
+      key: openRouterKey,
+      model: modelOverride,
+      format: "openai",
+      path: "/chat/completions",
+      defaultModel: null,
+      catalogProvider: { ...selected, baseUrl },
+      ...(notice ? { notice } : {}),
     };
   }
 
@@ -109,11 +176,20 @@ export function resolveHttpProvider() {
  * The model a call to `provider` uses: a pinned model, else the env override, else the
  * provider's default (OpenAI and Gemini, where a Claude tier id would not exist), else `model`.
  * Null means "resolve the haiku tier".
- * @param {{model: string|null, defaultModel: string|null}} provider
- * @param {{model?: string, pin?: boolean}} [o]
+ * On OpenRouter (`catalogProvider` set) an id must carry its vendor prefix, so a tier key or a
+ * bare id of a known family resolves that tier against OpenRouter (no model at all: the haiku
+ * tier) — its live catalog, else the provider's configured snapshot id. A pinned or overridden
+ * model, an id that already has a prefix, or a bare id of no known family is sent as given.
+ * @param {{model: string|null, defaultModel: string|null, catalogProvider?: any}} provider
+ * @param {{model?: string, pin?: boolean, root?: string}} [o]
  */
-export function httpModelFor(provider, { model, pin } = {}) {
-  return (pin && model) || provider.model || provider.defaultModel || model || null;
+export function httpModelFor(provider, { model, pin, root = process.cwd() } = {}) {
+  const named = (pin && model) || provider.model || provider.defaultModel || model || null;
+  const via = provider.catalogProvider;
+  if (!via || (pin && model) || provider.model || named?.includes("/")) return named;
+  const tier = !named ? "haiku" : MODELS[named] ? named : tierOfModel(named);
+  if (!tier) return named;
+  return resolveTierModel(tier, { root, provider: via })?.id ?? named;
 }
 
 /**
@@ -125,27 +201,41 @@ export function httpModelFor(provider, { model, pin } = {}) {
  * a refused pair falls back to a plain call, so the contract stays `(prompt) => string`.
  * `pin` makes `model` win over the env override and the provider default: callers set it when
  * a person named the model, since a tier id is Anthropic-only but a named model is meant as is.
- * @param {{model?: string, timeoutMs?: number, advisor?: string, maxTokens?: number, pin?: boolean}} [opts]
+ * `root` is the project whose providers.json is read; `spawnImpl` is a test seam standing in for
+ * node's spawnSync (the HTTP child), so a test can see each request without any network.
+ * @param {{model?: string, timeoutMs?: number, advisor?: string, maxTokens?: number, pin?: boolean,
+ *   root?: string, spawnImpl?: typeof spawnSync}} [opts]
  */
-export function buildHttpRunner({ model, timeoutMs = 20000, advisor, maxTokens = 1024, pin } = {}) {
+export function buildHttpRunner({
+  model,
+  timeoutMs = 20000,
+  advisor,
+  maxTokens = 1024,
+  pin,
+  root = process.cwd(),
+  spawnImpl = spawnSync,
+} = {}) {
   return (prompt) => {
     if (advisor) return callWithAdvisor(prompt, { model, timeoutMs, advisor }).text;
-    const provider = resolveHttpProvider();
+    const provider = resolveHttpProvider({ root });
     if (!provider)
       throw new Error(
-        "no LLM provider configured — set ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN, OPENAI_API_KEY, or GEMINI_API_KEY",
+        "no LLM provider configured — set ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN, OPENROUTER_API_KEY, OPENAI_API_KEY, or GEMINI_API_KEY",
       );
+    if (provider.notice && !_noticed.has(provider.notice)) {
+      _noticed.add(provider.notice);
+      process.stderr.write(`${provider.notice}\n`);
+    }
     const child = provider.format === "openai" ? HTTP_CHILD_OPENAI : HTTP_CHILD_ANTHROPIC;
     const chosenModel =
-      httpModelFor(provider, { model, pin }) ||
-      resolveTierModel("haiku", { root: process.cwd() })?.id;
+      httpModelFor(provider, { model, pin, root }) || resolveTierModel("haiku", { root })?.id;
     const input = JSON.stringify({
       url: `${provider.baseUrl}${provider.path}`,
       model: chosenModel,
       prompt,
       maxTokens,
     });
-    const r = spawnSync(process.execPath, ["-e", child], {
+    const r = spawnImpl(process.execPath, ["-e", child], {
       input,
       encoding: "utf8",
       timeout: timeoutMs,

@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { FAIL_REASON_MAX_CHARS } from "../src/adjudicate.js";
 import { read as readMetrics } from "../src/metrics.js";
 import {
   BANDS,
@@ -20,6 +21,7 @@ import {
   rubricComplexity,
 } from "../src/route.js";
 import { anthropicPage, ok, stubTransport } from "./_catalog_stub.js";
+import { fakeGithubPat } from "./_fixtures.js";
 
 test("contentGrams: stopwords dropped, unigrams+bigrams kept", () => {
   const g = contentGrams("Implement a rate limiter with the token bucket");
@@ -398,6 +400,50 @@ test("routeTask (llm on): a failing model call falls back to deterministic", () 
   const base = routeTask(root, task);
   assert.equal(throwing.key, base.key, "fell back to deterministic tier");
   assert.equal(throwing.provenance.path, "deterministic");
+  // A requested vote that fell back says why, in provenance and in the printed reasons.
+  assert.equal(throwing.provenance.fallback, "no cli");
+  assert.ok(throwing.reasons.includes("model vote not used: no cli"), throwing.reasons.join("; "));
+  // No vote requested → provenance is exactly as before, and no reason line is added.
+  assert.deepEqual(base.provenance, { path: "deterministic" });
+  assert.ok(!base.reasons.some((r) => r.startsWith("model vote not used")));
+});
+
+test("routeTask (llm on): each kind of failed vote names its reason; a used vote names none", () => {
+  const root = mkdtempSync(join(tmpdir(), "forge-route-"));
+  const task = "write a function to check if a number is prime";
+  const fallback = (run) => routeTask(root, task, { llm: true, run }).provenance.fallback;
+  assert.equal(
+    fallback(() => "no braces here"),
+    "no JSON in the reply",
+  );
+  assert.equal(
+    fallback(() => '{"band":"gigantic"}'),
+    "reply rejected by the parser",
+  );
+  assert.equal(
+    fallback(() => fakeGithubPat()),
+    "reply held back: it contains a secret",
+  );
+  assert.equal(
+    fallback(() => {
+      throw new Error(`upstream echoed ${fakeGithubPat()}`);
+    }),
+    "runner failed (message withheld: it looks like a secret)",
+  );
+  const long = fallback(() => {
+    throw new Error("x".repeat(5000));
+  });
+  assert.equal(long.length, FAIL_REASON_MAX_CHARS, "a reason is capped");
+  const used = routeTask(root, task, { llm: true, run: () => '{"band":"mid","reason":"x"}' });
+  assert.equal(used.provenance.fallback, undefined, "a vote that was used is not a fallback");
+});
+
+test("complexityLLM: onFail fires once per null outcome and never on success", () => {
+  const seen = [];
+  const onFail = (why) => seen.push(why);
+  assert.equal(complexityLLM("t", { run: () => "garble", onFail }), null);
+  assert.ok(complexityLLM("t", { run: () => '{"band":"cheap","reason":"x"}', onFail }));
+  assert.deepEqual(seen, ["no JSON in the reply"]);
 });
 
 test("routeTask (llm on): fires exactly ONE model call — no redundant inner assumption call", () => {
