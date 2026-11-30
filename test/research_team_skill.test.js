@@ -20,7 +20,8 @@ const NAME = "research-team";
 const TOOLS = join(BRAND.root, "global", "tools");
 const DIR = join(TOOLS, NAME);
 const REFS = ["references/briefs.md", "references/effort.md"];
-const read = (rel) => readFileSync(join(DIR, rel), "utf8");
+// A Windows checkout can turn LF into CRLF; the template and block patterns expect LF.
+const read = (rel) => readFileSync(join(DIR, rel), "utf8").replace(/\r\n/g, "\n");
 const skillFiles = () => ["SKILL.md", ...REFS];
 
 /** Markdown without fenced code blocks. */
