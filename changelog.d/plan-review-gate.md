@@ -22,7 +22,7 @@
 - `forge harness plan check <file> [--json]`: reviews any Markdown plan. It exits 0 (nothing needs
   approval), 2 (a step needs approval or part was not checked) or 1 (unreadable).
 - `forge harness plan status|approve|reject`: pending reviews and recent decisions. Approving or
-  rejecting from a terminal is refused inside an agent session.
+  rejecting from a terminal is refused inside a detected agent session (an environment check).
 - `forge dash`: a Plans panel in the Runs view lists pending reviews, with Approve and Reject behind the
   existing write token.
 - `forge harness ux` reports plan metrics, each with its numerator and denominator:
