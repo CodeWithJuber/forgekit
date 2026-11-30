@@ -1446,14 +1446,26 @@ export const COMMANDS = {
   },
   "discover-audit": {
     summary:
-      "can search engines and AI answer engines find, read and cite a site: robots.txt per crawler by its vendor-documented token (search, AI search, training, user fetches), the sitemap, llms.txt (a proposal), titles, descriptions, canonicals, noindex and Open Graph, structured data (Organization/LocalBusiness, Article with author and dates, FAQPage), name/address/phone consistency and answer-ready content, each finding with its source; plus a dated log of where the brand appeared per surface, with a weekly trend",
+      "can search engines and AI answer engines find, read and cite a site, reported under five pillars (SEO, AEO, GEO, AIO, SXO): robots.txt per crawler by its vendor-documented token (search, AI search, training, user fetches), the sitemap, llms.txt (a proposal), titles, descriptions, canonicals, noindex and Open Graph, structured data (Organization/LocalBusiness, Article with author and dates, FAQPage), name/address/phone consistency, answer-ready content, internal links (click depth, orphan and broken links, generic anchor text), text before JavaScript, data tables, image alt text, the mobile viewport and, with --crux, Chrome UX Report field data (LCP, INP, CLS at p75), each finding with its source; plus a dated log of where the brand appeared per surface, and Search Console, Bing and GA4 CSV exports compared period over period",
     usage:
-      'forge discover-audit <site-folder|url> [--remote] [--pages N] [--json]  |  forge discover-audit track add --surface <name> --query "<q>" --found yes|no [--where <rank|url>] [--note <text>] [--date YYYY-MM-DD]  |  forge discover-audit track report [--weeks N] [--json]',
+      'forge discover-audit <site-folder|url> [--remote] [--pages N] [--crux [--form-factor PHONE|DESKTOP|TABLET]] [--json]  |  forge discover-audit metrics <export.csv> [--previous <export.csv>] [--json]  |  forge discover-audit track add --surface <name> --query "<q>" --found yes|no [--where <rank|url>] [--note <text>] [--date YYYY-MM-DD]  |  forge discover-audit track report [--weeks N] [--json]',
     strict: false,
     flags: [
       { flag: "--remote", desc: "allow a non-loopback URL (off by default, like uicheck)" },
       { flag: "--pages <n>", desc: "pages to read (default 50 in a folder, 20 by URL)" },
       { flag: "--json", desc: "machine-readable result" },
+      {
+        flag: "--crux",
+        desc: "add Chrome UX Report field data for the site's public origin (needs CRUX_API_KEY; one request to Google)",
+      },
+      {
+        flag: "--form-factor PHONE|DESKTOP|TABLET",
+        desc: "with --crux: field data for one device type (default: all)",
+      },
+      {
+        flag: "--previous <export.csv>",
+        desc: "metrics: an export of the same kind for the earlier period, to compare against",
+      },
       {
         flag: "--surface <name>",
         desc: "track add: where you looked (google, chatgpt, claude, perplexity, reddit, google-play…)",
@@ -1463,6 +1475,9 @@ export const COMMANDS = {
       { flag: "--where <text>", desc: "track add: the rank, or the URL that was cited" },
       { flag: "--weeks <n>", desc: "track report: weeks to show (default 8)" },
     ],
+    env: [
+      "CRUX_API_KEY   a Google Cloud API key with the Chrome UX Report API enabled; read only with --crux and sent only to chromeuxreport.googleapis.com",
+    ],
     exit: [
       "0  no error-level finding, or recorded/reported",
       "1  an error-level finding (a search crawler blocked, home page noindex, broken JSON-LD…) or bad input",
@@ -1470,6 +1485,8 @@ export const COMMANDS = {
     examples: [
       "forge discover-audit ./public",
       "forge discover-audit https://example.com --remote --pages 10",
+      "forge discover-audit https://example.com --remote --crux --form-factor PHONE",
+      "forge discover-audit metrics pages-this-month.csv --previous pages-last-month.csv",
       'forge discover-audit track add --surface chatgpt --query "best web hosting in dubai" --found yes --where "cited, 2nd source"',
       "forge discover-audit track report --weeks 12",
     ],

@@ -1,75 +1,143 @@
 ---
 name: discovery-visibility
-description: Get a business found where people now look, not only on Google. That means search engines, AI answer engines (ChatGPT, Claude, Perplexity, Gemini, Copilot), communities (Reddit, Stack Overflow, forums), app stores, social platforms, and the reviews and mentions that build trust. Use it when someone asks about SEO, "AI SEO", GEO or AEO, getting cited by ChatGPT or Perplexity, brand visibility, or why competitors show up in AI answers and they do not. It also fits a site launch or migration review. It runs `forge discover-audit` on the site and keeps a dated visibility log with `forge discover-audit track`.
+description: Get a business found, chosen and cited where people now look. That means search engines, AI answer engines (ChatGPT, Claude, Perplexity, Gemini, Copilot, Google AI Overviews), communities, app stores and social platforms. The work is split into five pillars. SEO is being found in search, AEO is being the answer, GEO is being cited or recommended by AI and by people, AIO is being machine-readable for AI systems, and SXO is the search experience (mobile, speed, conversions). Use it when someone asks about SEO, "AI SEO", GEO, AEO, getting cited by ChatGPT or Perplexity, AI Overviews, Core Web Vitals, brand visibility, or why competitors show up in AI answers and they do not. It also fits a site launch or migration review. It runs `forge discover-audit` on the site and keeps a dated visibility log with `forge discover-audit track`.
 ---
 
-# discovery-visibility: be findable, readable and worth citing, everywhere people ask
+# discovery-visibility: five pillars of being found, chosen and cited
 
-Discovery used to be one loop: rank on Google, get the click. Now people ask an AI, read a
-Reddit thread, search an app store or watch a video, often before they ever reach a search
-engine. The work is the same on every surface. Be findable, be readable by machines, give a
-clear answer, and have other people vouch for you. Then measure what actually shows up.
+People ask a search engine, an AI, a forum, a video site or an app store. The work splits into
+five pillars. `forge discover-audit` reports each finding under its pillar, with a link to the
+vendor's or Google's own page. The audit reads only what the site's own files show. Most of GEO
+and SXO happens off the site or with real users, so a person does that part.
 
-## The loop
+## Run the audit
 
-1. **Search and AI.** The site can be crawled and indexed by search engines and AI answer
-   engines. Each AI answer engine has its own crawler token, separate from its training crawler.
-2. **AI discovery.** Pages state facts plainly: who you are (structured data), what you offer,
-   prices, places, dates. Answers come first, and each page shows a date and an author.
-3. **Platforms.** Be present where your buyers ask: communities, app stores, marketplaces,
-   video, and the professional networks.
-4. **Social proof.** Reviews, case studies, mentions and links from sources people trust. Answer
-   engines summarise what others say about you, not only what you say.
-5. **Continuous discovery.** Publish what people actually ask. Take the questions from sales
-   calls, support tickets and community threads.
-6. **Visibility review.** Check monthly where the brand appears, query by query and surface by
-   surface, and change what the numbers say to change.
+- A built site folder: `forge discover-audit ./public`.
+- A local server: `forge discover-audit http://localhost:3000`.
+- A live site: `forge discover-audit https://example.com --remote`.
 
-## Steps
+It exits 1 on any error. Fix errors first, then warnings. With `--json`, each finding has a
+`pillar` and `pillars` holds the error, warn and info counts for all five.
 
-1. **Audit the site.** Run `forge discover-audit ./public`, on the built site folder. For a
-   local dev server use `forge discover-audit http://localhost:3000`. For a live site use
-   `forge discover-audit https://example.com --remote`. Fix every error first:
-   - a search crawler blocked;
-   - a home page set to noindex;
-   - JSON-LD that does not parse.
+## SEO — found in search engines
 
-   Then work through the warnings. Each finding links to the vendor's or Google's own page.
-2. **Decide on the AI crawlers on purpose.** The audit lists each one by its documented token:
-   - **search crawlers:** Googlebot, Bingbot, Applebot;
-   - **AI search:** OAI-SearchBot, Claude-SearchBot, PerplexityBot;
-   - **training:** GPTBot, ClaudeBot, Google-Extended, Applebot-Extended, CCBot;
-   - **user fetches:** ChatGPT-User, Claude-User, Perplexity-User.
+**The audit checks** robots.txt for each crawler by its documented token:
 
-   Blocking a training token does not remove a site from AI search answers. Blocking an AI
-   search token does. Write the choice into robots.txt, and say it out loud to the owner.
-3. **State the entity.** On the home page, add an Organization, LocalBusiness or Person in
-   JSON-LD:
-   - its name, URL and logo;
-   - for a local business, the address and phone;
-   - `sameAs` links to its real profiles.
+- **search:** Googlebot, Bingbot, Applebot;
+- **AI search:** OAI-SearchBot, Claude-SearchBot, PerplexityBot;
+- **training:** GPTBot, ClaudeBot, Google-Extended, Applebot-Extended, CCBot;
+- **user fetches:** ChatGPT-User, Claude-User, Perplexity-User.
 
-   Use the same name, address and phone everywhere: the site, Google Business Profile and the
-   directories.
-4. **Make pages answer-ready.** Use question headings that people really ask, with the answer in
-   the first sentence (40 words or fewer). Then give the detail. Show a visible updated date, and
-   on articles the author, with Article markup carrying `author`, `datePublished` and
-   `dateModified`.
-5. **Earn mentions off the site.**
-   - **Communities:** take part as a named person who helps. Answer the question asked, disclose
-     the affiliation, and link only when the link is the answer. Never post spam or fake
-     accounts. Communities ban both, and answer engines learn from the threads.
-   - **Reviews:** ask real customers, reply to every review, and never buy or gate reviews.
-   - **Case studies:** publish them with numbers the customer agreed to share.
-   - **App stores:** use the store's own keywords, screenshots that answer questions, and replies
-     to reviews.
-6. **Track what shows up.** Each week, run the same short list of real queries on each surface
-   that matters. Record each one with `forge discover-audit track add --surface chatgpt --query
-   "<q>" --found yes|no --where "<rank or cited URL>"`. Then `forge discover-audit track report`
-   shows the share found per surface and week, and the queries never found. forgekit sends no
-   queries itself, so a person or an agent with the user's permission does the looking.
-7. **Optionally, add llms.txt.** It is a proposal (llmstxt.org), not a standard. It is cheap to add,
-   but nothing has shown that it changes citations, so do it last.
+It also checks the sitemap, titles, meta descriptions, canonical links, noindex, `<html lang>`
+and one `<h1>` per page.
+
+**A person must:**
+
+- Decide on the crawlers on purpose. Blocking a training token does not remove a site from
+  search or AI search answers. Blocking an AI search token does. Write the choice into
+  robots.txt and tell the owner.
+- Verify the site in Google Search Console and Bing Webmaster Tools, and submit the sitemap.
+- Know Google's rule for AI Overviews and AI Mode. To be shown there as a link, a page must be
+  indexed and eligible to be shown with a snippet. The site must also be included in Search
+  generative AI features in Search Console
+  ([Google](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide)).
+
+**Track:** indexed pages, crawl errors, and impressions and clicks per query in Search Console
+and Bing Webmaster Tools.
+
+## AEO — be the answer
+
+**The audit checks** that each question heading is followed by a short direct answer: a first
+sentence of 40 words or fewer. The 40 is hand-set.
+
+**A person must:**
+
+- Collect the questions people really ask: sales calls, support tickets, community threads and
+  Search Console queries.
+- Give each real question a heading. Answer it in the first sentence, then give the detail. Use
+  steps or a table where the answer is a process or a comparison.
+- Treat FAQPage markup as optional. Google no longer shows FAQ rich results, from May 7, 2026
+  ([Google](https://developers.google.com/search/docs/appearance/structured-data/faqpage)).
+  Other engines may read the markup; that is unverified. Keep it valid or remove it.
+
+**Track:** a fixed list of real questions, checked each week with `forge discover-audit track`.
+
+## GEO — cited or recommended by AI and by people
+
+**The audit checks** a visible date on articles, the same name, address and phone across the
+site and its JSON-LD, and an Open Graph title and image so shared links show a card.
+
+**A person must:**
+
+- **Original research.** Publish data only you have: surveys, benchmarks, prices and results.
+  Google advises content made "based on what you know about the topic", with "unique expert or
+  experienced takes that go beyond common knowledge"
+  ([Google](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide)).
+- **Third-party corroboration.** Get the same facts stated by others: reviews, press,
+  directories, partner and supplier pages. Use the same name, address and phone everywhere,
+  including Google Business Profile.
+- **Community presence.** On Reddit, YouTube and forums, take part as a named person who helps.
+  Answer the question asked, disclose the affiliation, and link only when the link is the
+  answer. Never use spam or fake accounts.
+- **Expert contributions.** Write bylined articles, give quotes and appear on podcasts in your
+  field.
+- **Sentiment.** Ask real customers for reviews and reply to every one. Fix what complaints
+  repeat. Never buy or gate reviews.
+
+**Track:**
+
+- Each week, run the same short list of real queries on each surface that matters, and record
+  each one with `forge discover-audit track add --surface chatgpt --query "<q>" --found yes|no
+  --where "<rank or cited URL>"`.
+- `forge discover-audit track report` shows the share found per surface and week, and the
+  queries never found. forgekit sends no queries itself, so a person, or an agent with the
+  user's permission, does the looking.
+- For Google, use the Generative AI performance report in Search Console. Each month, also count
+  mentions, reviews and the average rating.
+
+## AIO — machine-readable for AI systems
+
+**The audit checks** that JSON-LD parses and names who is behind the site:
+
+- an Organization, LocalBusiness or Person with its name, URL and logo (address and phone for a
+  local business) and `sameAs` links;
+- an Article with `headline`, `author`, `datePublished` and `dateModified`;
+- complete FAQPage questions;
+- an H1 at the top of llms.txt, when the site has one.
+
+**A person must:**
+
+- Put the facts in the HTML text, not only in images or scripts: prices, places, hours, dates
+  and authors.
+- Add structured data for the entity and the articles. Google says structured data is not
+  required for generative AI search, and no special markup is needed. It does say Article
+  markup can help it show better title text, images and date information
+  ([Google](https://developers.google.com/search/docs/appearance/structured-data/article)).
+- Skip llms.txt unless an engine you care about documents that it reads it. Google Search
+  says such files are not needed: Google Search ignores llms.txt and other AI text files
+  ([Google](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide)).
+  Whether other AI engines read it is unverified.
+
+**Track:** structured data errors in Search Console, and a fresh audit after each release.
+
+## SXO — search experience: mobile, speed, conversions
+
+**The audit checks** nothing here yet. The pillar shows zero counts until a check is added;
+other modules add checks through `audit(site, { extra })`.
+
+**A person must:**
+
+- Meet the Core Web Vitals "good" thresholds at the 75th percentile of page loads, on mobile and
+  desktop separately: LCP <= 2.5 s, INP <= 200 ms, CLS <= 0.1
+  ([web.dev](https://web.dev/articles/vitals), updated 2024-10-31). Read field data in Search
+  Console's Core Web Vitals report; use Lighthouse or PageSpeed Insights to find causes.
+- Satisfy the intent. The page a query lands on answers it without scrolling, and shows one
+  clear next step: call, quote or buy. Forms work on a phone.
+- Watch real sessions. A heatmap and session-recording tool, such as Microsoft Clarity, shows
+  rage clicks, dead clicks and scroll depth. Ask for consent where the law requires it.
+
+**Track:** the share of URLs passing Core Web Vitals per page template, and the conversion rate
+per landing page from search traffic.
 
 ## Limits
 
@@ -79,7 +147,7 @@ clear answer, and have other people vouch for you. Then measure what actually sh
 - AI answers vary by wording, by user, by location and by day. One check is an anecdote. Keep the
   query list fixed and look at the weekly share, not a single answer.
 - `robots.txt` is a request, not a lock. Some user-initiated fetchers say it may not apply.
-- The crawler tokens change. The audit shows the date each one was checked against its vendor's
-  page. Recheck them before relying on a policy.
+- Crawler tokens and Google's rules change. The audit shows the date its rules were checked.
+  Recheck them before relying on a policy.
 - Attribution is weak. An answer engine can use your page without a click. Pair the log with
   analytics referrals and with "how did you hear about us" in sales.
