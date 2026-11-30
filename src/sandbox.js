@@ -17,6 +17,26 @@ import { hasBin } from "./util.js";
 
 export const SANDBOX_MODES = ["auto", "required", "off"];
 
+/** How to get a sandbox runtime; shown by the unconfined-run warning, the refusal and doctor. */
+export const SANDBOX_INSTALL = "npm install -g @anthropic-ai/sandbox-runtime";
+export const SANDBOX_INSTALL_NOTE = "Linux also needs bubblewrap and socat";
+
+/**
+ * The multi-line warning printed before a run that is NOT confined. Plain text, no colour.
+ * @param {{what: string, reason?: string}} opts what runs unconfined, and why
+ * @returns {string}
+ */
+export function unconfinedWarning({ what, reason }) {
+  return [
+    "",
+    `  WARNING: running UNCONFINED${reason ? ` (${reason})` : ""}`,
+    `  ${what} will run with your network access, your credentials and write access to your files.`,
+    `  To confine it: ${SANDBOX_INSTALL} (${SANDBOX_INSTALL_NOTE}),`,
+    "  then pass --sandbox required to refuse to run without it.",
+    "",
+  ].join("\n");
+}
+
 /** Credential stores a test run has no reason to read. `~` is expanded by the runtime. */
 export const CREDENTIAL_PATHS = [
   "~/.ssh",
@@ -82,8 +102,7 @@ export function wrapCommand(command, args, { mode = "auto", writable, find = has
   if (!find("srt")) {
     if (mode === "required")
       return {
-        error:
-          "no sandbox runtime found: install it with `npm install -g @anthropic-ai/sandbox-runtime` (Linux also needs bubblewrap and socat), or drop --sandbox required",
+        error: `no sandbox runtime found: install it with \`${SANDBOX_INSTALL}\` (${SANDBOX_INSTALL_NOTE}), or drop --sandbox required`,
       };
     return plain("no sandbox runtime installed");
   }
