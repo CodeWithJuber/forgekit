@@ -1,0 +1,7 @@
+{
+  "metric": "token-estimators",
+  "rule": "Lines in tracked files under src/ that are not comments or desc:/usage: strings, divide length, byteLength or bytes by 3, 3.5, 3.6 or 4, and have the word token (any case) on the same line or in the two lines above.",
+  "direction": "max",
+  "value": 10,
+  "recorded": "2026-11-29"
+}

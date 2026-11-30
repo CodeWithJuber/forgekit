@@ -573,11 +573,18 @@ export const COMMANDS = {
       "forge hooks off",
     ],
   },
-  verify:
-    "independent verification gate — tests + hallucinated-symbol + provenance (--deep: multi-lens consensus)",
+  verify: {
+    summary:
+      "independent verification gate — tests + hallucinated-symbol + provenance (--deep: multi-lens consensus)",
+    usage:
+      "forge verify [--base <ref>] [--deep [--llm]] [--json] | forge verify --claim <receipt.json> [--json]",
+  },
   demo: "scripted scenario — a throwaway repo goes green → broken → green while forge verify watches (the README hero, runnable)",
-  precommit:
-    "commit-level gate — staged code w/o docs + secret scan (FORGE_COMMIT_GATE=block|warn|0)",
+  precommit: {
+    summary:
+      "commit-level gate — staged code w/o docs + secret scan (FORGE_COMMIT_GATE=block|warn|0)",
+    usage: "forge precommit [--json]",
+  },
   "test-select": {
     summary:
       "smart test selection — the tier contract as a command: which tests this change owes (selection only, never runs them)",

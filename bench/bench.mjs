@@ -28,6 +28,7 @@ import { mintClaim, outcomeRecord, val } from "../src/ledger.js";
 import { appendEvidence, loadClaims, mergeDirs, putClaim } from "../src/ledger_store.js";
 import { artifactClaim, fingerprint, lookup } from "../src/reuse.js";
 import { substrateCheck } from "../src/substrate.js";
+import { runHookBench } from "./hooks.mjs";
 import { IMPACT_CASES } from "./impact_cases.mjs";
 
 // ---------------------------------------------------------------------------
@@ -591,10 +592,22 @@ function writeReport(env, rows, quality) {
   return path;
 }
 
-function main() {
+/** Rows for the `hooks` suite: one per hook event plus the bare-node floor. */
+export function hookRows({ floor, events }) {
+  const row = (name, t, notes) => ["hooks", name, fmtMs(t.p50), fmtMs(t.p95), `${t.runs}`, notes];
+  return [
+    row("floor: node -e 0", floor, "bare node start"),
+    ...Object.entries(events).map(([event, t]) =>
+      row(`${event} chain`, t, `${t.commands} hook commands, started together, cold`),
+    ),
+  ];
+}
+
+async function main() {
   const env = environment();
   const t0 = performance.now();
   const { rows, quality } = runBenchmarks();
+  rows.push(...hookRows(await runHookBench()));
   const total = performance.now() - t0;
   process.stdout.write(
     `forge bench — median of N runs after warmup (node ${env.node}, ${env.cpu})\n\n`,
@@ -609,4 +622,4 @@ function main() {
 }
 
 const isMain = process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url;
-if (isMain) main();
+if (isMain) await main();

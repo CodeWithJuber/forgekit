@@ -15,12 +15,6 @@
 //           stop-gate       (Stop, synchronous)           — completion gate: block once if code moved but no doc/state did
 //           session-start   (SessionStart)               — inject the orientation + learned lessons as context
 import {
-  applyDistillation,
-  lessonsForContext,
-  recordServedLessons,
-  startupBlock,
-} from "./cortex.js";
-import {
   appendSessionEvent,
   classifyEvent,
   clearSession,
@@ -32,16 +26,23 @@ import {
   processSession,
   readSession,
 } from "./cortex_hook.js";
-import { nativeHarnessInstruction } from "./harness_native.js";
 import {
   autoAdoptionNotice,
   failureQuery,
   hookEvidence,
   toolEvidenceQuery,
 } from "./hook_evidence.js";
-import { mergedLessons } from "./ledger_read.js";
-import { enforceDecision, substrateCheck, substrateContext } from "./substrate.js";
 import { epochDay } from "./util.js";
+
+// Only what EVERY mode needs is imported above; each mode loads its own modules inside its
+// branch (test/hook_latency.test.js caps what `capture` loads). A failed import lands in the
+// branch's existing handler, or in main()'s catch at the bottom — never a new crash.
+
+/** The harness instruction for this hook, or "" (loaded on demand: only two modes use it). */
+async function harnessInstruction(hook) {
+  const { nativeHarnessInstruction } = await import("./harness_native.js");
+  return nativeHarnessInstruction(hook);
+}
 
 // Opt-in: distill newly-created lessons into real prose via a cheap model call. Off by
 // default (deterministic template is used); fail-safe (any error → keep the template).
@@ -49,6 +50,8 @@ async function enrichCreated(root, results) {
   if (process.env.ENABLE_CORTEX_DISTILL !== "1") return;
   const created = results.filter((r) => r?.action === "created" && r.id);
   if (!created.length) return;
+  const { applyDistillation } = await import("./cortex.js");
+  const { mergedLessons } = await import("./ledger_read.js");
   const { distill } = await import("./cortex_distill.js");
   for (const r of created) {
     const lesson = mergedLessons(root, epochDay()).find((l) => l.id === r.id);
@@ -223,10 +226,11 @@ async function main() {
     const { goalBlock } = await import("./goal.js");
     const { stateBlock } = await import("./handoff.js");
     const { rehydrationBlock } = await import("./session.js");
+    const { startupBlock } = await import("./cortex.js");
     const { activePromptProfile, showDevelopmentPrompt } = await import("./development_profile.js");
     const profile = activePromptProfile(root);
     const ahead = [
-      nativeHarnessInstruction(hook),
+      await harnessInstruction(hook),
       orientation,
       profile === "off" ? "" : showDevelopmentPrompt("master", profile).prompt,
       startupBlock(root, today, undefined, { record: true }),
@@ -299,10 +303,11 @@ async function main() {
     ) {
       const { intentCard, isDialogueTurn } = await import("./intent.js");
       if (isDialogueTurn(hook.prompt, hook.intent)) {
-        const instruction = nativeHarnessInstruction(hook);
+        const instruction = await harnessInstruction(hook);
         if (instruction) emit("UserPromptSubmit", instruction);
         return;
       }
+      const { enforceDecision, substrateCheck, substrateContext } = await import("./substrate.js");
       const result = substrateCheck(root, hook.prompt, {
         allowBuild: false,
         sessionId: hook.session_id || null,
@@ -397,7 +402,7 @@ async function main() {
         ? ""
         : await hookEvidence(root, hook.prompt, result.reuse);
       const combined = [
-        nativeHarnessInstruction(hook),
+        await harnessInstruction(hook),
         evidence,
         adoption,
         advisory ? [advisory, advisorLine].filter(Boolean).join("\n") : advisorLine,
@@ -452,6 +457,7 @@ function emit(hookEventName, additionalContext) {
 async function preEditAdvisory(root, input, today) {
   const file = input?.file_path;
   if (!file) return "";
+  const { lessonsForContext, recordServedLessons } = await import("./cortex.js");
   const { block, selected } = lessonsForContext(
     root,
     { files: [file], symbols: [], keywords: [file] },
@@ -478,6 +484,7 @@ async function preEditAdvisory(root, input, today) {
 // tree nothing is inferred (no test gap, no fan-out): absent evidence never raises risk.
 async function liveEditFeatures(root, file, input, today) {
   const { computeFeatures, gitChurn, referencingFiles } = await import("./cortex_features.js");
+  const { mergedLessons } = await import("./ledger_read.js");
   const { toPosix } = await import("./util.js");
   const { execFileSync } = await import("node:child_process");
   const { readFileSync } = await import("node:fs");

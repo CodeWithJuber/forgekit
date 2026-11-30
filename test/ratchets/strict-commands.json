@@ -1,0 +1,7 @@
+{
+  "metric": "strict-commands",
+  "rule": "Entries of COMMANDS exported by src/commands.js whose value is an object with strict === true.",
+  "direction": "min",
+  "value": 26,
+  "recorded": "2026-11-29"
+}
