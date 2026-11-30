@@ -54,8 +54,11 @@ const median = (xs) => {
   return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
 };
 
-/** The tool the fixed payload names; a matcher that does not match it is not in that chain. */
+/** The tool the fixed payload names; a matcher that does not match it is not in that chain.
+ *  PermissionRequest is measured on the one tool forgekit hooks there (ExitPlanMode). */
 const TOOL = "Edit";
+/** @param {string} event */
+const toolFor = (event) => (event === "PermissionRequest" ? "ExitPlanMode" : TOOL);
 
 /**
  * The fixed, small payload for one event, inside the project folder `cwd`.
@@ -73,6 +76,9 @@ export function payloadFor(event, cwd) {
       return { ...base, stop_hook_active: false };
     case "PreCompact":
       return { ...base, trigger: "auto" };
+    case "PermissionRequest":
+      // A one-step read plan: reviewed, nothing risky, so the gate answers with no decision.
+      return { ...base, tool_name: toolFor(event), tool_input: { plan: "1. Read the README" } };
     default:
       return {
         ...base,
@@ -98,7 +104,9 @@ export function hookChains(manifestPath = join(REPO_ROOT, "hooks", "hooks.json")
       if (
         group.matcher &&
         group.matcher !== "*" &&
-        !new RegExp(`^(?:${group.matcher})$`).test(event === "SessionStart" ? "startup" : TOOL)
+        !new RegExp(`^(?:${group.matcher})$`).test(
+          event === "SessionStart" ? "startup" : toolFor(event),
+        )
       )
         continue;
       for (const h of group.hooks) {

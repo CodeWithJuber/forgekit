@@ -32,6 +32,8 @@ export const HOOK_TIMEOUT_S = Object.freeze({
   PostToolUseFailure: 30,
   PreCompact: 30,
   Stop: 60,
+  // The plan review gate (ExitPlanMode) answers from local records; it never waits for a person.
+  PermissionRequest: 30,
 });
 /** A session start that may install the package first needs longer. */
 export const BOOTSTRAP_TIMEOUT_S = 180;

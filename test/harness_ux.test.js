@@ -504,3 +504,118 @@ test("forge harness ux and revert through the CLI: exit codes, the human report,
   assert.equal(invalid.status, 1);
   assert.match(invalid.stdout, /fraction from 0 to 1/);
 });
+
+// ── Plan review metrics (spec FR-011) ───────────────────────────────────────
+
+const H1 = "1".repeat(64);
+const H2 = "2".repeat(64);
+const H3 = "3".repeat(64);
+const planRev = (session, hash, at) => ({
+  kind: "review",
+  session,
+  hash,
+  at: iso(at),
+  risky: 1,
+  steps: 3,
+  policy: "risky",
+});
+const planDecision = (kind, session, hash, at) =>
+  kind === "approval"
+    ? { kind, session, hash, at: iso(at), notes: "", by: "cli", used: false }
+    : { kind, session, hash, at: iso(at), notes: "", by: "cli" };
+
+/** A metric without its `counts` text. */
+const nvd = ({ num, den, value }) => ({ num, den, value });
+
+test("plan metrics are null on zero denominators, never 0", () => {
+  const p = uxReport({ plans: [] }).plans;
+  for (const key of [
+    "plansReviewed",
+    "planAcceptance",
+    "revisionsBeforeApproval",
+    "planOverrides",
+    "medianPlanDecisionMs",
+  ])
+    assert.equal(p[key].value, null, key);
+  assert.equal(p.planAcceptance.den, 0);
+  assert.deepEqual(nvd(uxReport().plans.plansReviewed), { num: 0, den: 0, value: null });
+});
+
+test("plan metrics over hand-built records", () => {
+  const plans = [
+    // s1: H1 reviewed, revised to H2, approved 60 s after its card: one revision.
+    planRev("s1", H1, T),
+    planRev("s1", H2, T + 10_000),
+    planDecision("approval", "s1", H2, T + 70_000),
+    // s2: H1 approved, then the plan changed afterwards: approved but revised later.
+    planRev("s2", H1, T),
+    planDecision("approval", "s2", H1, T + 20_000),
+    planRev("s2", H3, T + 30_000),
+    // s3: rejected 100 s after its card.
+    planRev("s3", H1, T),
+    planDecision("rejection", "s3", H1, T + 100_000),
+    // s4: still pending.
+    planRev("s4", H1, T),
+    "garbage",
+    null,
+  ];
+  const p = uxReport({ plans }).plans;
+  assert.deepEqual(nvd(p.plansReviewed), { num: 6, den: 6, value: 6 });
+  // Decided plans: s1/H2, s2/H1, s3/H1. Approved with no later revision: s1/H2 only.
+  assert.deepEqual(nvd(p.planAcceptance), { num: 1, den: 3, value: 1 / 3 });
+  assert.deepEqual(nvd(p.planOverrides), { num: 1, den: 3, value: 1 / 3 });
+  // Revisions before approval: s1 had H1 before approving H2 (1), s2 had none (0).
+  assert.deepEqual(nvd(p.revisionsBeforeApproval), { num: 1, den: 2, value: 0.5 });
+  // Card-to-decision: 60 s, 20 s, 100 s; nearest-rank median 60 s.
+  assert.equal(p.medianPlanDecisionMs.value, 60_000);
+  assert.equal(p.medianPlanDecisionMs.den, 3);
+});
+
+test("revisions before approval is null without approvals", () => {
+  const p = uxReport({
+    plans: [planRev("s", H1, T), planDecision("rejection", "s", H1, T + 1000)],
+  }).plans;
+  assert.equal(p.revisionsBeforeApproval.value, null);
+  assert.equal(p.planOverrides.value, 1);
+});
+
+test("harnessUx reads the plan records and the text output has a plans block", (t) => {
+  const root = workspace(t);
+  const home = join(root, "..", "home");
+  mkdirSync(home);
+  const env = { ...process.env, FORGE_HOME: home, NO_COLOR: "1" };
+  const prior = process.env.FORGE_HOME;
+  process.env.FORGE_HOME = home;
+  t.after(() => {
+    if (prior === undefined) delete process.env.FORGE_HOME;
+    else process.env.FORGE_HOME = prior;
+  });
+  assert.equal(harnessUx(root).plans.plansReviewed.value, null);
+  const file = privateWorkspaceFile(root, "plan-reviews");
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(
+    file,
+    JSON.stringify({
+      version: 1,
+      records: [planRev("s", H1, T), planDecision("approval", "s", H1, T + 5000)],
+    }),
+  );
+  const r = harnessUx(root);
+  assert.equal(r.plans.plansReviewed.value, 1);
+  assert.equal(r.plans.planAcceptance.value, 1);
+  const text = spawnSync(process.execPath, [CLI, "harness", "ux"], {
+    cwd: root,
+    encoding: "utf8",
+    env,
+  });
+  assert.match(text.stdout, /plans/);
+  assert.match(text.stdout, /plans reviewed/);
+  const json = JSON.parse(
+    spawnSync(process.execPath, [CLI, "harness", "ux", "--json"], {
+      cwd: root,
+      encoding: "utf8",
+      env,
+    }).stdout,
+  );
+  assert.equal(json.plans.planAcceptance.num, 1);
+});
