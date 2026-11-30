@@ -34,6 +34,10 @@ question: a quick comparison needs steps 1, 3 and 6, not the whole drill.
 Finish by recording the result and what stays open: `forge remember <name> "<finding>"`, or a
 decision with `forge decide`. Label each claim as established, inferred, conjectured or open.
 
+For a genuinely open question (no known answer yet), use the `universal-frontier-research`
+skill when it is installed (`frontier-research@forge`): it adds an evidence ledger, prior-art
+checks and kill tests. For routing effort by stakes, the mizan-mind plugin's Research mode fits.
+
 ## Searching, alone or as a team
 
 - **Start wide, then narrow.** Long, specific queries return little. Begin with short, broad

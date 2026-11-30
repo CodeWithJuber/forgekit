@@ -743,7 +743,7 @@ flowchart LR
   research["research<br/>30+ files"]
   scripts["scripts<br/>20+ files"]
   bench["bench<br/>13 files"]
-  global["global<br/>9 files"]
+  global["global<br/>10 files"]
   docs["docs<br/>1 file"]
   examples["examples<br/>1 file"]
   test -- 810+ --> src

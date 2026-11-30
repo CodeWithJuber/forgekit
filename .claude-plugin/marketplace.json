@@ -13,6 +13,11 @@
       "name": "forge",
       "source": "./global/commands",
       "description": "One slash command per forge CLI command: /forge:impact src/x.js runs `forge impact src/x.js`. User-invoked only; needs the CLI on PATH."
+    },
+    {
+      "name": "frontier-research",
+      "source": "./global/plugins/frontier-research",
+      "description": "Universal frontier research skill: open-question discovery, assumption excavation, adversarial prior-art checks and kill tests, with an evidence ledger. Opt-in; skills only."
     }
   ]
 }

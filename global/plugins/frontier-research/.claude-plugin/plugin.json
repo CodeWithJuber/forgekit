@@ -1,0 +1,8 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
+  "name": "frontier-research",
+  "version": "2.4.0",
+  "description": "Universal frontier research: map an open question, excavate assumptions, generate hypotheses, check prior art adversarially and design kill tests, with an evidence ledger and epistemic labels. Skills only; no hooks or MCP.",
+  "author": { "name": "CodeWithJuber" },
+  "license": "MIT"
+}
