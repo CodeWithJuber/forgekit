@@ -15,11 +15,13 @@ export const WRAPPER_TAGS = Object.freeze([
   "command-message",
 ]);
 
-const WRAPPER_RE = new RegExp(`^\\s*(<(${WRAPPER_TAGS.join("|")})\\b|\\[SYSTEM NOTIFICATION\\b)`);
+// The tag name must be exact: followed by whitespace or ">", so `<wake-up-banner>` is a prompt.
+const WRAPPER_RE = new RegExp(
+  `^\\s*(<(${WRAPPER_TAGS.join("|")})(?=[\\s>])|\\[SYSTEM NOTIFICATION\\b)`,
+);
 
-// A command typed as `/name args` or `/plugin:name args`. The name must end at whitespace or the
-// end of the text, so a path (`/src/x.js`) or a sentence ("/ is the root") is not a command.
-const RAW_COMMAND_RE = /^\s*(\/[A-Za-z0-9][\w.:-]*)(?=\s|$)([\s\S]*)$/;
+// A command typed as `/name args` or `/plugin:name args`: the first token and the rest.
+const RAW_COMMAND_RE = /^\s*(\/[A-Za-z0-9_-]+(?::[A-Za-z0-9_-]+)?)(?=\s|$)([\s\S]*)$/;
 
 // The same command after expansion: <command-message>…</command-message>
 // <command-name>/…</command-name> and, with arguments, <command-args>…</command-args>.
@@ -35,11 +37,15 @@ const tagText = (text, tag) =>
 export const isWrapperPrompt = (text) => WRAPPER_RE.test(String(text ?? ""));
 
 /**
- * Parse a slash command, raw or expanded.
+ * Parse a slash command, raw or expanded. A missed command only costs noise, but a false one
+ * drops a prompt's advice, so a bare `/word` followed by text is a command only when `known`
+ * says the user has that skill or command (`/health should return 200` is a prompt).
+ * Namespaced (`/plugin:name`) and bare (`/word` alone) are always commands.
  * @param {unknown} text
+ * @param {(name: string) => boolean} [known] given the name without its slash
  * @returns {{name: string, args: string}|null} null when the prompt is not a slash command
  */
-export function slashCommand(text) {
+export function slashCommand(text, known) {
   const s = String(text ?? "");
   if (EXPANDED_COMMAND_RE.test(s)) {
     const name = tagText(s, "command-name") || tagText(s, "command-message");
@@ -47,17 +53,21 @@ export function slashCommand(text) {
     return { name: name.startsWith("/") ? name : `/${name}`, args: tagText(s, "command-args") };
   }
   const m = RAW_COMMAND_RE.exec(s);
-  return m ? { name: m[1], args: m[2].trim() } : null;
+  if (!m) return null;
+  const args = m[2].trim();
+  if (args && !m[1].includes(":") && !known?.(m[1].slice(1))) return null;
+  return { name: m[1], args };
 }
 
 /**
  * The text a task advisory should be about: "" for a wrapper or a bare slash command (not a task),
  * the arguments for a slash command with arguments, else the prompt itself.
  * @param {unknown} text
+ * @param {(name: string) => boolean} [known] see slashCommand
  * @returns {string}
  */
-export function promptTask(text) {
-  const cmd = slashCommand(text);
+export function promptTask(text, known) {
+  const cmd = slashCommand(text, known);
   if (cmd) return cmd.args;
   return isWrapperPrompt(text) ? "" : String(text ?? "").trim();
 }

@@ -77,6 +77,25 @@ async function enrichCreated(root, results) {
   }
 }
 
+/**
+ * Does the user have a skill or command by this name? A project or user-level
+ * `skills/<name>/SKILL.md` or `commands/<name>.md`; existsSync only, no directory walks.
+ * @param {string} root the project directory
+ * @returns {Promise<(name: string) => boolean>}
+ */
+async function knownCommand(root) {
+  const { existsSync } = await import("node:fs");
+  const { homedir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dirs = [join(root, ".claude"), process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude")];
+  return (name) =>
+    dirs.some(
+      (d) =>
+        existsSync(join(d, "skills", name, "SKILL.md")) ||
+        existsSync(join(d, "commands", `${name}.md`)),
+    );
+}
+
 async function readStdin() {
   const chunks = [];
   for await (const chunk of process.stdin) chunks.push(chunk);
@@ -119,7 +138,7 @@ async function main() {
       try {
         const { isDialogueTurn } = await import("./intent.js");
         const { promptTask } = await import("./prompt_wrappers.js");
-        const text = promptTask(hook.prompt);
+        const text = promptTask(hook.prompt, await knownCommand(root));
         if (text && !isDialogueTurn(text, hook.intent)) {
           const { recordFirstRequest } = await import("./session.js");
           recordFirstRequest(root, sid, text);
@@ -296,12 +315,13 @@ async function main() {
     // A slash command is not a task either: bare, it gets no advice (only the harness
     // instruction); with arguments, the advice is about the arguments alone.
     const { promptTask, slashCommand } = await import("./prompt_wrappers.js");
-    if (typeof hook.prompt === "string" && slashCommand(hook.prompt)?.args === "") {
+    const known = await knownCommand(root);
+    if (typeof hook.prompt === "string" && slashCommand(hook.prompt, known)?.args === "") {
       const instruction = await harnessInstruction(hook);
       if (instruction) emit("UserPromptSubmit", instruction);
       return;
     }
-    const task = typeof hook.prompt === "string" ? promptTask(hook.prompt) : "";
+    const task = typeof hook.prompt === "string" ? promptTask(hook.prompt, known) : "";
     if (task) {
       const { intentCard, isDialogueTurn } = await import("./intent.js");
       if (isDialogueTurn(task, hook.intent)) {
@@ -387,7 +407,7 @@ async function main() {
       let deja = "";
       try {
         const { dejaAdvisory } = await import("./deja.js");
-        deja = dejaAdvisory(root, task, today);
+        deja = dejaAdvisory(root, task, today, { parsed: true });
       } catch {}
       // Advisor nudge (Claude Code's advisor tool): one line, only when an advisor is configured
       // and this prompt is a decision point — under-specified, premium-tier, or a risk area.

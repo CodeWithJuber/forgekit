@@ -89,14 +89,12 @@ export function buildSummary(events = []) {
   const files = [
     ...new Set(events.filter((e) => e.type === "edit" && e.file).map((e) => e.file)),
   ].sort();
-  const first = events.find(
-    (e) =>
-      e.type === "prompt" &&
-      typeof e.text === "string" &&
-      e.text.trim() &&
-      !isHarnessPrompt(e.text),
-  );
-  const gist = first ? redactSecrets(first.text).replace(/\s+/g, " ").trim().slice(0, 280) : "";
+  // The task text of the first prompt a person typed: a command contributes its arguments only.
+  const first = events
+    .filter((e) => e.type === "prompt" && typeof e.text === "string")
+    .map((e) => promptTask(e.text))
+    .find(Boolean);
+  const gist = first ? redactSecrets(first).replace(/\s+/g, " ").trim().slice(0, 280) : "";
   if (!gist && !files.length) return null;
   const text = gist || `touched ${files.join(", ")}`;
   const tested = events.some(
@@ -236,14 +234,15 @@ export function dejaLine(top, nowDay = 0, jevP = null) {
  * @param {string} root
  * @param {string} task
  * @param {number} [nowDay]
- * @param {{llm?: boolean, call?: (payload: object) => object}} [opts]
+ * @param {{llm?: boolean, call?: (payload: object) => object, parsed?: boolean}} [opts]
  * @returns {string}
  */
-export function dejaAdvisory(root, task, nowDay = epochDay(), { llm, call } = {}) {
+export function dejaAdvisory(root, task, nowDay = epochDay(), { llm, call, parsed } = {}) {
   if (process.env.FORGE_DEJA === "0") return "";
-  if (!task || !String(task).trim() || isHarnessPrompt(task)) return "";
-  // A command with arguments is matched on its arguments, not on the command name.
-  task = promptTask(task);
+  // `parsed`: the caller already reduced the prompt to its task text (the hook does), so it is
+  // not parsed a second time — `/cmd /login is broken` must keep "/login is broken".
+  if (!parsed) task = promptTask(task);
+  if (!task || !String(task).trim()) return "";
   try {
     const hits = dejaFromLedger(root, task, { nowDay, budget: 3 });
     const pick = chooseReplay(task, hits, { root, llm, call, floor: DEJA_REL_FLOOR });
