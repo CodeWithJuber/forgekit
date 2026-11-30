@@ -91,6 +91,25 @@ test("FORGE_ORIENT=0 silences the orientation (fresh repo injects nothing)", () 
   }
 });
 
+test("FORGE_RECALL=0 drops the learned lessons and keeps the orientation — off means off", () => {
+  const root = mkdtempSync(join(tmpdir(), "forge-entry-"));
+  replaySession(root);
+  replaySession(root); // → active lesson exists
+  for (const value of ["0", "false", "off", "NO"]) {
+    const r = feed(
+      "session-start",
+      { session_id: `m-${value}`, cwd: root },
+      { FORGE_RECALL: value },
+    );
+    assert.equal(r.status, 0);
+    const ctx = JSON.parse(r.stdout).hookSpecificOutput.additionalContext;
+    assert.doesNotMatch(ctx, /Lessons learned on this repo/, `FORGE_RECALL=${value}`);
+    assert.match(ctx, new RegExp(`${BRAND.brand} active`), "the orientation stays");
+  }
+  const on = feed("session-start", { session_id: "m-on", cwd: root }, { FORGE_RECALL: "1" });
+  assert.match(JSON.parse(on.stdout).hookSpecificOutput.additionalContext, /Lessons learned/);
+});
+
 test("orientation comes first and the learned lessons still follow it", () => {
   const root = mkdtempSync(join(tmpdir(), "forge-entry-"));
   replaySession(root);

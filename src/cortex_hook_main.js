@@ -233,9 +233,11 @@ async function main() {
     // starts silent (FORGE_ORIENT=0 hides it). Skipped on resume: the resumed transcript
     // already carries it. Fail-safe: an error just drops the block.
     let orientation = "";
+    let memoryOff = false;
     try {
-      const { orientationBlock } = await import("./orient.js");
+      const { orientationBlock, recallDisabled } = await import("./orient.js");
       orientation = orientationBlock(process.env, { source: hook.source });
+      memoryOff = recallDisabled(process.env);
     } catch {}
     // Then everything a fresh session forgets: learned lessons, the persistent goal,
     // the handoff snapshot, and the repo's recent history.
@@ -249,7 +251,8 @@ async function main() {
       await harnessInstruction(hook),
       orientation,
       profile === "off" ? "" : showDevelopmentPrompt("master", profile).prompt,
-      startupBlock(root, today, undefined, { record: true }),
+      // FORGE_RECALL=0: learned lessons are memory written by past sessions, so they stay out.
+      memoryOff ? "" : startupBlock(root, today, undefined, { record: true }),
       goalBlock(root),
       stateBlock(root),
     ];
