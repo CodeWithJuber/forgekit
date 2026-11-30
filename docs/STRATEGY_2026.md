@@ -23,13 +23,13 @@ Node 20/22 + Windows/Git-Bash CI matrix, CodeQL, Scorecard, semver releases):
 - **Discoverability: 2 stars, 0 forks.** The code is ready; distribution is not. The project is moving from "build" phase to "distribution" phase.
 - **README is ~20 sections.** The 60-second quickstart is good; the depth belongs on the public site.
 - **Release cadence is very fast** (v1.7.0→v1.7.4 in ~2 days). Batch small fixes; frequent majors/minors read as instability from outside.
-- **10-tool support is uneven by the project's own admission** — Claude Code is deeply exercised, the other nine get native config. The top-level positioning should carry per-tool maturity, not just the count.
+- **10-tool support is uneven by the project's own admission** — Claude Code is deeply exercised, the other nine mostly read the shared `AGENTS.md` (see the status in section 2). The top-level positioning should carry per-tool maturity, not just the count.
 
 ## 2. What makes forgekit unique
 
 Four things no competitor combines (Mem0/Letta/Zep do memory-as-SaaS; vendor plugins are tool-specific):
 
-1. **One canonical config → native config for 10 tools.** A *compiler* for agent configuration (Claude Code, Codex, Cursor, Gemini, Aider, Copilot, Windsurf, Zed, Continue, OpenClaw + MCP for Roo/VS Code). Nobody else ships the cross-tool emission layer.
+1. **One canonical config → native config for 10 tools (the goal; today's status is narrower).** The aim is a *compiler* for agent configuration (Claude Code, Codex, Cursor, Gemini, Aider, Copilot, Windsurf, Zed, Continue, OpenClaw + MCP for Roo/VS Code). Status on 2026-11-30, read from `src/sync.js` and `src/emit/*.js`: of those ten, four get a rules file of their own (Claude Code `CLAUDE.md`, Gemini CLI `.gemini/settings.json`, Aider `.aider.conf.yml`, Continue `.continue/rules/00-forge.md`). The other six (Codex, Cursor, Copilot, Windsurf/Devin, Zed, OpenClaw) read the shared root `AGENTS.md` that sync writes, and their emitters only report it, with a warning for a size cap (Codex, Windsurf/Devin) or a file that would shadow it (Cursor, Zed). MCP entries and hooks are separate and vary by host; [docs/INTEGRATIONS.md](INTEGRATIONS.md) is the per-host page.
 2. **Skeptical memory.** Everyone builds "remember everything"; forgekit builds memory that only trusts evidence — claims carry evidence references, confidence moves only on independent oracles (tests, CI, a human), wrong lessons decay. The philosophy differs, not just the feature.
 3. **Deterministic substrate, zero LLM calls in the core loop.** Impact, verify, guards run as code: predictable, cheap, offline-capable.
 4. **Git-native team memory.** No SaaS, no lock-in — teammates merge knowledge over plain git. The privacy story *is* the moat for privacy-conscious teams.

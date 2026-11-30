@@ -515,11 +515,17 @@ export const COMMANDS = {
   vet: {
     summary:
       "vet a package before install (dep-gate) — is the name on its registry, is it listed malicious, how new and thin is it",
-    usage: 'forge vet <ecosystem:name[@version]>… | --cmd "<install command>" [--json]',
+    usage:
+      'forge vet <ecosystem:name[@version]>… | --cmd "<install command>" [--timeout <ms>] [--json]',
     flags: [
       {
         flag: '--cmd "<command>"',
         desc: "vet every package an install command line would fetch (the PreToolUse guard's view)",
+      },
+      {
+        flag: "--timeout <ms>",
+        int: { min: 500, max: 120000 },
+        desc: "how long each registry or advisory lookup may take (default 10000; the PreToolUse guard keeps its own 2500). A lookup that runs out is reported as unknown, with the budget it had",
       },
       { flag: "--json", desc: "print the evidence and verdict per package as JSON" },
     ],
@@ -912,7 +918,7 @@ export const COMMANDS = {
     summary:
       "Jev agent memory — the decision in each memory layer (working, episodic, semantic, procedural, forgetting) asked of Jev with a probability and reconciled with the rubric: status, measured token savings, dry runs",
     usage:
-      'forge memory [status] | admit "<task>" [--budget <tokens>] | replay "<task>" | verify "<fact>" [--name <name>] | skills [--apply] [--remove <slug>] | forget [--apply]   (every form: [--llm] [--json])',
+      'forge memory [status] | admit "<task>" [--budget <tokens>] | replay "<task>" | verify "<fact>" [--name <name>] | skills [--apply] [--remove <slug>] | forget [--apply]   (every form: [--llm] [--timeout <ms>] [--json])',
     strict: true,
     subcommands: ["status", "admit", "replay", "verify", "skills", "forget"],
     defaultSub: "status",
@@ -941,6 +947,11 @@ export const COMMANDS = {
       {
         flag: "--llm",
         desc: "ask Jev for this run even when the saved decisions preference is off (still needs TYPESAFE_API_KEY)",
+      },
+      {
+        flag: "--timeout <ms>",
+        int: { min: 500, max: 120000 },
+        desc: "how long each Jev request may take (default 15000; hooks keep their own 800). A request that runs out leaves the rubric's answer, and the result says it timed out",
       },
       { flag: "--json", desc: "machine-readable result" },
     ],

@@ -293,8 +293,8 @@ forge sync</code></pre>
         <h2 id="proof-title">How long do the checks take?</h2>
         <p class="lead">The repository publishes the machine, fixture and run counts behind its timings. Routing costs come from a separate held-out evaluation.</p>
         <dl class="metrics">
-          <div><dt>Pre-action check</dt><dd data-benchmark="851 ms">851 ms</dd><dd>Median across three runs in this repository, with model calls disabled.</dd></div>
-          <div><dt>Impact lookup</dt><dd data-benchmark="1.68 ms">1.68 ms</dd><dd>Median across 30 lookups of the same symbol using a warm index.</dd></div>
+          <div><dt>Pre-action check</dt><dd data-benchmark="2815 ms">2815 ms</dd><dd>Median across three runs in this repository, with model calls disabled.</dd></div>
+          <div><dt>Impact lookup</dt><dd data-benchmark="7.36 ms">7.36 ms</dd><dd>Median across 30 lookups of the same symbol using a warm index.</dd></div>
           <div><dt>Routing cost</dt><dd>+20.2%</dd><dd>On the 64 held-out tasks that ran, routing with retries cost more than always selecting the premium tier.</dd></div>
         </dl>
         <div class="resource-links">

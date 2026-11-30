@@ -54,8 +54,11 @@ const BUILTIN_PROVIDERS = {
     envKey: "ANTHROPIC_API_KEY",
     models: Object.fromEntries(Object.entries(MODELS).map(([key, m]) => [key, m.id])),
   },
+  // OpenRouter speaks the OpenAI-compatible chat/completions format too (src/llm.js); its ids
+  // carry the vendor prefix, so the tier map names Claude models as anthropic/<id>.
   openrouter: {
     type: "openrouter",
+    format: "openai",
     label: "OpenRouter",
     baseUrl: "https://openrouter.ai/api/v1",
     envKey: "OPENROUTER_API_KEY",

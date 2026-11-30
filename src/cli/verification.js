@@ -290,7 +290,12 @@ HANDLERS.imagine = async (argv) => {
       return;
     }
   }
-  const d = dryRun(root, { tests: r.tests, sandbox });
+  // Human mode: the unconfined warning goes to stderr before the run starts.
+  const d = dryRun(root, {
+    tests: r.tests,
+    sandbox,
+    ...(json ? {} : { onUnconfined: (w) => console.error(w) }),
+  });
   // Metrics are best-effort telemetry (05-cost-model.md) — never let recording
   // failure break the verdict. Only a run that happened is worth counting.
   try {

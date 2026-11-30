@@ -1131,14 +1131,18 @@ HANDLERS.scan = async (argv) => {
 HANDLERS.vet = async (argv) => {
   // dep-gate: vet packages BEFORE they are installed (mizan — every verdict ships its evidence;
   // missing evidence never blocks). The same rule set the PreToolUse guard runs.
-  const { depgateDecision, parseVetArg, vetPackages, VET_PREFIXES } = await import("./depgate.js");
-  const json = argv.includes("--json");
-  const cmdAt = argv.indexOf("--cmd");
-  const command = cmdAt >= 0 ? String(argv[cmdAt + 1] ?? "") : "";
-  const args = argv.slice(1).filter((a, i) => !a.startsWith("--") && argv[i] !== "--cmd");
-  if (cmdAt < 0 && !args.length) {
+  const { depgateDecision, parseVetArg, parseVetFlags, vetPackages, VET_PREFIXES } = await import(
+    "./depgate.js"
+  );
+  const { json, cmdGiven, command, args, timeoutMs, error } = parseVetFlags(argv);
+  if (error) {
+    console.error(`${BRAND.cli} vet: ${error}`);
+    process.exitCode = 1;
+    return;
+  }
+  if (!cmdGiven && !args.length) {
     console.error(
-      `usage: ${BRAND.cli} vet <ecosystem:name>… | --cmd "<install command>" [--json]\n` +
+      `usage: ${BRAND.cli} vet <ecosystem:name>… | --cmd "<install command>" [--timeout <ms>] [--json]\n` +
         `  ecosystems: ${[...new Set(Object.values(VET_PREFIXES))].join(", ")} (a bare name is npm)`,
     );
     process.exitCode = 1;
@@ -1148,10 +1152,10 @@ HANDLERS.vet = async (argv) => {
   let results;
   /** @type {string[]} */
   let skipped = [];
-  if (cmdAt >= 0) {
+  if (cmdGiven) {
     // An explicit `forge vet` always answers fresh: the guard's switch and cache do not apply.
     const env = { ...process.env, FORGE_DEPGATE: "1" };
-    ({ results, skipped } = await depgateDecision({ command, env, cache: null }));
+    ({ results, skipped } = await depgateDecision({ command, env, cache: null, timeoutMs }));
   } else {
     const specs = args.map(parseVetArg);
     const bad = args.filter((_, i) => !specs[i]);
@@ -1163,7 +1167,7 @@ HANDLERS.vet = async (argv) => {
       return;
     }
     const wanted = /** @type {NonNullable<ReturnType<typeof parseVetArg>>[]} */ (specs);
-    results = await vetPackages(wanted);
+    results = await vetPackages(wanted, { timeoutMs });
     if (results.unvetted?.length)
       skipped.push(`${results.unvetted.length} more package(s) past the cap per run`);
   }

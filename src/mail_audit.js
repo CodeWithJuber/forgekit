@@ -7,6 +7,7 @@ import { createPublicKey } from "node:crypto";
 import { isIP } from "node:net";
 import { domainToASCII } from "node:url";
 import { isPrivateAddress } from "./discover_audit.js";
+import { createPinnedFetch, PROXY_UNSUPPORTED } from "./pinned_fetch.js";
 
 /** The date the sources below were read. */
 export const CHECKED = "2026-11-30";
@@ -1147,9 +1148,9 @@ function describe(err) {
 
 /**
  * GET the MTA-STS policy: no redirects, at most MAX_POLICY_BYTES, within a.timeoutMs.
- * @returns {Promise<{ok: boolean, text?: string, type?: string, message?: string}>}
+ * @returns {Promise<{ok: boolean, text?: string, type?: string, message?: string, proxy?: boolean}>}
  */
-async function fetchPolicy(a, url) {
+async function fetchPolicy(a, url, fetchFn) {
   // A plain timer, not AbortSignal.timeout(): that one is unref'd, so a request that holds no
   // socket open could let the process exit before it fired (see src/discover_crux.js). The fetch
   // and every body read race the timer, so a fetch that ignores its signal still settles.
@@ -1168,7 +1169,7 @@ async function fetchPolicy(a, url) {
   try {
     const res = await race(
       Promise.resolve().then(() =>
-        a.fetch(url, {
+        fetchFn(url, {
           method: "GET",
           redirect: "manual",
           signal: controller.signal,
@@ -1212,6 +1213,18 @@ async function fetchPolicy(a, url) {
     done = true;
     return { ok: true, text, type };
   } catch (err) {
+    if (err?.code === PROXY_UNSUPPORTED) {
+      // Names only: they come from a fixed list in src/pinned_fetch.js; values may hold credentials.
+      const names = (Array.isArray(err.variables) ? err.variables : [])
+        .filter((n) => typeof n === "string" && /^[A-Za-z_]{1,40}$/.test(n))
+        .join(" and ");
+      const host = new URL(url).hostname;
+      return {
+        ok: false,
+        proxy: true,
+        message: `the MTA-STS policy was not fetched: ${names || "a proxy variable"} is set, and DNS pinning cannot apply through a proxy. Unset ${names || "the proxy variables"} for this command, or add ${host} to NO_PROXY.`,
+      };
+    }
     const timedOut =
       err?.name === "TimeoutError" ||
       (controller.signal.aborted && controller.signal.reason?.name === "TimeoutError");
@@ -1309,8 +1322,20 @@ async function checkMtaSts(a) {
   }
 
   const url = `https://${host}/.well-known/mta-sts.txt`;
-  // DNS-rebinding gap: fetch() re-resolves the host with getaddrinfo after the c-ares check above.
-  const got = await fetchPolicy(a, url);
+  // The default fetch is pinned to the addresses checked above: it never resolves the host
+  // again, so a rebinding DNS server cannot swap in a private address after the check.
+  const fetchFn =
+    a.fetch ??
+    createPinnedFetch({
+      resolve: async () => addrs.map((address) => ({ address })),
+      transport: a.transport,
+    });
+  const got = await fetchPolicy(a, url, fetchFn);
+  if (got.proxy) {
+    // Not the domain's fault: the policy stays "not fetched" and the audit says why.
+    a.add("warn", "mta-sts", got.message, SOURCES.stsPolicy);
+    return;
+  }
   if (!got.ok) {
     s.policy = "failed";
     a.add("error", "mta-sts", got.message, SOURCES.stsFetch);
@@ -1427,15 +1452,18 @@ const LEVELS = { error: 0, warn: 1, info: 2 };
 const CHECKS = ["mx", "spf", "dkim", "dmarc", "senders", "mta-sts", "tls-rpt", "bimi"];
 
 /**
- * Audit a domain's mail setup from DNS (and the MTA-STS policy file).
- * @param {{domain: string, selectors?: string[], resolver?: object, fetch?: Function, now?: () => Date|number|string, timeoutMs?: number, dnsTimeoutMs?: number}} o
+ * Audit a domain's mail setup from DNS (and the MTA-STS policy file). Without `fetch`, the
+ * policy is fetched through the DNS-pinned fetch of src/pinned_fetch.js, connected only to the
+ * addresses the resolver gave; `transport` (for tests) is that fetch's request function.
+ * @param {{domain: string, selectors?: string[], resolver?: object, fetch?: Function, transport?: (options: any, onResponse: (res: any) => void) => any, now?: () => Date|number|string, timeoutMs?: number, dnsTimeoutMs?: number}} o
  * @returns {Promise<{domain: string, findings: {level: "error"|"warn"|"info", check: string, message: string, source: string}[], summary: object}>}
  */
 export async function mailAudit({
   domain,
   selectors = [],
   resolver,
-  fetch: fetchFn = globalThis.fetch,
+  fetch: fetchFn,
+  transport,
   now = () => new Date(),
   timeoutMs = FETCH_TIMEOUT_MS,
   dnsTimeoutMs = DNS_TIMEOUT_MS,
@@ -1454,7 +1482,7 @@ export async function mailAudit({
   const positive = (ms) => typeof ms === "number" && Number.isFinite(ms) && ms > 0;
   if (!positive(timeoutMs)) throw new Error("timeoutMs is a number of milliseconds above 0");
   if (!positive(dnsTimeoutMs)) throw new Error("dnsTimeoutMs is a number of milliseconds above 0");
-  if (typeof fetchFn !== "function")
+  if (fetchFn !== undefined && typeof fetchFn !== "function")
     throw new Error("no fetch function to read the MTA-STS policy with");
 
   let checkedAt = null;
@@ -1481,6 +1509,7 @@ export async function mailAudit({
     selectors: [...new Set(sels)],
     resolver: resolver ?? (await import("node:dns/promises")),
     fetch: fetchFn,
+    transport,
     timeoutMs,
     dnsMs: dnsTimeoutMs,
     summary,
