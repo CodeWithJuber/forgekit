@@ -1159,7 +1159,7 @@
                 An approval here is the same as replying <code>approve</code> in the chat. The
                 agent session itself cannot approve.
               </p>
-              <p id="plans-result" role="status" aria-live="polite" class="hint"></p>
+              <p id="plans-result" tabindex="-1" role="status" aria-live="polite" class="hint"></p>
               <div id="plans-list" class="empty">Loading…</div>
               <details>
                 <summary>What the plan check cannot stop</summary>
@@ -2234,10 +2234,10 @@
       };
     }
     const plansAge = (ms) => (ms == null ? "" : Math.max(0, Math.round(ms / 60000)) + " min ago");
-    function renderPlans(d) {
+    function renderPlans(d, force) {
       const list = $("plans-list");
       // Never rebuild the list under a half-typed note or a focused button.
-      if (list.contains(document.activeElement) && document.activeElement !== list) return;
+      if (!force && list.contains(document.activeElement) && document.activeElement !== list) return;
       list.className = "";
       list.innerHTML =
         (d.pending.length
@@ -2265,9 +2265,9 @@
           : "");
       $("plans-limits").innerHTML = d.limits.map((l) => "<li>" + esc(l) + "</li>").join("");
     }
-    async function refreshPlans() {
+    async function refreshPlans(force) {
       try {
-        renderPlans(await getJson("/api/plans"));
+        renderPlans(await getJson("/api/plans"), force);
       } catch {
         $("plans-list").textContent = "Plans could not be loaded. Refresh to retry.";
       }
@@ -2283,7 +2283,8 @@
         $("plans-result").textContent = "Not recorded: " + err.message;
       }
       $("plans-list").querySelectorAll("input").forEach((i) => (i.value = ""));
-      void refreshPlans();
+      await refreshPlans(true);
+      $("plans-result").focus();
     });
     let memRequest = 0;
     async function refreshMemory() {
