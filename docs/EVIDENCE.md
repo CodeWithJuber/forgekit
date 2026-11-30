@@ -44,33 +44,42 @@ falls behind.
   test suites and reports `PASS` / `FAIL` / `INCOMPLETE` / `NOT_CONFIGURED` against a
   tree fingerprint of the code it ran on — a red run blocks the push, not just the chat.
 - **Blast radius before you edit.** `forge impact` lists the files a change probably
-  touches from a cached code graph: 1.68 ms warm (the cache is built by `forge init`).
+  touches from a cached code graph: 7.90 ms warm on a busy shared runner (the cache is built by
+  `forge init`). The list is conservative: precision about 0.12 at recall 1.00 on six labelled
+  cases, so it names many files that need no change.
 
 ## The measured evidence
 
-Every number is a median from `npm run bench` on this repo, recorded with its environment
-block in [`reports/benchmarks.md`](../reports/benchmarks.md) — the project rule is _a number is
-an assumption until measured_.
+The timings and the impact-quality numbers are medians from `npm run bench` on this repo,
+recorded with their environment block in [`reports/benchmarks.md`](../reports/benchmarks.md) —
+the project rule is _a number is an assumption until measured_. The run quoted below is from
+2026-11-30 on a 16-core AMD EPYC 7282 that was shared and busy (load average about 10), so the
+timings are slower than a quiet machine would give; a re-run changes only the numbers. The
+other figures on this page name their own source: the routing figures come from
+`research/empirical-refutation/`, and the mutation-oracle row from `bench/impact_mutation.mjs`.
 
-- **Blast radius in 1.68 ms** (warm code-graph). On 6 hand-labeled cases from this repo's
-  real import graph, recall is 1.00 against 0.26 for looking at the edited file alone, and
-  precision is 0.17 — `impact` walks reverse dependencies transitively by default, so it
-  returns everything downstream while the labels name only the direct referencers (restricted
-  to one hop the same cases return their labeled sets). The precision 0.90 this line used to
-  quote does not reproduce. On nine real Python repositories the research prototype's impact
-  oracle reached recall 0.022 ([refutation](../research/empirical-refutation/)).
-- **A full pre-action gate in 851 ms** (median on this repo, warm, on a 4-core Linux VM — this
-  row is machine-bound; see the environment block) — assumption check, routing,
+- **Blast radius in 7.90 ms** (warm code-graph; row `atlas / impact("claimText") (warm
+  adjacency)` in the report). On 6 hand-labeled cases from this repo's real import graph,
+  recall is 1.00 against 0.24 for looking at the edited file alone, and precision is 0.12.
+  That is a conservative blast-radius list, not a precise predictor: `impact` walks reverse
+  dependencies transitively by default, so it returns everything downstream while the labels
+  name only the direct referencers (restricted to one hop the same cases return their labeled
+  sets). The precision 0.90 this line used to quote does not reproduce. On nine real Python
+  repositories the research prototype's impact oracle reached recall 0.022
+  ([refutation](../research/empirical-refutation/)).
+- **A full pre-action gate in 3833 ms** (row `substrate / substrateCheck` in the report: median
+  of 3 on this repo, warm, no LLM call, on the busy 16-core runner above — this row is
+  machine-bound; see the environment block) — assumption check, routing,
   reuse lookup, context assembly, blast radius, scope, and goal anchor in one deterministic
-  pass, no LLM call. On Claude Code it runs on **every prompt, automatically**.
+  pass. On Claude Code it runs on **every prompt, automatically**.
 - **The white paper's 62.1% routing saving is refuted.** It was measured on the 30 tasks the
   prototype's thresholds were tuned on. On 80 held-out tasks from real issues, counting every
   escalation, the pipeline spent **20.2% more** than always using the premium tier; per output a
   judge accepted it cost $1.06 against $1.76, but only 6 and 3 of 64 outputs were accepted
   ([refutation](../research/empirical-refutation/)). `forge cost --stages` reports only _your_
   measured stages.
-- **Conflict-free team memory** — merging two 500-claim ledger replicas takes **191 ms** on that
-  same VM (I/O-bound, so it varies with the disk); the
+- **Conflict-free team memory** — merging two 500-claim ledger replicas takes **519 ms** (row
+  `ledger / mergeDirs` on the same busy runner; I/O-bound, so it varies with the disk); the
   merge is order-independent and property-tested, so teammate ledgers converge to the same state
   no matter who syncs first, over plain git.
 
@@ -122,8 +131,8 @@ methodology.
 
 Parser-stable snapshot labels used by the generated project pages are:
 
-- **A full pre-action gate in 851 ms median** — deterministic, warm repository graph, LLM disabled;
-- **Blast radius in 1.68 ms median** — warm impact query; and
+- **A full pre-action gate in 3833 ms median** — deterministic, warm repository graph, LLM disabled, on a busy shared runner;
+- **Blast radius in 7.90 ms median** — warm impact query; and
 - **20.2% more cost than always-premium** — the held-out routing result. The 62.1% saving the
   white paper reported came from a 30-task demonstration with thresholds tuned on those same
   tasks; on 80 pre-registered held-out tasks the same router spent 20.2% *more* (table below).
@@ -133,13 +142,13 @@ The boundaries in the table below are part of each result.
 
 | Measurement | Recorded result | Boundary |
 | --- | ---: | --- |
-| Warm impact query | 1.68 ms median | 30 runs on one JavaScript repository with a memoized adjacency index; not model latency |
-| Deterministic substrate check | 851 ms median | 3 runs on one repository, warm graph, LLM disabled, on a 4-core Linux VM (Node v22.22.2, recorded 2026-09-26 in the environment block) — wall-clock rows are machine-bound; re-run `npm run bench` on your own hardware |
-| Impact quality | precision 0.17, recall 1.00, F1 0.28 (the precision 0.90 / F1 0.92 reported before 2026-09-21 do not reproduce) | 6 hand-labelled symbols in this repository (which imports only by relative path, so it does not exercise tsconfig path aliases), scored by `evalImpact` against labels re-derived by `git grep`; `impact` walks reverse dependencies transitively by default, so precision measures the transitive closure against direct-only labels; edited-file-only baseline recall 0.26 |
+| Warm impact query | 7.90 ms median | 30 runs on one JavaScript repository with a memoized adjacency index; not model latency; run on 2026-11-30 on a shared, loaded 16-core AMD EPYC 7282 (report row `atlas / impact("claimText")`) |
+| Deterministic substrate check | 3833 ms median | 3 runs on one repository, warm graph, LLM disabled, on a shared, loaded 16-core AMD EPYC 7282 (load average about 10; Node v24.22.3, recorded 2026-11-30 in the environment block; report row `substrate / substrateCheck`) — wall-clock rows are machine-bound; re-run `npm run bench` on your own hardware |
+| Impact quality | precision 0.12, recall 1.00, F1 0.21: a conservative blast-radius list, not a precise predictor (the precision 0.90 / F1 0.92 reported before 2026-09-21 do not reproduce) | 6 hand-labelled symbols in this repository (which imports only by relative path, so it does not exercise tsconfig path aliases), scored by `evalImpact` against labels re-derived by `git grep`; `impact` walks reverse dependencies transitively by default, so precision measures the transitive closure against direct-only labels; edited-file-only baseline recall 0.24 |
 | Shell guard normalization | held-out set: 23 of 25 bypass commands blocked and 19 of 20 ordinary commands allowed at first measurement (4 of 25 and 17 of 20 before); 25 of 25 after the two misses were fixed | 25 bypass and 20 ordinary commands written after the 31 + 26 tuning set passed, all by the same author; the one ordinary command blocked deletes a home subpath, which the rule refuses by design; `test/protect_paths_normalize.test.js` |
 | Impact against a mutation oracle | of 132 test files that failed when 12 functions were made to throw, the static graph named 53 beforehand (recall 0.40, precision 0.64; median per function 0.67) and the runtime map named all 132 (precision 0.84); their union keeps recall 1.00 at precision 0.71 | 12 exported functions of this repository picked by a seeded generator, each made to throw at entry, the whole suite run each time; a throw at entry fails exactly the tests that run the function, so the runtime map is close to this oracle by construction and code no test runs is not measured; most static misses run the CLI in a child process; `node bench/impact_mutation.mjs <clean checkout>` |
 | Enforced memory (`forge know --enforce`) | held-out set: 18 of 20 policy sentences compiled to the intended check at first measurement, no sentence that must stay prose compiled; 20 of 20 after one fix and one corrected label | 22 tuning and 20 held-out sentences written by the same author, with a stated list of known packages per set; `test/rule_compile.test.js` |
-| Ledger replica merge | 191 ms median | 3 runs merging two synthetic 500-claim replicas with 250 claims shared, on the same 4-core Linux VM (I/O-bound: varies with the disk more than the CPU-bound rows do) |
+| Ledger replica merge | 519 ms median | 3 runs merging two synthetic 500-claim replicas with 250 claims shared, on the same shared, loaded runner (I/O-bound: varies with the disk more than the CPU-bound rows do) |
 | Python router live demonstration | 62.1% calculated cost reduction versus always-premium (repriced tokens; refuted by the next row) | 30 hand-labelled tasks, thresholds tuned to the set, real measured LLM tokens, approximate public prices; demonstration, not field benchmark |
 | Python router, held-out evaluation | total spend 20.2% **higher** than always-premium; gate F1 0.37; success = judge-accepted (6/64 vs 3/64), not test-verified | 80 tasks from real GitHub issues and PRs, thresholds frozen, pre-registered; refutes the row above |
 | Python impact oracle | precision 0.633, recall 1.000, F1 0.753 | 5 mutations in the bundled demo package; mutation-derived test failures as ground truth |
