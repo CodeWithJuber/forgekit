@@ -145,7 +145,12 @@ async function startSite() {
   const log = [];
   let routes = {};
   const server = createServer((req, res) => {
-    log.push({ path: req.url, at: performance.now(), ua: req.headers["user-agent"] });
+    log.push({
+      path: req.url,
+      at: performance.now(),
+      ua: req.headers["user-agent"],
+      host: req.headers.host,
+    });
     const r = routes[req.url];
     if (!r) {
       res.writeHead(404, { "content-type": "text/html" });
@@ -436,6 +441,50 @@ test("a crawl started on a public site never requests a private address, however
   const local = await crawl("http://10.0.0.5/", { ...quick, fetchImpl, sitemaps: false });
   assert.equal(local.pages.length, 1);
   assert.equal(local.skipped.private, 0);
+});
+
+test("without fetchImpl, each request connects only to the address it checked (DNS rebinding)", async () => {
+  const site = await startSite();
+  try {
+    const { port } = new URL(site.base);
+    // A rebinding DNS server: public for the first lookup (the start check), loopback after.
+    const lookups = [];
+    const rebinding = async (host) => {
+      lookups.push(host);
+      return [{ address: lookups.length === 1 ? "203.0.113.9" : "127.0.0.1" }];
+    };
+    const r = await crawl(`http://rebind.test:${port}/`, {
+      ...quick,
+      sitemaps: false,
+      lookup: rebinding,
+    });
+    assert.deepEqual(site.paths(), [], "the local server was never reached");
+    assert.equal(r.pages.length, 0);
+    assert.ok(
+      r.failed.some((f) =>
+        /refused: rebind\.test resolves to a private or reserved address \(127\.0\.0\.1\)/.test(
+          f.error ?? "",
+        ),
+      ),
+      JSON.stringify(r.failed),
+    );
+    assert.ok(lookups.length >= 2, "the request resolved the name again and checked that answer");
+
+    // A crawl the user starts on a private host connects to the address its lookup gave, under
+    // the original name; the system resolver is never asked about pinned.test.
+    const pinned = await crawl(`http://pinned.test:${port}/`, {
+      ...quick,
+      sitemaps: false,
+      maxPages: 1,
+      lookup: async () => [{ address: "127.0.0.1" }],
+    });
+    assert.equal(pinned.pages.length, 1, JSON.stringify(pinned.failed));
+    assert.equal(pinned.pages[0].finalUrl, `http://pinned.test:${port}/`);
+    assert.deepEqual(site.paths(), ["/robots.txt", "/"]);
+    assert.ok(site.log.every((l) => l.host === `pinned.test:${port}`));
+  } finally {
+    site.close();
+  }
 });
 
 test("the CLI writes one Markdown file per page with provenance front matter, and pages.jsonl", async () => {

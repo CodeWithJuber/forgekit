@@ -43,7 +43,9 @@ export function installedHarnessProgram(root, program, additionalRoots = []) {
       )
         continue;
       accessSync(binary, constants.X_OK);
-      return binary;
+      // Spawn the PATH entry, not its target: a multi-call binary linked as `git` dispatches on
+      // the name it is invoked by. The checks above already followed the link.
+      return candidate;
     } catch {
       // Continue to the next installed executable.
     }
