@@ -982,6 +982,13 @@ function walk(dir) {
   return out;
 }
 
+/** True when a folder holds an empty directory at any depth (walk() lists files only). */
+function hasEmptyDir(dir) {
+  const all = readdirSync(dir, { recursive: true, withFileTypes: true });
+  if (!all.length) return true;
+  return all.some((e) => e.isDirectory() && !readdirSync(join(e.parentPath, e.name)).length);
+}
+
 /**
  * How one installed copy compares with the lock: files `modified`, `removed` (in the lock,
  * gone from disk) and `added` (on disk, not in the lock), or the whole folder `missing`.
@@ -1110,7 +1117,9 @@ function addOne(root, lock, pack, skill, dirs, o) {
   const want = digests(files);
   const isLeftover = (t) =>
     folderDrift(root, /** @type {LockEntry} */ (/** @type {unknown} */ ({ files: want })), t)
-      .status === "ok" && !lstatSync(join(root, t)).isSymbolicLink();
+      .status === "ok" &&
+    !lstatSync(join(root, t)).isSymbolicLink() &&
+    !hasEmptyDir(join(root, t));
   const unknown = targets.filter((t) => existsSync(join(root, t)) && !prior?.dirs.includes(t));
   const adopted = unknown.filter(isLeftover);
   const foreign = unknown.filter((t) => !adopted.includes(t));
