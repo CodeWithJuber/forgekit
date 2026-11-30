@@ -128,6 +128,7 @@ EOF
   cat <<EOF
 
   Done. Or install the plugin instead (guards auto-wire): /plugin marketplace add <this-repo> then /plugin install forgekit.
+  Slash commands for every CLI command (/forge:impact, /forge:verify, ...): /plugin install forge@forge.
   Run \`forge doctor\` to verify.
 EOF
 }
