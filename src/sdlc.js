@@ -43,7 +43,7 @@ export const PARTS = {
   ],
 };
 
-const PLACEHOLDER =
+export const PLACEHOLDER =
   /\b(?:TODO|TBD|FIXME)\b|lorem ipsum|^\s*\.\.\.\s*$|<(?:describe|fill|add|insert)[^>]*>/im;
 // One printable line: control and invisible characters dropped (loop.js), whitespace collapsed.
 const oneLine = (s, max = 160) =>
@@ -119,7 +119,7 @@ export function newIntent(title, o) {
 }
 
 /** The `## heading` sections of a markdown file, with HTML comments removed from the bodies. */
-function sections(md) {
+export function sections(md) {
   // A heading's body runs to the next heading at its level or above, so "## Requirements"
   // followed by "### Functional" and its bullets has content.
   const lines = md.replace(/<!--[\s\S]*?-->/g, (x) => x.replace(/[^\n]/g, " ")).split("\n");

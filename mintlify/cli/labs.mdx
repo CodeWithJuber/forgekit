@@ -1,6 +1,6 @@
 ---
 title: "Labs commands"
-description: "Experimental commands for Anthropic's November 2026 Claude features: codemode, sheet, data, board, meeting, humanize, batch, loop, appstore, sdlc, aios, vault, standup, brief, gantt, discover-audit, peer, release-check, skill, gemini, quota, md."
+description: "Experimental commands for Anthropic's November 2026 Claude features: codemode, sheet, data, board, meeting, humanize, batch, loop, appstore, method, sdlc, aios, vault, standup, brief, gantt, discover-audit, peer, release-check, skill, gemini, quota, md."
 ---
 
 The Labs group brings the November 2026 Claude upgrades into forgekit where a CLI can do
@@ -142,6 +142,28 @@ four checks (locked facts kept, no taboo phrase, readable rhythm, limited drift)
 for blogs, email, docs and social posts, and exits 1 when one fails. `taboo add` grows the
 project's own list of AI tells. No score proves a text is human, and the author approves the
 final text.
+
+## `forge method`
+
+The product-development pipeline's uniqueness/value/pain-point gate (phase 1). It reads
+`intent/<change>/value.json` — the pain and who has it, the alternatives (including do-nothing),
+the unique insight, the evidence (each tagged observed/committed/stated/assumption with who and a
+commitment level), and the one metric — and prints `FAIL`/`WEAK`/`PASS` with a RICE score.
+
+```bash
+forge method check value 2026-11-30-my-change
+forge method check value my-change --json
+```
+
+It never calls a model. `FAIL` on a missing field, placeholder or `[NEEDS CLARIFICATION]`. `WEAK`
+on fewer than two alternatives, no do-nothing/manual baseline, only claimed (not observed or
+committed) evidence, fewer than three people, no one who paid time/money/reputation (the Mom
+Test), a vanity metric, or a target with no number. Author-declared confidence is only ever
+lowered by the evidence, never raised; evidence counts as evidence only when its typed ref
+resolves (the `forge ledger` rule), else inference. A `PASS` means only "no deterministic
+objection", never "good idea": every run prints what it cannot verify (that a market exists, that
+quotes are real, that the insight is unique). Exit 0 pass, 2 weak, 1 fail. This is the first stage
+of the method pipeline; the rest arrive with the pipeline runner.
 
 ## `forge sdlc`
 

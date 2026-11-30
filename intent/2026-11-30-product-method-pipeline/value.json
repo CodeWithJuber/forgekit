@@ -1,0 +1,16 @@
+{
+  "pain": { "statement": "agents repeat the same 9-step review by hand every PR", "who": "forgekit maintainer", "job": "When I review a change, I want each gate run for me so I can decide fast", "frequency": "every PR", "workaroundCost": "about 20 minutes per PR" },
+  "alternatives": [
+    { "name": "do nothing", "kind": "do-nothing", "whyInsufficient": "20 min per PR stays manual" },
+    { "name": "a checklist in the PR template", "kind": "manual", "whyInsufficient": "not enforced, drifts" }
+  ],
+  "insight": { "statement": "the value gate is deterministic, so it can be a code check not a vibe", "differsFrom": ["a checklist in the PR template"] },
+  "earlyAdopter": { "segment": "forgekit itself (dogfood)", "channel": "this repo" },
+  "evidence": [
+    { "id": "e1", "kind": "observed", "who": "juber", "ref": "file:intent/2026-11-30-product-method-pipeline/spec.md", "date": "2026-11-30", "commitment": "time" },
+    { "id": "e2", "kind": "committed", "who": "claude", "ref": "human:claude@session", "date": "2026-11-30", "commitment": "time" },
+    { "id": "e3", "kind": "stated", "who": "reviewer", "ref": "note: wants it", "date": "2026-11-30", "commitment": "none" }
+  ],
+  "metric": { "name": "PRs with every gate recorded", "valueAction": "a gate decision committed per change", "unit": "%", "baseline": "0%", "target": "100% within 60 days", "window": "60 days" },
+  "score": { "reach": 50, "impact": 2, "declaredConfidence": 0.7, "effortPersonMonths": 0.5 }
+}
