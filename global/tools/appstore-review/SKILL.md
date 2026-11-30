@@ -27,6 +27,21 @@ business model, and no file scan sees those.
 3. **Check each warning against its source.** Warnings are heuristics. For example, account
    creation is found by name, and a deletion path may exist under another name. Confirm in the
    code or the running app, fix what is real, and say why the rest are fine.
+   - `ios.restore-purchases` (guideline 3.1.1: "you should make sure you have a restore
+     mechanism for any restorable in-app purchases"): the app uses In-App Purchase (StoreKit,
+     RevenueCat, react-native-iap, Flutter `in_app_purchase`, cordova-plugin-purchase) and no
+     restore call was found. Fix it with a Restore Purchases control that calls
+     `AppStore.sync()` (StoreKit 2) or `restoreCompletedTransactions` (StoreKit 1), or the
+     library's `restorePurchases` or `getAvailablePurchases`. Apple says to call
+     `AppStore.sync()` only after a user action. An app that sells only consumables is skipped,
+     because consumables cannot be restored. Whether a product is restorable is set in App Store
+     Connect, so a person confirms the product types there. The check has gaps:
+     - an API name inside a string literal still counts as a restore path, so a real gap can be
+       missed;
+     - built-in restore UI (StoreKit's `SubscriptionStoreView`, RevenueCat paywalls) is not
+       recognised, so an app that relies on it can still get the warning;
+     - expo-in-app-purchases restores through `getPurchaseHistoryAsync`, which the check does
+       not count, so such an app gets the warning.
 4. **Fill the store forms from the findings.** The App Privacy answers in App Store Connect must
    match the privacy manifest. Google Play's Data safety form must cover each permission listed
    by `android.data-safety`. Restricted permissions (QUERY_ALL_PACKAGES, background location,
@@ -53,5 +68,6 @@ business model, and no file scan sees those.
   people see, or metadata. Many rejections come from those.
 - Detection is by API names and known packages. Code reached through reflection, a remote
   config or an SDK's own native code can hide usage. SDKs need their own privacy manifests.
-- Payment and storefront rules (3.1.1) depend on what is sold and where, so the scan only
-  notes that a payment SDK is present.
+- Payment and storefront rules (3.1.1) depend on what is sold and where. The scan notes that a
+  payment SDK is present and warns when In-App Purchase has no restore path. It cannot see which
+  products App Store Connect defines.

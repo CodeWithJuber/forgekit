@@ -1,6 +1,6 @@
 ---
 name: appstore
-description: "pre-submission checks for the App Store and Google Play: purpose strings, the privacy manifest and required-reason APIs (ITMS-91053), tracking, account deletion, login options, Play's target API level and restricted permissions, cleartext and debuggable builds; each finding cites Apple's or Google's own page; reads files only, and a clean scan is not an approval"
+description: "pre-submission checks for the App Store and Google Play: purpose strings, the privacy manifest and required-reason APIs (ITMS-91053), tracking, account deletion, login options, a restore path for In-App Purchase, Play's target API level and restricted permissions, cleartext and debuggable builds; each finding cites Apple's or Google's own page; reads files only, and a clean scan is not an approval"
 argument-hint: "scan [<dir>] [--platform ios|android|all] [--with \"<command>\"] [--json] | forge appstore rules [--platform ios|android] [--json]"
 disable-model-invocation: true
 ---

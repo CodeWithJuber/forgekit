@@ -31,6 +31,25 @@ It exits 1 on any error. Fix errors first, then warnings. With `--json`, each fi
 It also checks the sitemap, titles, meta descriptions, canonical links, noindex, `<html lang>`
 and one `<h1>` per page.
 
+**Near-duplicate pages.** Programmatic SEO builds many pages from one template with a city or
+product swapped. The audit leaves out the text most pages share (navigation, footer), then
+compares each page's own text by word 4-shingles. MinHash with LSH banding finds the candidate
+pairs, and exact Jaccard similarity of at least 0.8 (a hand-set line) confirms them. Each group is
+a warning. Google clusters such pages and shows one of them. Duplicate content alone is not a
+spam violation, but scaled content abuse and doorway pages for cities are. Read it this way:
+
+- A pair is not reported when one page's `rel="canonical"` names the other, or both name the
+  same original. Canonicals are matched by path only, ignoring the host.
+- Only the first 2,000 shingles (and 50,000 characters) of a page are compared. Two long pages
+  that begin with the same text can be reported even when the rest differs. The audit says so
+  in a note when a cap cut a page.
+- The audit reads 50 pages from a folder and 20 from a URL by default (`--pages N` changes it).
+  A large programmatic section is judged on that sample, so a group can be missing because its
+  pages were not read. Raise `--pages` for a site with many template pages.
+
+For each group, merge the pages, give each page content of its own, or point a canonical at the
+original.
+
 **A person must:**
 
 - Decide on the crawlers on purpose. Blocking a training token does not remove a site from

@@ -216,3 +216,23 @@ forge radar
 
 See the [Keeping dependencies current](/guides/radar-deps) guide for how to read the
 rings.
+
+## `forge mail-audit`
+
+Will a domain's mail be delivered and trusted? It reads MX, SPF, DKIM, DMARC, MTA-STS, TLS-RPT
+and BIMI from DNS and checks them against the RFCs and Google's and Yahoo's sender rules. It
+prints the counts first, a line per record, then each finding with its source, and exits 1 on an
+error-level finding.
+
+```bash
+forge mail-audit example.com
+forge mail-audit example.com --selector google --selector s1   # DKIM keys to check
+forge mail-audit example.com --json
+```
+
+It makes live network calls: DNS queries through the system's resolver (each times out after 5
+seconds, at most 50 for the SPF walk) and, only when the domain publishes an MTA-STS record and
+`mta-sts.<domain>` resolves to public addresses, one HTTPS GET of
+`https://mta-sts.<domain>/.well-known/mta-sts.txt` with no redirects followed. The fetch
+resolves the name again, so a DNS answer that changes in between is not caught. DKIM selectors
+appear only in each message's signature, so without `--selector` DKIM is not checked.
