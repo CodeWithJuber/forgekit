@@ -546,9 +546,17 @@ export function parseComplexityProposal(obj) {
   return { band, score: BANDS[band].floor, reason: asText(obj.reason) };
 }
 
-/** Ask the model for a complexity band (proposer). Returns null when off/unavailable. */
-export function complexityLLM(task, { run = buildRunner() } = {}) {
-  return adjudicate({ prompt: buildComplexityPrompt(task), parse: parseComplexityProposal, run });
+/** Ask the model for a complexity band (proposer). Returns null when off/unavailable; `onFail`
+ *  is told why whenever it returns null (see adjudicate).
+ *  @param {string} task
+ *  @param {{run?: (p: string) => string, onFail?: (reason: string) => void}} [opts] */
+export function complexityLLM(task, { run = buildRunner(), onFail } = {}) {
+  return adjudicate({
+    prompt: buildComplexityPrompt(task),
+    parse: parseComplexityProposal,
+    run,
+    onFail,
+  });
 }
 
 /** The complexity judgment as a Jev Choice — the same three bands the text proposer uses. */
@@ -673,11 +681,19 @@ export function routeTask(
   // M1 proposer (opt-in): the model PROPOSES a complexity band; reconcileRoute() decides what it
   // may change (band-to-band, confidence-gated, lower-only — see its doc). Jev (typed, ~150ms)
   // is the preferred proposer when its key is configured; the text-LLM runner is the fallback,
-  // and a null from either is ignored (fail-safe).
+  // and a null from either is ignored (fail-safe). A REQUESTED text vote that comes back null is
+  // not silent, though: why it fell back rides along as provenance.fallback and a reason line.
+  /** @type {string|null} */
+  let voteFallback = null;
   const proposal =
     complexityJev(task, { root, llm, call: jevCall }) ??
     (llmEnabled({ llm })
-      ? complexityLLM(task, { run: run || buildRunner({ model, timeoutMs }) })
+      ? complexityLLM(task, {
+          run: run || buildRunner({ model, timeoutMs }),
+          onFail: (why) => {
+            voteFallback = why;
+          },
+        })
       : null);
   const verdict = reconcileRoute(detScore, proposal, {
     bidirectional,
@@ -737,9 +753,11 @@ export function routeTask(
           ...(verdict.floored ? { floored: true } : {}),
         }
       : null,
-    provenance: applied
-      ? { path, mode: applied.mode, policy: applied.steps.map((s) => s.step) }
-      : { path },
+    provenance: {
+      path,
+      ...(applied ? { mode: applied.mode, policy: applied.steps.map((s) => s.step) } : {}),
+      ...(voteFallback ? { fallback: voteFallback } : {}),
+    },
     ...recommended,
     ...(applied ? { policy: applied } : {}),
     modelOverride: modelOvr || undefined,
@@ -758,6 +776,7 @@ export function routeTask(
         ...(applied
           ? applied.steps.map((s) => `${s.step}: ${s.from} → ${s.to} (${s.reason})`)
           : []),
+        ...(voteFallback ? [`model vote not used: ${voteFallback}`] : []),
       ]),
     ],
   };
