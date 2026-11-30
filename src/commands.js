@@ -313,7 +313,7 @@ export const COMMANDS = {
     summary:
       "run host-neutral supervised tasks with policy, budgets, verification and replayable evidence",
     usage:
-      "forge harness init|connect|trust|supervise on|off|routes|run|resume|show|steps|replay|expect|stats|audit|drift|approvals|memory|extensions|skills|jobs|council|map|controls|pause|sample|ux|revert",
+      "forge harness init|connect|trust|supervise on|off|routes|run|resume|show|steps|replay|expect|stats|audit|drift|approvals|memory|extensions|skills|jobs|council|map|controls|pause|sample|ux|revert|plan",
     examples: [
       "forge harness init --hosts claude,codex,kimi,generic --supervised",
       "forge harness supervise off",
@@ -322,7 +322,7 @@ export const COMMANDS = {
       "forge harness council generation status default",
       "forge harness steps RUN_ID 12",
       "forge harness expect RUN_ID expected-tools.json",
-      "forge harness skills list",
+      "forge harness plan check plan.md",
     ],
   },
   develop: {

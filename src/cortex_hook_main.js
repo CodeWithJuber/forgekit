@@ -5,7 +5,8 @@
 //
 //   modes:  capture         (PostToolUse Edit|Write|Bash) — log a signal event + the session trail;
 //                                                           the edit-loop, budget and steering nudges
-//           prompt          (UserPromptSubmit)            — log a user-utterance event (+ the first request)
+//           prompt          (UserPromptSubmit)            — log a user-utterance event (+ the first request);
+//                                                           the person's `approve` reply to a plan card
 //           failure         (PostToolUseFailure)          — log a failed shell run; evidence for the failure
 //           preflight       (UserPromptSubmit)            — inject the substrate pre-action advisory
 //           pre-edit        (PreToolUse Edit|Write)       — advise on lessons/risk before an edit
@@ -14,6 +15,9 @@
 //           stop            (Stop)                        — distill the session into lessons
 //           stop-gate       (Stop, synchronous)           — completion gate: block once if code moved but no doc/state did
 //           session-start   (SessionStart)               — inject the orientation + learned lessons as context
+//           plan-gate       (PermissionRequest ExitPlanMode) — the plan review gate: deny with the card,
+//                                                           allow once on the person's approval
+//           plan-stop       (Stop, synchronous)           — Codex: show a proposed plan's card once
 import {
   appendSessionEvent,
   classifyEvent,
@@ -119,6 +123,9 @@ async function main() {
   if ((mode === "prompt" || mode === "preflight") && hook.source === "poll_event") return;
 
   if (mode === "capture" || mode === "prompt") {
+    // The person's reply to a plan card answers first; logging the utterance below can fail
+    // without losing it.
+    if (mode === "prompt") await planReply(root, hook);
     const edit = mode === "capture" && EDIT_TOOLS.has(hook.tool_name);
     if (edit && failureQuery(hook)) return;
     const event = classifyEvent(hook);
@@ -213,6 +220,10 @@ async function main() {
       } catch {}
       if (!r.allow) process.stdout.write(JSON.stringify({ decision: "block", reason: r.reason }));
     } catch {}
+  } else if (mode === "plan-gate") {
+    await planGate(root, hook);
+  } else if (mode === "plan-stop") {
+    await planStop(root, hook);
   } else if (mode === "session-start") {
     const { restoreProjectMemory } = await import("./project_memory.js");
     restoreProjectMemory(root);
@@ -437,6 +448,109 @@ async function main() {
       if (combined) emit("UserPromptSubmit", combined);
     }
   }
+}
+
+// ── the plan review gate (spec FR-005, FR-006, FR-013) ─────────────────────────────────────
+// Each loads src/plan_gate.js (and through it the review core) only when its event can need
+// it, so `capture` and an ordinary prompt pay nothing. Any error is no decision: Claude Code
+// then shows its own dialog, which still puts the plan in front of the person.
+
+/** The plan text of an ExitPlanMode call: `plan`, else the file at `planFilePath` when that is
+ *  an absolute `.md` path to a regular file of at most PLAN_MAX_BYTES. */
+async function planText(input) {
+  if (typeof input?.plan === "string") return input.plan;
+  const file = input?.planFilePath;
+  if (typeof file !== "string" || !file.endsWith(".md")) return "";
+  const { isAbsolute } = await import("node:path");
+  if (!isAbsolute(file)) return "";
+  const { lstatSync, readFileSync } = await import("node:fs");
+  const { PLAN_MAX_BYTES } = await import("./plan_review.js");
+  const st = lstatSync(file);
+  return st.isFile() && st.size <= PLAN_MAX_BYTES ? readFileSync(file, "utf8") : "";
+}
+
+/** The policy for this workspace: FORGE_PLAN_REVIEW, else `planReview` in the forge config. */
+async function planPolicyFor(gate, root) {
+  const { readForgeConfig } = await import("./repo_config.js");
+  return gate.planPolicy(process.env, readForgeConfig(root));
+}
+
+async function planGate(root, hook) {
+  if (hook.tool_name !== "ExitPlanMode" || !hook.session_id) return;
+  try {
+    const gate = await import("./plan_gate.js");
+    const policy = await planPolicyFor(gate, root);
+    if (policy === "off") return;
+    const d = gate.planGateDecision({
+      event: hook,
+      policy,
+      records: gate.readPlanRecords(root),
+      now: Date.now(),
+      plan: await planText(hook.tool_input),
+      minutes: gate.approvalMinutes(process.env),
+    });
+    // An approval this call could not spend allows nothing; a review that could not be
+    // recorded could never be approved, so it is not denied either.
+    if (d.kind === "allow" && !gate.consumeApproval(root, d.consume)) return;
+    if ("pending" in d && d.pending) gate.appendPlanRecord(root, d.pending);
+    const out = gate.permissionReply(d);
+    if (out) process.stdout.write(out);
+  } catch {}
+}
+
+/** Codex only: `forge hooks run codex Stop` names its agent. Claude Code runs this same guard
+ *  from the plugin manifest with no agent named, and a <proposed_plan> block it quotes is
+ *  just text there. */
+async function planStop(root, hook) {
+  const message = hook.last_assistant_message;
+  if (hook.agent_host !== "codex") return;
+  if (hook.stop_hook_active === true || typeof message !== "string") return;
+  if (!message.includes("<proposed_plan>")) return;
+  try {
+    const gate = await import("./plan_gate.js");
+    const policy = await planPolicyFor(gate, root);
+    if (policy === "off") return;
+    const d = gate.codexStopDecision({
+      event: hook,
+      policy,
+      records: gate.readPlanRecords(root),
+      now: Date.now(),
+      minutes: gate.approvalMinutes(process.env),
+    });
+    if ("consume" in d && d.consume) gate.consumeApproval(root, d.consume);
+    if ("pending" in d && d.pending) gate.appendPlanRecord(root, d.pending);
+    const out = gate.stopReply(d);
+    if (out) process.stdout.write(out);
+  } catch {}
+}
+
+/** The person's `approve` to a pending card in this session: record it, tell the agent. A
+ *  subagent's report and a background-task notice arrive as prompts too; they never approve. */
+async function planReply(root, hook) {
+  const prompt = hook.prompt;
+  if (typeof prompt !== "string" || !hook.session_id || !/^\s*approve\b/i.test(prompt)) return;
+  try {
+    const gate = await import("./plan_gate.js");
+    const reply = gate.isApprovalReply(prompt);
+    if (!reply) return;
+    const now = Date.now();
+    // A review older than the approval window is closed: a late `approve` approves nothing.
+    const minutes = gate.approvalMinutes(process.env);
+    const open = gate
+      .pendingReviews(gate.readPlanRecords(root), now, minutes)
+      .find((r) => r.session === hook.session_id);
+    if (!open) return;
+    const rec = gate.recordDecision(root, {
+      session: open.session,
+      hash: open.hash,
+      decision: "approve",
+      notes: reply.notes,
+      by: "prompt",
+      now,
+      minutes,
+    });
+    emit("UserPromptSubmit", gate.approvalContext(rec));
+  } catch {}
 }
 
 // `context_dropped`: `forge hooks run` marks a payload whose event cannot carry context on its

@@ -18,6 +18,7 @@ import { join } from "node:path";
 import { BRAND } from "./brand.js";
 import { harnessPaused, recordedRuns } from "./harness_controls.js";
 import { approvalStore } from "./harness_policy.js";
+import { readPlanRecords } from "./plan_gate.js";
 import { redactSecrets } from "./secrets.js";
 import { privateWorkspaceFile } from "./workspace_preference.js";
 
@@ -127,6 +128,18 @@ export const UX_METRICS = Object.freeze({
     "time from an approval's request to a person's grant or denial (nearest rank; expired approvals have no decision)",
 });
 
+/** What each plan review metric counts (spec FR-011), carried beside its number. */
+export const PLAN_METRICS = Object.freeze({
+  plansReviewed: "plan review cards shown (one per review record)",
+  planAcceptance:
+    "plans approved as first shown, with no revision before the approval ÷ plans decided (approved or rejected)",
+  revisionsBeforeApproval:
+    "mean number of other plans reviewed in a session since its previous decision and before the approved plan (0 is approved first time)",
+  planOverrides: "plans rejected ÷ plans decided",
+  medianPlanDecisionMs:
+    "median time from a plan's card to the person's decision (nearest rank; n is the decisions timed)",
+});
+
 const list = (v) => (Array.isArray(v) ? v : []);
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const text = (v) => (typeof v === "string" && v ? v : null);
@@ -150,6 +163,89 @@ function outcome(a) {
   if (a.status === "expired") return "expired";
   if (a.status === "pending") return "pending";
   return null;
+}
+
+/** A plan metric: `{num, den, value}`, value null when den is 0. */
+const planRate = (key, num, den, value = den > 0 ? num / den : null) => ({
+  num,
+  den,
+  value,
+  counts: PLAN_METRICS[key],
+});
+
+/**
+ * The plan review metrics from the plan record store's rows (reviews, approvals, rejections).
+ * A plan is a session and a plan hash; its decision is the newest approval or rejection of it.
+ * Rows that are not records are skipped.
+ * @param {any} records
+ */
+function planMetrics(records) {
+  const rows = list(records).filter(
+    (r) => isObj(r) && typeof r.session === "string" && Number.isFinite(time(r.at)),
+  );
+  const key = (r) => `${r.session}\u0000${r.hash}`;
+  const reviews = rows.filter((r) => r.kind === "review");
+  /** @type {Map<string, any>} */
+  const decision = new Map();
+  for (const r of rows)
+    if (
+      (r.kind === "approval" || r.kind === "rejection") &&
+      time(r.at) >= (decision.get(key(r)) ? time(decision.get(key(r)).at) : -Infinity)
+    )
+      decision.set(key(r), r);
+  let approved = 0,
+    rejected = 0,
+    unrevised = 0,
+    revisions = 0;
+  const waits = [];
+  for (const [k, d] of decision) {
+    const own = reviews.filter((r) => key(r) === k && time(r.at) <= time(d.at));
+    if (own.length) waits.push(time(d.at) - Math.max(...own.map((r) => time(r.at))));
+    if (d.kind === "rejection") {
+      rejected++;
+      continue;
+    }
+    approved++;
+    // The revision chain of this plan starts after the session's previous decision on another
+    // plan: an earlier task decided in the same session is not a revision of this one.
+    let start = -Infinity;
+    for (const [k2, d2] of decision)
+      if (k2 !== k && d2.session === d.session && time(d2.at) < time(d.at))
+        start = Math.max(start, time(d2.at));
+    const before = new Set(
+      reviews
+        .filter(
+          (r) =>
+            r.session === d.session &&
+            r.hash !== d.hash &&
+            time(r.at) > start &&
+            time(r.at) <= time(d.at),
+        )
+        .map((r) => r.hash),
+    );
+    revisions += before.size;
+    // FR-011: accepted means approved as first shown, with no revision before it.
+    if (before.size === 0) unrevised++;
+  }
+  const decided = approved + rejected;
+  waits.sort((x, y) => x - y);
+  return {
+    plansReviewed: planRate(
+      "plansReviewed",
+      reviews.length,
+      reviews.length,
+      reviews.length || null,
+    ),
+    planAcceptance: planRate("planAcceptance", unrevised, decided),
+    revisionsBeforeApproval: planRate("revisionsBeforeApproval", revisions, approved),
+    planOverrides: planRate("planOverrides", rejected, decided),
+    medianPlanDecisionMs: planRate(
+      "medianPlanDecisionMs",
+      nearestRank(waits, 0.5) ?? 0,
+      waits.length,
+      nearestRank(waits, 0.5),
+    ),
+  };
 }
 
 function tripwire(thresholds, rates) {
@@ -196,12 +292,12 @@ function tripwire(thresholds, rates) {
 
 /**
  * The UX report over plain records. Malformed rows are skipped and counted, never thrown on.
- * @param {{runs?: any, approvals?: any, reverts?: any, paused?: any, thresholds?: any}} [input]
+ * @param {{runs?: any, approvals?: any, reverts?: any, plans?: any, paused?: any, thresholds?: any}} [input]
  *   runs: {id, status, updatedAt}; approvals: approval-store rows plus `decision: {status, at}`
- *   (the decision record, or null); reverts: {runId, reason, by, at}; paused: the pause record
+ *   (the decision record, or null); plans: the plan record store's rows; reverts: {runId, reason, by, at}; paused: the pause record
  *   or null; thresholds: `.forge/controls.json` `ux`.
  */
-export function uxReport({ runs, approvals, reverts, paused = null, thresholds } = {}) {
+export function uxReport({ runs, approvals, reverts, plans, paused = null, thresholds } = {}) {
   const endStates = Object.fromEntries(USER_STATES.map((s) => [s, 0]));
   const byStatus = new Map();
   const stateOf = new Map();
@@ -298,6 +394,7 @@ export function uxReport({ runs, approvals, reverts, paused = null, thresholds }
       skipped: skippedApprovals,
     },
     rates,
+    plans: planMetrics(plans),
     dwell: {
       n: dwell.length,
       medianMs: nearestRank(dwell, 0.5),
@@ -394,10 +491,37 @@ export function harnessUx(root, { now = Date.now(), config } = {}) {
       runs: recordedRuns(root),
       approvals: readApprovals(root, now),
       reverts: readReverts(join(harnessHome(root), "reverts.jsonl")),
+      plans: readPlanRecords(root),
       paused: harnessPaused(root),
       thresholds: isObj(cfg) ? cfg.ux : undefined,
     }),
   };
+}
+
+/**
+ * The "plans" block of `harness ux`: one line per plan metric, value then num/den.
+ * @param {ReturnType<typeof uxReport>["plans"]} plans @returns {string[]}
+ */
+export function planLines(plans) {
+  const pct = (v) => (v === null ? "—" : `${(v * 100).toFixed(1)}%`);
+  const fmt = {
+    plansReviewed: (v) => (v === null ? "—" : String(v)),
+    planAcceptance: pct,
+    revisionsBeforeApproval: (v) => (v === null ? "—" : v.toFixed(2)),
+    planOverrides: pct,
+    medianPlanDecisionMs: (v) => (v === null ? "—" : `${(v / 1000).toFixed(1)} s`),
+  };
+  const label = {
+    plansReviewed: "plans reviewed",
+    planAcceptance: "plan acceptance",
+    revisionsBeforeApproval: "revisions per plan",
+    planOverrides: "plan overrides",
+    medianPlanDecisionMs: "plan decision median",
+  };
+  return Object.keys(fmt).map((k) => {
+    const m = plans[k];
+    return `  ${label[k].padEnd(21)} ${fmt[k](m.value).padEnd(9)} ${`${m.num}/${m.den}`.padEnd(10)} ${m.counts}`;
+  });
 }
 
 /**

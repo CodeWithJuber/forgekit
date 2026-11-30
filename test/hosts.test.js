@@ -84,6 +84,8 @@ test("HOSTS: every event maps to a canonical one, every dialect and tool name is
         ...(["claude", "codex", "gemini", "cursor", "copilot", "kimi"].includes(id)
           ? ["PreCompact"]
           : []),
+        // Claude Code alone can answer its own permission dialog (the plan review gate).
+        ...(id === "claude" ? ["PermissionRequest"] : []),
       ].sort(),
       id,
     );
@@ -393,8 +395,12 @@ test("guardChain: hooks/hooks.json is the single list — matchers decide, the r
   const manifest = loadManifest();
   assert.deepEqual(
     Object.keys(manifest).sort(),
-    [...CANON, "PostToolUseFailure", "PreCompact"].sort(),
+    [...CANON, "PostToolUseFailure", "PreCompact", "PermissionRequest"].sort(),
   );
+  // The plan gate answers ExitPlanMode's dialog alone; any other permission dialog runs nothing.
+  const ask = (tool_name) => guards({ hook_event_name: "PermissionRequest", tool_name });
+  assert.deepEqual(ask("ExitPlanMode"), ["cortex.sh"]);
+  assert.deepEqual(ask("Bash"), []);
   assert.deepEqual(
     guards({ hook_event_name: "PreCompact" }),
     ["cortex.sh"],
@@ -1037,7 +1043,12 @@ test("hookCommand: never fails a machine without the CLI; a bootstrap pins this 
 test("planHooks: each agent's file, in its own shape", () => {
   const doc = (host, o) => JSON.parse(planHooks(null, host, o).next);
   const claude = doc("claude");
-  assert.deepEqual(Object.keys(claude.hooks), [...CANON, "PostToolUseFailure", "PreCompact"]);
+  assert.deepEqual(Object.keys(claude.hooks), [
+    ...CANON,
+    "PostToolUseFailure",
+    "PreCompact",
+    "PermissionRequest",
+  ]);
   assert.deepEqual(claude.hooks.PreToolUse, [
     {
       hooks: [
@@ -1273,4 +1284,155 @@ test("forge hooks: on writes every file, status reads them back, off removes the
   const bad = run(["on", "--hosts", "emacs"]);
   assert.equal(bad.status, 1);
   assert.match(bad.stderr, /unknown host\(s\): emacs/);
+});
+
+// ── PermissionRequest: Claude Code's plan review gate (spec FR-005, FR-014) ─────────────────
+
+const PLAN = { plan: "1. Deploy to production" };
+const exitPlan = (o = {}) => ({
+  session_id: "s",
+  cwd: "/r",
+  permission_mode: "plan",
+  tool_name: "ExitPlanMode",
+  tool_input: PLAN,
+  ...o,
+});
+const decided = (decision) =>
+  JSON.stringify({ hookSpecificOutput: { hookEventName: "PermissionRequest", decision } });
+
+test("PermissionRequest: Claude Code only, carrying the tool name and its input untouched", () => {
+  assert.deepEqual(HOSTS.claude.events.PermissionRequest, {
+    as: "PermissionRequest",
+    decide: true,
+  });
+  for (const id of Object.keys(HOSTS))
+    if (id !== "claude") assert.equal(HOSTS[id].events.PermissionRequest, undefined, id);
+  const p = one("claude", "PermissionRequest", exitPlan());
+  assert.equal(p.hook_event_name, "PermissionRequest");
+  assert.equal(p.tool_name, "ExitPlanMode");
+  assert.deepEqual(p.tool_input, PLAN, "no alias fields added to the input an allow echoes back");
+  assert.equal(p.permission_mode, "plan");
+  assert.equal(normalize("codex", "PermissionRequest", exitPlan()), null);
+  assert.equal(normalize("devin", "PermissionRequest", exitPlan()), null);
+});
+
+test("Stop: the last assistant message reaches the guards (Codex's <proposed_plan>)", () => {
+  const p = one("codex", "Stop", { session_id: "c", cwd: "/r", last_assistant_message: "hi" });
+  assert.equal(p.last_assistant_message, "hi");
+  const none = one("codex", "Stop", { session_id: "c", cwd: "/r", last_assistant_message: null });
+  assert.equal(none.last_assistant_message, undefined);
+});
+
+test("interpret + merge: a PermissionRequest decision is read, deny beats allow", () => {
+  const deny = interpret(
+    "PermissionRequest",
+    ran({ stdout: decided({ behavior: "deny", message: "the card" }) }),
+  );
+  assert.deepEqual([deny.decision, deny.reason], ["deny", "the card"]);
+  const allow = interpret(
+    "PermissionRequest",
+    ran({ stdout: decided({ behavior: "allow", updatedInput: PLAN }) }),
+  );
+  assert.deepEqual([allow.decision, allow.approve, allow.updatedInput], ["allow", true, PLAN]);
+  assert.equal(interpret("PermissionRequest", ran()).approve, undefined, "silence is no decision");
+  const both = merge([allow, deny]);
+  assert.deepEqual([both.decision, both.reason], ["deny", "the card"]);
+  const yes = merge([interpret("PermissionRequest", ran()), allow]);
+  assert.deepEqual([yes.decision, yes.approve, yes.updatedInput], ["allow", true, PLAN]);
+  // The same decision shape on another event is not a permission answer.
+  assert.equal(
+    interpret("PreToolUse", ran({ stdout: decided({ behavior: "allow" }) })).approve,
+    undefined,
+  );
+});
+
+test("render: Claude Code's PermissionRequest decision control, nothing for no decision", () => {
+  const reply = (v) => render("claude", "PermissionRequest", { ...allow, ...v });
+  assert.deepEqual(JSON.parse(reply({ decision: "deny", reason: "the card" }).stdout), {
+    hookSpecificOutput: {
+      hookEventName: "PermissionRequest",
+      decision: { behavior: "deny", message: "the card" },
+    },
+  });
+  const yes = reply({ approve: true, updatedInput: PLAN });
+  assert.equal(yes.exit, 0);
+  assert.deepEqual(JSON.parse(yes.stdout), {
+    hookSpecificOutput: {
+      hookEventName: "PermissionRequest",
+      decision: { behavior: "allow", updatedInput: PLAN },
+    },
+  });
+  // No decision, an ask, or an allow without the input: Claude Code shows its own dialog.
+  for (const v of [{}, { decision: "ask", reason: "?" }, { approve: true }, { context: "c" }])
+    assert.deepEqual(reply(v), { stdout: "", stderr: "", exit: 0 }, JSON.stringify(v));
+  assert.deepEqual(render("codex", "PermissionRequest", { ...allow, decision: "deny" }), {
+    stdout: "",
+    stderr: "",
+    exit: 0,
+  });
+});
+
+test("runHook: claude PermissionRequest runs the ExitPlanMode chain and relays the decision", async () => {
+  const seen = [];
+  const denied = await hook(
+    { host: "claude", event: "PermissionRequest", input: exitPlan() },
+    [ran({ stdout: decided({ behavior: "deny", message: "the card" }) })],
+    seen,
+  );
+  assert.equal(JSON.parse(denied.stdout).hookSpecificOutput.decision.message, "the card");
+  assert.deepEqual(seen[0].guards, ["cortex.sh"], "the manifest's ExitPlanMode group");
+  assert.equal(seen[0].payload.tool_name, "ExitPlanMode");
+  assert.equal(seen[0].payload.agent_host, "claude", "the guard knows which agent called");
+  const other = [];
+  const quiet = await hook(
+    { host: "claude", event: "PermissionRequest", input: exitPlan({ tool_name: "Bash" }) },
+    [ran()],
+    other,
+  );
+  assert.deepEqual([quiet.stdout, other[0].guards], ["", []], "no guard for another tool");
+  const allowed = await hook({ host: "claude", event: "PermissionRequest", input: exitPlan() }, [
+    ran({ stdout: decided({ behavior: "allow", updatedInput: PLAN }) }),
+  ]);
+  assert.deepEqual(JSON.parse(allowed.stdout).hookSpecificOutput.decision.updatedInput, PLAN);
+});
+
+test("eventKey: a continued Stop and a Stop on another message are other events", () => {
+  const stop = (o) => one("codex", "Stop", { session_id: "c", cwd: "/r", ...o });
+  const first = eventKey([stop({ last_assistant_message: "plan" })]);
+  assert.equal(first, eventKey([stop({ last_assistant_message: "plan" })]), "a twin");
+  assert.notEqual(
+    first,
+    eventKey([stop({ last_assistant_message: "plan", stop_hook_active: true })]),
+  );
+  assert.notEqual(first, eventKey([stop({ last_assistant_message: "done" })]));
+});
+
+test("runHook: codex Stop relays a plan-stop block", async () => {
+  const seen = [];
+  const r = await hook(
+    {
+      host: "codex",
+      event: "Stop",
+      input: { session_id: "c", cwd: "/r", last_assistant_message: "<proposed_plan>" },
+    },
+    [ran({ stdout: JSON.stringify({ decision: "block", reason: "the card" }) })],
+    seen,
+  );
+  assert.deepEqual(JSON.parse(r.stdout), { decision: "block", reason: "the card" });
+  assert.ok(seen[0].guards.filter((g) => g === "cortex.sh").length >= 2, "stop and plan-stop");
+  assert.equal(seen[0].payload.last_assistant_message, "<proposed_plan>");
+  assert.equal(seen[0].payload.agent_host, "codex", "plan-stop acts for Codex only");
+});
+
+test("forge hooks on: the claude file asks for PermissionRequest too", () => {
+  const doc = JSON.parse(planHooks(null, "claude").next ?? "{}");
+  assert.ok(Array.isArray(doc.hooks.PermissionRequest), "written for Claude Code");
+  assert.match(
+    doc.hooks.PermissionRequest[0].hooks[0].command,
+    /hooks run claude PermissionRequest/,
+  );
+  assert.equal(
+    JSON.parse(planHooks(null, "codex").next ?? "{}").hooks.PermissionRequest,
+    undefined,
+  );
 });

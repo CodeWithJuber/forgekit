@@ -22,10 +22,10 @@ status lives in [status/README.md](status/README.md). The short version is in th
 | Inventory                                                    | Count |
 | ------------------------------------------------------------ | ----- |
 | CLI commands (`forge --help --all`)                          | 103   |
-| Lifecycle hook commands across 7 events (`hooks/hooks.json`) | 22    |
+| Lifecycle hook commands across 8 events (`hooks/hooks.json`) | 24    |
 | Config emitters (`src/emit/`, excluding the shared helper)   | 18    |
 | Installable skill packs (`skills/`)                          | 3     |
-| Explicit per-event hook byte budgets (`hooks/budget.json`)   | 6     |
+| Explicit per-event hook byte budgets (`hooks/budget.json`)   | 7     |
 | MCP tools in an ordinary project (`tools/list`)              | 39    |
 <!-- forge:render:inventory:end -->
 

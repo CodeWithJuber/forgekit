@@ -52,16 +52,17 @@ import { readForgeConfig, recordedTools } from "./repo_config.js";
 import { readJsonSafe, userStateDir } from "./util.js";
 
 /** The events forge has guards for — Claude Code's names, the shape every guard reads.
- *  @typedef {"SessionStart"|"UserPromptSubmit"|"PreToolUse"|"PostToolUse"|"PostToolUseFailure"|"PreCompact"|"Stop"} CanonEvent */
+ *  @typedef {"SessionStart"|"UserPromptSubmit"|"PreToolUse"|"PostToolUse"|"PostToolUseFailure"|"PreCompact"|"Stop"|"PermissionRequest"} CanonEvent */
 /** One native event of a host: which canonical event it is, and what a hook may say there.
  *  `tool` + `lift`: the event carries no tool name, it IS one tool, its input lifted from
  *  top-level fields. `skipTools`: canonical tools another event of this host already covers.
  *  `ask` / `context` / `block`: the verdicts this event can express; anything else degrades
  *  (ask → deny) or is dropped. `emptyJson`: an empty reply must still be a JSON object.
  *  `rewrite`: the reply can replace the tool's input (the opt-in squeeze rewriter uses it).
+ *  `decide`: the reply answers the host's own permission dialog (allow with the input, or deny).
  *  @typedef {{as: CanonEvent, tool?: string, lift?: string[], skipTools?: string[],
  *    ask?: boolean, context?: boolean, block?: boolean, emptyJson?: boolean,
- *    rewrite?: boolean}} HostEvent */
+ *    rewrite?: boolean, decide?: boolean}} HostEvent */
 /** @typedef {{label: string, tool: string, file: string|null, layout: "groups"|"flat"|"copilot"|"module",
  *    dialect: keyof typeof DIALECTS, events: Record<string, HostEvent>,
  *    tools: Record<string, string>, timeoutMs?: boolean, named?: boolean, matchAll?: string,
@@ -95,6 +96,9 @@ export const HOSTS = {
       // Its stdout would become instructions for the summary, and exit 2 blocks compaction:
       // forge's handler only writes the snapshot, so the event carries no verdict at all.
       PreCompact: { as: "PreCompact" },
+      // The plan review gate answers the ExitPlanMode dialog (spec FR-005). Claude Code only:
+      // no other host has the dialog, and exit 2 is not read as a decision on this event.
+      PermissionRequest: { as: "PermissionRequest", decide: true },
     },
     tools: {},
     trust: "runs once the folder is trusted; also read by Cursor, Copilot CLI and Devin",
@@ -461,8 +465,22 @@ export function normalize(hostId, nativeEvent, payload, env = process.env) {
         : String(prompt ?? "");
   }
   // A host that counts stop-hook rounds (Cursor) says the same thing as `stop_hook_active`.
-  if (def.as === "Stop")
+  if (def.as === "Stop") {
     base.stop_hook_active = Boolean(data.stop_hook_active) || Number(data.loop_count) > 0;
+    // Codex's plan mode ends a turn with a <proposed_plan> block; the plan gate reads it here.
+    if (typeof data.last_assistant_message === "string")
+      base.last_assistant_message = data.last_assistant_message;
+  }
+  // A permission dialog is about one tool call: its name, and its input exactly as sent, since
+  // an allow must hand that input back unchanged.
+  if (def.as === "PermissionRequest") {
+    const call = {
+      ...base,
+      tool_name: canonicalTool(pick(data, FIELDS.tool_name)),
+      tool_input: inputObject(pick(data, FIELDS.tool_input)),
+    };
+    return { event: def.as, def, payloads: [call], unchecked: 0 };
+  }
   if (def.as !== "PreToolUse" && def.as !== "PostToolUse" && def.as !== "PostToolUseFailure")
     return { event: def.as, def, payloads: [base], unchecked: 0 };
 
@@ -647,7 +665,8 @@ const join2 = (/** @type {string} */ a, /** @type {string} */ b, sep = "\n") =>
 export function interpret(event, run) {
   /** @type {Verdict} */
   const v = { decision: "allow", reason: "", context: "", block: "" };
-  const gate = event === "PreToolUse";
+  // A permission dialog is a gate too: a guard that stops it denies.
+  const gate = event === "PreToolUse" || event === "PermissionRequest";
   const stop = (/** @type {string} */ why) => {
     if (gate) {
       v.decision = "deny";
@@ -686,6 +705,17 @@ export function interpret(event, run) {
   }
   if (json.decision === "block") stop(String(json.reason ?? ""));
   if (json.continue === false) stop(String(json.stopReason ?? json.reason ?? ""));
+  // Claude Code's PermissionRequest decision control: allow carries the input to run with.
+  const answer = event === "PermissionRequest" ? out.decision : null;
+  if (answer?.behavior === "deny") stop(String(answer.message ?? ""));
+  else if (
+    answer?.behavior === "allow" &&
+    answer.updatedInput &&
+    typeof answer.updatedInput === "object"
+  ) {
+    v.approve = true;
+    v.updatedInput = answer.updatedInput;
+  }
   return v;
 }
 
@@ -702,6 +732,11 @@ export function merge(verdicts) {
       out.reason = join2(out.reason, v.reason);
     out.context = join2(out.context, v.context, "\n\n");
     out.block = join2(out.block, v.block);
+    // A guard's allow of a permission dialog (the first one); a deny above still wins.
+    if (v.approve && !out.approve) {
+      out.approve = true;
+      out.updatedInput = v.updatedInput;
+    }
   }
   return out;
 }
@@ -736,6 +771,8 @@ export const DIALECTS = {
     context: (e, context) =>
       json({ hookSpecificOutput: { hookEventName: e.native, additionalContext: context } }),
     block: (_e, reason) => json({ decision: "block", reason }),
+    // PermissionRequest: {behavior: "allow", updatedInput} or {behavior: "deny", message}.
+    decide: (e, decision) => json({ hookSpecificOutput: { hookEventName: e.native, decision } }),
     // "allow" only when the original was already allowed (squeeze_rewrite.js decides);
     // otherwise no decision, so the rewritten input meets the normal permission flow.
     rewrite: (e, input, approve, context) =>
@@ -819,6 +856,15 @@ export function render(hostId, nativeEvent, verdict) {
   const say = DIALECTS[host.dialect];
   const e = { native: nativeEvent, as: def.as };
   const context = def.context ? verdict.context : "";
+  // A permission dialog takes a decision or nothing: no decision shows the host's own dialog.
+  if (def.as === "PermissionRequest") {
+    if (!def.decide || !("decide" in say)) return nothing;
+    if (verdict.decision === "deny")
+      return say.decide(e, { behavior: "deny", message: verdict.reason });
+    if (verdict.decision === "allow" && verdict.approve && verdict.updatedInput)
+      return say.decide(e, { behavior: "allow", updatedInput: verdict.updatedInput });
+    return nothing;
+  }
   if (def.as === "PreToolUse") {
     if (verdict.decision === "deny") return say.deny(e, verdict.reason);
     if (verdict.decision === "ask")
@@ -862,6 +908,10 @@ export function eventKey(payloads) {
         p.prompt ?? "",
         p.intent ?? "",
         p.source ?? "",
+        // A continued turn's Stop, or one that ends on another message, is another event: a
+        // replayed plan-stop block would otherwise continue the turn twice.
+        p.stop_hook_active ?? "",
+        p.last_assistant_message ?? "",
       ]),
     );
   return h.digest("hex").slice(0, 32);
@@ -1057,6 +1107,9 @@ export async function runHook({
     // A guard that SPENDS something to say it (a steering message, a once-only budget nudge)
     // must know when this event's context never reaches the model, and keep it for one that does.
     if (!norm.def.context) for (const p of norm.payloads) p.context_dropped = true;
+    // Which agent called. A guard that serves one agent only (the Codex plan-stop) reads it;
+    // a host running the plugin manifest itself (Claude Code) never sets it.
+    for (const p of norm.payloads) p.agent_host = as;
     const defer = as === "cursor" || as === "copilot";
     const sid = pick(payload, FIELDS.session_id);
     if (defer && norm.event === "UserPromptSubmit") first.defer_evidence = true;
