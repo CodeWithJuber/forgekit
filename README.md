@@ -232,6 +232,10 @@ Refutations, boundaries and the research prototypes are in [docs/EVIDENCE.md](do
 - **Memory is external state.** Facts live in files and are retrieved into context; no model is
   retrained. A policy a program can test can instead be compiled into a commit check
   (`forge know --enforce`), which holds whether or not a model read it.
+- **Thresholds are hand-set.** The values that decide when to ask, when to run the full suite
+  and which model tier to use are not calibrated on data. They live in one registry with their
+  provenance; `forge doctor --params` lists them and how many are uncalibrated, and
+  [the guide](docs/GUIDE.md#tune-a-parameter) shows how to change one.
 
 The full list is in [docs/OVERVIEW.md](docs/OVERVIEW.md#honest-limits).
 

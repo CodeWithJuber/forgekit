@@ -1,7 +1,7 @@
 ---
 name: doctor
 description: "health-check installed tools, guards, MCP auth, and config drift"
-argument-hint: "[--fix] [--adversarial]"
+argument-hint: "[--fix] [--adversarial] [--params]"
 disable-model-invocation: true
 ---
 
@@ -18,7 +18,7 @@ Run `forge doctor $ARGUMENTS` once with the Bash tool.
 ## Usage
 
 ```
-forge doctor [--fix] [--adversarial]
+forge doctor [--fix] [--adversarial] [--params]
 ```
 
 ## Examples
@@ -27,4 +27,5 @@ forge doctor [--fix] [--adversarial]
 forge doctor
 forge doctor --fix
 forge doctor --adversarial
+forge doctor --params
 ```

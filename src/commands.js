@@ -244,7 +244,7 @@ export const COMMANDS = {
   },
   doctor: {
     summary: "health-check installed tools, guards, MCP auth, and config drift",
-    usage: "forge doctor [--fix] [--adversarial]",
+    usage: "forge doctor [--fix] [--adversarial] [--params]",
     flags: [
       {
         flag: "--fix",
@@ -254,8 +254,17 @@ export const COMMANDS = {
         flag: "--adversarial",
         desc: "attack our own hooks with real payloads — rerouting attacks, malformed hook JSON, the permissions-bypass hole — and report the score",
       },
+      {
+        flag: "--params",
+        desc: "list every tunable parameter (thresholds, tier cutoffs) with its effective value, the config layer it came from, its scope and provenance, then how many are uncalibrated",
+      },
     ],
-    examples: ["forge doctor", "forge doctor --fix", "forge doctor --adversarial"],
+    examples: [
+      "forge doctor",
+      "forge doctor --fix",
+      "forge doctor --adversarial",
+      "forge doctor --params",
+    ],
   },
   tools:
     "primary-tool config — gitignore secondary-tool artifacts (.cursor/.gemini/…) for tools this repo doesn't use (`forge tools <name>` sets it, `--reset` clears)",

@@ -105,6 +105,11 @@ Each row points to the implementation and its corresponding checks.
 | **Research or integration demonstration** | Five declarative Claude Code agent roles; Python router/gate and impact-oracle packages; a 30-task live routing demonstration; support for external embedding providers; configuration emitted for integrations other than the deeply tested Claude Code path |
 | **Not claimed by this repository** | Hosted multi-tenant operation, production support guarantees, enterprise identity management, a managed vector database or measured team-wide ROI |
 
+Thresholds and weights are a separate boundary. The values in `source/params.json` (the ask
+threshold, the test-select escalation threshold and the routing tier cutoffs so far) are hand-set:
+each carries the provenance `uncalibrated`, and a value becomes `calibrated` only with the date,
+dataset and metric it was fit on. `forge doctor --params` prints the count still uncalibrated.
+
 Personal maintainer use is intentionally not used as proof of organizational adoption. No
 customer count, enterprise deployment, production traffic, or service-level claim is made
 without corresponding public evidence.
