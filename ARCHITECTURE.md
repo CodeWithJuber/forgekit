@@ -749,7 +749,7 @@ flowchart LR
   test -- 810+ --> src
   bench -- 20+ --> src
   scripts -- 20+ --> src
-  test -- 11 --> global
+  test -- 12 --> global
   test -- 10 --> bench
   test -- 10 --> scripts
   src -- 9 --> global
