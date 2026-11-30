@@ -1382,6 +1382,7 @@ test("runHook: claude PermissionRequest runs the ExitPlanMode chain and relays t
   assert.equal(JSON.parse(denied.stdout).hookSpecificOutput.decision.message, "the card");
   assert.deepEqual(seen[0].guards, ["cortex.sh"], "the manifest's ExitPlanMode group");
   assert.equal(seen[0].payload.tool_name, "ExitPlanMode");
+  assert.equal(seen[0].payload.agent_host, "claude", "the guard knows which agent called");
   const other = [];
   const quiet = await hook(
     { host: "claude", event: "PermissionRequest", input: exitPlan({ tool_name: "Bash" }) },
@@ -1420,6 +1421,7 @@ test("runHook: codex Stop relays a plan-stop block", async () => {
   assert.deepEqual(JSON.parse(r.stdout), { decision: "block", reason: "the card" });
   assert.ok(seen[0].guards.filter((g) => g === "cortex.sh").length >= 2, "stop and plan-stop");
   assert.equal(seen[0].payload.last_assistant_message, "<proposed_plan>");
+  assert.equal(seen[0].payload.agent_host, "codex", "plan-stop acts for Codex only");
 });
 
 test("forge hooks on: the claude file asks for PermissionRequest too", () => {

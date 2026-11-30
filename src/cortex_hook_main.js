@@ -498,8 +498,12 @@ async function planGate(root, hook) {
   } catch {}
 }
 
+/** Codex only: `forge hooks run codex Stop` names its agent. Claude Code runs this same guard
+ *  from the plugin manifest with no agent named, and a <proposed_plan> block it quotes is
+ *  just text there. */
 async function planStop(root, hook) {
   const message = hook.last_assistant_message;
+  if (hook.agent_host !== "codex") return;
   if (hook.stop_hook_active === true || typeof message !== "string") return;
   if (!message.includes("<proposed_plan>")) return;
   try {
@@ -530,8 +534,10 @@ async function planReply(root, hook) {
     const reply = gate.isApprovalReply(prompt);
     if (!reply) return;
     const now = Date.now();
+    // A review older than the approval window is closed: a late `approve` approves nothing.
+    const minutes = gate.approvalMinutes(process.env);
     const open = gate
-      .pendingReviews(gate.readPlanRecords(root), now)
+      .pendingReviews(gate.readPlanRecords(root), now, minutes)
       .find((r) => r.session === hook.session_id);
     if (!open) return;
     const rec = gate.recordDecision(root, {
@@ -541,6 +547,7 @@ async function planReply(root, hook) {
       notes: reply.notes,
       by: "prompt",
       now,
+      minutes,
     });
     emit("UserPromptSubmit", gate.approvalContext(rec));
   } catch {}
