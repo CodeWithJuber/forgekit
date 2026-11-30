@@ -14,6 +14,12 @@
     missing thresholds, baselines or launch gates.
   - It sets no universal thresholds: Yocco's proposals (2026) are printed, labelled as
     unvalidated.
+  - **Rule of Two:** when a run takes untrusted input and holds sensitive data, an action marked
+    `external` FAILs unless it is sandboxed or confirmed per call.
+  - **More WEAKs:** agent memory needs separate scopes, labelled inferred facts, gated untrusted
+    writes and a turn-level off-the-record switch. Escalation should fire early at capability or
+    ambiguity limits. Failure UX needs the four error standards, and a metered run should show
+    its cost before it starts.
 - **`forge harness ux [--json]`**: agentic-UX numbers from the harness's own records.
   - Approval acceptance, denial and expiry rates, median and p90 time to a decision, approvals
     per run, the end states a person sees (done, needs input, partial, stopped, failed), and the

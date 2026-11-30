@@ -184,7 +184,14 @@ instruction to the agent is not a permission"), or when stop/pause, a failure st
 owner, memory inspect/correct/forget with "off means off", or AI disclosure is missing. `WEAK` on
 blanket confirmation, untested recovery, a thin preview or approval card, no residual-effects
 report after stop, a thin handoff, a numeric confidence without separate goal/fact/execution
-uncertainty, no manual route, or metrics without a threshold, rationale or baseline. The human
+uncertainty, no manual route, or metrics without a threshold, rationale or baseline. It also
+applies the Rule of Two: when a run takes untrusted input and holds sensitive data, an action
+marked `external` FAILs unless it is sandboxed or confirmed per call. It WEAKs on agent memory
+without separate session and durable scopes, inferred facts labelled, gated writes from
+untrusted sources and a turn-level off-the-record switch; on a handoff that does not escalate
+early at capability or ambiguity limits; on failure UX that does not name the failed step, keep
+partial work, tell non-events from executed errors and give a next path; and on a metered run
+that does not show its cost before it starts. The human
 report shows each action's declared oversight beside the matrix minimum and Yocco's proposed
 thresholds, labelled as unvalidated. The `agentic-ux` skill explains each rule.
 

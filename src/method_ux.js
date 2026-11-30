@@ -354,7 +354,10 @@ export function checkUx(value) {
     const opts = words(approval.options);
     const optLack = APPROVAL_OPTIONS.filter((k) => !opts.includes(k));
     if (optLack.length)
-      warn("approval.options", `no ${optLack.join(", ")} option — only yes is a choice`);
+      warn(
+        "approval.options",
+        `no ${optLack.join(", ")} option — a person must be able to change, refuse or stop the action, not only accept it`,
+      );
     if (stop.reportsResidualEffects !== true)
       warn("stop.reportsResidualEffects", "a stop should report what it left behind");
     if (stop.reachesSubagents === false)

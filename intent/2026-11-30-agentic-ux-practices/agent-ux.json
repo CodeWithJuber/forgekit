@@ -14,7 +14,10 @@
       "the run drifts from its goal (drift)",
       "the operator pauses the harness"
     ],
-    "affectedParties": ["the repository owner", "reviewers of the resulting pull request"],
+    "affectedParties": [
+      "the repository owner",
+      "reviewers of the resulting pull request"
+    ],
     "owner": "the person who started the run and grants its approvals"
   },
   "grants": [
@@ -28,15 +31,26 @@
       "revocation": "`forge harness pause`, `forge harness supervise off`, or edit the trusted profile"
     }
   ],
+  "exposure": {
+    "untrustedInput": true,
+    "sensitiveData": true
+  },
   "actions": [
     {
       "name": "read repository files",
       "consequence": "low",
       "reversibility": "easy",
       "oversight": "autonomous-audit",
+      "external": false,
       "categories": [],
-      "enforcedBy": ["policy"],
-      "recovery": { "kind": "exact-rollback", "tested": true, "limits": "a read changes nothing" },
+      "enforcedBy": [
+        "policy"
+      ],
+      "recovery": {
+        "kind": "exact-rollback",
+        "tested": true,
+        "limits": "a read changes nothing"
+      },
       "safeState": "halt"
     },
     {
@@ -44,8 +58,12 @@
       "consequence": "moderate",
       "reversibility": "easy",
       "oversight": "bounded",
+      "external": false,
       "categories": [],
-      "enforcedBy": ["policy", "permission"],
+      "enforcedBy": [
+        "policy",
+        "permission"
+      ],
       "recovery": {
         "kind": "exact-rollback",
         "tested": false,
@@ -58,9 +76,18 @@
       "consequence": "moderate",
       "reversibility": "costly",
       "oversight": "approve-before-commit",
+      "external": true,
       "categories": [],
-      "enforcedBy": ["policy", "sandbox", "approval-gate"],
-      "recovery": { "kind": "none", "tested": false, "limits": "a command's side effects are not tracked" },
+      "enforcedBy": [
+        "policy",
+        "sandbox",
+        "approval-gate"
+      ],
+      "recovery": {
+        "kind": "none",
+        "tested": false,
+        "limits": "a command's side effects are not tracked"
+      },
       "safeState": "finish-atomic"
     },
     {
@@ -68,9 +95,19 @@
       "consequence": "moderate",
       "reversibility": "difficult",
       "oversight": "approve-before-commit",
-      "categories": ["delete"],
-      "enforcedBy": ["policy", "approval-gate"],
-      "recovery": { "kind": "compensation", "tested": false, "limits": "only what git or a backup holds comes back" },
+      "external": false,
+      "categories": [
+        "delete"
+      ],
+      "enforcedBy": [
+        "policy",
+        "approval-gate"
+      ],
+      "recovery": {
+        "kind": "compensation",
+        "tested": false,
+        "limits": "only what git or a backup holds comes back"
+      },
       "safeState": "halt"
     },
     {
@@ -78,9 +115,19 @@
       "consequence": "moderate",
       "reversibility": "irreversible",
       "oversight": "approve-before-commit",
-      "categories": ["external-send"],
-      "enforcedBy": ["policy", "approval-gate"],
-      "recovery": { "kind": "none", "tested": false, "limits": "a sent message cannot be unsent" },
+      "external": true,
+      "categories": [
+        "external-send"
+      ],
+      "enforcedBy": [
+        "policy",
+        "approval-gate"
+      ],
+      "recovery": {
+        "kind": "none",
+        "tested": false,
+        "limits": "a sent message cannot be unsent"
+      },
       "safeState": "halt"
     },
     {
@@ -88,9 +135,19 @@
       "consequence": "high",
       "reversibility": "difficult",
       "oversight": "approve-before-commit",
-      "categories": ["publish"],
-      "enforcedBy": ["policy", "approval-gate"],
-      "recovery": { "kind": "compensation", "tested": false, "limits": "depends on the external system" },
+      "external": true,
+      "categories": [
+        "publish"
+      ],
+      "enforcedBy": [
+        "policy",
+        "approval-gate"
+      ],
+      "recovery": {
+        "kind": "compensation",
+        "tested": false,
+        "limits": "depends on the external system"
+      },
       "safeState": "preserve-and-hand-off"
     },
     {
@@ -98,18 +155,48 @@
       "consequence": "high",
       "reversibility": "irreversible",
       "oversight": "approve-before-commit",
-      "categories": ["payment"],
-      "enforcedBy": ["policy", "approval-gate"],
-      "recovery": { "kind": "none", "tested": false, "limits": "refunds depend on the seller" },
+      "external": true,
+      "categories": [
+        "payment"
+      ],
+      "enforcedBy": [
+        "policy",
+        "approval-gate"
+      ],
+      "recovery": {
+        "kind": "none",
+        "tested": false,
+        "limits": "refunds depend on the seller"
+      },
       "safeState": "preserve-and-hand-off"
     }
   ],
-  "preview": { "shows": ["external-commitments", "checkpoints"] },
-  "approval": {
-    "shows": ["actor", "action", "target", "material-values"],
-    "options": ["approve", "reject"]
+  "preview": {
+    "shows": [
+      "external-commitments",
+      "checkpoints"
+    ]
   },
-  "states": ["authorized", "running", "blocked", "paused", "verified", "stopped-with-residual-effects"],
+  "approval": {
+    "shows": [
+      "actor",
+      "action",
+      "target",
+      "material-values"
+    ],
+    "options": [
+      "approve",
+      "reject"
+    ]
+  },
+  "states": [
+    "authorized",
+    "running",
+    "blocked",
+    "paused",
+    "verified",
+    "stopped-with-residual-effects"
+  ],
   "stop": {
     "pause": "`forge harness pause` stops supervised runs at their next step",
     "stop": "a killed run ends with status killed; resume needs `forge harness resume`",
@@ -119,8 +206,22 @@
     "reachesSubagents": null
   },
   "handoff": {
-    "fields": ["goal", "action-ledger", "current-state", "escalation-reason", "evidence", "next-decision", "receiving-owner"],
-    "ownerAccepts": false
+    "fields": [
+      "goal",
+      "action-ledger",
+      "current-state",
+      "escalation-reason",
+      "evidence",
+      "next-decision",
+      "receiving-owner"
+    ],
+    "ownerAccepts": false,
+    "escalatesOn": [
+      "capability",
+      "permission",
+      "budget",
+      "drift"
+    ]
   },
   "memory": {
     "used": true,
@@ -130,13 +231,27 @@
     "forgetReceipt": false,
     "offMeansOff": true,
     "scope": "per user (recall) and per repo (ledger, handoff)",
-    "consentSeparateFromCompletion": true
+    "consentSeparateFromCompletion": true,
+    "scopes": [
+      "session",
+      "project",
+      "personal"
+    ],
+    "inferredLabelled": false,
+    "untrustedWritesGated": false,
+    "offTheRecord": false
   },
   "disclosure": {
     "aiDisclosed": true,
     "accountableHuman": "the person who starts the run and grants its approvals; commits carry a Co-Authored-By trailer"
   },
-  "uncertainty": { "kinds": ["epistemic", "execution"], "numericConfidence": true },
+  "uncertainty": {
+    "kinds": [
+      "epistemic",
+      "execution"
+    ],
+    "numericConfidence": true
+  },
   "manualRoute": "every harness step maps to a forge CLI command a person can run by hand; `forge harness supervise off` hands control back",
   "metrics": [
     {
@@ -154,5 +269,14 @@
       "baseline": ""
     }
   ],
-  "launchGates": []
+  "launchGates": [],
+  "failureUx": [
+    "failed-step",
+    "partial-work",
+    "next-path"
+  ],
+  "cost": {
+    "metered": true,
+    "disclosedBeforeRun": false
+  }
 }
