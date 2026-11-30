@@ -8,6 +8,12 @@
 # The hook token budget (hooks/budget.json, enforced by the launcher) is the fail-safe.
 set -euo pipefail
 
+# Off means off: FORGE_RECALL=0 (or false/off/no, any case) injects nothing. Same words as
+# recallDisabled() in src/orient.js, which keeps the learned lessons out of SessionStart too.
+case "$(printf '%s' "${FORGE_RECALL:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')" in
+0 | false | off | no) exit 0 ;;
+esac
+
 # Prefer the Forge recall store; fall back to the legacy memory index. The store lives in
 # the XDG state dir (not the source tree) — must match recall.js defaultStore() (P0-03).
 MEM="${FORGE_HOME:-${XDG_STATE_HOME:-$HOME/.local/state}/forgekit}/recall/MEMORY.md"

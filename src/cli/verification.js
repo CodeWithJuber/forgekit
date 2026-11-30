@@ -352,6 +352,26 @@ const VERDICT_LABEL = {
 
 HANDLERS.uicheck = async (argv) => {
   const sub = argv[1];
+  if (sub === "journey") {
+    const { checkArgs } = await import("./args.js");
+    const { positionals, values } = checkArgs("uicheck", argv);
+    if (positionals.length !== 2 || typeof values.spec !== "string")
+      throw new Error("usage: forge uicheck journey <file-or-url> --spec <journey.json> [--json]");
+    const { readFileSync } = await import("node:fs");
+    const { runJourney } = await import("../uijourney.js");
+    const report = await runJourney(positionals[1], JSON.parse(readFileSync(values.spec, "utf8")), {
+      remote: values.remote === true,
+      webmcpPreview: values["webmcp-preview"] === true,
+    });
+    if (values.json) console.log(JSON.stringify(report, null, 2));
+    else {
+      console.log(`Journey ${report.status} — ${report.detail || report.receipt}`);
+      for (const step of report.steps)
+        if (step.webmcp) console.log(`  Step ${step.step} WebMCP: ${step.webmcp.status}`);
+    }
+    if (report.status !== "pass") process.exitCode = 1;
+    return;
+  }
   if (sub === "scroll") {
     // Scroll checkpoints for scroll-driven pages: screenshots and animation states at each
     // checkpoint and width. The same optional Playwright tier as visual: absent means skipped.

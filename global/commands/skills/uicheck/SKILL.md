@@ -1,7 +1,7 @@
 ---
 name: uicheck
-description: "deterministic UI checks — contrast <fg> <bg> · fingerprint <file...> · design <file...> · visual <file-or-url> · interact <file-or-url> · scroll <file-or-url>"
-argument-hint: "contrast|fingerprint|design|visual|interact|scroll"
+description: "deterministic UI checks — contrast <fg> <bg> · fingerprint <file...> · design <file...> · visual <file-or-url> · interact <file-or-url> · scroll <file-or-url> · journey <file-or-url>"
+argument-hint: "contrast|fingerprint|design|visual|interact|scroll|journey"
 disable-model-invocation: true
 ---
 
@@ -18,12 +18,12 @@ Run `forge uicheck $ARGUMENTS` once with the Bash tool.
 ## Usage
 
 ```
-forge uicheck contrast <fg> <bg> [--large] [--json] | fingerprint <file...> [--theme <file>]... [--mint] [--json] | design <file...> [--theme <file>]... [--taste <name>] [--json] | visual <file-or-url> [--taste <name>] [--remote] [--json] | interact <file-or-url> [--record] [--enforce] [--remote] [--json] | scroll <file-or-url> [--at 0,25,50,75,100] [--widths 1280,390] [--remote] [--json]
+forge uicheck contrast <fg> <bg> [--large] [--json] | fingerprint <file...> [--theme <file>]... [--mint] [--json] | design <file...> [--theme <file>]... [--taste <name>] [--json] | visual <file-or-url> [--taste <name>] [--remote] [--json] | interact <file-or-url> [--record] [--enforce] [--remote] [--json] | scroll <file-or-url> [--at 0,25,50,75,100] [--widths 1280,390] [--remote] [--json] | journey <file-or-url> --spec <file> [--remote | --webmcp-preview] [--json]
 ```
 
 ## Subcommands
 
-`contrast`, `fingerprint`, `design`, `visual`, `interact`, `scroll`
+`contrast`, `fingerprint`, `design`, `visual`, `interact`, `scroll`, `journey`
 
 ## Examples
 

@@ -1,7 +1,7 @@
 ---
 name: harness
 description: "run host-neutral supervised tasks with policy, budgets, verification and replayable evidence"
-argument-hint: "init|connect|trust|supervise on|off|routes|run|resume|show|steps|replay|expect|stats|audit|drift|approvals|memory|extensions|skills|jobs|council|map|controls|pause|sample"
+argument-hint: "init|connect|trust|supervise on|off|routes|run|resume|show|steps|replay|expect|stats|audit|drift|approvals|memory|extensions|skills|jobs|council|map|controls|pause|sample|ux|revert"
 disable-model-invocation: true
 ---
 
@@ -18,7 +18,7 @@ Run `forge harness $ARGUMENTS` once with the Bash tool.
 ## Usage
 
 ```
-forge harness init|connect|trust|supervise on|off|routes|run|resume|show|steps|replay|expect|stats|audit|drift|approvals|memory|extensions|skills|jobs|council|map|controls|pause|sample
+forge harness init|connect|trust|supervise on|off|routes|run|resume|show|steps|replay|expect|stats|audit|drift|approvals|memory|extensions|skills|jobs|council|map|controls|pause|sample|ux|revert
 ```
 
 ## Examples

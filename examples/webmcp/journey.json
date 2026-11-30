@@ -1,0 +1,8 @@
+{
+  "timeoutMs": 2000,
+  "steps": [
+    {"role":"heading","name":"Catalog","expect":"visible","observeTools":["catalog_summary","catalog_search"]},
+    {"key":"Tab","role":"link","name":"Order details","expect":"focused"},
+    {"key":"Enter","role":"heading","name":"Order details","expect":"visible","observeTools":["order_summary","order_status"]}
+  ]
+}
