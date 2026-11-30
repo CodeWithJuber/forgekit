@@ -118,3 +118,5 @@ recovery against real dependencies, domain-fit thresholds and accessibility need
   Magazine, 2026-02-11) are proposals, not validated.
 - **Evaluate joint performance** against a manual baseline: verified outcomes, supervision burden,
   seeded-error detection, recovery. Satisfaction is not safety, and every number keeps its source.
+- **Rule of Two:** untrusted input, sensitive data and an external state change never meet in one
+  run without isolation or approval before commit ([ax-mcp.md](references/ax-mcp.md)).

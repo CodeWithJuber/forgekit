@@ -67,6 +67,35 @@ transaction record, or clearing a chat may look like it removes a profile used e
 - Scope memory per project or workspace; keep sensitive categories (health, beliefs) opt-in
   ([HTML] §5).
 
+## Four scopes, never promoted silently
+
+Persistent memory mixes UX and security hazards: stale or personal facts bleed into unrelated
+work, and stored prompt injection taints later sessions once a poisoned fact is retrieved (Ali
+Tajer, "Designing AI Memory: UX Patterns for Control and Consent", undated, via [DOCX] §6). Keep
+four scopes apart; the data classes above say what kind of item it is, the scope says where it
+applies.
+
+| Scope | Holds | Reach |
+| --- | --- | --- |
+| Session context | what the current task needs | ends with the task |
+| Project / workspace memory | facts bound to one repository, client or topic | that project only |
+| Personal memory | the person's preferences across tasks | that person only |
+| Shared organisational memory | team rules | the team, with a named governance owner |
+
+Never promote a passing session remark into durable personal or shared memory silently ([DOCX]
+§6).
+
+**The memory contract** (Ali Tajer, via [DOCX] §6). Every kept item answers six questions: what is
+saved, why it helps, where it applies (scope), where it came from, how long it stays, and how to
+change or remove it. Strong implementations also:
+
+- label user-declared preferences apart from model-inferred facts;
+- acknowledge a new capture when it happens;
+- log and gate writes from untrusted sources (retrieved pages, email, tool output);
+- offer a turn-level off-the-record switch, so a person can give a sensitive fact mid-task
+  without it being kept;
+- keep pausing memory clearly apart from a permanent wipe.
+
 ## Consent separate from completion
 
 Ask separately before saving a durable preference that the current task does not need. A person
@@ -128,3 +157,12 @@ is stored and who can see it".
   reversible, so a receipt for it must say the item still exists there.
 - Off means off: `FORGE_RECALL=0` (or `false`/`off`/`no`) stops forgekit injecting the recall
   index and the learned lessons at SessionStart; the repo's handoff, goal and history still load.
+- `forge method check ux` also warns when `memory.scopes` does not name `session` plus a durable
+  scope (`project`, `personal`, `shared`), and when `memory.inferredLabelled`,
+  `memory.untrustedWritesGated` or `memory.offTheRecord` is not true.
+- forgekit's own stores follow the scopes in part: the session's context; `forge remember` for
+  this repo's portable memory (project); `forge recall` in your user state folder (personal);
+  `forge ledger` for evidence-referenced team memory (shared). Where it falls short: items are not
+  labelled declared or inferred; `FORGE_RECALL=0` stops loading for a whole session and is not a
+  per-turn off-the-record switch; and `forge memory forget --apply` archives, which is closer to a
+  pause than a wipe.

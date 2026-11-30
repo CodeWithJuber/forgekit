@@ -32,6 +32,25 @@ Source: [DEC] §5.1. Disconnecting a service is not stopping: remote work can co
 - **Test the hard moments:** interrupt during network delay, external processing, retries and
   delegated work, where visible and actual state diverge most.
 
+## Human on the loop: asynchronous work
+
+Multi-step tasks run for minutes, so design for asynchronous human-on-the-loop supervision, not a
+synchronous wait ([DOCX] §4). People start concurrent sessions, look away, watch live checkpoints
+and correct mid-flight without losing valid partial progress (Magentic-UI, LangChain's ambient
+agents and background coding agents, via [DOCX] §4).
+
+- An interrupt ends queued server-side actions; it does not only pause the foreground view.
+- With several sessions, add conflict detection, so background and foreground agents do not
+  overwrite each other's shared records unnoticed.
+- Ambient agents (started by events, not prompts) notify only on meaningful exceptions, and say
+  whether the person is needed for context or for a high-risk decision.
+- End with a readable completion receipt: the exact record diffs, skipped items and partial
+  failures.
+
+Source: UXreviewer.io (undated, via [DOCX] §4). LangChain's ambient-agent design lets an operator
+rewind to an earlier step, correct tool arguments or state, and resume without losing earlier
+work ("UX for Agents, Part 2: Ambient", undated, via [DOCX] §5).
+
 ## Safe-state policy
 
 Pick one per action class and say which one happened ([DEC] §5.1):
@@ -74,6 +93,35 @@ Outside code, build recovery into the data model: drafts, soft deletes, an undo 
 per-action log. Reversibility "is a property of what the agent is permitted to do rather than a
 control the interface can add afterward" (CMU study, arXiv 2611.00291, 2026-10-30, via [SAFE]).
 
+## Three-tier reversibility
+
+Agents rarely fail by crashing; they fail by taking validly authenticated, damaging actions
+against live systems. "Detection without reversal is a very detailed record of the damage"
+(Veeam, 2026, via [DOCX] §5). Classify every capability before launch:
+
+| Tier | Examples | Before execution | Recovery |
+| --- | --- | --- | --- |
+| Fully reversible | internal database updates, CRM edits, file refactoring, staged drafts | log the exact prior state; checkpoint aligned context before each write | **precision rollback**: revert only the wrong change and keep concurrent unrelated work; idempotent undo |
+| Reversible within a window | scheduled messages, pending payouts, queued workflow runs | an intention queue with a set hold before settlement | a **delayed undo window**: cancel, or halt the batch, before the commitment closes |
+| Irreversible | sent external emails, completed transfers, production deletions | mandatory human confirmation, volume and rate limits, deterministic policy checks | a **compensating workflow** and runbook: halt tools, reconcile downstream state, compensate or escalate per record, tell people |
+
+Source: [DOCX] §5, from Veeam, Moring AI, NimbleBrain, Fast.io (February 2026) and AgentRewind,
+all via [DOCX]. It refines [DEC]'s four outcomes above (exact rollback, compensation, a pending
+third-party request, irreducible loss); it does not replace them.
+
+**State drift.** An agent's internal record can diverge from what the external APIs actually did
+(Fast.io, February 2026, via [DOCX] §5), and reverting external records without resetting the
+agent's reasoning invites the same failure again. AgentRewind (Zhuang et al., arXiv 2608.14380, v1
+2026-08-14; abstract read 2026-11-30) keeps aligned checkpoints of the agent's context and a
+controlled environment, so the agent can go back and resume with what earlier attempts taught it;
+on its MettleBench engineering tasks it beat the compared baselines on success and checklist
+progress. [DOCX] §5 names those baselines as naive continuation and full restart, and the injected
+summary "rewind memory"; the abstract names neither. It depends on controlled state restoration
+and on external validation to detect a stall.
+
+**Drill it.** Before going live, run rollback drills and chaos tests outside production: time-outs,
+revoked tokens, malformed outputs (Veeam, via [DOCX] §5).
+
 ## Failure review
 
 **The CMU taxonomy.** Wang, Xiao, Zhu and Shen coded 695 documented incidents from two public
@@ -111,6 +159,32 @@ owner and prevention evidence ([DEC] §6.3). An apology may accompany those fact
 replaces them. Do not ask for confirmation of destructive cleanup while leaving out that the
 original action exceeded the agreed scope.
 
+When recovery fails and the error reaches the person, four standards hold (Institute PM,
+undated, via [DOCX] §5):
+
+1. name the exact failed step, not a generic apology;
+2. keep and show the partial work already done;
+3. tell unexecuted non-events (a message never sent) apart from executed errors (a duplicate send);
+4. pair every error with a next path: a bounded idempotent retry, a simpler fallback defined in
+   advance rather than improvised by the model, or a handoff with context.
+
+## Cognitive debt
+
+Accountability stays with the person who delegated, whoever drafted the work, so even successful
+delegation builds **cognitive debt** ([DOCX] §5's term). [DOCX] draws on SmartLens (Etemadi and
+Robles, arXiv 2611.34377, v1 2026-11-25; abstract read 2026-11-30), an IDE plugin that attributes
+each change to the agent, the developer or both.
+
+- **Provenance attribution:** record whether the agent, the person or both produced each artifact.
+- **Risk-ranked review:** rank pending changes so scrutiny goes to unfamiliar or high-impact ones,
+  not to rubber-stamping uniform summaries. SmartLens's risk ranking matched or beat plain churn at
+  predicting later bug fixes, partly through recency.
+- **Learning prompts:** surface idioms the agent used that the person has not, so skills grow
+  instead of fading. On eight repositories, agents introduced up to 253 skills absent from the
+  developers' own commits.
+
+The labels G1 and G2 in [DOCX] are not the paper's; see [sources.md](sources.md).
+
 ## Graceful degradation and the manual route
 
 - Step down a capability hierarchy instead of stopping or improvising: "I couldn't fetch live
@@ -121,6 +195,11 @@ original action exceeded the agreed scope.
   Preserve progress and context; no repeated authentication or re-entry of every fact for
   declining automation. Disclose its limits before delegation, and measure transition success,
   time lost, repetition and abandonment ([DEC] §5.3).
+- **Respect cost and limits** (reloadux, November 2026, reviewing OpenAI's app guidelines and
+  Midjourney's plan documentation, via [DOCX] §4): disclose the relative credit or allowance cost
+  before an expensive multi-step run starts; replace a dead-end limit block with one clear action
+  that resolves it; when a fast allowance runs out, offer a degraded, slower fallback mode (like
+  Midjourney's Relax Mode) so work in flight can finish.
 
 ## Reported incidents
 
@@ -145,3 +224,20 @@ Each as reported, not independently verified:
 - `forge method check ux <change>` fails without `stop.stop` or `stop.pause`, and warns when
   `stop.reportsResidualEffects` is not true or `stop.reachesSubagents` is false. Whether stop
   really reaches remote jobs and subagents needs an end-to-end drill.
+- Human on the loop: `forge steer "<text>"` hands a correction to the agent's next tool call in
+  this project, once; it redirects without losing progress and stops nothing. The pause above
+  ends harness runs only: work queued outside the harness, such as a host's own background tasks,
+  is not reached. `forge collide [<file>…]` names other sessions that recently touched the same
+  files or their import neighbours: conflict detection as a warning, not a lock.
+- Cost: `forge budget set --per-task 2` sets a spend budget that the cost guard enforces, and
+  `forge budget status` shows it; separately, a supervised harness run that exhausts its own
+  budget ends as partial (`budget_exhausted`). forgekit shows no cost estimate before a run and
+  has no slower fallback mode.
+- forgekit records an undo but performs none: precision rollback, undo windows and compensating
+  workflows are the product's job, and for code, git is the rollback. The stop drill is the only
+  drill it records; it injects no failures, so chaos tests need your own setup.
+- Cognitive debt: `forge impact --diff` estimates the blast radius of a change, which helps rank
+  what to review first. forgekit does not attribute changes to agent or human.
+- `forge method check ux` also warns when `failureUx` lacks any of `failed-step`,
+  `partial-work`, `non-events`, `next-path`, and when `cost.metered` is true without
+  `cost.disclosedBeforeRun`.

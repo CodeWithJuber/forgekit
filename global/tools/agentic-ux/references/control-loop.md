@@ -5,7 +5,7 @@ act with a live state people can act on, verify the real outcome, and close with
 memory consent into completion. Human authority sits over the loop; recovery is reachable from
 any stage.
 
-Source tags ([DEC], [SAFE], [HTML], [DEEP]) and dates are in [sources.md](sources.md). Every
+Source tags ([DEC], [SAFE], [HTML], [DEEP], [DOCX]) and dates are in [sources.md](sources.md). Every
 table below is adapted from [DEC] §3 (evidence cutoff 2026-11-30) unless it names another source.
 
 ## The loop
@@ -51,6 +51,9 @@ long intake form. For low-risk work the contract can stay implicit and correctab
 - An informational request stays informational. In an incident reported by the CMU study
   (arXiv 2611.00291, 2026-10-30, via [SAFE]), an agent asked to *find* cheap eggs *bought* a
   dozen for about $31.
+- Name the authorized context: which files, channels and systems the agent may inspect. Ask one
+  high-leverage question with sensible defaults when a wrong guess would be costly, rather than
+  guessing silently or interrogating (Pixelmojo, after Nielsen and NN/g, via [DOCX] §1).
 
 ## 2. Authorize: grants a person can reason about
 
@@ -99,6 +102,18 @@ evidence that execution will be safe.
 - Show what the agent assumed apart from what it did: an assumption is cheapest to correct before
   work starts ([HTML] §2).
 - When the environment changes mid-run, treat the plan as stale and return to the decision.
+
+**Co-planning** lowers the cost of supervision: before it calls an external tool, the agent turns
+the intent into a short plan the person can edit. Keep it to 3–7 outcome steps in domain terms,
+never internal API or tool names (UXreviewer.io, undated, via [DOCX] §2). Microsoft Research's
+Magentic-UI (2025 report and CHI 2026, via [DOCX] §2) works this way and names the trade-off: a
+plan in plain language is legible and editable, but less flexible than opaque internal planning.
+
+**Separate decisions from actions.** The agent writes each intended external action as structured
+data to an inspectable intention queue instead of calling the API mid-reasoning, so cancelling a
+flawed plan leaves no side effect (February 2026 systems-engineering guidance cited to MVA India,
+via [DOCX] §2). The queue is also where a delayed undo window lives
+([stop-recovery.md](stop-recovery.md)).
 
 ## 4. Act: state people can act on
 
@@ -173,3 +188,8 @@ system to remember or repeat this". See [memory.md](memory.md).
   failure/stop state, and warns when a grant has no expiry or revocation.
 - `forge harness ux` maps every harness end status to a user-facing state (done, needs input,
   partial, stopped, failed, running) and names any status it does not know.
+- For coding work, `forge sdlc intent "<title>"`, `forge sdlc spec <change>` and
+  `forge sdlc plan <change>` give a reviewable intent, spec and plan before any code.
+- `forge harness approvals list` is the nearest thing to an intention queue: a call the policy
+  gates waits there with its exact tool name and arguments, and the run ends needing input until
+  a person decides. Calls the policy allows run at once; there is no queue for them.

@@ -43,6 +43,26 @@ Source: [DEC] §8.1 (evidence cutoff 2026-11-30).
 - Vendor guidance (Twilio, Salesforce, via [DEC] §8.1) is useful for implementation patterns; its
   customer-performance claims are not independent evidence.
 
+## Escalate early, before frustration
+
+When to hand off matters as much as what the case carries. In a randomized field experiment on
+Alibaba's Taobao customer service (Wang, Zhu, Feng, Lu and Jia, arXiv 2605.14830, v1 2026-05-14;
+abstract read 2026-11-30), workers supervised an agentic AI that handled AI-eligible chats. Human
+intervention preserved service quality for technical escalations (an issue beyond the AI's
+capability) but helped less for emotional ones (frustration already built up), after which
+workers also put in less effort; early intervention sustained that effort.
+
+Figures from [DOCX] §4, not in the abstract: average chat time fell 3.2% overall, 16.8% on
+AI-eligible chats and 1.8% on manual chats (a spillover); retrials barely changed; satisfaction on
+AI-eligible chats fell by 0.412 points. Human-initiated escalations headed off steep rating drops.
+
+- Escalate early at capability or ambiguity limits, before emotional friction builds up.
+- Pass all of the verified identity, prior context and staged work, so the human adds judgement
+  and the person does not repeat themselves ([DOCX] §4).
+- An organisational trade-off (via [DOCX] §4): specialised supervisory roles protect routine
+  quality but risk emotional depletion and skill erosion; integrated roles help complex manual
+  work but stay exposed to late emotional escalations.
+
 ## The needs-input card: six fields
 
 When the agent needs one decision and keeps the task, it sends this instead of the full case
@@ -105,3 +125,6 @@ early closure. Use these instead ([DEC] §8.3); segment by escalation reason and
   `.forge/controls.json`) say who receives a case; this file says what the case carries.
 - `forge harness ux` counts runs that ended `approval_pending` as "needs input"; with
   `ux.needsInputMax` set it trips when that share is too high.
+- `forge method check ux` warns when `handoff.escalatesOn` is missing or names neither
+  `capability` nor `ambiguity`. `forge diagnose` escalates when one failure signature repeats
+  three times: a late, repeated-failure trigger, not an early capability one.
