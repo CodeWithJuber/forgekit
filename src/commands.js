@@ -1705,6 +1705,16 @@ export const COMMANDS = {
     exit: ["0  the guide passes every check", "1  a check failed, or bad input"],
     examples: ["forge aios check docs/ai-os/support-desk.md"],
   },
+  method: {
+    summary:
+      "the product-development pipeline's uniqueness/value/pain-point gate (phase 1): reads intent/<change>/value.json and prints FAIL/WEAK/PASS with a RICE score and what it cannot verify — it structures and scores the author's own evidence, never calls a model, and a PASS means only 'no deterministic objection' (like sdlc analyze), never 'good idea'. FAIL on a missing field, placeholder or [NEEDS CLARIFICATION]; WEAK on fewer than two alternatives, no do-nothing/manual baseline, only claimed (not observed/committed) evidence, fewer than three people, no one who paid time/money/reputation (the Mom Test), a vanity metric, or a target with no number; author-declared confidence is only ever lowered by the evidence, never raised",
+    usage: `forge method check value <change> [--json]`,
+    strict: false,
+    subcommands: ["check"],
+    flags: [{ flag: "--json", desc: "the full result, notVerified list included" }],
+    exit: ["0  PASS — no objection", "2  WEAK — gaps named", "1  FAIL — or no/invalid value.json"],
+    examples: ["forge method check value my-change", "forge method check value my-change --json"],
+  },
   sdlc: {
     summary:
       "the AI-native SDLC artifact chain from Anthropic's playbook: start a change as intent/<date>-<slug>/intent.md, hold intent.md, spec.md and plan.md to their required parts, read each change's stage and stage times from git, run a deterministic control band (rolling mean and σ, Western Electric rules, tiers from bands.json) that writes a breach as the next intent.md, and the spec-driven steps: a constitution of MUST/SHOULD rules, spec.md and plan.md scaffolded from the intent, clarify (what is still vague), tasks.md from the plan with [P] for tasks that share no file, analyze (every requirement has a task and a test, every constitution rule answered), converge (the diff against the task list), bug records whose verdict needs a test that failed before and passes now, and GitHub issues from the tasks; it never calls a model",
@@ -2619,6 +2629,7 @@ export const GROUPS = {
     "batch",
     "loop",
     "appstore",
+    "method",
     "sdlc",
     "aios",
     "vault",

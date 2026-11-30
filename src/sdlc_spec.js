@@ -42,15 +42,15 @@ export const VAGUE = [
   "as needed",
   "etc",
 ];
-const VAGUE_RE = new RegExp(
+export const VAGUE_RE = new RegExp(
   `\\b(?:${VAGUE.map((w) => w.replace(/[-\s]/g, "[-\\s]")).join("|")})\\b`,
   "i",
 );
 // A number with a unit or a comparison makes a vague word measurable ("fast: under 200 ms").
-const MEASURED =
+export const MEASURED =
   /\d+(?:\.\d+)?\s*(?:ms|s|sec|seconds?|minutes?|min|h|hours?|%|kb|mb|gb|requests?|users?|rps|qps|x)\b|[<>≤≥]=?\s*\d/i;
 const FR = /\bFR-(\d{3,})\b/g;
-const NEEDS = /\[NEEDS CLARIFICATION(?::[^\]]*)?\]/gi;
+export const NEEDS = /\[NEEDS CLARIFICATION(?::[^\]]*)?\]/gi;
 const today = () => new Date().toISOString().slice(0, 10);
 
 function writeNew(file, text) {
