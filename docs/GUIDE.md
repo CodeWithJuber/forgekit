@@ -765,6 +765,12 @@ work it recognizes (see [Auto-use inside an agent](#auto-use-inside-an-agent)):
 | `build-method` | agents, apps and UI: contract first, ease, proportional architecture, narrow agent mandates, grounding and memory, testing under pressure | feature |
 | `secure-fix` | a vulnerability: blast radius first, stable interface, smallest diff, phased break, two proofs | security |
 
+For a research question with several independent angles, the `research-team` skill runs it as a
+small team of parallel subagents on the host's own agent tool: 3 to 5 angles that do not
+overlap, a full brief for each, findings handed back as files, and a report with an
+"Unresolved" section. The prompt hook does not name it; `research-method` stays the method for
+one thread.
+
 `problem-solver` gained a short agent protocol for any other problem: check the goal and the
 means, classify the problem and use its tool, the three thinking traps, five layers in order,
 and four moves for hard moments. When the same test failure repeats three times, the doom-loop
