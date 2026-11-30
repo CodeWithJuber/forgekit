@@ -47,6 +47,18 @@ export const PACKS = Object.freeze({
     commit: "c4d0c62c1240e08a90546186bf320600ab6a039a",
     pinnedOn: "2026-11-18",
   }),
+  // Web-platform guidance from the Chrome team, stewarded with the Edge, Firefox and MDN teams
+  // (Apache-2.0). Skills are in skills/<name>/SKILL.md, so default discovery finds them. The
+  // repository does publish release tags, but a tag can be moved, so the pin is the commit: the
+  // default-branch head on 2026-11-30, which is also tag v1.0.2. Installed through the gate that
+  // day: 2 skills, 240 files, about 2.2 MB, nothing refused.
+  "modern-web": Object.freeze({
+    host: "github.com",
+    owner: "GoogleChrome",
+    repo: "modern-web-guidance",
+    commit: "2b4aa13a72dd47cd135b06ce5abfccd92e19b24f",
+    pinnedOn: "2026-11-30",
+  }),
 });
 
 /**
@@ -125,7 +137,10 @@ const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
  */
 export function parseSource(spec, { allowHosts = [] } = {}) {
   const raw = String(spec ?? "").trim();
-  if (!raw) throw new SkillPackError("name a source: owner/repo@<commit>, or a pack: gemini");
+  if (!raw)
+    throw new SkillPackError(
+      `name a source: owner/repo@<commit>, or a pack: ${Object.keys(PACKS).join(", ")}`,
+    );
   const at = raw.lastIndexOf("@");
   const base = at < 0 ? raw : raw.slice(0, at);
   const refPart = at < 0 ? "" : raw.slice(at + 1);
