@@ -1,0 +1,41 @@
+# Tasks: Coding agent workspace in the dashboard
+
+<!-- From plan.md by forge sdlc tasks. Tick a task when it is done; [P] tasks share no file. -->
+
+- [ ] T001 [P] Event schema, status rules and the private session store, test-first (FR-001, FR-002, FR-003) — `src/workspace/events.js`
+- [ ] T002 [P] Provider interface and the Claude Code stream-json driver, pinned by a recorded fixture, with compliance tests (FR-004, FR-005, FR-028) — `src/workspace/claude.js`
+- [ ] T003 [P] Permission broker and the Claude Code PermissionRequest hook client; prove the hook fires under `-p` with a recorded run (FR-007, FR-008) — `src/workspace/broker.js`
+- [ ] T004 [P] Worktree per session, dash routes with SSE replay, budgets and cost (FR-006, FR-009, FR-010) — `src/dash_ws.js`
+- [ ] T005 [P] ES-module UI shell, Markdown renderer, board and new-session dialog (FR-011, FR-012, FR-014) — `src/dash_ui/app.js`
+- [ ] T006 [P] Session view: timeline, permission and plan cards, composer, stop, meters; accessibility pass (FR-013, FR-015) — `src/dash_ui/session.js`
+- [ ] T007 [P] Changes view with per-hunk keep/undo and inline comments (FR-016, FR-017) — `src/workspace/diff.js`
+- [ ] T008 [P] Checkpoints and honest rewind; verify strip; ship strip (FR-018, FR-019, FR-020) — `src/workspace/checkpoints.js`
+- [ ] T009 [P] ACP client and launch table; Codex app-server driver; provider profiles with DeepSeek (FR-021, FR-022, FR-023) — `src/workspace/acp.js`
+- [ ] T010 [P] Files and editor, terminal behind its switch, configuration panel, vendored assets with fallbacks (FR-024, FR-025, FR-026, FR-027) — `src/workspace/files.js`
+- [ ] T011 [P] ADR-0010, docs, registry, workspace metrics, changelog (FR-029, FR-030) — `docs/adr/0010-harness-ui-and-agent-drivers.md`
+- [ ] T012 [P] Test: Event kinds validate, unknown kinds and wrong types are refused, unparsed vendor lines become redacted `raw` (FR-001) — `test/workspace_events.test.js`
+- [ ] T013 [P] Test: The store writes 0600 files in a 0700 folder, redacts secrets, keeps seq gap-free across rotation, and skips a corrupt line (FR-002) — `test/workspace_store.test.js`
+- [ ] T014 Test: Status follows the rules: a pending permission is needs_you, silence is stalled, finished without verify PASS is finished_unverified (FR-003) — `test/workspace_status.test.js`
+- [ ] T015 [P] Test: The Claude driver maps the recorded stream-json fixture to events, sends follow-ups on stdin, resumes, and cancels with SIGINT then SIGTERM (FR-004, FR-005) — `test/workspace_claude.test.js`
+- [ ] T016 [P] Test: Subscription launches carry no key variables, no --bare, no bypass flag, a binary outside the project; CI=true refuses (FR-028) — `test/drivers_launch.test.js`
+- [ ] T017 Test: The broker binds an allow to the argument hash, refuses a mismatched answer, denies on timeout, and denies protected paths without asking (FR-007) — `test/workspace_broker.test.js`
+- [ ] T018 Test: The hook client returns allow with updatedInput unchanged, deny with the reason, and no decision with no broker (FR-008) — `test/workspace_broker.test.js`
+- [ ] T019 [P] Test: Worktrees are created on a forge/ws branch and removed only when clean (FR-006) — `test/workspace_worktrees.test.js`
+- [ ] T020 Test: Routes refuse a missing token, a foreign Origin and Host, unknown fields and oversized bodies; SSE replays from Last-Event-ID then streams; a budget cancels the run (FR-009, FR-010) — `test/dash_ws.test.js`
+- [ ] T021 [P] Test: Only allow-listed UI paths are served, with no inline script, and dash.html grows by at most 20 lines (FR-011) — `test/dash_ui_static.test.js`
+- [ ] T022 [P] Test: The Markdown renderer escapes raw HTML, script URLs and event handlers and keeps the whitelist (FR-013) — `test/dash_ui_markdown.test.js`
+- [ ] T023 [P] Test: A real-browser journey: start a fake agent, see the board card, open the session, answer a permission card, stop the run; keyboard-only and at 390 px (FR-012, FR-013, FR-014, FR-015) — `examples/workspace/journey.json`
+- [ ] T024 Test: Hunk parsing and reverse-apply of exactly one hunk; a file changed meanwhile is refused (FR-016) — `test/workspace_diff.test.js`
+- [ ] T025 Test: An inline comment becomes the next queued prompt with file:line and hunk context (FR-017) — `test/workspace_diff.test.js`
+- [ ] T026 [P] Test: A checkpoint ref is written without touching the index or branch; rewind restores files and keeps an undo checkpoint (FR-018) — `test/workspace_checkpoints.test.js`
+- [ ] T027 Test: Only verify PASS yields done; INCOMPLETE and NOT_CONFIGURED do not (FR-019) — `test/workspace_status.test.js`
+- [ ] T028 Test: Push and PR require an explicit confirmed request and are never automatic (FR-020) — `test/dash_ws.test.js`
+- [ ] T029 [P] Test: The ACP client completes initialize, session/new, prompt, cancel and request_permission against a scripted fake agent; fs calls outside the worktree are refused (FR-021) — `test/workspace_acp.test.js`
+- [ ] T030 [P] Test: The Codex driver maps a generated-schema fixture and routes approvals to the broker (FR-022) — `test/workspace_codex.test.js`
+- [ ] T031 [P] Test: A DeepSeek profile launches in api-key mode with only the variable's name in config, and lists its unsupported features (FR-023) — `test/workspace_profiles.test.js`
+- [ ] T032 [P] Test: Files outside the worktree and protected paths are refused; a changed file is not overwritten (FR-024) — `test/workspace_files.test.js`
+- [ ] T033 [P] Test: The terminal is off unless FORGE_WS_TERMINAL=1 and falls back through the PTY chain (FR-025) — `test/workspace_terminal.test.js`
+- [ ] T034 [P] Test: The config panel stores policy outside the checkout and deny wins (FR-026) — `test/workspace_config.test.js`
+- [ ] T035 [P] Test: Vendored files match MANIFEST.json hashes, and the UI renders with every vendor file absent (FR-027) — `test/dash_ui_vendor.test.js`
+- [ ] T036 Test: Docs agree with the code (FR-029) — `node src/cli.js docs check`
+- [ ] T037 [P] Test: Workspace metrics report num/den and null on zero (FR-030) — `test/harness_ux.test.js`
