@@ -5,12 +5,12 @@
 - **FR-001**: `mulberry32(seed)` in `src/mathcore/sample.js` returns a generator of draws in [0, 1) whose first 1000 draws equal those of the existing copies (`test/_prng.js`, `src/ladder.js`) for seeds 0, 1 and 42; a seed that is not a finite number throws.
 - **FR-002**: `gammaSample(shape, random)` draws from Gamma(shape, 1) by Marsaglia and Tsang (2000), with their boost for shape < 1; over 20000 draws the mean and the variance are each within 5 standard errors of `shape`, for shapes 0.3, 1, 2.5 and 9. A shape that is not a finite number above 0, or a `random` that is not a function, throws.
 - **FR-003**: `dirichletSample(alphas, random)` returns a vector whose entries are at least 0 and sum to 1 within 1e-12; over 20000 draws each entry's mean is within 5 standard errors of `alpha_i / sum(alpha)`. An empty or non-array `alphas`, or an entry that is not a finite number above 0, throws.
-- **FR-004**: `resolveDecision(decision, catalog?)` returns `{ options, criteria }`. Answers map through `catalog.questions`; a criterion named by several answers takes the highest stated weight and is a must if any answer says so; an entry with no weight gets 3 (hand-set, the middle of 1 to 5). An entry in `decision.criteria` replaces the answer-derived entry for that id. An unknown option, question, answer or criterion id, a rating for an unknown option, or a weight outside 1 to 5 throws an error whose message names the id.
+- **FR-004**: `resolveDecision(decision, catalog?)` returns `{ options, criteria }`. Answers map through `catalog.questions`; a criterion named by several answers takes the highest stated weight and is a must if any answer says so; an entry with no weight gets 3 (hand-set, the middle of 1 to 5). An entry in `decision.criteria` replaces the answer-derived entry for that id. An unknown option, question, answer or criterion id, a rating for an unknown option, or a weight outside 1 to 5 throws an error whose message names the id. Every lookup by id reads own properties only, so an id such as `__proto__`, `constructor` or `toString` is an ordinary id: it never picks up a rating, fact or definition from `Object.prototype`.
 - **FR-005**: A must on a boolean criterion removes every option whose value is not the good one (true, or false when `higherIsBetter` is false). A must whose fact is missing removes the option with reason `"unknown"`. A must on a number criterion removes an option only when its fact is missing. Each failure is one `eliminated` entry `{ option, criterion, value, source, reason }`.
 - **FR-006**: For the options still in play, a boolean is 1 or 0 (swapped when `higherIsBetter` is false); a number is min–max scaled across those options (0.5 when all known values are equal; reversed when `higherIsBetter` is false); a missing fact gives 0 and is listed in `unknown`. The score is `sum(w_i * x_i) / sum(w_i)`, in [0, 1], and the `contributions` of an option sum to its score within 1e-12.
 - **FR-007**: `robustness.flips` lists, for each criterion where one exists, the smallest signed weight change, keeping the weight within 1 to 5, past which another option scores above the leader, computed in closed form from the linear score; on a 3-option, 3-criterion case it equals a brute-force scan with step 0.001 to within 0.001, and names the same overtaking option.
 - **FR-008**: `robustness.winShare` gives, for each option in play, the share of `samples` weight vectors drawn from Dirichlet(4 * w) (concentration 4, hand-set) in which it ranks first, with a tie at the top split equally; the shares sum to 1 within 1e-9.
-- **FR-009**: `verdict` is `"none"` when no option is left, `"single"` when one is, `"clear"` when the leader's win share is at least 0.8 (hand-set), and `"close"` otherwise; `trial` is the catalog's `trial` string, or null.
+- **FR-009**: `verdict` is `"none"` when no option is left, `"single"` when one is, `"clear"` when the leader's win share is at least 0.8 (hand-set), and `"close"` otherwise; `unknownInLeader` lists the leader's criteria that have no fact (an empty list when no option is left), so a verdict that rests partly on missing facts says so; `trial` is the catalog's `trial` string, or null.
 - **FR-010**: `decision.ratings[option][criterion]` (a number, the person's own score) replaces that option's fact for the criterion, makes a criterion with no catalog definition a number criterion where higher is better, and is listed in the option's ranking entry under `own`. A rating for a criterion that has no weight in the decision throws.
 - **FR-011**: Two calls of `choose()` with the same decision, catalog, `samples` and `seed` return deep-equal output, and `src/choose.js` and `src/mathcore/sample.js` import no `node:fs`, `node:net`, `node:http`, `node:https` or `node:child_process` module (a test reads their import lines).
 
@@ -55,11 +55,18 @@ above `from`. Entries are sorted by `|weightChange|`, smallest first, then crite
 sampled weight share moves by about one point of the 1-to-5 scale (one standard deviation of a
 share p is `sqrt(p(1-p)/(4W + 1))`, within 10% of `(1 - p)/W`, the move of one scale point, for 3
 to 5 criteria all weighted 3). The scaled values stay fixed. The option with the highest sampled score wins
-the draw; options within 1e-12 of the top split it equally.
+the draw; options within 1e-12 of the top split it equally. The draws are taken in criterion order
+(answers first, then explicit criteria), so listing the same criteria in another order gives
+another Monte Carlo stream and slightly different shares; one input in one order always gives the
+same shares for a seed.
 
 **Output.**
-`{ eliminated, ranking: [{ option, score, contributions, unknown, own }], robustness: { flips, winShare, samples, seed }, verdict, trial }`.
+`{ eliminated, ranking: [{ option, score, contributions, unknown, own }], robustness: { flips, winShare, samples, seed }, verdict, unknownInLeader, trial }`.
 `own` lists the criteria whose value is the person's rating, so the command can say so.
+`unknownInLeader` is the leader's `unknown` list, repeated beside the verdict. The verdict
+cannot account for these: filling in a missing number can move the min–max range and change
+other options' scaled values too, so the command shows them next to the verdict rather than
+treating a "clear" pick with unknowns as settled.
 
 ## Areas of concern
 

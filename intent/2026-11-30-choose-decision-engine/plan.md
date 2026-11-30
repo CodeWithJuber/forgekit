@@ -28,6 +28,8 @@
 - Verdicts none, single, clear and close at their boundaries; trial copied from the catalog (FR-009) — `test/choose.test.js`
 - Ratings replace facts, are listed under `own`, and a rating with no weight throws (FR-010) — `test/choose.test.js`
 - The same seed gives deep-equal output and the modules import no I/O module (FR-011) — `test/choose.test.js`
+- Option ids `__proto__`, `constructor`, `toString` and `hasOwnProperty` get no rating they were not given, list the right unknowns and score finite numbers (FR-004, FR-010) — `test/choose.test.js`
+- `unknownInLeader` names a clear leader's missing facts, and is empty for a full leader, a single option and no option (FR-009) — `test/choose.test.js`
 
 ## Constitution check
 

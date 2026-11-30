@@ -678,6 +678,75 @@ test("choose: the trial comes from the catalog, and is null without one", () => 
   assert.equal(choose(mirror(3, 3), undefined, { samples: 50 }).trial, null);
 });
 
+test("choose: unknownInLeader shows when a clear pick rests on missing facts", () => {
+  // a leads on x (weight 5) with no fact for y; b's lone y scales to 0.5 but cannot catch up.
+  const r = choose(
+    {
+      question: "q",
+      options: [inline("a", { x: 5 }), inline("b", { x: 1, y: 1 })],
+      criteria: [
+        { id: "x", weight: 5 },
+        { id: "y", weight: 1 },
+      ],
+    },
+    undefined,
+    { samples: 500 },
+  );
+  assert.equal(r.ranking[0].option, "a");
+  assert.equal(r.verdict, "clear");
+  assert.deepEqual(r.unknownInLeader, ["y"]);
+  const full = choose(mirror(3, 3), undefined, { samples: 50 });
+  assert.deepEqual(full.unknownInLeader, []);
+  const musts = [
+    { id: "sql", weight: 3, must: true },
+    { id: "server", weight: 3, must: true },
+    { id: "latency", weight: 2 },
+  ];
+  const single = choose({ question: "q", criteria: musts }, catalog());
+  assert.equal(single.verdict, "single");
+  assert.deepEqual(single.unknownInLeader, []);
+  const none = choose({ question: "q", options: ["alpha", "gamma"], criteria: musts }, catalog());
+  assert.equal(none.verdict, "none");
+  assert.deepEqual(none.unknownInLeader, []);
+});
+
+test("choose: option ids that name Object.prototype members are plain ids", () => {
+  // JSON.parse makes "__proto__" an own key, as a decision file read from disk would.
+  const cat = JSON.parse(
+    '{"category":"t","criteria":{' +
+      '"constructor":{"label":"c","type":"number","higherIsBetter":true,"desc":""},' +
+      '"toString":{"label":"t","type":"number","higherIsBetter":true,"desc":""}},' +
+      '"options":[],"questions":[]}',
+  );
+  for (const id of ["__proto__", "constructor", "toString", "hasOwnProperty"])
+    for (const ratings of ["", ',"ratings":{"b":{"constructor":1}}']) {
+      const d = JSON.parse(
+        `{"question":"q","options":[{"id":"${id}","name":"p"},` +
+          '{"id":"b","name":"b","facts":{"constructor":{"value":2},"toString":{"value":5}}},' +
+          '{"id":"c","name":"c","facts":{"constructor":{"value":4}}}],' +
+          `"criteria":[{"id":"constructor","weight":3},{"id":"toString","weight":2}]${ratings}}`,
+      );
+      const label = `${id}${ratings ? " with ratings" : ""}`;
+      const r = choose(d, cat, { samples: 200 });
+      const entry = r.ranking.find((x) => x.option === id);
+      assert.ok(entry, `${label}: in the ranking`);
+      assert.deepEqual(entry.own, [], `${label}: no rating was given for it`);
+      assert.deepEqual(entry.unknown, ["constructor", "toString"], `${label}: it has no facts`);
+      for (const x of r.ranking) {
+        assert.ok(Number.isFinite(x.score), `${label}: ${x.option} score ${x.score}`);
+        for (const v of Object.values(x.contributions))
+          assert.ok(Number.isFinite(v), `${label}: ${x.option} contribution ${v}`);
+      }
+      assert.deepEqual(r.ranking.find((x) => x.option === "c")?.unknown, ["toString"]);
+      assert.deepEqual(
+        r.ranking.find((x) => x.option === "b")?.own,
+        ratings ? ["constructor"] : [],
+        `${label}: b's own rating is kept`,
+      );
+      near(sum(Object.values(r.robustness.winShare)), 1, 1e-9, `${label}: shares`);
+    }
+});
+
 // ── ratings ────────────────────────────────────────────────────────────────────
 
 test("choose: a person's ratings act as facts and are listed as their own", () => {

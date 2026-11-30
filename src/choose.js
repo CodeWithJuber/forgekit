@@ -34,6 +34,9 @@ const TIE = 1e-12;
 
 const isObject = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
 const has = (obj, key) => isObject(obj) && Object.hasOwn(obj, key);
+// Every read keyed by an option or criterion id goes through here: ids come from people and
+// files, and obj["__proto__"] or obj["constructor"] would otherwise reach Object.prototype.
+const get = (obj, key) => (has(obj, key) ? obj[key] : undefined);
 const show = (x) => {
   const s = JSON.stringify(x);
   return s === undefined ? String(x) : s.length > 80 ? `${s.slice(0, 77)}...` : s;
@@ -194,13 +197,14 @@ function defineCriterion(id, cat, options, ratings) {
 /** One option's facts for the chosen criteria, checked against each criterion's type. */
 function factsFor(o, criteria, ratings) {
   const pairs = [];
+  const rated = get(ratings, o.id);
   for (const c of criteria) {
-    if (has(ratings[o.id], c.id)) {
+    if (has(rated, c.id)) {
       if (c.type !== "number")
         throw new Error(
           `rating of "${o.id}" on "${c.id}": "${c.id}" is a yes/no criterion, not a score`,
         );
-      pairs.push([c.id, { value: ratings[o.id][c.id], source: null, checked: null, own: true }]);
+      pairs.push([c.id, { value: rated[c.id], source: null, checked: null, own: true }]);
       continue;
     }
     if (!has(o.facts, c.id)) continue;
@@ -403,7 +407,8 @@ export function choose(decision, catalog, { samples = 5000, seed = 1 } = {}) {
   }
 
   const robustness = { flips: [], winShare: {}, samples, seed };
-  if (!inPlay.length) return { eliminated, ranking: [], robustness, verdict: "none", trial };
+  if (!inPlay.length)
+    return { eliminated, ranking: [], robustness, verdict: "none", unknownInLeader: [], trial };
 
   const x = scale(inPlay, criteria);
   const w = criteria.map((c) => c.weight);
@@ -415,16 +420,18 @@ export function choose(decision, catalog, { samples = 5000, seed = 1 } = {}) {
     score: Math.min(1, Math.max(0, sums[i] / W)),
     contributions: Object.fromEntries(criteria.map((c, k) => [c.id, (w[k] * x[i][k]) / W])),
     unknown: criteria.filter((c) => !has(inPlay[i].facts, c.id)).map((c) => c.id),
-    own: criteria.filter((c) => inPlay[i].facts[c.id]?.own === true).map((c) => c.id),
+    own: criteria.filter((c) => get(inPlay[i].facts, c.id)?.own === true).map((c) => c.id),
   }));
+  // Beside the verdict, so a "clear" pick that scored 0 on a missing fact says so.
+  const unknownInLeader = ranking[0].unknown.slice();
   const ids = inPlay.map((o) => o.id);
   if (inPlay.length === 1) {
-    robustness.winShare = { [ids[0]]: 1 };
-    return { eliminated, ranking, robustness, verdict: "single", trial };
+    robustness.winShare = Object.fromEntries([[ids[0], 1]]);
+    return { eliminated, ranking, robustness, verdict: "single", unknownInLeader, trial };
   }
   robustness.flips = flipsOf(x, w, sums, order[0], ids, criteria);
   const shares = winShareOf(x, w, samples, seed);
   robustness.winShare = Object.fromEntries(order.map((i) => [ids[i], shares[i]]));
   const verdict = shares[order[0]] >= CLEAR_SHARE ? "clear" : "close";
-  return { eliminated, ranking, robustness, verdict, trial };
+  return { eliminated, ranking, robustness, verdict, unknownInLeader, trial };
 }
