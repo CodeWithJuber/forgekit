@@ -9,7 +9,7 @@ final.
 - **Versions follow Semantic Versioning.** A breaking change to a stable interface ships only in
   a new major version. [`scripts/bump.mjs`](../scripts/bump.mjs) keeps every manifest on the same
   version.
-- **Fourteen of 64 commands have a frozen interface.** They meet the production bar in
+- **The listed command forms have a frozen interface.** They meet the production bar in
   [CLI-CONTRACTS.md](CLI-CONTRACTS.md): every flag is in their help and an unknown flag is
   refused, `--json` prints one document whose shape is versioned and checked in CI, and every
   exit status is listed. The other commands work and are tested, but their JSON can change in

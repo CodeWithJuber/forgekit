@@ -1,7 +1,5 @@
-# Deploys the public site to GitHub Pages: the landing page at the site root and the
-# generated live-status page at /status/. Only the assembled _site/ directory is
-# published — never the whole repository. Both pages share one design system and are
-# gated by `forge uicheck design` (see test/pages.test.js and the uicheck suite).
+# Deploy the landing page, guides, status, diagrams and project sitemap.
+# Use the same Pages assembly command that contributors can run locally.
 name: Deploy static content to Pages
 
 on:
@@ -40,19 +38,7 @@ jobs:
       - name: Build site
         # build-pages.mjs is node-stdlib-only — no npm ci needed. BUILD_PAGES_LIVE=1
         # refreshes public GitHub counters (best-effort; the build succeeds without it).
-        run: |
-          BUILD_PAGES_LIVE=1 node scripts/build-pages.mjs
-          mkdir -p _site/status
-          cp landing/index.html _site/index.html
-          cp landing/app.js _site/app.js
-          cp -R landing/media _site/media
-          cp public/index.html _site/status/index.html
-          # Brand assets referenced by absolute URL from both pages (favicon,
-          # apple-touch-icon, 1200x630 og card). Served from the Pages root.
-          cp docs/assets/og.jpg docs/assets/favicon.svg docs/assets/apple-touch-icon.png _site/
-          # Interactive diagrams (/diagrams/): rendered from docs/diagrams/src by the pinned
-          # Archify commit; a file whose sha256 differs from its validated receipt is refused.
-          node scripts/diagrams.mjs site _site/diagrams
+        run: BUILD_PAGES_LIVE=1 node scripts/build-pages.mjs --site _site
       - name: Setup Pages
         uses: actions/configure-pages@v6
       - name: Upload artifact

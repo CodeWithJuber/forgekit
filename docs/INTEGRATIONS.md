@@ -1,7 +1,6 @@
-# Integrations — what each tool actually gets
+# ForgeKit coding-agent integrations
 
-Choose your coding hosts with `forge init --tools claude,codex,kimi`. Each host receives its supported project instructions, MCP entries or hooks.
-"Supported" hides four different things, so this page lists them separately for every tool:
+The [host setup guide](https://jubershaikh.com/forgekit/docs/integrations/) walks through selecting tools for a repository. The [matrix below](#the-matrix) records four different kinds of support:
 
 1. **Config emission** — forge writes the tool's native rules file (or relies on one the tool
    reads natively, such as `AGENTS.md`).

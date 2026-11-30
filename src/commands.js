@@ -2407,7 +2407,7 @@ export const START_HERE = [
   { name: "sync", why: "rewrite every agent's config after you edit the shared rules" },
   { name: "remember", why: "save a fact for every agent (run sync to deliver it)" },
   { name: "impact", why: "list the files an edit to a symbol will probably touch" },
-  { name: "verify", why: "run the repo's tests and report PASS, FAIL or INCOMPLETE" },
+  { name: "verify", why: "run the repo's test suites and report what passed verification" },
   { name: "precommit", why: "stop a commit that leaks a secret or changes code without docs" },
   { name: "vet", why: "check a package is real and not known malicious before installing" },
 ];

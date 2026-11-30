@@ -1,6 +1,6 @@
 ---
 title: "Verification gates"
-description: "Independent verification, the hallucinated-symbol flag, spec-as-contract, and the skill-gate — checks you can run that reduce, but never certify, correctness."
+description: "Read ForgeKit verification results, inspect what the test suites covered, and use the code index, spec and commit checks to review a change."
 ---
 
 <Frame>
@@ -26,34 +26,25 @@ An independent gate: it runs the repo's real tests, flags hallucinated symbols, 
 checks provenance.
 
 <Frame>
-  <img src="/images/diagrams/verify-pipeline.svg" alt="forge verify: suites are planned for the root and every nested package that declares one; the code state (HEAD, staged and unstaged diffs, untracked files) is captured before and after each suite runs in its own directory, and a change during the run makes the result INCOMPLETE; code the stamp cannot bind also makes it INCOMPLETE; the verdict is PASS, FAIL, INCOMPLETE or NOT_CONFIGURED; an advisory hallucinated-symbol check runs against the atlas; the result is sealed in .forge/provenance.json and a verifier event is appended to .forge/verify-events.jsonl" />
+  <img src="/images/diagrams/verify-pipeline.svg" alt="ForgeKit discovers suites, runs them against the current code and records the result. A changed working tree or weakened tests can prevent a passing verification." />
 </Frame>
 
 [Open the interactive diagram](https://jubershaikh.com/forgekit/diagrams/verify-pipeline.html): pan, zoom, search, and trace any node.
 
 ```bash
 forge verify              # tests + hallucinated-symbol + provenance
-forge verify --deep       # multi-lens consensus — several independent checks must agree
+forge verify --deep       # combine the core result with additional checks
 ```
 
-<Note>
-  `--deep` escalates to a multi-lens consensus: the change must clear several
-  independent verification lenses, not just one.
-</Note>
+`forge verify --json` exposes the core verdict in `tests.status`. With `--deep --json`, the top-level `status` also accounts for the additional checks. A deep pass requires a core pass.
 
-`forge verify --deep` reports a four-state `status`, not a binary pass/fail:
-
-- `PASS` — every lens agreed **and** the core `forge verify` tests status is also
-  `PASS`. Only this state counts as verified.
-- `FAIL` — at least one lens reported a real failure.
-- `INCOMPLETE` — a lens could not finish (timeout, crash, missing dependency). Nothing
-  was disproven, but nothing was proven either.
-- `NOT_CONFIGURED` — no lenses are wired up for this repo, so `--deep` had nothing to
-  check.
-
-The `PASS`-implies-base-`PASS` rule is deliberate: a green deep consensus can never
-outrun a red base run, so `INCOMPLETE` or `NOT_CONFIGURED` on the base test lens
-downgrades the deep result to match.
+| Status | What to do |
+| --- | --- |
+| `PASS` | Review which suites ran and the files they covered. |
+| `FAIL` | Inspect the failing suite or blocking finding, fix the change and rerun. |
+| `SUSPECT` | A suite ran green, but the test-integrity check found evidence such as a previously enabled test being skipped. Review the test diff against the baseline. |
+| `INCOMPLETE` | Read the reason. A suite may have timed out, part of the code may be unbound, or a file may have changed during verification. Resolve it and rerun. |
+| `NOT_CONFIGURED` | Configure a test suite ForgeKit can discover for this project and rerun. |
 
 **What a `PASS` covers.** `forge verify` plans one suite per package that declares its own
 tests (the root, plus each nested package with an explicit `scripts.test`, a pytest config,
@@ -101,12 +92,11 @@ this checkout that finished on the code the outcome is recorded against.
 
 ## The hallucinated-symbol flag — `forge atlas has`
 
-`forge atlas has <symbol>` is the hallucination check: if the model calls a symbol that
-is not in the code graph, the gate flags it.
+`forge atlas has <symbol>` checks whether the local index contains that name. A miss is a reason to check the source, generated code and dependencies.
 
 ```bash
 forge atlas build          # index this repo's symbols → .forge/atlas.json
-forge atlas has useAuth    # "not found" = likely hallucinated
+forge atlas has useAuth    # exit 1 when the index has no match
 ```
 
 The atlas is plain JSON on purpose — Codex, Cursor, Gemini, and Aider read

@@ -1,8 +1,16 @@
-# Contributing to forgekit
+# Contributing to ForgeKit
 
-forgekit is one brain for every AI coding agent — a cognitive substrate (memory, foresight,
-guardrails) authored once and compiled into every tool's native config. Keeping that brain
-small and dependency-free is the whole point, so please read this before opening a PR.
+ForgeKit is a Node.js CLI for shared project memory, change-impact analysis and verification. Contributions include fixes, examples, documentation and improvements to supported coding tools.
+
+| What you have | Where to start |
+| --- | --- |
+| A reproducible bug | [Bug report form](https://github.com/CodeWithJuber/forgekit/issues/new?template=bug_report.yml) |
+| A small feature request | [Feature request form](https://github.com/CodeWithJuber/forgekit/issues/new?template=feature_request.yml) |
+| A larger change or a design question | [Project discussions](https://github.com/CodeWithJuber/forgekit/discussions) |
+| A documentation or example fix | [Local checks](#getting-started) and [documentation and visuals](#updating-documentation-and-visuals) |
+| A security vulnerability | [Private reporting instructions](SECURITY.md) |
+
+The [good first issues](https://github.com/CodeWithJuber/forgekit/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22) list shows currently open entry points. Community expectations are in the [code of conduct](CODE_OF_CONDUCT.md).
 
 ## Ground rules
 
@@ -21,19 +29,21 @@ small and dependency-free is the whole point, so please read this before opening
 git clone https://github.com/CodeWithJuber/forgekit.git
 cd forgekit
 npm ci
-npm test          # node --test
-npm run check     # Biome lint + format check
+node src/cli.js demo
+npm test
+npm run check
+npm run typecheck
+node src/cli.js docs check
 ```
 
-The suite never touches the network. `FORGE_NET_TESTS=1 npm test` also runs the few tests
-that do (today, `test/skill_packs.test.js` fetching the real Gemini skill pack from GitHub).
+`node src/cli.js demo` runs the checkout’s CLI in a temporary repository. Its three test results should read `PASS`, `FAIL`, `PASS`. The test suite uses Node’s built-in test runner. Set `FORGE_NET_TESTS=1` to include opt-in network tests such as the skill-pack fetch.
 
 ## Making changes
 
 1. Branch: `git checkout -b feat/my-change`.
 2. Write the change **plus tests** — every new public function needs at least one
    test. Shell guards are tested via `spawnSync` (see `test/guards.test.js`).
-3. Run `npm test`, `npm run typecheck`, and `npm run check:fix` before committing.
+3. Run the checks under [Getting started](#getting-started). Check that documentation examples produce the result you describe.
 4. Use [Conventional Commits](https://www.conventionalcommits.org/):
    `feat(scope): description`, `fix: …`, `docs: …`.
 5. Add a release note as a new file `changelog.d/<your-branch>.md`, under a Keep a Changelog
@@ -42,7 +52,7 @@ that do (today, `test/skill_packs.test.js` fetching the real Gemini skill pack f
    conflict. The release folds every file into `CHANGELOG.md` verbatim; see
    [changelog.d/README.md](./changelog.d/README.md). (Skip it and the release still cuts,
    synthesizing notes from your commit subjects — but your wording is better.)
-6. Open a PR. CI (tests on Node 20/22, Biome, typecheck, shellcheck) must pass.
+6. Open a PR against `master` with the reason for the change and your verification results. The [pull request template](.github/PULL_REQUEST_TEMPLATE.md) lists the checks. CI covers Node 20/22, Biome, TypeScript and ShellCheck.
 7. Keeping the branch current: `npm run sync:master` merges master and resolves the conflicts
    that have one right answer (`scripts/resolve-conflicts.mjs`): lines both sides only added,
    such as two new rows in the same table, are both kept, and generated `forge:render` blocks
@@ -88,6 +98,16 @@ tagging, npm publication and the GitHub Release. Maintainers can also use **Acti
 Bump version**. [Release runbook and trusted-publisher setup](./docs/RELEASING.md)
 
 ## Updating documentation and visuals
+
+For a Pages change, build the same site that GitHub deploys and serve it at the project path. The first build fetches the pinned diagram renderer.
+
+```sh
+node --test test/pages.test.js
+npm run pages:build -- --site _site/forgekit
+python3 -m http.server 8000 --directory _site
+```
+
+Open `http://localhost:8000/forgekit/` and follow the affected links and images. For a CLI example, run the checkout’s `node src/cli.js` entry point in a disposable project.
 
 Run `node src/cli.js docs render` after changing CLI commands, MCP tools, release notes
 or other generated tables. For architecture figures, run

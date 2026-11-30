@@ -1,160 +1,86 @@
-# Onboarding — five minutes to productive
+# Get started with ForgeKit
 
-**A beta toolkit for shared evidence-referenced memory, heuristic change-impact analysis,
-and explicit verification around coding agents.** A language model keeps no durable state
-between independent calls and sees only its context window, so on its own it does not carry
-what your team learned, cannot see what an edit affects unless those files are in context, and
-cannot enforce rules on itself. forgekit supplies that state and those checks from outside the
-model, and delivers them as native config to Claude Code, Codex, Cursor, Gemini, Aider, Copilot,
-Windsurf, Zed, Continue, OpenClaw, Kimi Code, OpenCode, Hermes Agent and Pi at once. Author it
-once; every tool reads it.
+Use the `forge` CLI to check a change in a Git repository, then share one useful fact with the next coding session. You need Node.js 20 or newer, npm and Git. The demo and the local checks below work without a model provider.
 
-This page is the fast path: install, configure a repo, do a task, and watch the ledger
-start paying off on day two.
+[Web quickstart](https://jubershaikh.com/forgekit/docs/quickstart/) · [Host setup and compatibility](docs/INTEGRATIONS.md) · [Command reference](docs/GUIDE.md)
 
-[![Guided onboarding: forge init configures your tools from one source; then for each task you work as usual, the substrate checks whether to ask first, which model to use and what breaks, the agent edits with guardrails, and cortex learns from corrections so the next task is smarter](docs/diagrams/onboarding-loop.svg)](https://jubershaikh.com/forgekit/diagrams/onboarding-loop.html)
+## 1. Run the demo
 
-<sub>[Open the interactive diagram](https://jubershaikh.com/forgekit/diagrams/onboarding-loop.html): pan, zoom, search, and trace any node.</sub>
-
-## 1. Install (once)
-
-Choose the install path for your coding tool. To use changes on a development branch, install that checkout.
-
-```bash
-# Claude Code plugin
-/plugin marketplace add CodeWithJuber/forgekit
-/plugin install forgekit
-
-# Local Codex CLI, using the checked-out build
-codex plugin marketplace add /absolute/path/to/forgekit
-codex plugin add forgekit@forge
-# Open /hooks in Codex to review and trust its commands.
-
-# Any tool — the CLI, from public npm
+```sh
 npm install -g @codewithjuber/forgekit
-
-forge doctor               # everything green?
+forge --version
+forge demo
 ```
 
-Full matrix (no-registry `github:` install, symlink dev setup) →
-[README → 60-second quickstart](README.md#60-second-quickstart).
+The demo runs a test in a temporary Git repository. The output includes `green tree: PASS`, `broken tree: FAIL` and `fixed tree: PASS`. The middle run deliberately subtracts two numbers where the test expects their sum. The demo exits successfully when it observes all three results.
 
-## 2. Configure a repo (once per repo)
+## 2. Configure a repository
 
-One config for every tool. Author your rules once; `forge init` emits each tool's
-native file — for the tools this repo uses.
+Open a terminal at the root of your own Git checkout:
 
-```bash
-cd ~/your-project
-forge init                 # AGENTS.md + CLAUDE.md + .mcp.json, plus each tool it detects
-forge init --tools all     # or pick: --tools claude,cursor,gemini (recorded for later syncs)
+```sh
+forge init --no-settings
+git status --short
 ```
 
-With `--tools all`, Claude Code, Codex, Cursor, Gemini, Aider, Copilot, Windsurf, Zed,
-Continue, OpenClaw, Kimi Code, OpenCode, Hermes Agent and Pi all read the **same** rules — each
-from its own native file (plus MCP server config for Roo Code and VS Code). Without it, init
-emits Claude Code's files and those of any tool the repo already shows (`.cursor/`, `.codex/`,
-`.github/copilot-instructions.md`, …); AGENTS.md-reading tools get the rules regardless.
+Read the `tools` and `emitted` lines. ForgeKit detects existing host files and falls back to Claude Code in a repository without host markers. It adds its rules inside a marked block in `AGENTS.md` and preserves the handwritten text outside that block. It also warms the code index for the first impact query.
 
-Already have an `AGENTS.md`? It is kept: Forge appends its rules between
-`<!-- forge:begin -->` and `<!-- forge:end -->` and only ever rewrites that block.
+To select specific hosts, for example Codex and Cursor, run:
 
-On OpenClaw the rules arrive automatically (it reads the execution folder's `AGENTS.md`
-as project context), but the MCP server is a deliberate one-command step, because
-OpenClaw's registry lives in your global `~/.openclaw/openclaw.json` and Forge does not
-write there:
-
-```bash
-openclaw mcp add forge-cortex --command forge --arg cortex-mcp
-openclaw mcp doctor forge-cortex --probe
+```sh
+forge init --tools codex,cursor --no-settings
+forge doctor
 ```
 
-`forge sync` writes the same definition to `.openclaw/mcp.json` so you can review or
-merge it instead of retyping the flags.
+This selection produces `.codex/config.toml` and `.cursor/mcp.json` alongside the shared project instructions. ForgeKit records the selection in `.forge/forge.config.json` for later `forge sync` runs. Review the changed files in Git before sharing them.
 
-Change a rule later by editing `source/rules.json` (or dropping a per-repo
-`.forge/rules.json`), then:
+When Claude Code is selected, a plain `forge init` can merge hooks and permissions into the user-wide `~/.claude/settings.json`. The examples above skip that merge. `forge doctor` reports which parts of your setup are present and which need attention. Use the [installation details](docs/OVERVIEW.md#setup-details) for Claude’s user settings or the [integration matrix](docs/INTEGRATIONS.md) for project hooks, trust prompts and plugin setup.
 
-```bash
-forge sync                 # recompiles into each selected tool; idempotent (only rewrites what changed)
+## 3. Check a change
+
+[![Configure the host, check the likely impact, make the edit and run verification. A failing test leads back to the edit and another verification run.](docs/diagrams/onboarding-loop.svg)](https://jubershaikh.com/forgekit/diagrams/onboarding-loop.html)
+
+[Explore the onboarding workflow diagram](https://jubershaikh.com/forgekit/diagrams/onboarding-loop.html)
+
+Pick a source file you plan to edit. In this example, `src/total.js` exports a function that its unit test imports. Substitute a real file and a task from your checkout:
+
+```sh
+forge impact src/total.js
+forge substrate "Update total in src/total.js and run the unit test"
 ```
 
-### Supervise a coding host in this checkout
+Read the likely dependents and any questions before editing. In the example the test appears as `test/total.test.js`. Impact analysis is a heuristic, so an empty result still calls for inspecting the change. After making the edit, run:
 
-For a fresh harness, install the CLI on the machine running the coding agent and use Python 3.11+
-with SQLite FTS5. From the project root, run:
-
-```bash
-forge harness init --hosts claude,codex,kimi --supervised
-forge harness status
-forge harness drift --hosts claude,codex,kimi
+```sh
+forge verify
 ```
 
-Select only the hosts you use. In Claude Code, trust the checkout and enable the project MCP server if prompted. In Codex, review the project commands in `/hooks`. In Kimi, trust the workspace and run the printed `/plugins install …` command followed by `/reload`. For another stdio client, choose `--hosts generic` during setup and apply the printed registration in the client. A passing drift check confirms the generated files. Start the configured local model or connect a reviewed model
-endpoint before asking the host to run a supervised task. The [first-run example](docs/HARNESS.md#a-first-verifiable-run)
-includes an acceptance criterion and a check you can reproduce. Run `forge dash` in the checkout to inspect setup and run outcomes in your browser.
+A passing run names the suite it executed. A failed test returns a nonzero exit status. Review the failing suite, fix the change and run verification again. A repository without a detected test runner returns `NOT_CONFIGURED`. The [workflow guide](https://jubershaikh.com/forgekit/docs/workflow/) and [command reference](docs/GUIDE.md#command-reference) cover the checks in more detail.
 
-### Select integrations and context
+## 4. Save a fact for the next session
 
-Run `forge integrations select` to choose a package or a remote MCP endpoint. For a private
-folder, Jira project, Confluence space or GitLab project, run `forge sources init`, edit the
-private configuration file it prints, then run `forge sources sync`. A coding prompt can then
-retrieve a cited page or spreadsheet row on supported hosts. [Configuration examples](docs/AGENT-EVIDENCE.md)
+Choose a fact you have checked in your own project. For an npm project with an existing `test` script:
 
-## 3. Use the cognitive substrate
-
-The substrate is the layer that runs _before_ the model edits code. One command runs
-the whole pre-action gate:
-
-```bash
-forge substrate "<task>"      # ask/route/impact/scope/reuse/context/memory/verify in one pass
-forge substrate "<task>" --json
-forge impact <symbol-or-file> # the blast radius on its own
+```sh
+forge remember "test command" "This project uses npm test."
+forge sync
+forge ledger stats
 ```
 
-If `forge substrate` says `ASK FIRST`, ask the returned questions before editing. Read
-the predicted impacted files — the **blast radius**, the set of files an edit is
-predicted to touch — before any mutating change.
+Open `AGENTS.md` to see the fact in the generated block. A newly stored fact appears as a claim in the project ledger. The ledger also records its evidence and confidence as new observations arrive. [Team memory and sharing](docs/OVERVIEW.md#team-memory)
 
-Paper and evidence package: [docs/cognitive-substrate/](docs/cognitive-substrate/).
+## Optional setup
 
-## 4. Use the extras
-
-```bash
-forge atlas build          # index this repo's symbols → .forge/atlas.json
-forge atlas query useAuth  # where is it defined? (cheaper than grep-and-read)
-forge atlas has useAuth    # does it exist? "not found" = likely hallucinated
-forge recall add "db port" "Postgres is on 5433 here, not 5432"
-forge recall list          # facts the recall-load guard injects next session
-forge catalog              # the Start-Here index of everything
-```
-
-## 5. Day two: the ledger is learning
-
-Everything the substrate learned on day one — cortex lessons, remembered facts,
-verified code — landed as claims in `.forge/ledger/`. This is **proof-carrying memory
-(PCM)**: every stored fact carries its own evidence and is only trusted once independent
-oracles (tests, CI, a human accept/revert) raise its confidence above a floor. A wrong
-lesson decays out instead of ossifying. Now it starts paying off:
-
-```bash
-forge ledger stats                     # what the repo knows, by kind and trust level
-forge ledger blame <id-prefix>         # who minted a claim, every oracle outcome, per-author trust
-forge reuse query "<what you're about to build>"   # verified code you already have — with its proof
-```
-
-A `forge reuse query` hit points at working, test-confirmed code and the
-`forge ledger blame` command that proves it — reuse it instead of regenerating. And
-after `git pull`, `forge ledger merge <path>` folds a teammate's ledger in
-conflict-free (union-merge), so their lessons arrive with their provenance intact. The
-ledger is shared team memory.
-
----
+| Goal | Instructions |
+| --- | --- |
+| Choose another host, install a native plugin or register the MCP server | [Host-by-host instructions](docs/INTEGRATIONS.md) |
+| Delegate an accepted task to the supervised harness | [First verifiable run](docs/HARNESS.md#a-first-verifiable-run) |
+| Connect a local folder or a private service for cited evidence | [Source setup](docs/AGENT-EVIDENCE.md) |
+| Change shared rules or add a skill | [Extension guide](docs/GUIDE.md#extending-forge) |
 
 ## Forge principles
 
-Forge is opinionated. These are the ideas every part of it is built on — the "why"
-behind the mechanisms.
+These principles guide changes to the CLI and its integrations.
 
 ### 1. Guard over prose
 
@@ -209,7 +135,7 @@ Forge would rather ship an honest subset with a clear boundary than a vague clai
 
 ## Extend it
 
-- **Add a rule** → a bullet in `source/rules.json`, then `forge sync`.
+- **Add a rule** → add a section to the `rules` array in your project’s `.forge/forge.config.json`, then run `forge sync`. Changes to the default rules for all installations belong in ForgeKit’s `source/rules.json`.
 - **Add a tool (skill)** → `global/tools/<name>/SKILL.md` with `name` + `description` frontmatter.
 - **Add a guard** → `global/guards/<name>.sh` (source `_guardlib.sh` for fields + the lock), then wire it in `global/settings.template.json` and `hooks/hooks.json` as `node …/guards/run.mjs …/guards/<name>.sh [mode]` — through the portable launcher (bash is not on `PATH` on Windows), never a bare `bash`.
 - **Rebrand** → edit `brand.json` (+ `package.json` bin, `.claude-plugin/plugin.json` name).

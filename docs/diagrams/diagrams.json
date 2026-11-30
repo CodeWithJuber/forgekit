@@ -6,8 +6,28 @@
   },
   "diagrams": [
     {
+      "id": "onboarding-loop",
+      "type": "workflow",
+      "section": "Getting started",
+      "description": "Configure your coding host, inspect a file’s dependents and run the project tests. Follow the retry path when verification needs more work.",
+      "usedIn": [
+        "ONBOARDING.md",
+        "mintlify/guides/zero-config-onboarding.mdx"
+      ],
+      "title": "Set up ForgeKit and verify a code change",
+      "receipt": {
+        "specSha256": "668d475eecc6049b3aeced05ac26978e62d3e900daf2feae66ae2b2ed60bf70b",
+        "svgSha256": "9485e54752607a5c65c06855b80a5970161174a973f8560aca4adefca9790f10",
+        "artifactSha256": "71d16f9a37fe840d80cd72b1ffec374ec89964a78c4e8cb90da130b923e9f798",
+        "artifactBytes": 805112,
+        "checks": "9/9 showcase"
+      }
+    },
+    {
       "id": "core-loop",
       "type": "workflow",
+      "section": "Getting started",
+      "description": "Follow a host-led coding session from a task and its missing context through edits, test evidence and memory available to the next session.",
       "usedIn": [
         "README.md"
       ],
@@ -21,8 +41,29 @@
       }
     },
     {
+      "id": "verify-pipeline",
+      "type": "workflow",
+      "section": "Getting started",
+      "description": "See how ForgeKit combines suite results, checks the test baseline and fingerprints the code before it writes a verification receipt.",
+      "usedIn": [
+        "ARCHITECTURE.md",
+        "docs/GUIDE.md",
+        "mintlify/concepts/verification-gates.mdx"
+      ],
+      "title": "How forge verify checks the code and its tests",
+      "receipt": {
+        "specSha256": "689675eac9374beb57e4e0831e6786617cf31e0cd2e5a9df2387dc7f9b6f8e94",
+        "svgSha256": "ac927a44c8e3aea063161093c3334604a1e9800917557d985292074e4d60fb2c",
+        "artifactSha256": "d0f6260c9ee9a67916ff6e1d1ebbdbc4af5b56075e047a1b3dd17cadfbe29171",
+        "artifactBytes": 809575,
+        "checks": "9/9 showcase"
+      }
+    },
+    {
       "id": "system",
       "type": "architecture",
+      "section": "Agent configuration and tools",
+      "description": "Trace project rules into native agent configuration, then follow supported host hooks and project events into ForgeKit’s shared memory.",
       "usedIn": [
         "ARCHITECTURE.md",
         "mintlify/concepts/config-compiler.mdx"
@@ -37,8 +78,46 @@
       }
     },
     {
+      "id": "hook-sequence",
+      "type": "sequence",
+      "section": "Agent configuration and tools",
+      "description": "Follow Claude Code’s session, prompt, tool and stop events to see when ForgeKit supplies evidence or invokes a configured guard.",
+      "usedIn": [
+        "ARCHITECTURE.md",
+        "mintlify/concepts/cross-session-memory.mdx"
+      ],
+      "title": "One Claude Code session with forgekit's hooks",
+      "receipt": {
+        "specSha256": "46753895c8ee40c45ae50be936598ba38bd9a9d1ed77ed05091155c6da57f2ba",
+        "svgSha256": "7b2239ad6231386e9813fb32a46b8d63b2ef13df0f2504ebf9b8a148a29c4620",
+        "artifactSha256": "2bb938da26813f63b3c8b2d61f248c20afc03e4827c1a2c096776c56ed30e18a",
+        "artifactBytes": 813360,
+        "checks": "9/9 showcase"
+      }
+    },
+    {
+      "id": "pre-action-gate",
+      "type": "workflow",
+      "section": "Agent configuration and tools",
+      "description": "Follow a proposed edit through assumption checks, impact analysis and context assembly to the advisory verdict.",
+      "usedIn": [
+        "ARCHITECTURE.md",
+        "mintlify/concepts/pre-action-gate.mdx"
+      ],
+      "title": "The pre-action gate: one deterministic pass before the agent edits",
+      "receipt": {
+        "specSha256": "01f9114c08733345bd946316c398e67a77cd72ba45d187dfde62cf0ae4809a8d",
+        "svgSha256": "90af02363848b5f21685a3e69489f5356d9bc2f92575c52876fd3b43a40cf86c",
+        "artifactSha256": "a4628c3c21c9f1d8be3365de05e33a5a19920471eb7021b33bda24b6055b157a",
+        "artifactBytes": 810094,
+        "checks": "9/9 showcase"
+      }
+    },
+    {
       "id": "supervised-run",
       "type": "workflow",
+      "section": "Agent configuration and tools",
+      "description": "Trace a supervised request through model turns, permission checks, scoped tool calls and verification, including the route back for repairs.",
       "usedIn": [
         "ARCHITECTURE.md",
         "docs/HARNESS.md",
@@ -54,24 +133,45 @@
       }
     },
     {
-      "id": "pre-action-gate",
+      "id": "dep-gate",
       "type": "workflow",
+      "section": "Agent configuration and tools",
+      "description": "Follow a proposed dependency from its package name through registry and advisory checks to an allow, ask or block decision.",
       "usedIn": [
-        "ARCHITECTURE.md",
-        "mintlify/concepts/pre-action-gate.mdx"
+        "docs/GUIDE.md",
+        "mintlify/guides/radar-deps.mdx"
       ],
-      "title": "The pre-action gate: one deterministic pass before the agent edits",
+      "title": "dep-gate: a package is vetted before it is added",
       "receipt": {
-        "specSha256": "01f9114c08733345bd946316c398e67a77cd72ba45d187dfde62cf0ae4809a8d",
-        "svgSha256": "90af02363848b5f21685a3e69489f5356d9bc2f92575c52876fd3b43a40cf86c",
-        "artifactSha256": "a4628c3c21c9f1d8be3365de05e33a5a19920471eb7021b33bda24b6055b157a",
-        "artifactBytes": 810094,
+        "specSha256": "a73ba56e77a8351e7a817eefc3eb5d3a75b9abfa717abc7796d81f8a280ce665",
+        "svgSha256": "f63fb414044cd2ad1368d405d3f3016e4893628cf492571f127fbc622bce906c",
+        "artifactSha256": "94fe2f55f0b06545c85945b1e36eadb66907ff42b0ba8553b4547d2b706c1a4a",
+        "artifactBytes": 810774,
+        "checks": "9/9 showcase"
+      }
+    },
+    {
+      "id": "team-loop",
+      "type": "workflow",
+      "section": "Memory and reuse",
+      "description": "See how a team records test and session outcomes, merges ledgers and makes project lessons available for the next change.",
+      "usedIn": [
+        "docs/GUIDE.md"
+      ],
+      "title": "The team loop: work, verify, remember",
+      "receipt": {
+        "specSha256": "ba998a1acd975106176c2cc3f9c16a940f687f5ced788db7a68a43c76214fa90",
+        "svgSha256": "5f30d17d34584eb4584434355383c96cf8db06cb351a0fad73fc9f03215d9c22",
+        "artifactSha256": "e795411893a723ed211273df3982279fae107a0765720d31681284fdf6576405",
+        "artifactBytes": 800985,
         "checks": "9/9 showcase"
       }
     },
     {
       "id": "ledger-flow",
       "type": "dataflow",
+      "section": "Memory and reuse",
+      "description": "Trace facts and evidence into the local ledger and see how merged claims reach recall, lessons and the project index.",
       "usedIn": [
         "ARCHITECTURE.md",
         "mintlify/concepts/proof-carrying-memory.mdx",
@@ -89,6 +189,8 @@
     {
       "id": "claim-lifecycle",
       "type": "lifecycle",
+      "section": "Memory and reuse",
+      "description": "Track how evidence changes confidence in a project claim, when it leaves retrieval and how archiving differs from retraction.",
       "usedIn": [
         "ARCHITECTURE.md",
         "mintlify/concepts/proof-carrying-memory.mdx"
@@ -105,6 +207,8 @@
     {
       "id": "reuse-cache",
       "type": "workflow",
+      "section": "Memory and reuse",
+      "description": "Trace an exact or similar task through the reuse cache, then see how confidence, content hashes and dependency checks affect a candidate.",
       "usedIn": [
         "ARCHITECTURE.md",
         "mintlify/concepts/proof-carrying-memory.mdx"
@@ -119,87 +223,10 @@
       }
     },
     {
-      "id": "team-loop",
-      "type": "workflow",
-      "usedIn": [
-        "docs/GUIDE.md"
-      ],
-      "title": "The team loop: work, verify, remember",
-      "receipt": {
-        "specSha256": "ba998a1acd975106176c2cc3f9c16a940f687f5ced788db7a68a43c76214fa90",
-        "svgSha256": "5f30d17d34584eb4584434355383c96cf8db06cb351a0fad73fc9f03215d9c22",
-        "artifactSha256": "e795411893a723ed211273df3982279fae107a0765720d31681284fdf6576405",
-        "artifactBytes": 800985,
-        "checks": "9/9 showcase"
-      }
-    },
-    {
-      "id": "hook-sequence",
-      "type": "sequence",
-      "usedIn": [
-        "ARCHITECTURE.md",
-        "mintlify/concepts/cross-session-memory.mdx"
-      ],
-      "title": "One Claude Code session with forgekit's hooks",
-      "receipt": {
-        "specSha256": "46753895c8ee40c45ae50be936598ba38bd9a9d1ed77ed05091155c6da57f2ba",
-        "svgSha256": "7b2239ad6231386e9813fb32a46b8d63b2ef13df0f2504ebf9b8a148a29c4620",
-        "artifactSha256": "2bb938da26813f63b3c8b2d61f248c20afc03e4827c1a2c096776c56ed30e18a",
-        "artifactBytes": 813360,
-        "checks": "9/9 showcase"
-      }
-    },
-    {
-      "id": "verify-pipeline",
-      "type": "workflow",
-      "usedIn": [
-        "ARCHITECTURE.md",
-        "docs/GUIDE.md",
-        "mintlify/concepts/verification-gates.mdx"
-      ],
-      "title": "forge verify: a PASS bound to the code that was tested",
-      "receipt": {
-        "specSha256": "d8dd9d41c35371562fea2b1f71bbe41b567cc73d72711ee3ed98f74a4e527266",
-        "svgSha256": "686d64a565ed705e558eef5ed481612ed12abd7020b345cddb297e113b4cb075",
-        "artifactSha256": "8f1013a263cd516c907db69c8c441fa7f71ae382ee7d94bd7e98783d6dd66249",
-        "artifactBytes": 807562,
-        "checks": "9/9 showcase"
-      }
-    },
-    {
-      "id": "onboarding-loop",
-      "type": "workflow",
-      "usedIn": [
-        "ONBOARDING.md",
-        "mintlify/guides/zero-config-onboarding.mdx"
-      ],
-      "title": "Guided onboarding: what happens after forge init",
-      "receipt": {
-        "specSha256": "b16e5c655a469284374caa8c04ab570882ec2f65a67ae48efb45113a638c702d",
-        "svgSha256": "3f17b98b7be7b215a2758158fd7d926a00e3272b15696ff5b885077ad3c40624",
-        "artifactSha256": "906dfad571e5d6b7b0e13cf6ac558a136461841b21637126046873123399674b",
-        "artifactBytes": 801851,
-        "checks": "9/9 showcase"
-      }
-    },
-    {
-      "id": "llm-reconcile",
-      "type": "workflow",
-      "usedIn": [
-        "docs/cognitive-substrate/README.md"
-      ],
-      "title": "Rubric first, LLM second: how a proposal can move a verdict",
-      "receipt": {
-        "specSha256": "3d1d085d1127292ea789c840e0fe31be64d928e4d43fcd2a58c56e33ae3e2ea9",
-        "svgSha256": "1e1ac675122070d9e5402dbec8f1d8bc3498d5d1c401aee0a4ab40dd10261220",
-        "artifactSha256": "32019c496ff975a51ebb1e8d830b799e1e1c7753fe77f9ae1878f45f52e2a9df",
-        "artifactBytes": 803355,
-        "checks": "9/9 showcase"
-      }
-    },
-    {
       "id": "router-cascade",
       "type": "workflow",
+      "section": "Routing and project plans",
+      "description": "Follow a model recommendation from task features and cost estimates to the caller’s attempts, verification and recorded outcomes.",
       "usedIn": [
         "docs/UNIVERSAL_ROUTING.md",
         "mintlify/concepts/model-routing.mdx"
@@ -214,8 +241,27 @@
       }
     },
     {
+      "id": "llm-reconcile",
+      "type": "workflow",
+      "section": "Routing and project plans",
+      "description": "See which checks an optional model proposal must pass before it can change the deterministic verdict for a task or edit.",
+      "usedIn": [
+        "docs/cognitive-substrate/README.md"
+      ],
+      "title": "Rubric first, LLM second: how a proposal can move a verdict",
+      "receipt": {
+        "specSha256": "3d1d085d1127292ea789c840e0fe31be64d928e4d43fcd2a58c56e33ae3e2ea9",
+        "svgSha256": "1e1ac675122070d9e5402dbec8f1d8bc3498d5d1c401aee0a4ab40dd10261220",
+        "artifactSha256": "32019c496ff975a51ebb1e8d830b799e1e1c7753fe77f9ae1878f45f52e2a9df",
+        "artifactBytes": 803355,
+        "checks": "9/9 showcase"
+      }
+    },
+    {
       "id": "phase-map",
       "type": "architecture",
+      "section": "Routing and project plans",
+      "description": "Read the published Substrate v2 phase plan and the dependencies it records between the ledger, team sync, reuse, context assembly and evaluation.",
       "usedIn": [
         "docs/plans/substrate-v2/00-overview.md"
       ],
@@ -225,22 +271,6 @@
         "svgSha256": "2d82618d719abd4b53ba0c95480f1acdcc8ce892d0a0680b29e066dd74728e6a",
         "artifactSha256": "b4465a1532d2c6c38a19c75a7920aa3ae94a7c14794a4b511a0ff96c68ce17ea",
         "artifactBytes": 804788,
-        "checks": "9/9 showcase"
-      }
-    },
-    {
-      "id": "dep-gate",
-      "type": "workflow",
-      "usedIn": [
-        "docs/GUIDE.md",
-        "mintlify/guides/radar-deps.mdx"
-      ],
-      "title": "dep-gate: a package is vetted before it is added",
-      "receipt": {
-        "specSha256": "a73ba56e77a8351e7a817eefc3eb5d3a75b9abfa717abc7796d81f8a280ce665",
-        "svgSha256": "f63fb414044cd2ad1368d405d3f3016e4893628cf492571f127fbc622bce906c",
-        "artifactSha256": "94fe2f55f0b06545c85945b1e36eadb66907ff42b0ba8553b4547d2b706c1a4a",
-        "artifactBytes": 810774,
         "checks": "9/9 showcase"
       }
     }

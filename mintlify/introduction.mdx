@@ -1,144 +1,45 @@
 ---
-title: "Forge: the cognitive substrate for AI coding agents"
-description: "A beta toolkit for shared evidence-referenced memory, heuristic change-impact analysis, and explicit verification around coding agents — as native config for every AI coding tool."
+title: "ForgeKit for AI coding agents"
+sidebarTitle: "Introduction"
+description: "Use ForgeKit to share project rules across coding agents, inspect which files a change could affect, and run your repository’s tests before handing work over."
 ---
 
-ForgeKit gives coding agents project rules, cited context and checks they can run before
-and after a change. Use it from your coding host or the `forge` CLI. Choose supervised
-mode when a task needs tool permissions, spend limits and independent verification.
+ForgeKit gives the coding agents in a Git repository the same project instructions and a CLI called `forge`. A developer can check which files import a module before editing it, run the project’s own tests afterward, and leave the next session a fact it can look up.
 
-<CardGroup cols={3}>
-  <Card title="Memory" icon="brain">
-    Proof-carrying memory that persists across sessions and teammates. Every lesson,
-    fact, and verified reuse is a claim that carries its own evidence.
-  </Card>
-  <Card title="Foresight" icon="radar">
-    The blast radius of an edit — the set of files it is predicted to touch, read from
-    a code graph, including coupled files you never named.
-  </Card>
-  <Card title="Guardrails" icon="shield">
-    Deterministic hooks enforce the rules a model must never break. They survive a
-    context compaction the way prose in a config file does not.
-  </Card>
-</CardGroup>
+[Try the quickstart](/quickstart) to watch ForgeKit catch a real regression in a temporary project. The demo uses Node.js and Git and runs without a model or API key.
 
-## The problem
-
-A language model keeps no durable state between independent calls, and it sees only what fits in
-its context window.
-
-- It does not **carry what your team learned** from one session to the next.
-- It does not **see what an edit will affect** unless those files are in its context.
-- It has **no enforced guardrails** — prose rules get forgotten after a compaction.
-
-And every tool wants its own config file (`CLAUDE.md`, `AGENTS.md`, `.cursor/rules`,
-`GEMINI.md`, MCP…). Forge is the cognitive substrate that supplies the three missing
-things, and the compiler that delivers it into every tool from one source.
-
-## The thesis
-
-A model with frozen weights does adapt within one context — examples, retrieved facts and
-feedback change what it does — but it does not guarantee four things on its own: durable state
-across independent calls, context beyond its window, weight updates from outcomes, and reliable
-self-verification without external evidence. Forge supplies persistence and external checks from
-_outside_ the model. It is one tested way of doing that, not the only possible architecture;
-the research programme's dated corrections explain the difference.
-
-<Steps>
-  <Step title="Author once">
-    Write your rules and substrate defaults in one canonical source
-    (`source/rules.json`, `source/substrate.json`, `source/mcp.json`).
-  </Step>
-  <Step title="Compile everywhere">
-    `forge sync` compiles that source into each tool's native config — eleven AI coding
-    tools, plus MCP for Roo Code and VS Code — with a content-hash header, so drift is detectable and re-running
-    is a no-op.
-  </Step>
-  <Step title="Gate every task">
-    `forge substrate "<task>"` runs one deterministic pre-action pass: assumptions,
-    routing, reuse, context, blast radius, scope, and goal anchor.
-  </Step>
-  <Step title="Learn from outcomes">
-    Only independent oracles — tests, CI, a human accept/revert — move a memory's
-    confidence, so a wrong lesson decays out instead of ossifying.
-  </Step>
-</Steps>
-
-## What you get
-
-- **Memory that persists across sessions and teammates.** Every lesson, fact, and
-  verified reuse is _proof-carrying memory (PCM)_ — our name for evidence-referenced,
-  content-addressed memory: a claim that carries references to its evidence and is trusted
-  only once independent oracles raise its confidence above a floor. The "proof" is that
-  evidence trail, not a formal proof.
-- **Heuristic impact before you break things.** Ask "what does changing `verifyToken`
-  break?" and get the blast radius from a regex-derived code graph, including coupled files you
-  never named — it can miss files as well as over-warn.
-- **Guardrails that can't be forgotten.** Deterministic hooks enforce protected paths,
-  cost budgets, and doom-loop detection — they survive a context compaction.
-- **Work that finishes end to end.** A completion gate blocks "done" once per session
-  when code moved without test evidence or a doc or state artifact (a UI-only change owes
-  a design record or a UI check instead of a unit test), with the repair checklist as
-  the answer.
-- **One config for 11 tools.** Author your rules once; Forge emits each tool's native
-  config, plus MCP for Roo and VS Code. The core CLI uses Node built-ins; supervised
-  memory and several document readers also use local Python and SQLite.
-
-## Which tools does Forge feed?
-
-Forge emits config for **fourteen tools**, plus an MCP server for Roo Code and VS Code:
-Claude Code, Codex, Cursor, Gemini, Aider, Copilot, Windsurf/Devin, Zed, Continue, OpenClaw,
-Kimi Code, OpenCode, Hermes Agent and Pi. Each reads the same rules from its own native file.
-
-Selected hosts can register ForgeKit’s own MCP server, `forge-cortex`. Use `forge integrations list`
-to inspect third-party options and `forge integrations select` to configure a tool for your project.
-
-## Honest limits
-
-Forge states its own ceiling everywhere.
-
-<Warning>
-  Forge **reduces, does not eliminate** rule drift. It is a transparency and reliability
-  layer, not a replacement for tests, review, or judgement.
-</Warning>
-
-- **Guards enforce only what is expressible as a hook** (paths, format, diff-size,
-  budget). Semantic rules ("prefer functional") stay prose and will sometimes be ignored.
-- **Verification reduces, does not certify.** Crew verifiers and the hallucinated-symbol
-  flag cut review burden; they do not prove the code correct.
-- **No weight-level learning.** `recall` / `cortex` are file-and-prompt memory only — no
-  RL, no fine-tuning. A checkable policy can be compiled into a commit check instead
-  (`forge know --enforce`).
-- **The impact graph is regex-approximate** — not a sound call graph, and not conservative: it
-  can miss affected files, so an empty result means "unknown", not "safe". `forge impact --record`
-  adds the tests that actually run the code.
-- **Tests and human corrections always win.**
-
-<Note>
-  Native client checks cover prompt delivery for Kimi Code, local Codex and Claude Code.
-  The [integration matrix](https://github.com/CodeWithJuber/forgekit/blob/master/docs/INTEGRATIONS.md)
-  records which other hosts have been checked with emitted files or simulated hook events.
-</Note>
-
-## Next steps
+## Choose a task
 
 <CardGroup cols={2}>
-  <Card title="Quickstart" icon="rocket" href="/quickstart">
-    Install, run `forge init`, and pass your first task through the substrate.
+  <Card title="Configure your coding host" icon="plug" href="/installation">
+    Set up the CLI, choose a host, and enable the callbacks it supports.
   </Card>
-  <Card title="Core concepts" icon="diagram-project" href="/concepts/config-compiler">
-    The four-layer compiler, proof-carrying memory, and the pre-action gate.
+  <Card title="Check a change" icon="diagram-project" href="/guides/zero-config-onboarding">
+    Inspect likely dependents, edit the code and read the verification result.
   </Card>
-  <Card title="Supervised coding runs" icon="list-check" href="/guides/supervised-runs">
-    Activate hooks, choose a model route and verify the result.
+  <Card title="Share a project fact" icon="users" href="/guides/team-memory">
+    Save knowledge in the project ledger and inspect its evidence across checkouts.
   </Card>
-  <Card title="Project sources and research" icon="magnifying-glass" href="/guides/project-evidence">
-    Find a cited passage, query a live ticket or research a reusable implementation.
+  <Card title="Find project evidence" icon="magnifying-glass" href="/guides/project-evidence">
+    Look up a cited passage in a connected document or ticket.
   </Card>
-  <Card title="CLI reference" icon="terminal" href="/cli/overview">
-    Every command, grouped by Core, Memory, Substrate, Quality, and Config.
+  <Card title="Run an agent with supervision" icon="list-check" href="/guides/supervised-runs">
+    Configure a model route, tool permissions, a budget and a verifier.
   </Card>
-  <Card title="Team memory" icon="users" href="/guides/team-memory">
-    Fold a teammate's ledger in, conflict-free, over plain git.
+  <Card title="Look up a CLI command" icon="terminal" href="/cli/overview">
+    Find commands by task or print the reference for your installed version.
   </Card>
 </CardGroup>
+
+## How a change moves through ForgeKit
+
+1. **Set up the checkout.** `forge init` writes a managed block in `AGENTS.md` and the project files for the selected hosts. `forge sync` refreshes them when the rules change. See [the config compiler](/concepts/config-compiler).
+2. **Inspect the change.** `forge impact` uses the local code graph to find likely dependents. `forge substrate` adds questions about the task and suggestions for verification. The index can miss a dynamic import or a dependency outside the repository. See [the pre-action gate](/concepts/pre-action-gate).
+3. **Verify the working tree.** `forge verify` runs the suites it can discover and records their result. A missing test runner or incomplete run needs attention before handoff. See [verification outcomes](/concepts/verification-gates).
+4. **Keep what you learned.** `forge remember` saves a named fact in the project, and `forge ledger blame` shows the evidence for a claim. The ledger stores project history across sessions. See [proof-carrying memory](/concepts/proof-carrying-memory).
+
+## Which tools does ForgeKit support?
+
+Rules, MCP tools and automatic hooks are separate capabilities. For example, Codex and Cursor can read the same `AGENTS.md`, Aider gets a configuration that points to it, and a generic stdio MCP client can call `forge-cortex`. Automatic checks run when the host provides and enables the corresponding lifecycle event. The [host matrix](https://github.com/CodeWithJuber/forgekit/blob/master/docs/INTEGRATIONS.md) lists file paths, event coverage and native-client checks.
+
+ForgeKit is open source under the [MIT license](https://github.com/CodeWithJuber/forgekit/blob/master/LICENSE). Visit the [project site](https://jubershaikh.com/forgekit/), [get help](https://github.com/CodeWithJuber/forgekit/blob/master/SUPPORT.md) or [read the contributor guide](https://github.com/CodeWithJuber/forgekit/blob/master/CONTRIBUTING.md).

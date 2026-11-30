@@ -1,11 +1,13 @@
 #!/usr/bin/env node
-// Data sources: local package.json, README.md, CHANGELOG.md, reports/benchmarks.md,
-// and optionally https://api.github.com/repos/CodeWithJuber/forgekit when BUILD_PAGES_LIVE=1.
+// Build the repository status and public documentation, or assemble the deployed Pages site with --site.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { copyFileSync, cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { BRAND, rootTokensCss } from "../src/brand.js";
+import { buildSite as buildDiagramSite, readManifest } from "./diagrams.mjs";
+import { writeGuides } from "./pages/guides.mjs";
+import { escapeHtml as esc, pageHead } from "./pages/head.mjs";
 
 // The deployed site base (no trailing slash), from the single brand.json source.
 // Absolute URLs are required for og:image/canonical and must resolve on the Pages
@@ -13,33 +15,21 @@ import { BRAND, rootTokensCss } from "../src/brand.js";
 const SITE = (BRAND.site?.url ?? "").replace(/\/+$/, "");
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const out = join(root, "public", "index.html");
 const cacheFile = join(root, ".cache", "pages", "github-repo.json");
 const api = "https://api.github.com/repos/CodeWithJuber/forgekit";
 
-const esc = (s) =>
-  String(s ?? "").replace(
-    /[&<>"]/g,
-    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c],
-  );
 const read = (p) => readFileSync(join(root, p), "utf8");
 const pkg = JSON.parse(read("package.json"));
-const readme = read("README.md");
 const changelog = read("CHANGELOG.md");
 const benchmarks = read("reports/benchmarks.md");
+const routingStudy = read("research/empirical-refutation/README.md");
 
-// A repo-sourced metric MUST parse from the README — a silent fallback is how the
-// site drifted into showing hardcoded numbers the README no longer stated. If the
-// phrasing changes, fail the build loudly so the regex (or the README) gets fixed.
-function mustMatch(text, re, label) {
-  const m = text.match(re);
-  if (!m?.[1]?.trim()) {
-    throw new Error(
-      `build-pages: metric "${label}" no longer matches ${re} in README.md — ` +
-        `update the regex or the README (no silent fallback).`,
-    );
-  }
-  return m[1].trim();
+// Read the measured values from the original reports, so a README edit cannot change
+// the evidence shown on the status page. A missing measurement must fail the build.
+function measurement(report, pattern, label) {
+  const value = report.match(pattern)?.[1]?.trim();
+  if (!value) throw new Error(`build-pages: could not find ${label} in its source report`);
+  return value;
 }
 function latestChanges() {
   // Walk version sections in order and use the first one that actually has bullets —
@@ -164,14 +154,19 @@ export async function collect({ live = process.env.BUILD_PAGES_LIVE === "1" } = 
     branch: git(["branch", "--show-current"]),
     generated: new Date().toISOString(),
     github,
-    speed: mustMatch(readme, /\*\*A full pre-action gate in ([^*]+)\*\*/m, "speed"),
-    impact: mustMatch(readme, /\*\*Blast radius in ([^*]+)\*\*/m, "impact"),
-    // The held-out routing result, not the refuted 30-task demonstration (the tuned 62.1%
-    // "cost saved" this used to lift from the README was the headline the refutation killed).
-    saved: mustMatch(readme, /\*\*([\d.]+% more cost than always-premium)\*\*/m, "saved"),
-    benchUpdated: statSync(join(root, "reports/benchmarks.md")).mtime.toISOString().slice(0, 10),
+    speed: measurement(
+      benchmarks,
+      /^\|\s*substrate\s*\| substrateCheck[^|]+\|\s*([^|]+)\|/m,
+      "substrate median",
+    ),
+    impact: measurement(
+      benchmarks,
+      /^\|\s*atlas\s*\| impact\("[^"]+"\) \(warm adjacency\)\s*\|\s*([^|]+)\|/m,
+      "warm impact median",
+    ),
+    routingOverhead: `${measurement(routingStudy, /routed pipeline spent [^\n]+?\*\*([\d.]+)% more\*\*/, "held-out routing cost")}%`,
+    benchUpdated: measurement(benchmarks, /"date":\s*"(\d{4}-\d{2}-\d{2})T/, "benchmark date"),
     latest: latestChanges(),
-    benchMentions: (benchmarks.match(/^## /gm) ?? []).length,
   };
 }
 // The status page shares the landing page's palette and font stack: the same warm
@@ -183,19 +178,19 @@ export async function collect({ live = process.env.BUILD_PAGES_LIVE === "1" } = 
 export function render(d) {
   const live = d.github
     ? `<span class="chip">${esc(d.github.stars)} stars</span><span class="chip">${esc(d.github.forks)} forks</span><span class="chip">${esc(d.github.issues)} open issues</span>`
-    : `<span class="chip">live GitHub stats disabled</span>`;
+    : "";
+  const title = "ForgeKit project status, benchmarks and recent changes";
+  const description =
+    "Read the project version, measured change-impact and pre-edit check times, routing evaluation and latest release changes from the ForgeKit repository.";
   const jsonLd = JSON.stringify({
     "@context": "https://schema.org",
-    "@type": "SoftwareApplication",
-    name: d.name,
-    applicationCategory: "DeveloperApplication",
-    operatingSystem: "macOS, Linux, Windows",
-    softwareVersion: d.version,
+    "@type": "WebPage",
+    name: title,
     url: `${SITE}/status/`,
-    description: d.description,
-    offers: { "@type": "Offer", price: "0" },
+    description,
+    about: { "@type": "SoftwareApplication", name: "ForgeKit", softwareVersion: d.version },
   });
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>forgekit status — live repository data</title><meta name="description" content="${esc(d.description)}"><meta name="theme-color" content="#171310"><link rel="canonical" href="${SITE}/status/"><link rel="icon" type="image/svg+xml" href="${SITE}/favicon.svg"><link rel="apple-touch-icon" href="${SITE}/apple-touch-icon.png"><meta property="og:type" content="website"><meta property="og:site_name" content="forgekit"><meta property="og:title" content="forgekit status — live repository data"><meta property="og:description" content="${esc(d.description)}"><meta property="og:url" content="${SITE}/status/"><meta property="og:image" content="${SITE}/og.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="forgekit status — live repository data"><meta name="twitter:description" content="${esc(d.description)}"><meta name="twitter:image" content="${SITE}/og.jpg"><script type="application/ld+json">${jsonLd}</script><style>
+  return `<!doctype html><html lang="en"><head>${pageHead({ path: "status/", title, description })}<script type="application/ld+json">${jsonLd}</script><style>
 ${rootTokensCss()}
 :root{--r-s:6px;--r-m:12px;--r-pill:999px}
 *{box-sizing:border-box}
@@ -205,7 +200,8 @@ p{margin:var(--sp-4) 0}
 a{color:inherit}
 a:focus-visible,button:focus-visible{outline:2px solid var(--brand);outline-offset:var(--sp-1);border-radius:var(--r-s)}
 .wrap{width:min(1080px,calc(100% - 48px));margin:0 auto}
-.nav{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-4);padding:var(--sp-4) 0;border-bottom:1px solid var(--line)}
+.skip{position:absolute;left:1rem;top:0;background:var(--panel);padding:var(--sp-2);transform:translateY(-150%)}.skip:focus{transform:none}
+.nav{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--sp-4);padding:var(--sp-4) 0;border-bottom:1px solid var(--line)}
 .brand{font:600 var(--fs-0) var(--mono);text-decoration:none}
 .brand em{font-style:normal;color:var(--brand)}
 .links{display:flex;gap:var(--sp-6);flex-wrap:wrap;font-size:var(--fs-n1)}
@@ -232,19 +228,86 @@ section{padding:var(--sp-12) 0;border-bottom:1px solid var(--line)}
 h2{font-size:var(--fs-2);letter-spacing:-.01em;margin:0 0 var(--sp-4)}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-m);padding:var(--sp-8)}
 .terminal{font:400 var(--fs-n1)/1.7 var(--mono);overflow-x:auto;white-space:pre;background:var(--panel-2);color:var(--text);border-radius:var(--r-m);padding:var(--sp-6);border:1px solid var(--line);box-shadow:var(--shadow)}
-.list{display:grid;gap:var(--sp-3);padding:0;list-style:none;margin:0}
+.list{display:grid;grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere;gap:var(--sp-3);padding:0;list-style:none;margin:0}
 .list li{border-left:2px solid var(--brand);padding-left:var(--sp-4);color:var(--muted);font-size:var(--fs-n1)}
 code{font:500 var(--fs-n1) var(--mono);background:var(--panel-2);border:1px solid var(--line);border-radius:var(--r-s);padding:0 var(--sp-2)}
 footer{padding:var(--sp-8) 0;color:var(--faint);font-size:var(--fs-n1)}
 @media(max-width:800px){.grid{grid-template-columns:1fr}}
-</style></head><body><div class="wrap"><header class="nav"><a class="brand" href="../">forge<em>kit</em></a><nav class="links" aria-label="Primary"><a href="../">Landing</a><a href="../diagrams/">Diagrams</a><a href="#quickstart">Quickstart</a><a href="#changes">Latest</a><a href="#sources">Data Sources</a><a href="https://github.com/CodeWithJuber/forgekit">GitHub ↗</a></nav></header><main id="top"><section class="hero" style="border-bottom:0;padding-bottom:0"><p class="eyebrow">${esc(d.name)} · v${esc(d.version)} · Node ${esc(d.node)}</p><h1>Live status, straight from the repository.</h1><p class="lead">${esc(d.description)}</p><p><a class="btn primary" href="#quickstart">Install in 60 seconds</a> <a class="btn" href="https://github.com/CodeWithJuber/forgekit#readme">Read the docs</a></p><div class="meta"><span class="chip">${esc(d.license)} license</span><span class="chip">${esc(d.deps)} runtime dependencies</span><span class="chip">${esc(d.branch)} @ ${esc(d.commit)}</span>${live}</div></section><div class="grid" aria-label="Measured outcomes"><article class="cell"><div class="metric"><em>${esc(d.impact)}</em></div><strong>blast-radius lookup</strong><p class="muted">Measured from this repo's benchmark report, not a marketing placeholder.</p><p class="src">reports/benchmarks.md</p></article><article class="cell"><div class="metric"><em>${esc(d.speed)}</em></div><strong>pre-action gate</strong><p class="muted">Assumptions, routing, reuse, context, impact, scope, and anchoring.</p><p class="src">reports/benchmarks.md</p></article><article class="cell"><div class="metric"><em>${esc(d.saved.match(/^[\d.]+\s*%?/)?.[0] ?? d.saved)}</em></div><strong>${esc(d.saved.replace(/^[\d.]+\s*%?\s*/, "") || "routing signal")}</strong><p class="muted">Held-out result: on 80 pre-registered tasks the white-paper router spent this much more than always-premium; its 62.1% demo saving is refuted.</p><p class="src">research/empirical-refutation</p></article></div><section id="quickstart"><h2>Quickstart</h2><div class="terminal">npm install -g @codewithjuber/forgekit
-forge init
-forge doctor
-forge substrate "Change auth validation and update tests"</div></section><section id="changes"><h2>Latest repo changes</h2><div class="card"><ul class="list">${d.latest.map((x) => `<li>${esc(x)}</li>`).join("")}</ul><p class="muted">Benchmark sections indexed: ${esc(d.benchMentions)} · benchmarks file updated ${esc(d.benchUpdated)}.</p></div></section><section id="sources"><h2>Data Sources</h2><div class="card"><p class="muted">No mock data is used. This page is regenerated from repository files during CI (generated ${esc(d.generated)} from ${esc(d.commit)}). Enable <code>BUILD_PAGES_LIVE=1</code> to refresh public GitHub counters with ETag/Last-Modified caching.</p><ul class="list"><li>package.json</li><li>README.md</li><li>CHANGELOG.md</li><li>reports/benchmarks.md</li><li>${api} (optional, no auth, only when BUILD_PAGES_LIVE=1)</li></ul></div></section></main><footer>WCAG-minded semantic HTML, keyboard focus, responsive 320px–1920px+, and reduced-motion-safe. Same color and font tokens as the landing page — parity enforced in test/pages.test.js.</footer></div></body></html>`;
+</style></head><body>
+<a class="skip" href="#top">Skip to content</a>
+<div class="wrap">
+<header class="nav">
+  <a class="brand" href="../">forge<em>kit</em></a>
+  <nav class="links" aria-label="Primary">
+    <a href="../">Home</a><a href="../docs/">Docs</a><a href="../diagrams/">Diagrams</a>
+    <a href="#changes">Recent changes</a><a href="#sources">Data sources</a><a href="${BRAND.site.repo}">GitHub</a>
+  </nav>
+</header>
+<main id="top">
+  <section class="hero" style="border-bottom:0;padding-bottom:0">
+    <p class="eyebrow">${esc(d.name)} · v${esc(d.version)} · Node ${esc(d.node)}</p>
+    <h1>ForgeKit project status</h1>
+    <p class="lead">Release details, measured benchmarks and changes in the checkout used to build this page.</p>
+    <p><a class="btn primary" href="../docs/quickstart/">Try the CLI</a> <a class="btn" href="../docs/">Browse documentation</a></p>
+    <div class="meta">
+      <span class="chip">${esc(d.license)} license</span><span class="chip">${esc(d.deps)} runtime dependencies</span>
+      <span class="chip">Commit ${esc(d.commit)}</span>${live}
+    </div>
+  </section>
+  <div class="grid" aria-label="Measured outcomes">
+    <article class="cell"><div class="metric"><em>${esc(d.impact)}</em></div><strong>blast-radius lookup</strong>
+      <p class="muted">Median lookup time with the code graph’s adjacency index already warm.</p>
+      <p class="src"><a href="${BRAND.site.repo}/blob/HEAD/reports/benchmarks.md">Benchmark report</a></p></article>
+    <article class="cell"><div class="metric"><em>${esc(d.speed)}</em></div><strong>pre-action gate</strong>
+      <p class="muted">Median time for the combined pre-edit checks on the benchmark repository with model calls disabled.</p>
+      <p class="src"><a href="${BRAND.site.repo}/blob/HEAD/reports/benchmarks.md">Benchmark report</a></p></article>
+    <article class="cell"><div class="metric"><em>${esc(d.routingOverhead)}</em></div><strong>more cost than always-premium</strong>
+      <p class="muted">Reported spend across 64 non-halted tasks in the 80-task held-out routing evaluation.</p>
+      <p class="src"><a href="${BRAND.site.repo}/tree/HEAD/research/empirical-refutation">Held-out evaluation</a></p></article>
+  </div>
+  <section id="quickstart"><h2>Quickstart</h2>
+    <div class="terminal">npm install -g ${esc(d.name)}
+forge demo</div>
+    <p><a href="../docs/quickstart/">Set up ForgeKit in your repository</a></p>
+  </section>
+  <section id="changes"><h2>Latest repo changes</h2>
+    <div class="card"><ul class="list">${d.latest.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
+    <p><a href="${BRAND.site.repo}/blob/HEAD/CHANGELOG.md">Read the changelog</a></p></div>
+  </section>
+  <section id="sources"><h2>Data Sources</h2>
+    <div class="card"><p class="muted">Built <time datetime="${esc(d.generated)}">${esc(d.generated.slice(0, 10))}</time> from commit <code>${esc(d.commit)}</code>. The benchmark report records a run on <time datetime="${esc(d.benchUpdated)}">${esc(d.benchUpdated)}</time>.</p>
+    <ul class="list">
+      <li><a href="${BRAND.site.repo}/blob/HEAD/package.json">Package manifest</a></li>
+      <li><a href="${BRAND.site.repo}/tree/HEAD/research/empirical-refutation">Routing evaluation and methodology</a></li>
+      <li><a href="${BRAND.site.repo}/blob/HEAD/CHANGELOG.md">Release notes</a></li>
+      <li><a href="${BRAND.site.repo}/blob/HEAD/reports/benchmarks.md">Benchmark environment and measured results</a></li>
+      ${d.github ? `<li><a href="${api}">GitHub repository counters at build time</a></li>` : ""}
+    </ul></div>
+  </section>
+</main>
+<footer><a href="../docs/">Documentation</a> · <a href="../docs/contributing/">Contributing</a> · <a href="../sitemap.xml">Sitemap</a></footer>
+</div></body></html>`;
 }
-if (import.meta.url === `file://${process.argv[1]}`) {
-  const data = await collect();
-  mkdirSync(dirname(out), { recursive: true });
-  writeFileSync(out, render(data));
-  console.log(`wrote ${out}`);
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  const args = process.argv.slice(2);
+  if (args.length && (args.length !== 2 || args[0] !== "--site" || !args[1])) {
+    throw new Error("Usage: node scripts/build-pages.mjs [--site output-directory]");
+  }
+  const full = args.length > 0;
+  const destination = full ? resolve(args[1]) : join(root, "public");
+  const status = join(destination, full ? "status/index.html" : "index.html");
+  mkdirSync(dirname(status), { recursive: true });
+  writeFileSync(status, render(await collect()));
+  writeGuides(destination, pkg, readManifest(root).diagrams);
+  if (full) {
+    for (const file of ["index.html", "app.js", "404.html"]) {
+      copyFileSync(join(root, "landing", file), join(destination, file));
+    }
+    cpSync(join(root, "landing/media"), join(destination, "media"), { recursive: true });
+    for (const file of ["og.jpg", "favicon.svg", "apple-touch-icon.png"]) {
+      copyFileSync(join(root, "docs/assets", file), join(destination, file));
+    }
+    await buildDiagramSite(root, join(destination, "diagrams"));
+  }
+  console.log(`Built ${full ? "the Pages site" : "status and documentation"} in ${destination}`);
 }

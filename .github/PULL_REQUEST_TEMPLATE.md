@@ -3,11 +3,11 @@
 <!-- what changes, and the problem it solves -->
 
 ## Checklist
-- [ ] `npm test` passes (Node 18/20/22)
+- [ ] `npm test` passes on the supported CI versions (Node 20 and 22)
 - [ ] `npm run check` passes (Biome lint + format)
 - [ ] New public functions have a test
 - [ ] Conventional commit message (`feat:`/`fix:`/`docs:` …)
-- [ ] `CHANGELOG.md` updated under `## [Unreleased]`
+- [ ] Release note added under [changelog.d](https://github.com/CodeWithJuber/forgekit/tree/master/changelog.d) for user-facing changes
 - [ ] No new runtime dependency (dev deps ok)
 - [ ] Substrate/docs updated if this changes `forge substrate`, `forge impact`, router/gate, or MCP substrate tools
 

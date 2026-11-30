@@ -7,7 +7,7 @@
   "author": { "name": "CodeWithJuber" },
   "license": "MIT",
   "repository": "https://github.com/CodeWithJuber/forgekit",
-  "homepage": "https://github.com/CodeWithJuber/forgekit#readme",
+  "homepage": "https://jubershaikh.com/forgekit/",
   "keywords": ["config", "cross-tool", "agents-md", "ai-coding", "claude-code", "cognitive-substrate"],
   "skills": "./global/tools",
   "agents": [

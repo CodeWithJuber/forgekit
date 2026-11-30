@@ -23,7 +23,7 @@ later `forge sync` runs emit the same set; re-run `forge init --tools …` to ch
 An existing `AGENTS.md` is never replaced: Forge appends its rules between
 `<!-- forge:begin -->` and `<!-- forge:end -->` and from then on rewrites only that block.
 
-`forge init` also merges Forge's hooks and permissions into the **global**
+When Claude Code is selected, `forge init` also merges hooks and permissions into the **global**
 `~/.claude/settings.json`, so it announces the merge before writing. The merge is
 idempotent, marker-guarded, and never clobbers user entries.
 
@@ -68,8 +68,7 @@ Recompile the canonical source into each tool's native config files.
 forge sync
 ```
 
-Idempotent — it only rewrites what changed. Run it after editing `source/rules.json` or a
-per-repo `.forge/rules.json`.
+Run it after changing the `rules` sections in `.forge/forge.config.json`. The package reads its defaults from `source/rules.json` and also accepts the older per-repo `.forge/rules.json`. A second sync with unchanged inputs leaves the managed instructions in place.
 
 In `AGENTS.md` sync compares and rewrites only the block between `<!-- forge:begin -->` and
 `<!-- forge:end -->`; text above or below it is yours and is never touched. The Stop hook
@@ -94,8 +93,7 @@ Health-check installed tools, guards, MCP auth, and config drift.
 forge doctor
 ```
 
-Pass/fail across tools, guards, MCP wiring, config drift, and update status. Every path
-is fail-open. A **gateway models** row prints the resolved `tier → model` mapping when a
+Inspect the status of each applicable check. Warnings are advisory. A failed check produces a nonzero exit. A **gateway models** row prints the resolved `tier → model` mapping when a
 custom gateway is configured.
 
 ## `forge catalog`

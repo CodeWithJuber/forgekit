@@ -23,7 +23,7 @@
   "bugs": {
     "url": "https://github.com/CodeWithJuber/forgekit/issues"
   },
-  "homepage": "https://github.com/CodeWithJuber/forgekit#readme",
+  "homepage": "https://jubershaikh.com/forgekit/",
   "funding": "https://github.com/sponsors/CodeWithJuber",
   "sideEffects": [
     "./src/cli.js"

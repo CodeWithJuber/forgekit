@@ -33,6 +33,7 @@ const SCRUB =
 // the variables that keep the advisor tool off, so a developer's export must not reach a test.
 const SCRUB_EXACT = [
   "CLAUDECODE",
+  "CODEX_HOME", // Otherwise quota discovery can read the contributor's real Codex sessions.
   "FORCE_COLOR",
   "NO_COLOR",
   "COLORTERM",

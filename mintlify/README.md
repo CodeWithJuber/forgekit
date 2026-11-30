@@ -1,4 +1,4 @@
-# Forge documentation site (Mintlify)
+# ForgeKit documentation (Mintlify)
 
 This folder is a self-contained [Mintlify](https://mintlify.com) documentation site for
 Forge (`@codewithjuber/forgekit`). It is additive — it does not replace the Markdown docs
@@ -12,28 +12,28 @@ mintlify/
   docs.json            # Mintlify config: theme, colors, navigation
   favicon.svg          # brand favicon (ember on warm-black)
   logo/                # light.svg + dark.svg wordmarks
-  introduction.mdx     # overview + the cognitive-substrate thesis
-  quickstart.mdx       # install → init → first substrate check
+  introduction.mdx     # choose a task and understand the change workflow
+  quickstart.mdx       # install, run the demo, configure a checkout and verify
   installation.mdx     # plugin / npm / github: / dev channels
   concepts/            # config compiler, PCM, pre-action gate, cross-session memory,
                        #   verification gates, model routing
-  cli/                 # overview + one page per command GROUP
+  cli/                 # task-oriented CLI reference
   guides/              # onboarding, memory, dependencies, orchestration, supervised runs, sources
   changelog/           # overview.mdx — generated from CHANGELOG.md by `forge docs render`
 ```
 
 ## Preview locally
 
-Mintlify is a docs platform, **not** a runtime dependency — it is intentionally not in
-`package.json`. Preview it with `npx` at call time (no install needed):
+Use the Mintlify CLI from this folder to preview the site and check links.
 
 ```bash
 cd mintlify
-npx mintlify dev          # local preview at http://localhost:3000
-npx mintlify broken-links # check internal links
+npx mint dev
+npx mint broken-links --check-anchors
+npx mint validate
 ```
 
-Requires Node.js — the same `>=20` the project already needs.
+The Mintlify CLI requires Node.js 20.17.0 or newer. ForgeKit itself supports Node.js 20+.
 
 ## How deploy works
 
@@ -56,7 +56,7 @@ handles deploys. The only CI added is an advisory broken-link check
 - Keep content grounded in the real repo docs — Forge has a "no mock data / metrics must
   be real" ethos. Do not add invented features or benchmark numbers.
 - **Do not edit `changelog/overview.mdx` between its markers.** The entries are generated
-  from `CHANGELOG.md` (`src/changelog_page.js`): write the release notes there, then run
+  from `CHANGELOG.md` by `src/changelog_page.js`. Add a [changelog fragment](../changelog.d/README.md) for unreleased work. To refresh the page after a release, run
   `node src/cli.js docs render`. `forge docs check` fails CI when the page is stale, and a
   release (`scripts/bump.mjs`) regenerates it in the release commit.
 

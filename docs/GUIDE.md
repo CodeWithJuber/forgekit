@@ -1,17 +1,8 @@
-# Forge — the complete guide
+# ForgeKit CLI reference and workflows
 
-**One brain for every AI coding agent.** A language model is _stateless_ — one context
-window, wiped every call. It can't remember what your team learned, can't foresee what
-an edit breaks, and has no enforced guardrails. Forge is the **cognitive substrate** —
-the layer that runs _before_ the model edits code — that supplies exactly those three
-things, and it ships them as native config to eleven AI coding tools at once (plus MCP for Roo Code
-and VS Code). The brain is
-the point; one config for every tool is how the brain gets delivered.
+ForgeKit shares project instructions and memory across coding tools, predicts which files a change could affect, and runs the repository’s own checks. This reference covers the `forge` commands, example output, host hooks and project configuration.
 
-This is the exhaustive reference: every command with a worked example and its **real**
-output, the everyday workflow, how to make it run itself inside any agent, common
-recipes, and how to extend each piece. If you just want to get going, the
-[5-minute onboarding](../ONBOARDING.md) is shorter; this is the reference you come back to.
+For a first run, follow the [hands-on onboarding](../ONBOARDING.md). To choose a host or confirm which events it supports, see the [integration matrix](INTEGRATIONS.md). The [documentation index](README.md) lists guides by task.
 
 - [Mental model](#mental-model)
 - [The everyday workflow](#the-everyday-workflow)
@@ -89,8 +80,7 @@ ledger informs the next task:
 
 ```bash
 cd your-project
-forge init                              # once per repo: emit config for the tools it uses
-forge atlas build                       # once: index symbols so impact/scope work well
+forge init --no-settings                # configure the detected hosts and warm the code index
 
 # then, for any non-trivial change:
 forge substrate "<what you want to do>" # is it clear? which model? what breaks? split?
@@ -99,8 +89,7 @@ forge anchor "<the goal>"               # still on track? flags changed files th
 forge verify                            # prove it — real tests + hallucinated-symbol check
 ```
 
-On **Claude Code** the `forge substrate` step happens automatically on every prompt
-(see [Auto-use](#auto-use-inside-an-agent)); on other tools you or the agent run it.
+Run `forge substrate` explicitly when you want its full report. On hosts with configured hooks, the host can also invoke checks at specific lifecycle events. See [automatic checks by host](INTEGRATIONS.md#the-matrix) and the [coding workflow](https://jubershaikh.com/forgekit/docs/workflow/).
 
 ---
 
@@ -1425,13 +1414,19 @@ screenshot or diagram, or a design/wording choice with no textual anchor.
 
 ### `forge verify` — did it actually work?
 
-The independent check: runs the real test suite and flags edited symbols that aren't in
-the codebase (possible hallucinations). This is what turns "the model says it's done"
-into "the tests say it's done."
+Run `forge verify` from the project root to execute the detected test suites and capture a result for the current code. The JSON output includes a `tests.status` field:
 
-[![forge verify: suites are planned for the root and every nested package that declares one; the code state (HEAD, staged and unstaged diffs, untracked files) is captured before and after each suite runs in its own directory, and a change during the run makes the result INCOMPLETE; code the stamp cannot bind also makes it INCOMPLETE; the verdict is PASS, FAIL, INCOMPLETE or NOT_CONFIGURED; an advisory hallucinated-symbol check runs against the atlas; the result is sealed in .forge/provenance.json and a verifier event is appended to .forge/verify-events.jsonl](diagrams/verify-pipeline.svg)](https://jubershaikh.com/forgekit/diagrams/verify-pipeline.html)
+| Status | Meaning |
+| --- | --- |
+| `PASS` | The detected suites passed and the result can be bound to the tested code. |
+| `FAIL` | A suite or required check failed. |
+| `INCOMPLETE` | Verification could not finish or cover the required code state. |
+| `NOT_CONFIGURED` | ForgeKit found no test runner. |
+| `SUSPECT` | Tests ran successfully, but the integrity check found weakened or disabled tests compared with the Git baseline. |
 
-<sub>[Open the interactive diagram](https://jubershaikh.com/forgekit/diagrams/verify-pipeline.html): pan, zoom, search, and trace any node.</sub>
+[![The verifier runs the detected suites against the code state, checks test integrity and records the result. A changed tree or weakened baseline can prevent a passing verdict.](diagrams/verify-pipeline.svg)](https://jubershaikh.com/forgekit/diagrams/verify-pipeline.html)
+
+[Explore the verification pipeline](https://jubershaikh.com/forgekit/diagrams/verify-pipeline.html)
 
 ```console
 $ forge verify

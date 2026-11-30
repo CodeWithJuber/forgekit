@@ -1,11 +1,10 @@
 ---
-title: "CLI overview"
-description: "Every forge command grouped by Core, Memory, Substrate, Quality, and Config, plus the environment variables that control enforcement and output."
+title: "ForgeKit CLI command reference"
+sidebarTitle: "CLI overview"
+description: "Find ForgeKit commands for project setup, impact analysis, verification, shared memory and experimental tools. Look up options for your installed version."
 ---
 
-The `forge` command surface is defined as data (`src/commands.js`) and reconciled against
-the docs by `forge docs check`, so a command can't ship or disappear without the docs
-noticing. Commands are organized into six groups (the last is experimental).
+Run `forge --help` for the everyday commands, `forge --help --all` for the complete list, or `forge init --help` for one command’s options. The guides below group examples by the work you want to do.
 
 <CardGroup cols={2}>
   <Card title="Core" icon="gear" href="/cli/core">
@@ -27,9 +26,8 @@ noticing. Commands are organized into six groups (the last is experimental).
     Providers, cost, brand, atlas, stack: `brand`, `atlas`, `stack`, `integrations`,
     `cost`.
   </Card>
-  <Card title="Labs (experimental)" icon="flask">
-    Experimental — may change or move: `taste`, `uicheck`, `imagine`, `lean`, `anchor`,
-    `diagnose`, `dash`, `report`, `deja`, `reuse`, `rank`, `collide`. Documented in the reference pages above.
+  <Card title="Labs (experimental)" icon="flask" href="/cli/labs">
+    Explore workflows such as `batch`, `sheet`, `board` and `meeting`. Check the help in your installed release for their arguments.
   </Card>
 </CardGroup>
 
@@ -74,25 +72,6 @@ For `forge harness`, see [Supervised coding runs](/guides/supervised-runs). For
   skills** (in `global/tools/`, surfaced through the plugin) — for example `problem-solver`,
   a structured Clarify → Classify → Diagnose → Generate → Decide → Act problem-solving cycle.
 </Note>
-
-## Newer commands and flags
-
-These commands and flags are available and documented in their group pages:
-
-| Command / flag         | Group    | What it does                                    |
-| ---------------------- | -------- | ----------------------------------------------- |
-| `forge know`           | Memory   | Route a fact to its correct storage home.       |
-| `forge deja`           | Memory   | Similar-past-work lookup.                       |
-| `forge precommit`      | Quality  | Commit-level verification gate.                 |
-| `forge radar`          | Quality  | Dependency-currency rings.                      |
-| `forge vet`            | Quality  | Vet a package before it is added (dep-gate).    |
-| `forge hooks`          | Quality  | Run guards on supported native events.    |
-| `forge report`         | Config   | Static HTML report of the repo's Forge state.   |
-| `forge tools`          | Config   | Primary-tool selection + gitignore wiring.      |
-| `forge verify --deep`  | Quality  | Multi-lens consensus verification.              |
-| `forge demo`           | Quality  | Scripted green → broken → green scenario proving the gate catches defects. |
-| `forge test-select`    | Quality  | Smart test selection — which tests this change owes (selection only). |
-| `forge update --to`    | Core     | Pin or downgrade to a specific version.         |
 
 ## Workspace synchronization and model configuration
 

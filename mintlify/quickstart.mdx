@@ -1,115 +1,54 @@
 ---
-title: "Quickstart"
-description: "Install Forge, watch the demo catch a broken test, then emit your tools' config from one source and run your first pre-action gate."
+title: "Catch a failing test with ForgeKit"
+sidebarTitle: "Quickstart"
+description: "Install the ForgeKit CLI, see a broken test fail and pass after repair, then configure your own checkout and verify a change."
 ---
 
-Get from zero to a configured repo and your first substrate check in about a minute.
+You need Node.js 20 or newer, npm and Git. The first example creates its own temporary Git repository. It runs locally without a coding host or model credentials.
 
-## 1. Install
+## Install and run the demo
 
 ```bash
 npm install -g @codewithjuber/forgekit
-```
-
-For a feature that has reached the repository ahead of the registry release, install
-`github:CodeWithJuber/forgekit` with the same command. See [Installation](/installation)
-for the Kimi, Codex and Claude Code setup steps.
-
-## 2. See it work first
-
-```bash
 forge demo
 ```
 
-The demo builds its own throwaway project, so it touches nothing of yours: a test passes, a
-one-line change breaks it and `forge verify` reports the failure, then the fix passes again.
-`forge demo --json` prints the same result as one JSON document.
+The demo starts with a passing addition test, changes the implementation to subtract, then restores the original code. Each step runs the actual verifier.
 
-## 3. Configure a repo
+| Working tree | Expected test result |
+| --- | --- |
+| Original implementation | `PASS` |
+| Subtraction introduced | `FAIL` |
+| Addition restored | `PASS` |
 
-<Steps>
-  <Step title="Emit your tools' config">
-    ```bash
-    cd ~/your-project
-    forge init                          # detect the tools this repo already uses
-    forge init --tools claude,cursor    # or name them (--tools all for every tool)
-    ```
-    This emits `AGENTS.md`, each detected tool's config, and the `.gitattributes` union-merge
-    rule the ledger needs. A repo with no host markers starts with Claude Code.
-    The choice is recorded, so later syncs emit the same set. Codex, Cursor,
-    Copilot, Windsurf, Zed, OpenClaw, Kimi Code, Hermes Agent and Pi read the rules from `AGENTS.md` either way; Gemini,
-    Aider, and Continue need their own files, which init writes when it detects those tools
-    or you name them in `--tools`. An existing `AGENTS.md` is kept: Forge adds its rules in
-    a marked block. On OpenClaw the MCP server is one extra command:
-    `openclaw mcp add forge-cortex --command forge --arg cortex-mcp`.
-  </Step>
-  <Step title="Health-check the setup">
-    ```bash
-    forge doctor
-    ```
-    A pass/fail check of installed tools, guards, MCP auth, and config drift.
-  </Step>
-  <Step title="Change a rule later">
-    Edit `source/rules.json` (or drop a per-repo `.forge/rules.json`), then recompile:
-    ```bash
-    forge sync
-    ```
-    `sync` is idempotent — it only rewrites what changed.
-  </Step>
-</Steps>
+The demo exits successfully when it observes all three results. Use `forge demo --json` to read the steps as data.
 
-## 4. Run the pre-action gate
+## Configure your checkout
 
-The substrate is the layer that runs _before_ the model edits code. One command runs
-the whole gate:
+Open a terminal in your own Git repository. This example selects **Codex and Cursor** and writes project configuration. Substitute the hosts you use. The [installation guide](/installation) covers other hosts and optional hooks.
 
 ```bash
-forge substrate "Change verifyToken in src/auth.js to require length > 20; update tests"
-#   → assumption verdict · cheapest capable model · predicted blast radius
-#     (including files you didn't name) · scope clusters · verification checklist
+forge init --tools codex,cursor --no-settings
+git status --short
+forge doctor
 ```
 
-<Note>
-  In Kimi and Claude Code, the prompt hook can deliver evidence before the model responds.
-  Local Codex requires a trusted project and reviewed hooks. Cursor and Copilot deliver
-  evidence at the first supported tool result. On a host with no such callback, run
-  `forge evidence "<task>"` explicitly.
-</Note>
+Look for the managed rules in `AGENTS.md`, the Codex MCP entry in `.codex/config.toml` and the Cursor entry in `.cursor/mcp.json`. Read any warnings from `forge doctor` in the context of the tools you selected. Run `forge sync` when your shared rules change.
 
-If `forge substrate` says `ASK FIRST`, ask the returned questions before editing. Read
-the predicted impacted files — the blast radius — before any mutating change.
+## Verify your first change
+
+For a project with a file named `src/slug.js`, the following command lists the files ForgeKit predicts may depend on it. Substitute a real file or symbol from your checkout.
 
 ```bash
-forge substrate "<task>" --json   # machine-readable verdict
-forge impact <symbol-or-file>     # the blast radius on its own
+forge impact src/slug.js
 ```
 
-## 5. Explore the extras
+Review the predicted dependents, make the change and run your project’s verifier.
 
 ```bash
-forge atlas build          # index this repo's symbols → .forge/atlas.json
-forge atlas query useAuth  # where is it defined? (cheaper than grep-and-read)
-forge atlas has useAuth    # does it exist? "not found" = likely hallucinated
-forge recall add "db port" "Postgres is on 5433 here, not 5432"
-forge catalog              # the Start-Here index of everything
+forge verify
 ```
 
-## 6. Day two: the ledger is learning
+A regression produces a nonzero exit. Fix it and run the verifier again. A repository without a configured test suite reports `NOT_CONFIGURED`. Set up a test command for that project and rerun verification. The [verification reference](/concepts/verification-gates) explains the other outcomes and what a pass covers.
 
-Everything the substrate learned on day one landed as claims in `.forge/ledger/`. This
-is proof-carrying memory — now it starts paying off:
-
-```bash
-forge ledger stats                              # what the repo knows, by kind and trust
-forge ledger blame <id-prefix>                  # who minted a claim, every oracle outcome
-forge reuse query "<what you're about to build>"  # verified code you already have
-```
-
-<Card title="Keep going" icon="arrow-right" href="/concepts/pre-action-gate">
-  Read how the pre-action gate composes its stages into one verdict.
-</Card>
-
-Run `forge dash` to view this checkout’s host setup and run outcomes in a browser. [Dashboard walkthrough](/cli/config#forge-dash)
-
-For a task with a spend budget and a verifier, follow [Supervised coding runs](/guides/supervised-runs).
-For Jira tickets, spreadsheets and public code examples, see [Project sources and research](/guides/project-evidence).
+For your next task, follow [the change workflow](/guides/zero-config-onboarding) or [connect agent hooks](/installation#connect-your-coding-host).

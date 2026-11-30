@@ -7,6 +7,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { diagramHtml } from "../scripts/diagram-pages.mjs";
 import {
   ARCHIFY,
   checkDiagrams,
@@ -158,6 +159,32 @@ test("galleryHtml lists every diagram, escaped, with its SVG preview and interac
   assert.ok(html.includes("A &lt;flow&gt; &amp; more"));
   assert.ok(html.includes('href="https://example.test/site/status/"'));
   assert.ok(html.includes('href="https://example.test/owner/repo/tree/HEAD/docs/diagrams"'));
+});
+
+test("the diagram pages expose real connections and notes alongside the verified viewer", () => {
+  const manifest = JSON.parse(readFileSync(join(BRAND.root, MANIFEST_PATH), "utf8"));
+  for (const entry of manifest.diagrams) {
+    const source = JSON.parse(
+      readFileSync(join(BRAND.root, `docs/diagrams/src/${entry.id}.${entry.type}.json`), "utf8"),
+    );
+    const html = diagramHtml(entry, source, {
+      site: "https://example.test/forgekit",
+      repo: "https://example.test/owner/repo",
+      tokensCss: "",
+    });
+    assert.ok(
+      html.includes(
+        `rel="canonical" href="https://example.test/forgekit/diagrams/${entry.id}.html"`,
+      ),
+    );
+    assert.ok(html.includes(`href="viewers/${entry.id}.html"`));
+    assert.ok(html.includes(`<img src="${entry.id}.svg" alt="`));
+    assert.ok(html.includes('href="https://example.test/forgekit/docs/"'));
+    const edges =
+      source.edges ?? source.connections ?? source.messages ?? source.transitions ?? source.flows;
+    assert.equal(html.match(/class="sr"> to <\/span>/g)?.length, edges.length, entry.id);
+    if (entry.id === "verify-pipeline") assert.match(html, /SUSPECT/);
+  }
 });
 
 test("docs check: with a manifest, embeds must be registered and hand-written Mermaid is refused", () => {

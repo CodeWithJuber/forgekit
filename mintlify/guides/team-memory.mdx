@@ -1,37 +1,33 @@
 ---
 title: "Team memory with the ledger"
-description: "Fold a teammate's ledger in, conflict-free, over plain git — no server, no sync service, just files that converge in any order."
+description: "Save a project fact, share its ledger through Git or import another checkout, then inspect the claim and its recorded evidence."
 ---
 
 <Frame>
   <img src="/images/illustrations/team-memory.webp" alt="Two geometric lattices interlocking seamlessly in the middle: teammates' ledgers merging without conflicts." />
 </Frame>
 
-Everything the substrate learns — cortex lessons, `forge remember` facts, verified reuse
-artifacts — lands as content-addressed claims in a git-native ledger (`.forge/ledger/`)
-built to merge without conflicts. There is no server and no sync service; it is just
-files in git.
+Project facts, lessons and reuse claims can live in `.forge/ledger/`. Commit the records you want to share along with the ledger’s `.gitattributes` rules. Personal recall is kept in a separate user store.
 
-## Team memory in three commands
+## Save and share a project fact
 
-<Steps>
-  <Step title="Initialize once">
-    ```bash
-    forge init
-    ```
-    Among other things this emits the `.gitattributes` union-merge rule the ledger needs.
-  </Step>
-  <Step title="Work normally">
-    Cortex lessons and `forge remember` facts are written to the ledger as claims as you go —
-    nothing extra to run.
-  </Step>
-  <Step title="Fold in a teammate's ledger">
-    ```bash
-    git pull && forge ledger merge <path-to-their-ledger>
-    ```
-    Any order — the merge is conflict-free.
-  </Step>
-</Steps>
+1. Run `forge init --no-settings` in your repository to create its shared instructions and the ledger merge rule.
+2. After confirming a convention in the checkout, record a name and value. This example uses a project where `npm test` runs the slug tests.
+
+   ```bash
+   forge remember "slug tests" "Run the slug tests with npm test"
+   forge sync
+   forge ledger stats
+   ```
+
+3. Review the changes, then commit the fact and shared instructions through your usual Git workflow. A teammate who pulls those commits can run `forge ledger stats` in their checkout to inspect the shared ledger.
+
+If the facts live in a separate local checkout or a backup, use its ledger directory as the source path. Repeating the import deduplicates records.
+
+```bash
+forge ledger merge ../teammate-checkout/.forge/ledger
+forge ledger verify
+```
 
 ## Why it can't conflict
 
@@ -71,8 +67,7 @@ Once a teammate's verified code is in the merged ledger, you can reuse it with i
 forge reuse query "<what you're about to build>"
 ```
 
-A hit points at working, test-confirmed code and the `forge ledger blame` that proves it
-— reuse it instead of regenerating.
+Inspect the suggested code and its recorded evidence. An exact, validated hit can be reused while its evidence holds. A similar task may need adaptation and another test run.
 
 <Warning>
   Dormant claims are kept for audit, never deleted; unreviewed knowledge decays toward

@@ -9,7 +9,7 @@ verdict; each stage is also callable on its own. See
 
 ## `forge substrate`
 
-One pre-action gate: assumptions, route, impact, scope, memory, verify.
+Inspect assumptions, route, impact, scope and memory, then get a checklist of what to verify after the edit.
 
 ```bash
 forge substrate "<task>"
@@ -28,7 +28,7 @@ forge preflight "<task>"
 
 ## `forge route`
 
-Recommend the cheapest capable model for a task.
+Recommend a model tier using the task and repository signals.
 
 ```bash
 forge route "<task>"

@@ -1,28 +1,24 @@
 ---
-title: "The four-layer config compiler"
-description: "Author the substrate once; forge sync compiles it into each tool's native config. The four layers are how the brain is expressed; the compiler is how it is delivered."
+title: "Compile shared rules for your coding hosts"
+sidebarTitle: "Config compiler"
+description: "Learn how forge sync turns shared rules into host instructions and MCP entries, and which clients need extra setup for hooks."
 ---
 
 <Frame>
-  <img src="/images/illustrations/config-compiler.webp" alt="One eight-point star sends ten ember lines to ten matching tiles: one source, native config for every tool." />
+  <img src="/images/illustrations/config-compiler.webp" alt="" />
 </Frame>
 
-You author the substrate once. `forge sync` compiles that source into each tool's native
-config. The four layers are _how the brain is expressed_; the compiler is _how it is
-delivered_.
+The compiler updates the rules in `AGENTS.md` and writes configuration for the coding hosts selected in this repository. Each host determines which instructions, MCP servers and hooks it can load.
 
 <Frame>
-  <img src="/images/diagrams/system.svg" alt="forgekit's architecture: forge sync compiles source/ into native configs for eleven tools and configures the four layers (tools, crew, guards on supported lifecycle events, mcp); local events write content-addressed claims to the PCM ledger, independent oracles move their confidence, and teammate ledgers merge through git union-merge" />
+  <img src="/images/diagrams/system.svg" alt="Shared rules reach selected hosts through native configuration. Local events add claims to the project ledger, where evidence updates trust and teammates can merge records through Git." />
 </Frame>
 
 [Open the interactive diagram](https://jubershaikh.com/forgekit/diagrams/system.html): pan, zoom, search, and trace any node.
 
 ## One source, many emitters
 
-Author rules **once** (`source/rules.json`); a deterministic compiler (`forge sync`)
-emits each tool's native format with a content-hash header, so drift is detectable and
-re-running is a no-op. No rule is ever written twice. The canonical source is three
-files:
+For a project-specific rule, add a section under `rules` in `.forge/forge.config.json`, then run `forge sync`. ForgeKit loads its shipped defaults from the package. In the ForgeKit source repository, the following files define those defaults.
 
 | Source file             | What it holds                                                        |
 | ----------------------- | -------------------------------------------------------------------- |
@@ -32,7 +28,7 @@ files:
 
 ## The four layers
 
-Each layer is brand-named and emitted cross-tool.
+In a Claude Code installation, skills, crew agents, guards and MCP tools have the following roles. Other hosts provide different extension points.
 
 <AccordionGroup>
   <Accordion title="tools — model-invoked capabilities" icon="wrench">
@@ -43,14 +39,12 @@ Each layer is brand-named and emitted cross-tool.
     `~/.forge/crew/` → `~/.claude/agents/`. Isolated-context sub-agents such as scout,
     verifier, and frontend-verifier.
   </Accordion>
-  <Accordion title="guards — deterministic hooks (the only enforcing layer)" icon="shield">
-    `~/.forge/guards/` → `settings.json` hooks. **The only layer that _enforces_ rather
-    than suggests.** A guard is a deterministic hook the model cannot drift from. Prose
-    rules in `CLAUDE.md` get acknowledged and then forgotten after compaction; a guard
-    does not. Every enforceable invariant belongs here.
+  <Accordion title="guards — event-triggered checks" icon="shield">
+    A supported host invokes a guard on an enabled lifecycle event. A pre-tool callback
+    can ask for confirmation or deny an operation when that host supports the decision.
   </Accordion>
   <Accordion title="mcp — the protocol layer" icon="plug">
-    Forge ships one stdio server (`src/cortex_mcp.js`) exposing 39 MCP tools: the
+    The stdio server (`src/cortex_mcp.js`) exposes
     substrate checks (`substrate_check` / `predict_impact` / `assumption_gate` / …),
     memory reads _and_ writes (`forge_remember`, ledger ratify/retract), and ops/health.
   </Accordion>
@@ -60,35 +54,28 @@ Cross-cutting concerns thread through all four: **atlas** (the code graph), **le
 (minimalism — shipped as both a tool and a Stop-guard, so it applies whether or not the
 model invokes it), and **recall** (memory).
 
-## Guard over prose
+## Hook-based checks
 
-Rules the model can drift from live in prose; rules it must **never** break live in
-guards (deterministic shell hooks). A guard can't be forgotten after context
-compaction.
-
-<Note>
-  Move every enforceable invariant out of `CLAUDE.md` and into a guard; keep the prose
-  thin. This is the single most important discipline in Forge's design.
-</Note>
+A rule in `AGENTS.md` gives the model instructions. To run a check automatically, the host must receive the corresponding lifecycle callback and have its adapter enabled. Follow the [host setup instructions](/installation#connect-your-coding-host) to enable project hooks.
 
 ## The verified cross-tool emit matrix
 
-Forge emits config for **eleven tools**, plus an MCP server for Roo Code and VS Code. Each
-row is confirmed against vendor docs.
+The following table describes the configuration ForgeKit writes or relies on. The maintained [integration matrix](https://github.com/CodeWithJuber/forgekit/blob/master/docs/INTEGRATIONS.md) lists which paths have file-level, adapter or native-client tests.
 
 | Tool               | Native target                                                     | How Forge emits                                                        |
 | ------------------ | ---------------------------------------------------------------- | --------------------------------------------------------------------- |
-| **Claude Code**    | `CLAUDE.md` (+ `.claude/rules/*.md`, `settings.json`)            | Thin `CLAUDE.md` whose first line is `@AGENTS.md`; guards → settings   |
+| **Claude Code** | `CLAUDE.md` imports `AGENTS.md` | Adds the shared rules import and writes project MCP configuration in `.mcp.json`. |
 | **Codex**          | `AGENTS.md` native (32 KiB cap)                                  | Root `AGENTS.md`, project MCP in `.codex/config.toml`, trusted hooks in `.codex/hooks.json` or the installed plugin                       |
-| **Cursor**         | `AGENTS.md` + `.cursor/rules/*.mdc`                             | `AGENTS.md` for flat rules; `.mdc` when scoping is needed             |
+| **Cursor** | Root `AGENTS.md` | Uses shared rules directly, warns about a shadowing `.cursorrules` file, and writes MCP configuration to `.cursor/mcp.json`. |
 | **Gemini**         | `GEMINI.md`, or `AGENTS.md` via `context.fileName` opt-in       | Writes `.gemini/settings.json` to avoid a second copy                 |
 | **Aider**          | `CONVENTIONS.md` via `read:` in `.aider.conf.yml`              | Emits `.aider.conf.yml` with `read: AGENTS.md`                         |
-| **Copilot**        | root `AGENTS.md` + `.github/copilot-instructions.md`            | Relies on root `AGENTS.md`; optional `.github` pointer                |
+| **GitHub Copilot** | Root `AGENTS.md` | Relies on shared instructions and uses `.vscode/mcp.json` for MCP. |
 | **Windsurf/Devin** | `AGENTS.md` auto-discovered (caps 6k/12k chars)                | Root `AGENTS.md` under caps; detects `.windsurf` vs `.devin`          |
 | **Zed**            | first match of a precedence list incl. `AGENTS.md`             | Emits `AGENTS.md`; doctor flags any shadowing legacy file             |
 | **Continue**       | `.continue/rules/*.md` + `.continue/mcpServers/*.yaml`         | Emits a rules file plus the Forge MCP server config                   |
 | **OpenClaw**       | execution-folder `AGENTS.md`; MCP registry is global          | Relies on root `AGENTS.md`; writes `.openclaw/mcp.json` to apply once |
 | **Kimi Code**      | `AGENTS.md` merged from project root to working dir           | Project MCP in `.kimi-code/mcp.json`; the per-user ForgeKit plugin supplies lifecycle hooks               |
+| **OpenCode** | Root `AGENTS.md` | Uses `opencode.json` for MCP and, when enabled, `.opencode/plugins/forgekit.js` for lifecycle callbacks. |
 | **Hermes Agent**   | first context kind found: `.hermes.md`, the `AGENTS.md` chain, `CLAUDE.md` | Relies on root `AGENTS.md`; MCP is one `hermes mcp add` in the Hermes profile (no project file) |
 | **Pi**             | first of `AGENTS.override.md`/`AGENTS.md`/`CLAUDE.md` per directory | Relies on root `AGENTS.md`; writes `.pi/mcp.json`, loaded after project trust |
 
@@ -105,9 +92,7 @@ Roo Code and VS Code receive the Forge MCP server via `forge init` (`.roo/mcp.js
 </Note>
 
 <Warning>
-  **Char caps are real.** Codex truncates at 32 KiB, Windsurf at 6k/12k. `forge sync`
-  enforces a source size budget and checks the whole `AGENTS.md`, including any text you
-  wrote outside the Forge block, so a config never silently truncates.
+  The size check includes text outside the managed block. If `forge sync` reports an oversized `AGENTS.md`, shorten the active instructions so the host can read them in full.
 </Warning>
 
 

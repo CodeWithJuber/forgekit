@@ -9,9 +9,7 @@ description: "forge substrate runs one ordered pass of checks before the model e
 
 **Cognitive substrate** — the layer that runs _before_ the model edits code. `forge
 substrate "<task>"` (and the MCP tool `substrate_check`) runs one ordered pass of checks
-and returns a single verdict. It composes the individually-callable stages —
-`preflight`, `route`, `atlas`, `impact`, `reuse`, `context`, `scope`, `lean`, `anchor`,
-`verify` — into one pre-action contract.
+and returns a recommendation. It inspects assumptions, routing, impact, reuse, context and scope, and supplies a verification checklist. Run [`forge verify`](/concepts/verification-gates) after editing to execute the tests.
 
 <Frame>
   <img src="/images/diagrams/pre-action-gate.svg" alt="The pre-action gate: referenced entities pass through intake (preflight, route), analysis (atlas, impact, predict, reuse) and safety and fit (context, scope, memory, minimality, goal-anchor) to one verdict" />
@@ -24,7 +22,7 @@ and returns a single verdict. It composes the individually-callable stages —
 <Steps>
   <Step title="Intake">
     **preflight** finds the assumption gap — what the task names that the repo doesn't
-    define. **route** picks the cheapest capable model tier.
+    define. **route** recommends a model tier based on the task and project signals.
   </Step>
   <Step title="Analysis">
     **atlas** reads the code graph, **impact** computes the blast radius, **predict**
@@ -42,7 +40,7 @@ and returns a single verdict. It composes the individually-callable stages —
 Every phase above is a deterministic rubric by default. `FORGE_LLM=1` adds a thin
 **proposer** layer that can refine — never decide — the gate. With `TYPESAFE_API_KEY`
 also set, the route and assumption proposers prefer TypeSafe's System One (Jev): typed
-`choice` / `noul` answers with probabilities in ~150ms instead of a text round-trip.
+`choice` / `noul` answers with probabilities.
 Any failure falls back to the deterministic path, so the flags are safe to leave off or
 on.
 
