@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
+import { subscribe, unsubscribe } from "node:diagnostics_channel";
 import { once } from "node:events";
 import {
   mkdirSync,
@@ -12,10 +13,12 @@ import {
   writeFileSync,
 } from "node:fs";
 import { request } from "node:http";
+import { createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import {
+  CLOUD_RESEND_LIMIT,
   cloudStatus,
   configureCloud,
   previewCloud,
@@ -345,4 +348,115 @@ test("a pending write reserves only its scope, and read workers have an independ
   locker.stdin.end("\n");
   assert.equal((await pending).status, 200);
   assert.equal((await fetch(base, { headers: headers("NEXT") })).status, 200);
+});
+
+/** A private project and state folder with the test credential set; both undone after `t`. */
+function cloudFixture(t, prefix) {
+  const dir = mkdtempSync(join(realpathSync.native(tmpdir()), prefix));
+  const root = join(dir, "project");
+  for (const path of [root, join(dir, "private")]) mkdirSync(path, { mode: 0o700 });
+  const credential = randomBytes(32).toString("hex");
+  const saved = {
+    FORGE_HOME: process.env.FORGE_HOME,
+    FORGE_CLOUD_TEST_CREDENTIAL: process.env.FORGE_CLOUD_TEST_CREDENTIAL,
+  };
+  process.env.FORGE_HOME = join(dir, "private");
+  process.env.FORGE_CLOUD_TEST_CREDENTIAL = credential;
+  t.after(() => {
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+    rmSync(dir, { recursive: true, force: true });
+  });
+  return { dir, root, credential };
+}
+const enroll = (root, url) =>
+  configureCloud(root, {
+    url,
+    workspace: "project",
+    tokenEnv: "FORGE_CLOUD_TEST_CREDENTIAL",
+    fullWorkspace: true,
+  });
+
+test("a push survives the server closing the pooled connection it was written to", async (t) => {
+  // Windows CI: the Python exports and snapshot before the first push held the event loop past
+  // the in-process server's keep-alive idle limit (5 s, plus a 1 s buffer on current Node), so
+  // its idle timer fired only after fetch had written the push onto a pooled connection, and
+  // destroying a socket with unread input resets it (ECONNRESET). The same race, without the
+  // wait: once the connections are pooled, their idle timers are re-armed to 1 ms.
+  const { dir, root, credential } = cloudFixture(t, "forge-cloud-reuse-");
+  const server = cloudService(
+    {
+      dataDir: join(dir, "hosted"),
+      principals: [{ tenant: "first", workspace: "project", role: "writer", tokenEnv: "WRITE" }],
+    },
+    { WRITE: credential },
+  );
+  /** @type {import("node:net").Socket[]} */
+  const connections = [];
+  server.on("connection", (socket) => connections.push(socket));
+  let posts = 0;
+  server.on("request", (req) => {
+    if (req.method === "POST") posts++;
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  t.after(
+    () =>
+      new Promise((r) => {
+        server.closeAllConnections();
+        server.close(r);
+      }),
+  );
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  await enroll(root, origin);
+  writeFileSync(join(root, "plan.txt"), "synthetic fixture");
+  /** @type {{method: string, port: number}[]} */
+  const sent = [];
+  const onSend = ({ request: r, socket }) => {
+    if (r.origin === origin) sent.push({ method: r.method, port: socket.localPort });
+  };
+  subscribe("undici:client:sendHeaders", onSend);
+  t.after(() => unsubscribe("undici:client:sendHeaders", onSend));
+  // The requests the enrolled-workspace test sends before its first push; both stay pooled.
+  assert.equal((await fetch(origin)).status, 200);
+  assert.equal((await fetch(`${origin}/v1/workspaces/project`)).status, 401);
+  // The same server timer that idle keep-alive sockets wait on, with a 1 ms limit, then
+  // synchronous work past it, as the snapshot was on the Windows runner.
+  for (const socket of connections) socket.setTimeout(1);
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+  assert.equal((await pushCloud(root)).modified, 1);
+  const pooled = new Set(sent.filter((s) => s.method === "GET").map((s) => s.port));
+  const pushes = sent.filter((s) => s.method === "POST");
+  // The race happened: the first copy went out on a pooled connection and was never read.
+  assert.equal(pushes.length, 1 + CLOUD_RESEND_LIMIT);
+  assert.ok(pooled.has(pushes[0].port), "the push was written to a pooled connection");
+  assert.ok(!pooled.has(pushes[1].port), "the resend used a new connection");
+  assert.equal(posts, 1);
+  assert.equal((await cloudStatus(root)).pending, false);
+});
+
+test("a reset before any response is resent once, and only for idempotent requests", async (t) => {
+  const { root } = cloudFixture(t, "forge-cloud-reset-");
+  let connections = 0;
+  const server = createNetServer((socket) => {
+    connections++;
+    socket.once("data", () => socket.resetAndDestroy());
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  t.after(() => new Promise((r) => server.close(r)));
+  await enroll(root, `http://127.0.0.1:${server.address().port}`);
+  writeFileSync(join(root, "plan.txt"), "synthetic fixture");
+  const unreachable = {
+    code: "cloud_unreachable",
+    message: /failed: (ECONNRESET|EPIPE|UND_ERR_SOCKET)\. Any pending upload is kept$/,
+  };
+  await assert.rejects(pushCloud(root), unreachable);
+  assert.equal(connections, 1 + CLOUD_RESEND_LIMIT);
+  assert.equal((await cloudStatus(root)).pending, true);
+  await assert.rejects(cloudStatus(root, true), unreachable);
+  assert.equal(connections, 2 * (1 + CLOUD_RESEND_LIMIT));
+  // A second DELETE would mint another tombstone revision, so it is never resent.
+  await assert.rejects(removeCloud(root, true, true), unreachable);
+  assert.equal(connections, 2 * (1 + CLOUD_RESEND_LIMIT) + 1);
 });
