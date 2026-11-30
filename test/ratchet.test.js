@@ -114,8 +114,10 @@ const measures = {
   "empty-catches": () => {
     const skip = new Set(["src/cortex_hook_main.js", "src/cortex_hook.js", "src/hosts.js"]);
     // Empty means nothing but whitespace and comments between the braces. The block-comment
-    // part stops at the FIRST `*/`, so a comment followed by code is never taken for empty.
-    const re = /catch\s*(?:\([^)]*\))?\s*\{(?:\s|\/\*(?:[^*]|\*(?!\/))*\*\/|\/\/[^\n]*)*\}/g;
+    // part stops at the FIRST `*/`, so a comment followed by code is never taken for empty,
+    // and a line comment must run to its newline, so `//…//…` has exactly one way to match
+    // (the open-ended form backtracked exponentially on `catch{` + many `//`).
+    const re = /catch\s*(?:\([^)]*\))?\s*\{(?:\s|\/\*(?:[^*]|\*(?!\/))*\*\/|\/\/[^\n]*\n)*\}/g;
     const files = [];
     let value = 0;
     for (const f of srcFiles) {
@@ -142,6 +144,27 @@ const measures = {
     return { value: sizes[0][1], files: sizes.slice(0, 3).map(([f, n]) => `${f} (${n})`) };
   },
 };
+
+test("the empty-catch rule counts the right shapes and stays fast on hostile input", () => {
+  const count = (src) => {
+    textCache.set("probe.js", src);
+    const files = srcFiles;
+    srcFiles = ["probe.js"];
+    try {
+      return measures["empty-catches"]().value;
+    } finally {
+      srcFiles = files;
+      textCache.delete("probe.js");
+    }
+  };
+  assert.equal(count("try {} catch {}\ntry {} catch (e) {}"), 2);
+  assert.equal(count("try {} catch {\n  // ignore\n}\ntry {} catch { /* why */ }"), 2);
+  assert.equal(count("try {} catch { /* a */ cleanup(); }"), 0);
+  assert.equal(count("try {} catch { // x\n  log(e);\n}"), 0);
+  const started = Date.now();
+  assert.equal(count(`catch{${"//".repeat(40)}`), 0);
+  assert.ok(Date.now() - started < 1000, "no exponential backtracking");
+});
 
 for (const [name, measure] of Object.entries(measures)) {
   test(`ratchet: ${name}`, { skip }, async () => {
