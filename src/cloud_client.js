@@ -228,23 +228,65 @@ function authorization(config) {
     throw new Error("A scoped cloud credential of at least 32 characters is required");
   return token;
 }
+/**
+ * How many times a request is sent again after its connection was reset or closed before any
+ * response (hand-set). fetch keeps idle keep-alive connections. When synchronous work (a
+ * snapshot) holds the event loop past the server's idle limit, the server can close the pooled
+ * connection just as a request is written to it, before reading it.
+ */
+export const CLOUD_RESEND_LIMIT = 1;
+// What fetch reports when a connection it reused is reset or closed under a written request.
+// Connect failures (ECONNREFUSED, ENOTFOUND, TLS) and timeouts are not among them.
+const CLOSED_BEFORE_RESPONSE = new Set(["ECONNRESET", "EPIPE", "UND_ERR_SOCKET"]);
+/**
+ * fetch, sent again on a closed connection only when `resendable`. One `init` (one deadline
+ * signal, one string body) serves every attempt.
+ * @param {string} url
+ * @param {RequestInit} init
+ * @param {boolean} resendable
+ */
+async function fetchResending(url, init, resendable) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await fetch(url, init);
+    } catch (e) {
+      const err = /** @type {Error & {cause?: {code?: string}}} */ (e);
+      if (
+        !resendable ||
+        attempt >= CLOUD_RESEND_LIMIT ||
+        err.name === "TimeoutError" ||
+        !CLOSED_BEFORE_RESPONSE.has(err.cause?.code ?? "")
+      )
+        throw e;
+    }
+  }
+}
 async function request(config, method, sub = "", body = undefined) {
   const relay = config.transport === "relay";
   if (relay) relayKeys(config);
   const prefix = relay ? "/v1/relay/" + config.tenant + "/" : "/v1/workspaces/";
   const encoded = body === undefined ? undefined : JSON.stringify(body);
+  // Only idempotent requests are resent (RFC 9110 §9.2.2, read 2026-11-30:
+  // https://www.rfc-editor.org/rfc/rfc9110#section-9.2.2). GET is safe. POST /sync carries the
+  // change id, and the store answers an already-journaled id with the same digest as a replay
+  // instead of applying it again (cloud_store.py). DELETE mints a new tombstone, so it is not.
+  const idempotent = method === "GET" || (method === "POST" && sub === "/sync");
   let r;
   try {
-    r = await fetch(`${config.endpoint}${prefix}${config.workspace}${sub}`, {
-      method,
-      headers: {
-        Authorization: `Bearer ${authorization(config)}`,
-        "Content-Type": "application/json",
+    r = await fetchResending(
+      `${config.endpoint}${prefix}${config.workspace}${sub}`,
+      {
+        method,
+        headers: {
+          Authorization: `Bearer ${authorization(config)}`,
+          "Content-Type": "application/json",
+        },
+        body: encoded,
+        redirect: "error",
+        signal: AbortSignal.timeout(cloudDeadline(encoded ? Buffer.byteLength(encoded) : 0)),
       },
-      body: encoded,
-      redirect: "error",
-      signal: AbortSignal.timeout(cloudDeadline(encoded ? Buffer.byteLength(encoded) : 0)),
-    });
+      idempotent,
+    );
   } catch (e) {
     // fetch reports every network failure as "fetch failed"; the cause says which one
     // (ECONNREFUSED, ENOTFOUND, a TLS error, a timeout). Keep it, never the credentials.

@@ -34,6 +34,7 @@ import {
   replayHarnessRun,
 } from "../harness_trace.js";
 import { sourceWorkspaceRoot } from "../sources.js";
+import { BRAND, paint } from "./shared.js";
 
 async function setupHosts(root, chosen, additive = false) {
   const selected = chosen.filter((id) => id !== GENERIC_HOST);
@@ -87,6 +88,18 @@ async function command(root, op, args) {
     const r = C.controlsReport(root, { policy });
     if (r.summary.gaps) process.exitCode = 1;
     return r;
+  }
+  if (op === "revert") {
+    // A person undid a run's work: recorded once per run, counted by `harness ux`.
+    const { positionals, values } = parseArgs({
+      args,
+      allowPositionals: true,
+      options: { reason: { type: "string" }, by: { type: "string" } },
+    });
+    if (positionals.length !== 1)
+      throw new Error(`Use ${BRAND.cli} harness revert <runId> --reason "<why>" [--by <name>]`);
+    const { recordRevert } = await import("../harness_ux.js");
+    return recordRevert(root, { runId: positionals[0], reason: values.reason, by: values.by });
   }
   if (op === "map") {
     if (args.length) throw new Error("Use forge harness map");
@@ -325,8 +338,112 @@ async function command(root, op, args) {
   }
   throw new Error("Run forge harness --help for supported commands");
 }
+const UX_ROWS = [
+  ["acceptanceRate", "acceptance rate"],
+  ["denialRate", "denial rate"],
+  ["expiryRate", "expiry rate"],
+  ["approvalsPerRun", "approvals per run"],
+  ["needsInputRate", "needs-input rate"],
+  ["interruptionRate", "interruption rate"],
+  ["reversionRate", "reversion rate"],
+];
+const percent = (v) => (v === null ? "—" : `${(v * 100).toFixed(1)}%`);
+const duration = (ms) =>
+  ms === null
+    ? "—"
+    : ms < 1000
+      ? `${ms} ms`
+      : ms < 60000
+        ? `${(ms / 1000).toFixed(1)} s`
+        : ms < 3600000
+          ? `${(ms / 60000).toFixed(1)} min`
+          : `${(ms / 3600000).toFixed(1)} h`;
+
+/** `harness ux [--json]`: exit 2 when a declared limit is exceeded, 1 when one is invalid. */
+async function harnessUxCommand(root, args) {
+  if (args.some((a) => a !== "--json")) throw new Error(`Use ${BRAND.cli} harness ux [--json]`);
+  const { harnessUx, USER_STATES } = await import("../harness_ux.js");
+  const r = harnessUx(root);
+  process.exitCode = r.tripwire.invalid ? 1 : r.tripwire.tripped ? 2 : 0;
+  if (args.includes("--json")) return console.log(JSON.stringify(r, null, 2));
+  const out = [
+    `\n${BRAND.brand} harness ux — supervised runs as the person delegating meets them\n`,
+    `  ${r.runs.total} recorded run(s), ${r.runs.running} still running; ${r.approvals.total} approval(s), ${r.approvals.pending} pending`,
+    "\n  end states (each run's last status):",
+  ];
+  for (const state of USER_STATES) {
+    const from = r.statuses
+      .filter((s) => s.state === state)
+      .map((s) => `${s.status} ${s.runs}`)
+      .join(", ");
+    out.push(
+      `    ${state.padEnd(12)} ${String(r.endStates[state]).padStart(5)}  ${paint(from, "dim")}`,
+    );
+  }
+  if (r.unknownStatuses.length)
+    out.push(
+      `  ${paint("unknown statuses, counted as failed:", "warn")} ${r.unknownStatuses.map((u) => `${u.status} ${u.runs}`).join(", ")}`,
+    );
+  out.push(
+    `\n  ${"metric".padEnd(19)} ${"value".padEnd(9)} ${"num/den".padEnd(10)} what it counts`,
+  );
+  for (const [key, label] of UX_ROWS) {
+    const m = r.rates[key];
+    const value =
+      key === "approvalsPerRun" ? (m.value === null ? "—" : m.value.toFixed(2)) : percent(m.value);
+    out.push(
+      `  ${label.padEnd(19)} ${value.padEnd(9)} ${`${m.num}/${m.den}`.padEnd(10)} ${m.counts}`,
+    );
+  }
+  for (const [label, v, counts] of [
+    ["dwell median", r.dwell.medianMs, r.dwell.counts],
+    ["dwell p90", r.dwell.p90Ms, "nine in ten of those decisions came this fast or faster"],
+  ])
+    out.push(
+      `  ${label.padEnd(19)} ${duration(v).padEnd(9)} ${`n=${r.dwell.n}`.padEnd(10)} ${counts}`,
+    );
+  if (r.reverts.ofOtherRuns)
+    out.push(
+      paint(
+        `  ${r.reverts.ofOtherRuns} reverted run(s) had not ended done; not in the rate`,
+        "dim",
+      ),
+    );
+  const t = r.tripwire;
+  if (t.declared) {
+    out.push(
+      `\n  tripwire (.forge/controls.json ux; a limit needs ${t.minSamples} samples before it can trip):`,
+    );
+    for (const l of t.limits) {
+      const state =
+        l.state === "exceeded" || l.state === "invalid"
+          ? paint(l.state, "err")
+          : l.state === "ok"
+            ? paint(l.state, "ok")
+            : paint(l.state, "warn");
+      const seen =
+        l.state === "invalid"
+          ? `ux.${l.key} = ${JSON.stringify(l.limit)}`
+          : `ux.${l.key} ${l.limit}: ${l.metric} ${percent(l.value)} (${l.num}/${l.den})`;
+      out.push(`    ${state}  ${seen}`);
+      if (l.fix) out.push(`      fix: ${l.fix}`);
+    }
+  } else {
+    out.push(
+      `\n  no ux limits in .forge/controls.json, so nothing can trip. ${r.proposals.label}:`,
+    );
+    for (const p of r.proposals.items)
+      out.push(`    · ${p.metric}: ${p.proposal}. Here: ${p.here}`);
+    out.push(paint(`    source: ${r.proposals.source}`, "dim"));
+  }
+  out.push(`\n  ${paint("not verified by this report", "dim")}:`);
+  for (const l of r.notVerified) out.push(paint(`    · ${l}`, "dim"));
+  console.log(out.join("\n"));
+}
+
 export async function handleHarness(argv) {
   const root = sourceWorkspaceRoot(process.cwd());
+  if (argv[1] === "ux") return harnessUxCommand(root, argv.slice(2));
   const out = await command(root, argv[1] ?? "status", argv.slice(2));
   console.log(JSON.stringify(out, null, 2));
 }

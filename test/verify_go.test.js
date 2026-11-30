@@ -190,6 +190,35 @@ test(
 );
 
 test(
+  "a module whose every package has no test files is INCOMPLETE, not a PASS that tested nothing",
+  posixOnly,
+  () => {
+    const root = gitRepo();
+    goModule(root);
+    const out = [
+      "?   \texample.com/app\t[no test files]",
+      "?   \texample.com/app/cmd\t[no test files]",
+    ];
+    const bin = fakeGo({ out: out.join("\n") });
+    const r = verifyWith(bin, root);
+    assert.notEqual(r.tests.status, "PASS", JSON.stringify(r.tests));
+    assert.equal(r.ok, false);
+    const top = r.tests.executed.find((s) => s.cwd === ".");
+    assert.equal(top?.status, "INCOMPLETE");
+    assert.equal(top?.exitCode, 0, "go itself exited 0");
+    assert.match(top?.output ?? "", /no test files/);
+    assert.ok(r.tests.coverage.uncovered.includes("."), "no verdict, so the module is uncovered");
+
+    // One package with tests is enough for a real verdict: a mixed module still passes.
+    const mixed = gitRepo();
+    goModule(mixed);
+    const some = fakeGo({ out: [out[0], "ok  \texample.com/app/cmd\t0.010s"].join("\n") });
+    const m = verifyWith(some, mixed);
+    assert.equal(m.tests.status, "PASS", JSON.stringify(m.tests));
+  },
+);
+
+test(
   "FR-013 FR-014: a failing module is FAIL, with the package and the test named",
   posixOnly,
   () => {

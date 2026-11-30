@@ -2,7 +2,9 @@
 // start a benchmark run (it is main-module guarded), and this file never runs one —
 // the full bench is `npm run bench`, on demand, never in CI's test pass.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -12,8 +14,10 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
 import {
   assertAtlasIndexed,
   coldSketches,
@@ -32,7 +36,13 @@ import {
   resolvedEvidenceRepo,
   timeIt,
 } from "../bench/bench.mjs";
-import { hookChains, isolatedEnv, runHookBench } from "../bench/hooks.mjs";
+import {
+  BUSY_MARKER_PREFIX,
+  hookChains,
+  isolatedEnv,
+  payloadFor,
+  runHookBench,
+} from "../bench/hooks.mjs";
 
 test("median: odd, even, single, empty", () => {
   assert.equal(median([3, 1, 2]), 2);
@@ -136,11 +146,235 @@ test("bench hooks: every manifest event reports p50, p95 and the node floor", as
   }
   assert.ok(res.floor.p50 > 0 && res.floor.p95 > 0, "floor measured");
   assert.equal(hookRows(res).length, Object.keys(res.events).length + 1);
+  assert.equal(res.stopped, 0, "detached hook work (cortex.sh stop) ended on its own");
   assert.equal(res.leftover, null, "the temporary root is gone");
   assert.ok(
     !existsSync(join(tmpdir(), "forge-count-bench-session")),
     "no guard counter leaked into the real temp folder",
   );
+});
+
+// The Stop chain's `cortex.sh stop` hands `node cortex_hook_main.js stop` to the background and
+// exits; that job keeps the run's project folder as its working directory and writes
+// .forge/ledger there. The bench used to delete the scratch tree as soon as the launchers had
+// exited, while the job could still run in it (Windows: the folder cannot be removed while it is
+// a live process's working directory). The fixtures below detach a job the same way, but the
+// job lives a fixed 1.5 s, so the bench returning before it ends is a certainty, not a race.
+const GUARDS = join(dirname(fileURLToPath(import.meta.url)), "..", "global", "guards");
+
+const isAlive = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return e.code === "EPERM";
+  }
+};
+
+/** Poll `cond` every 20 ms for at most 10 s; true when it held. */
+async function waitFor(cond) {
+  const deadline = Date.now() + 10000;
+  while (!cond()) {
+    if (Date.now() >= deadline) return false;
+    await sleep(20);
+  }
+  return true;
+}
+
+/** A stand-in for `cortex_hook_main.js stop`: records itself, lives 1.5 s, then writes into the
+ * payload's cwd (as the real job writes .forge/ledger) and finally into `doneFile`. */
+function slowJob(jobFile, doneFile) {
+  return [
+    'import { mkdirSync, writeFileSync } from "node:fs";',
+    'import { join } from "node:path";',
+    'let input = "";',
+    "for await (const chunk of process.stdin) input += chunk;",
+    "const { cwd } = JSON.parse(input);",
+    `writeFileSync(${JSON.stringify(jobFile)}, JSON.stringify({ pid: process.pid, cwd }));`,
+    "setTimeout(() => {",
+    '  const dir = join(cwd, ".forge", "ledger");',
+    "  mkdirSync(dir, { recursive: true });",
+    '  writeFileSync(join(dir, ".state-cache.json"), "{}");',
+    `  writeFileSync(${JSON.stringify(doneFile)}, "");`,
+    "}, 1500);",
+    "",
+  ].join("\n");
+}
+
+/** The real cortex.sh, copied next to a slow stand-in for its entry (../../src/cortex_hook_main.js). */
+function shimFixture(dir) {
+  const kit = join(dir, "kit");
+  mkdirSync(join(kit, "global", "guards"), { recursive: true });
+  mkdirSync(join(kit, "src"));
+  writeFileSync(join(kit, "package.json"), '{ "type": "module" }\n');
+  const shim = join(kit, "global", "guards", "cortex.sh");
+  copyFileSync(join(GUARDS, "cortex.sh"), shim);
+  const jobFile = join(dir, "job.json");
+  const doneFile = join(dir, "done");
+  writeFileSync(join(kit, "src", "cortex_hook_main.js"), slowJob(jobFile, doneFile));
+  return { shim, jobFile, doneFile };
+}
+
+/** A manifest whose only chain is a Stop hook `node run.mjs --event Stop ...guardArgs`. */
+function stopManifest(dir, guardArgs) {
+  const manifest = join(dir, "hooks.json");
+  const args = [join(GUARDS, "run.mjs"), "--event", "Stop", ...guardArgs];
+  writeFileSync(
+    manifest,
+    JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: "command", command: "node", args }] }] } }),
+  );
+  return manifest;
+}
+
+const readJob = (jobFile) =>
+  existsSync(jobFile) ? JSON.parse(readFileSync(jobFile, "utf8")) : null;
+
+// The waiting subshell of cortex.sh exits a moment after it removes the marker.
+const cleanup = (dir) =>
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+
+test("bench hooks: work a chain detaches without a busy marker has ended when runHookBench returns", {
+  skip:
+    process.platform === "win32" &&
+    "this job has no busy marker, so only POSIX process groups can see it; the marker path runs everywhere below",
+}, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "forge-bench-detach-"));
+  const jobFile = join(dir, "job.json");
+  let job = null;
+  try {
+    const jobScript = join(dir, "job.mjs");
+    writeFileSync(jobScript, slowJob(jobFile, join(dir, "done")));
+    const guard = join(dir, "detach.sh");
+    writeFileSync(
+      guard,
+      `payload="$(cat)"\n(printf '%s' "$payload" | node '${jobScript}' >/dev/null 2>&1 &)\nexit 0\n`,
+    );
+    const res = await runHookBench({ runs: 1, manifestPath: stopManifest(dir, [guard]) });
+    job = readJob(jobFile);
+    assert.ok(job, "the detached job had started when runHookBench returned");
+    assert.equal(isAlive(job.pid), false, "the detached job had ended when runHookBench returned");
+    assert.equal(res.stopped, 0, "the job ended on its own, the bench did not have to kill it");
+    assert.equal(res.leftover, null, "the temporary root is gone");
+    assert.equal(existsSync(job.cwd), false, "nothing wrote into the sandbox after it was removed");
+  } finally {
+    if (job && isAlive(job.pid)) process.kill(job.pid, "SIGKILL");
+    cleanup(dir);
+  }
+});
+
+test("cortex.sh stop: returns at once; its busy marker goes only after the detached job exits", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "forge-cortex-busy-"));
+  let job = null;
+  try {
+    const { shim, jobFile, doneFile } = shimFixture(dir);
+    const project = join(dir, "home", "project");
+    mkdirSync(project, { recursive: true });
+    const env = isolatedEnv(join(dir, "home"));
+    const markers = () => readdirSync(env.TMPDIR).filter((n) => n.startsWith(BUSY_MARKER_PREFIX));
+    const r = spawnSync(
+      process.execPath,
+      [join(GUARDS, "run.mjs"), "--event", "Stop", shim, "stop"],
+      {
+        cwd: project,
+        env,
+        input: JSON.stringify(payloadFor("Stop", project)),
+        encoding: "utf8",
+      },
+    );
+    assert.equal(r.status, 0, "the Stop shim never fails the session");
+    assert.equal(r.stdout, "", "the Stop shim prints nothing");
+    assert.equal(existsSync(doneFile), false, "the hook returned while its job was still running");
+    assert.equal(markers().length, 1, "the busy marker exists when the hook returns");
+    // mktemp's exclusive create with a random suffix: never a guessable name an attacker could
+    // pre-plant as a symlink, never a file that was there before.
+    assert.match(markers()[0], /^forge-cortex-stop\.[A-Za-z0-9]{6,}$/);
+    assert.ok(await waitFor(() => markers().length === 0), "the marker goes when the job is done");
+    job = readJob(jobFile);
+    assert.ok(job && existsSync(doneFile), "the job had done its work before the marker went");
+    assert.equal(isAlive(job.pid), false, "the job had exited before the marker went");
+  } finally {
+    if (job && isAlive(job.pid)) process.kill(job.pid, "SIGKILL");
+    cleanup(dir);
+  }
+});
+
+test("cortex.sh stop: a real Stop hook (no FORGE_HOOK_BUSY_MARKER) writes no marker", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "forge-cortex-busy-"));
+  let job = null;
+  try {
+    const { shim, jobFile, doneFile } = shimFixture(dir);
+    const project = join(dir, "home", "project");
+    mkdirSync(project, { recursive: true });
+    const { FORGE_HOOK_BUSY_MARKER: _optIn, ...env } = isolatedEnv(join(dir, "home"));
+    const r = spawnSync(
+      process.execPath,
+      [join(GUARDS, "run.mjs"), "--event", "Stop", shim, "stop"],
+      { cwd: project, env, input: JSON.stringify(payloadFor("Stop", project)), encoding: "utf8" },
+    );
+    assert.equal(r.status, 0);
+    assert.equal(r.stdout, "");
+    assert.deepEqual(
+      readdirSync(env.TMPDIR).filter((n) => n.startsWith(BUSY_MARKER_PREFIX)),
+      [],
+      "no marker without the bench's opt-in",
+    );
+    assert.ok(await waitFor(() => existsSync(doneFile)), "the detached job still ran to the end");
+    job = readJob(jobFile);
+    assert.ok(await waitFor(() => !isAlive(job.pid)), "the job exited");
+  } finally {
+    if (job && isAlive(job.pid)) process.kill(job.pid, "SIGKILL");
+    cleanup(dir);
+  }
+});
+
+test("cortex.sh stop: with no writable TMPDIR the job still runs detached, as before", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "forge-cortex-busy-"));
+  let job = null;
+  try {
+    const { shim, jobFile, doneFile } = shimFixture(dir);
+    const project = join(dir, "home", "project");
+    mkdirSync(project, { recursive: true });
+    const env = { ...isolatedEnv(join(dir, "home")), TMPDIR: join(dir, "no-such-dir") };
+    const r = spawnSync(
+      process.execPath,
+      [join(GUARDS, "run.mjs"), "--event", "Stop", shim, "stop"],
+      {
+        cwd: project,
+        env,
+        input: JSON.stringify(payloadFor("Stop", project)),
+        encoding: "utf8",
+      },
+    );
+    assert.equal(r.status, 0, "the Stop shim never fails the session");
+    assert.equal(r.stdout, "", "the Stop shim prints nothing");
+    assert.equal(existsSync(doneFile), false, "the hook returned while its job was still running");
+    assert.ok(await waitFor(() => existsSync(doneFile)), "the detached job still ran to the end");
+    job = readJob(jobFile);
+    assert.ok(await waitFor(() => !isAlive(job.pid)), "the job exited");
+    assert.equal(existsSync(env.TMPDIR), false, "no marker folder was made up");
+  } finally {
+    if (job && isAlive(job.pid)) process.kill(job.pid, "SIGKILL");
+    cleanup(dir);
+  }
+});
+
+test("bench hooks: the bench waits for cortex.sh stop's detached job before it cleans up", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "forge-bench-detach-"));
+  let job = null;
+  try {
+    const { shim, jobFile, doneFile } = shimFixture(dir);
+    const res = await runHookBench({ runs: 1, manifestPath: stopManifest(dir, [shim, "stop"]) });
+    job = readJob(jobFile);
+    assert.ok(job, "the detached job had started when runHookBench returned");
+    assert.equal(isAlive(job.pid), false, "the detached job had ended when runHookBench returned");
+    assert.ok(existsSync(doneFile), "the job had done its work when runHookBench returned");
+    assert.equal(res.stopped, 0, "the job ended on its own within the drain bound");
+    assert.equal(res.leftover, null, "the temporary root is gone");
+    assert.equal(existsSync(job.cwd), false, "nothing wrote into the sandbox after it was removed");
+  } finally {
+    if (job && isAlive(job.pid)) process.kill(job.pid, "SIGKILL");
+    cleanup(dir);
+  }
 });
 
 test("bench hooks: children get an allow-list environment, not the parent's", () => {

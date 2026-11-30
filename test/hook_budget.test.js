@@ -214,3 +214,30 @@ test("recall-load.sh: SessionStart emits an index, never the full text", posixOn
     rmSync(home, { recursive: true, force: true });
   }
 });
+
+test(
+  "recall-load.sh: FORGE_RECALL=0 (or false/off/no) injects nothing — off means off",
+  posixOnly,
+  () => {
+    const home = mkdtempSync(join(tmpdir(), "forge-recall-"));
+    try {
+      mkdirSync(join(home, "recall"), { recursive: true });
+      writeFileSync(join(home, "recall", "MEMORY.md"), "# Memory\n\n## Facts\n\n- a fact\n");
+      for (const value of ["0", "false", "off", "NO"]) {
+        const r = spawnSync("bash", [join(guards, "recall-load.sh")], {
+          encoding: "utf8",
+          env: { ...process.env, FORGE_HOME: home, FORGE_RECALL: value },
+        });
+        assert.equal(r.status, 0, r.stderr);
+        assert.equal(r.stdout, "", `FORGE_RECALL=${value}`);
+      }
+      const on = spawnSync("bash", [join(guards, "recall-load.sh")], {
+        encoding: "utf8",
+        env: { ...process.env, FORGE_HOME: home, FORGE_RECALL: "1" },
+      });
+      assert.match(on.stdout, /## Facts/, "any other value leaves recall on");
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  },
+);

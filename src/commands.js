@@ -313,7 +313,7 @@ export const COMMANDS = {
     summary:
       "run host-neutral supervised tasks with policy, budgets, verification and replayable evidence",
     usage:
-      "forge harness init|connect|trust|supervise on|off|routes|run|resume|show|steps|replay|expect|stats|audit|drift|approvals|memory|extensions|skills|jobs|council|map|controls|pause|sample",
+      "forge harness init|connect|trust|supervise on|off|routes|run|resume|show|steps|replay|expect|stats|audit|drift|approvals|memory|extensions|skills|jobs|council|map|controls|pause|sample|ux|revert",
     examples: [
       "forge harness init --hosts claude,codex,kimi,generic --supervised",
       "forge harness supervise off",
@@ -1707,13 +1707,13 @@ export const COMMANDS = {
   },
   method: {
     summary:
-      "the product-development pipeline's uniqueness/value/pain-point gate (phase 1): reads intent/<change>/value.json and prints FAIL/WEAK/PASS with a RICE score and what it cannot verify — it structures and scores the author's own evidence, never calls a model, and a PASS means only 'no deterministic objection' (like sdlc analyze), never 'good idea'. FAIL on a missing field, placeholder or [NEEDS CLARIFICATION]; WEAK on fewer than two alternatives, no do-nothing/manual baseline, only claimed (not observed/committed) evidence, fewer than three people, no one who paid time/money/reputation (the Mom Test), a vanity metric, or a target with no number; author-declared confidence is only ever lowered by the evidence, never raised",
-    usage: `forge method check value <change> [--json]`,
+      "the product-development pipeline's deterministic gates. `check value`: the uniqueness/value/pain-point gate over intent/<change>/value.json — FAIL on a missing field, placeholder or [NEEDS CLARIFICATION]; WEAK on fewer than two alternatives, no do-nothing/manual baseline, only claimed (not observed/committed) evidence, fewer than three people, no one who paid time/money/reputation (the Mom Test), a vanity metric or an unmeasured target; RICE with author confidence only ever lowered. `check ux`: the agentic-UX gate over intent/<change>/agent-ux.json — each action's oversight against the consequence × reversibility matrix (a proposed synthesis, Dec 2026), limits enforced outside the model, stop and pause, failure states, a handoff owner, memory inspect/correct/forget with off meaning off, AI disclosure; WEAK on blanket confirmation, untested recovery, a thin approval card, or missing thresholds and launch gates. Neither calls a model; a PASS means only 'no deterministic objection', and every run prints what it cannot verify",
+    usage: `forge method check value|ux <change> [--json]`,
     strict: false,
     subcommands: ["check"],
     flags: [{ flag: "--json", desc: "the full result, notVerified list included" }],
-    exit: ["0  PASS — no objection", "2  WEAK — gaps named", "1  FAIL — or no/invalid value.json"],
-    examples: ["forge method check value my-change", "forge method check value my-change --json"],
+    exit: ["0  PASS — no objection", "2  WEAK — gaps named", "1  FAIL — or a missing/invalid file"],
+    examples: ["forge method check value my-change", "forge method check ux my-change --json"],
   },
   sdlc: {
     summary:
@@ -2299,11 +2299,11 @@ export const COMMANDS = {
   },
   uicheck: {
     summary:
-      "deterministic UI checks — contrast <fg> <bg> · fingerprint <file...> · design <file...> · visual <file-or-url> · interact <file-or-url> · scroll <file-or-url>",
+      "deterministic UI checks — contrast <fg> <bg> · fingerprint <file...> · design <file...> · visual <file-or-url> · interact <file-or-url> · scroll <file-or-url> · journey <file-or-url>",
     usage:
-      "forge uicheck contrast <fg> <bg> [--large] [--json] | fingerprint <file...> [--theme <file>]... [--mint] [--json] | design <file...> [--theme <file>]... [--taste <name>] [--json] | visual <file-or-url> [--taste <name>] [--remote] [--json] | interact <file-or-url> [--record] [--enforce] [--remote] [--json] | scroll <file-or-url> [--at 0,25,50,75,100] [--widths 1280,390] [--remote] [--json]",
+      "forge uicheck contrast <fg> <bg> [--large] [--json] | fingerprint <file...> [--theme <file>]... [--mint] [--json] | design <file...> [--theme <file>]... [--taste <name>] [--json] | visual <file-or-url> [--taste <name>] [--remote] [--json] | interact <file-or-url> [--record] [--enforce] [--remote] [--json] | scroll <file-or-url> [--at 0,25,50,75,100] [--widths 1280,390] [--remote] [--json] | journey <file-or-url> --spec <file> [--remote | --webmcp-preview] [--json]",
     strict: true,
-    subcommands: ["contrast", "fingerprint", "design", "visual", "interact", "scroll"],
+    subcommands: ["contrast", "fingerprint", "design", "visual", "interact", "scroll", "journey"],
     defaultSub: "contrast",
     flags: [
       {
@@ -2329,9 +2329,11 @@ export const COMMANDS = {
       },
       {
         flag: "--remote",
-        for: ["visual", "interact", "scroll"],
+        for: ["visual", "interact", "scroll", "journey"],
         desc: "allow a non-loopback URL. Without it only files and localhost are opened, because fetching an arbitrary URL can leak data",
       },
+      { flag: "--spec <file>", for: ["journey"], desc: "keyboard and role checkpoints (JSON)" },
+      { flag: "--webmcp-preview", for: ["journey"], desc: "Chrome WebMCP experiment, local only" },
       {
         flag: "--at <list>",
         for: ["scroll"],
@@ -2359,11 +2361,11 @@ export const COMMANDS = {
     ],
     env: [
       "FORGE_ENFORCE=1      interact: a failing check exits 1, as with --enforce",
-      "FORGE_PLAYWRIGHT     visual/interact/scroll: path to an existing playwright-core install",
+      "FORGE_PLAYWRIGHT     visual/interact/scroll/journey: path to an existing playwright-core install",
     ],
     exit: [
       "0  the check passed; visual, interact or scroll found no browser runtime (skipped, reported as such); interact failed without --enforce; scroll found only warnings",
-      "1  contrast below AA; design or visual verdict fail or insufficient-signal; --mint refused; interact failed with --enforce; scroll found sideways overflow on a phone; a named --theme file missing; or a usage error",
+      "1  contrast below AA; design or visual verdict fail or insufficient-signal; --mint refused; interact failed with --enforce; scroll found sideways overflow on a phone; journey failed or incomplete; a named --theme file missing; or a usage error",
     ],
     examples: [
       'forge uicheck contrast "#777" "#fff"',

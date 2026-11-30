@@ -165,6 +165,36 @@ objection", never "good idea": every run prints what it cannot verify (that a ma
 quotes are real, that the insight is unique). Exit 0 pass, 2 weak, 1 fail. This is the first stage
 of the method pipeline; the rest arrive with the pipeline runner.
 
+`check ux` is the pipeline's UX stage for an agentic product. It reads
+`intent/<change>/agent-ux.json`: the goal contract, permission grants, every action with its
+consequence (low → critical), reversibility (easy → irreversible) and declared oversight, plus the
+preview, approval card, states, stop semantics, handoff, memory controls, disclosure, metrics and
+launch gates.
+
+```bash
+forge method check ux my-change
+forge method check ux my-change --json
+```
+
+`FAIL` when an action's oversight is looser than the consequence × reversibility matrix allows (a
+proposed synthesis from the December 2026 agentic-UX report, not a validated standard), when a
+payment, deletion, external send, identity change, cross-account share or publish runs below
+approve-before-commit, when an approval-level limit is enforced only by the prompt ("an
+instruction to the agent is not a permission"), or when stop/pause, a failure state, a handoff
+owner, memory inspect/correct/forget with "off means off", or AI disclosure is missing. `WEAK` on
+blanket confirmation, untested recovery, a thin preview or approval card, no residual-effects
+report after stop, a thin handoff, a numeric confidence without separate goal/fact/execution
+uncertainty, no manual route, or metrics without a threshold, rationale or baseline. It also
+applies the Rule of Two: when a run takes untrusted input and holds sensitive data, an action
+marked `external` FAILs unless it is sandboxed or confirmed per call. It WEAKs on agent memory
+without separate session and durable scopes, inferred facts labelled, gated writes from
+untrusted sources and a turn-level off-the-record switch; on a handoff that does not escalate
+early at capability or ambiguity limits; on failure UX that does not name the failed step, keep
+partial work, tell non-events from executed errors and give a next path; and on a metered run
+that does not show its cost before it starts. The human
+report shows each action's declared oversight beside the matrix minimum and Yocco's proposed
+thresholds, labelled as unvalidated. The `agentic-ux` skill explains each rule.
+
 ## `forge sdlc`
 
 The artifact chain of Anthropic's AI-native SDLC playbook: `intent.md`, then `spec.md` and

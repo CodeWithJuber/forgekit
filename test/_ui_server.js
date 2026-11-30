@@ -2,14 +2,14 @@
 // point used by applications, including browsers with file-navigation policies.
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
-export async function serveFixture(t, file) {
+export async function serveFixture(t, file, headers = {}) {
   const server = createServer((req, res) => {
     if (req.url !== "/") {
       res.writeHead(404);
       res.end();
       return;
     }
-    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", ...headers });
     res.end(readFileSync(file));
   });
   await new Promise((resolve, reject) => {

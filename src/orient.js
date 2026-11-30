@@ -151,6 +151,13 @@ export function orientDisabled(env = process.env) {
   return /^(0|false|off|no)$/i.test(String(env.FORGE_ORIENT ?? "").trim());
 }
 
+/** True when the user turned recalled memory off (`FORGE_RECALL=0`, `false`, `off`, `no`): the
+ *  SessionStart hooks then inject neither the durable recall index nor the learned lessons.
+ *  Off means off — the agentic-UX rule that a memory switch must stop its use, not hide it. */
+export function recallDisabled(env = process.env) {
+  return /^(0|false|off|no)$/i.test(String(env.FORGE_RECALL ?? "").trim());
+}
+
 /** The orientation block (Markdown), or "" when disabled or on a resume (the resumed transcript
  *  already holds it). `source` is the SessionStart payload's `source`. Pure: no I/O. */
 export function orientationBlock(env = process.env, { source = "" } = {}) {
@@ -164,7 +171,7 @@ export function orientationBlock(env = process.env, { source = "" } = {}) {
     `- Delegate: ${ORIENT_CREW.map(([name, when]) => `${name} (${when})`).join(", ")}.`,
     `- Skills: ${ORIENT_SKILLS.map(([name, when]) => `${name} (${when})`).join(", ")}.`,
     ...(tools.length ? [`- ${BRAND.cli}-cortex MCP — ${tools.join("; ")}.`] : []),
-    "Off: FORGE_ORIENT=0.",
+    "Off: FORGE_ORIENT=0, FORGE_RECALL=0.",
     "",
   ].join("\n");
 }

@@ -746,15 +746,15 @@ flowchart LR
   global["global<br/>9 files"]
   docs["docs<br/>1 file"]
   examples["examples<br/>1 file"]
-  test -- 790+ --> src
+  test -- 810+ --> src
   bench -- 20+ --> src
   scripts -- 20+ --> src
   test -- 11 --> global
   test -- 10 --> bench
   test -- 10 --> scripts
   src -- 9 --> global
+  scripts -- 5 --> test
   examples -- 4 --> src
-  scripts -- 4 --> test
   global -- 2 --> src
 ```
 <!-- forge:render:repo-map:end -->
