@@ -185,6 +185,8 @@ const words = (v) =>
     .filter(Boolean);
 /** A control is declared when it is described (a non-empty string) or simply `true`. */
 const declared = (v) => v === true || has(v);
+/** A metric threshold or baseline is declared as a non-empty string or a finite number. */
+const stated = (v) => has(v) || (typeof v === "number" && Number.isFinite(v));
 /** A fresh non-global copy, so a shared /g regex's lastIndex never leaks between calls. */
 const hit = (re, s) => new RegExp(re.source, re.flags.replace("g", "")).test(s);
 const rank = (o) => OVERSIGHT_ORDER.indexOf(o);
@@ -252,7 +254,19 @@ export function checkUx(value) {
   // ── Actions: the matrix, hard categories, enforcement, the Rule of Two ──────────────────────
   // Rule of Two (the .docx, citing OWASP LLM guidance): untrusted input, sensitive data and an
   // external state change never meet in one run without isolation or per-action confirmation.
+  // Safety fields fail closed: a value of the wrong type (the string "true", a lone category
+  // string) would otherwise switch a rule off without a word.
+  const boolOrAbsent = (val, field) => {
+    if (val !== undefined && typeof val !== "boolean") fail(field, "true or false");
+  };
+  if (
+    v.exposure !== undefined &&
+    (!v.exposure || typeof v.exposure !== "object" || Array.isArray(v.exposure))
+  )
+    fail("exposure", "an object with untrustedInput and sensitiveData, each true or false");
   const exposure = obj(v.exposure);
+  boolOrAbsent(exposure.untrustedInput, "exposure.untrustedInput");
+  boolOrAbsent(exposure.sensitiveData, "exposure.sensitiveData");
   const ruleOfTwo = exposure.untrustedInput === true && exposure.sensitiveData === true;
   const actions = arr(v.actions);
   if (!actions.length) fail("actions", "declare at least one action the agent can take");
@@ -272,6 +286,12 @@ export function checkUx(value) {
     if (!CONSEQUENCES.includes(c)) fail(`${at}.consequence`, `one of ${CONSEQUENCES.join(", ")}`);
     if (!REVERSIBILITY.includes(r))
       fail(`${at}.reversibility`, `one of ${REVERSIBILITY.join(", ")}`);
+    boolOrAbsent(a.external, `${at}.external`);
+    if (a.categories !== undefined && !Array.isArray(a.categories))
+      fail(
+        `${at}.categories`,
+        `a list, e.g. ["payment"] — one of ${HARD_CATEGORIES.join(", ")} or others`,
+      );
     const level = rank(o);
     if (level < 0) fail(`${at}.oversight`, `one of ${OVERSIGHT_ORDER.join(", ")}`);
     const minimum = minimumOversight(c, r);
@@ -387,10 +407,10 @@ export function checkUx(value) {
     const metrics = arr(v.metrics);
     if (!metrics.length) warn("metrics", "no metrics — nothing tells you autonomy is working");
     metrics.forEach((m, i) => {
-      if (!has(obj(m).threshold)) warn(`metrics[${i}].threshold`, "no threshold");
+      if (!stated(obj(m).threshold)) warn(`metrics[${i}].threshold`, "no threshold");
       if (!has(obj(m).rationale)) warn(`metrics[${i}].rationale`, "no rationale for the threshold");
     });
-    if (metrics.length && !metrics.some((m) => has(obj(m).baseline)))
+    if (metrics.length && !metrics.some((m) => stated(obj(m).baseline)))
       warn("metrics", "no metric has a baseline to measure the change against");
     if (!arr(v.launchGates).length) warn("launchGates", "no launch gates");
     arr(v.grants).forEach((g, i) => {

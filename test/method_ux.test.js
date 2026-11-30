@@ -633,11 +633,9 @@ test("Rule of Two does not fire when either exposure is false, absent, or the ac
   for (const exposure of [
     { untrustedInput: false, sensitiveData: true },
     { untrustedInput: true, sensitiveData: false },
-    { untrustedInput: "true", sensitiveData: 1 }, // only exactly `true` counts
     { untrustedInput: true },
     {},
     undefined,
-    "both",
   ]) {
     const v = base();
     v.exposure = exposure;
@@ -655,8 +653,42 @@ test("Rule of Two does not fire when either exposure is false, absent, or the ac
     assert.ok(!fieldsOf(r.fails).includes("actions[0].external"), oversight);
   }
   const notExternal = base();
-  notExternal.actions[0].external = "yes"; // only exactly `true` marks an external action
+  notExternal.actions[0].external = false;
   assert.equal(checkUx(notExternal).verdict, "pass");
+});
+
+test("a safety field with the wrong type FAILs instead of being skipped (fail closed)", () => {
+  // A string where a boolean or list belongs would otherwise switch a rule off silently.
+  const cases = [
+    [(v) => (v.exposure.untrustedInput = "true"), "exposure.untrustedInput"],
+    [(v) => (v.exposure.sensitiveData = 1), "exposure.sensitiveData"],
+    [(v) => (v.exposure = "both"), "exposure"],
+    [(v) => (v.actions[0].external = "yes"), "actions[0].external"],
+    [(v) => (v.actions[0].categories = "payment"), "actions[0].categories"],
+  ];
+  for (const [mutate, field] of cases) {
+    const v = full();
+    mutate(v);
+    assertFails(v, field, /true or false|a list/);
+  }
+  // The reviewer's bypass: a payment action written as a string category at autonomous-audit.
+  const bypass = full();
+  bypass.actions[0].categories = "payment";
+  bypass.actions[0].oversight = "autonomous-audit";
+  assert.equal(checkUx(bypass).verdict, "fail");
+});
+
+test("a numeric threshold or baseline counts as declared", () => {
+  const v = full();
+  v.metrics[0].threshold = 0.02;
+  v.metrics[0].baseline = 0.03;
+  const r = checkUx(v);
+  assert.equal(r.verdict, "pass", JSON.stringify(r.weaknesses));
+  for (const bad of [Number.NaN, Number.POSITIVE_INFINITY]) {
+    const w = full();
+    w.metrics[0].threshold = bad;
+    assert.ok(fieldsOf(checkUx(w).weaknesses).includes("metrics[0].threshold"), String(bad));
+  }
 });
 
 test("the fifth report's vocabularies are frozen and exact", () => {
