@@ -137,6 +137,43 @@ Read `status`, `reason`, `evidence` and `usage` together. For a dedicated regist
 
 Use `--verifier path/to/spec.json` for a single CLI run. For repeated edits through MCP or a background worker, `forge harness verifier set container.json` binds a reviewed container verifier privately to this worktree. Inspect it with `forge harness verifier show` and remove it with `forge harness verifier clear`. The [verifier tests](../test/harness_verify.test.js) include a real Docker check gated by `HARNESS_REAL_CONTAINER=1` and a preloaded pinned image.
 
+### Expected tool calls
+
+A run can pass its verifier by a route you did not intend: it skipped the read it should have
+made, or ran a tool it should not need. `forge harness expect RUN_ID expected.json` checks the
+calls a recorded run made against the ones you expected, and exits 1 when they do not match.
+
+```json
+{
+  "mode": "in-order",
+  "allowExtra": true,
+  "steps": [
+    { "tool": "read_file", "args": { "path": { "match": "^src/.*\\.js$" } } },
+    { "tool": "list_files", "optional": true },
+    { "tool": "write_file" }
+  ]
+}
+```
+
+- **Modes**, as in Vertex AI's trajectory metrics: `exact` (the same calls in the same order,
+  nothing else), `in-order` (the expected calls in this order, others allowed between them only
+  with `allowExtra`), `any-order` (each expected call once, in any order). In `in-order` and
+  `any-order`, an extra call is one that matches no expected step; a repeat of an expected call
+  is not extra. `allowExtra` with `exact` is refused.
+- **Steps**: `tool` is required; `optional: true` lets a step be missing; `args` compares each
+  named argument with an exact value or `{ "match": "<pattern>" }`.
+- **Patterns** use a regular-expression subset (literals, `.`, classes, `\d \w \s` and their
+  negations, groups, `|`, `* + ? {n,m}`, `^ $`) run by forgekit's own matcher, whose time is
+  linear in the input: no pattern can hang the check. Backreferences, lookaround, `\b` and flags
+  are refused by name. Limits, all hand-set: 256 characters per pattern, a repeat count of 1000,
+  2048 matcher states, 8192 compile steps, 4096 characters of argument value.
+- **Reading the run**: calls the gate denied are left out, and so are the loop's own advisor
+  consultations. Arguments that were cut or broken by redaction read as unreadable, and any
+  argument check on them fails. A missing or pruned run is an error, not a pass.
+
+The result gives `pass`, a `score` (matched required steps over required steps), and the
+`missing`, `unexpected` and `outOfOrder` steps.
+
 ### When a supervised host is stuck
 
 In a supervised checkout the host's own tools, including reads and the shell, are denied, so an agent cannot repair a broken model route itself. When `forge_harness_run` fails with `provider_failed`, its `reason` names the route, its model and address, the likely cause and the fix, built from the route's configuration only (the provider's reply is never read). An HTTP 404 from the default Ollama route usually means the model has not been pulled: `ollama pull qwen2.5-coder:7b`. Claude Code can still ask you a question while supervised; it cannot do anything else.

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { harnessAdvisorConfig } from "../harness_advisor.js";
@@ -289,6 +290,24 @@ async function command(root, op, args) {
       if (!r.ok) process.exitCode = 1;
       return r;
     }
+  }
+  if (p.length === 2 && op === "expect") {
+    // Did the run call the tools it was expected to? Exit 1 when the trajectory does not pass.
+    const T = await import("../trajectory.js");
+    const file = resolve(p[1]);
+    let expected;
+    try {
+      expected = JSON.parse(readFileSync(file, "utf8"));
+    } catch (err) {
+      throw new Error(
+        `cannot read the expected trajectory ${p[1]}: ${/** @type {Error} */ (err).message}`,
+      );
+    }
+    const check = T.validateExpected(expected);
+    if (!check.ok) throw new Error(`${p[1]}: ${check.errors.join("; ")}`);
+    const r = T.checkTrajectory(expected, T.toolCallsFromRun(root, p[0]));
+    if (!r.pass) process.exitCode = 1;
+    return { run: p[0], expected: p[1], ...r };
   }
   if (p.length === 2 && op === "steps") {
     const n = Number(p[1]);
