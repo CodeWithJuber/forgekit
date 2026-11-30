@@ -1,0 +1,39 @@
+{
+  "order": ["core", "engine", "feature", "host", "cli"],
+  "match": [
+    {
+      "layer": "core",
+      "globs": [
+        "src/util.js",
+        "src/brand.js",
+        "src/fmt.js",
+        "src/math.js",
+        "src/secrets.js",
+        "src/mathcore/**",
+        "src/commands.js"
+      ]
+    },
+    {
+      "layer": "engine",
+      "globs": [
+        "src/atlas.js",
+        "src/scope.js",
+        "src/ledger*.js",
+        "src/retrieval.js",
+        "src/reuse.js",
+        "src/embed.js",
+        "src/hnsw.js",
+        "src/router/**"
+      ]
+    },
+    {
+      "layer": "host",
+      "globs": ["src/emit/**", "src/hosts.js", "src/harness_hosts.js", "src/sync.js"]
+    },
+    {
+      "layer": "cli",
+      "globs": ["src/cli.js", "src/cli/**", "src/help.js"]
+    }
+  ],
+  "default": "feature"
+}

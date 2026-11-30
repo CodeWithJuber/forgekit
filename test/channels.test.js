@@ -49,6 +49,19 @@ test("marketplace lists the plugin at the repo root", () => {
   assert.ok(mkt.description, "marketplace declares a description (plugin validate warns without)");
 });
 
+test("marketplace entry 1 is the slash-commands plugin, with no hooks or MCP (FR-004)", () => {
+  const brand = readJson("brand.json");
+  const entry = readJson(".claude-plugin/marketplace.json").plugins[1];
+  assert.equal(entry?.name, brand.cli);
+  assert.equal(entry.source, "./global/commands");
+  const manifest = readJson("global/commands/.claude-plugin/plugin.json");
+  assert.equal(manifest.name, brand.cli);
+  assert.equal(manifest.version, readJson("package.json").version);
+  assert.ok(!("hooks" in manifest) && !("mcpServers" in manifest), "no hooks or MCP servers");
+  for (const f of ["hooks", ".mcp.json", ".claude-plugin/hooks.json"])
+    assert.ok(!existsSync(join(root, "global/commands", f)), `no ${f} in the commands plugin`);
+});
+
 // A plugin-only install never puts `forge` on PATH, so the root .mcp.json's bare `forge`
 // command cannot spawn there. Claude Code loads the root .mcp.json first and lets a server
 // the manifest declares later replace it by name, so the manifest pins the server to the

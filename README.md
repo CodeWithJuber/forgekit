@@ -164,6 +164,13 @@ These are what `forge --help` shows first. The other commands are still there:
 | `forge vet`       | check a package is real and not known malicious before installing |
 <!-- forge:render:start-here:end -->
 
+### Slash commands in Claude Code
+
+Every command is also a slash command. Add the marketplace with
+`/plugin marketplace add CodeWithJuber/forgekit`, then `/plugin install forge@forge`.
+`/forge:impact src/x.js` runs `forge impact src/x.js` and reports the output; `/forge:help`
+lists them all. They run only when you type them, and need `forge` on your PATH.
+
 ## Works with
 
 | Tool | Native config | MCP server entry | Automatic hooks |

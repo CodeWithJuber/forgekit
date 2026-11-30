@@ -14,15 +14,17 @@ beta-to-prod plan, and the team-brain + JEV roadmaps — lives in
 
 ## Now (`master`, v1.32.0)
 
-The substrate is fully graded — decision math replaces every keyword heuristic: exemplar k-NN
-routing, entropy secret detection, noisy-OR goal-drift over paths **and** the identifiers a file
-defines, and a logistic specification-completeness gate. Around it: docs↔code drift gating
-(`forge docs check`, in CI) that now also reconciles diagrams, model prices, benchmark numbers,
-intra-repo links, and roadmap freshness; a completion gate (Stop hook); and auto-release on merge.
-Gateway environments are supported end to end — `ANTHROPIC_AUTH_TOKEN` recognized everywhere,
+The substrate is graded by decision math where it has been built: exemplar k-NN routing, entropy
+secret detection, noisy-OR goal-drift over paths **and** the identifiers a file defines, and a
+logistic specification-completeness gate. Keyword and path patterns remain in two places — the
+completeness gate's features and test selection — and none of the weights is calibrated on recorded
+outcomes yet; `intent/` holds the specs that replace them. Around it: docs↔code drift gating (`forge
+docs check`, in CI) that now also reconciles diagrams, model prices, benchmark numbers, intra-repo
+links, and roadmap freshness; a completion gate (Stop hook); and auto-release on merge. Gateway
+environments are supported end to end — `ANTHROPIC_AUTH_TOKEN` recognized everywhere,
 `ANTHROPIC_MODEL`/`FORGE_MODEL` model override, LiteLLM-gateway auto-classification of
-`ANTHROPIC_BASE_URL`, and direct-HTTP LLM calls when the `claude` CLI is absent (`src/llm.js`).
-See [CHANGELOG.md](./CHANGELOG.md).
+`ANTHROPIC_BASE_URL`, and direct-HTTP LLM calls when the `claude` CLI is absent (`src/llm.js`). See
+[CHANGELOG.md](./CHANGELOG.md).
 
 ## Shipped — Substrate v2 (P0–P3 and P5–P7, v0.5.0; P4 and P8 partial)
 

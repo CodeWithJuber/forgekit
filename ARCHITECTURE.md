@@ -738,21 +738,21 @@ from the tree it describes.
 %%{init: {'theme':'base','themeVariables':{'primaryColor':'#201a15','primaryTextColor':'#f2ede7','primaryBorderColor':'#372c22','lineColor':'#f26430','secondaryColor':'#272019','tertiaryColor':'#171310','edgeLabelBackground':'#201a15','clusterBkg':'#171310','clusterBorder':'#4a3b2e','fontFamily':'ui-sans-serif, system-ui, sans-serif','fontSize':'14px'},'flowchart':{'curve':'basis','padding':10,'nodeSpacing':36,'rankSpacing':44}}}%%
 flowchart LR
   src["src<br/>340+ files"]
-  test["test<br/>300+ files"]
+  test["test<br/>310+ files"]
   landing["landing<br/>60+ files"]
   research["research<br/>30+ files"]
   scripts["scripts<br/>20+ files"]
-  bench["bench<br/>10 files"]
+  bench["bench<br/>11 files"]
   global["global<br/>9 files"]
   docs["docs<br/>1 file"]
   examples["examples<br/>1 file"]
-  test -- 700+ --> src
-  bench -- 20+ --> src
+  test -- 720+ --> src
   scripts -- 20+ --> src
+  bench -- 20+ --> src
   test -- 11 --> global
   src -- 9 --> global
-  test -- 8 --> bench
-  test -- 8 --> scripts
+  test -- 9 --> bench
+  test -- 9 --> scripts
   examples -- 4 --> src
   scripts -- 4 --> test
   global -- 2 --> src

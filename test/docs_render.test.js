@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -214,4 +214,40 @@ test("an MDX page's block uses JSX-comment markers; renderFile re-renders only t
     writeFileSync(f, readFileSync(f, "utf8").replace(/\n/g, "\r\n"));
   assert.equal(renderFile(root, "mintlify/changelog/overview.mdx").changed, false);
   assert.ok(renderDocs(root, { write: false }).ok, "CRLF alone is not drift");
+});
+
+test("slash-command skills: a changed summary is strict drift, a render repairs it, extras go", () => {
+  const root = dir();
+  const skills = join(root, "global", "commands", "skills");
+  mkdirSync(join(skills, "gone-command"), { recursive: true });
+  writeFileSync(join(skills, "gone-command", "SKILL.md"), "stale\n");
+  const first = renderDocs(root, { write: false });
+  assert.ok(!first.ok, "missing and extra skills fail the check");
+  assert.ok(first.files.some((f) => f.strict && f.file.endsWith("/verify/SKILL.md")));
+  assert.ok(first.files.some((f) => f.strict && f.file.endsWith("/gone-command")));
+  renderDocs(root, { write: true });
+  assert.ok(!existsSync(join(skills, "gone-command")), "a removed command's skill is deleted");
+  const clean = renderDocs(root, { write: false });
+  assert.ok(clean.ok);
+  assert.deepEqual(clean.files, []);
+  const entry = COMMANDS.verify;
+  try {
+    COMMANDS.verify = { ...(typeof entry === "string" ? { summary: entry } : entry), summary: "x" };
+    const stale = renderDocs(root, { write: false });
+    assert.ok(!stale.ok, "a changed registry summary makes the render stale");
+    assert.ok(stale.files.some((f) => f.strict && f.file.endsWith("/verify/SKILL.md")));
+  } finally {
+    COMMANDS.verify = entry;
+  }
+  assert.ok(renderDocs(root, { write: false }).ok, "restored registry is current again");
+});
+
+test("slash-command skills: a root without global/commands reports nothing", () => {
+  const root = dir();
+  const r = renderDocs(root, { write: false });
+  assert.ok(r.ok);
+  assert.ok(!r.files.some((f) => f.file.startsWith("global/")));
+  assert.ok(!existsSync(join(root, "global")), "nothing is written either");
+  renderDocs(root, { write: true });
+  assert.ok(!existsSync(join(root, "global")));
 });

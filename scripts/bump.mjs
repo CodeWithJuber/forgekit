@@ -19,7 +19,8 @@
  *
  * Files touched (all version fields in the repo):
  *   package.json, package-lock.json (root "version" + packages[""].version),
- *   .claude-plugin/plugin.json, .codex-plugin/plugin.json,
+ *   .claude-plugin/plugin.json, .codex-plugin/plugin.json, kimi.plugin.json,
+ *   global/commands/.claude-plugin/plugin.json (the slash-commands plugin),
  *   CITATION.cff (version + date-released), landing/index.html (display string),
  *   ROADMAP.md ("## Now" marker version, so `forge docs check`'s roadmap-freshness
  *   guard never trails a release this same script just cut),
@@ -274,6 +275,8 @@ export const JSON_VERSION_FILES = [
   ".claude-plugin/plugin.json",
   ".codex-plugin/plugin.json",
   "kimi.plugin.json",
+  // The slash-commands plugin (second marketplace entry) ships at the same version.
+  "global/commands/.claude-plugin/plugin.json",
 ];
 
 function readIfExists(file) {

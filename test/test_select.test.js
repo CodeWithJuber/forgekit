@@ -1,11 +1,13 @@
 // Tests for `forge test-select` (src/test_select.js) — the tier contract as a command.
 import assert from "node:assert/strict";
 import { execFileSync, execSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { FORGEKIT_PROFILE } from "../scripts/smart-test-select.mjs";
 import { COMMANDS } from "../src/commands.js";
+import { profileOf } from "../src/repo_profile.js";
 import {
   blastRadius,
   classifyDeterministic,
@@ -37,9 +39,10 @@ test("medium: src-only → srcFiles for the impact leg", () => {
 });
 
 test("high: high-risk files always escalate", () => {
-  for (const f of ["package.json", "src/cli.js", "test/_setup.js", ".github/workflows/ci.yml"]) {
-    assert.equal(classifyDeterministic([f]).tier, "high", f);
+  for (const f of ["package.json", "test/_setup.js", ".github/workflows/ci.yml"]) {
+    assert.equal(classifyDeterministic([f], profileOf(ROOT)).tier, "high", f);
   }
+  assert.equal(classifyDeterministic(["src/cli.js"], FORGEKIT_PROFILE).tier, "high");
 });
 
 test("high: mixed types and empty detection both fail safe", () => {
@@ -47,6 +50,71 @@ test("high: mixed types and empty detection both fail safe", () => {
   const empty = classifyDeterministic([]);
   assert.equal(empty.tier, "high");
   assert.match(empty.reason, /fail-safe/);
+});
+
+// ── Characterisation: forgekit change sets pinned before the profile change ──
+
+const PINNED = [
+  [["docs/GUIDE.md", "README.md"], { tier: "cosmetic", reason: "docs/assets only" }],
+  [
+    ["src/atlas.js"],
+    { tier: "medium", reason: "src changes: 1 file(s)", srcFiles: ["src/atlas.js"] },
+  ],
+  [
+    ["test/atlas.test.js"],
+    { tier: "low", reason: "test files only", tests: ["test/atlas.test.js"] },
+  ],
+  [["package.json"], { tier: "high", reason: "high-risk files: package.json" }],
+  [
+    [".github/workflows/ci.yml"],
+    { tier: "high", reason: "high-risk files: .github/workflows/ci.yml" },
+  ],
+  [["src/cli.js"], { tier: "high", reason: "high-risk files: src/cli.js" }],
+  [["global/guards/secret.js"], { tier: "high", reason: "mixed change types (fail-safe)" }],
+  [["global/hooks/x.sh"], { tier: "high", reason: "high-risk files: global/hooks/x.sh" }],
+  [["biome.json"], { tier: "high", reason: "high-risk files: biome.json" }],
+  [["README.md", "src/atlas.js"], { tier: "high", reason: "mixed change types (fail-safe)" }],
+  [[], { tier: "high", reason: "no changed files detected (fail-safe)" }],
+  [["landing/index.html"], { tier: "cosmetic", reason: "docs/assets only" }],
+  [["mintlify/docs.json"], { tier: "cosmetic", reason: "docs/assets only" }],
+  [["bin/forge.js"], { tier: "high", reason: "high-risk files: bin/forge.js" }],
+  [["test/_setup.js"], { tier: "high", reason: "high-risk files: test/_setup.js" }],
+  [
+    ["src/a.js", "src/b.mjs"],
+    { tier: "medium", reason: "src changes: 2 file(s)", srcFiles: ["src/a.js", "src/b.mjs"] },
+  ],
+  // The five below were measured on commit 04dc866 after review.
+  [
+    ["src/foo.test.js"],
+    { tier: "medium", reason: "src changes: 1 file(s)", srcFiles: ["src/foo.test.js"] },
+  ],
+  [["test/fixtures/x.spec.js"], { tier: "high", reason: "mixed change types (fail-safe)" }],
+  [["scripts/a.test.mjs"], { tier: "high", reason: "mixed change types (fail-safe)" }],
+  [["assets/demo.gif"], { tier: "high", reason: "mixed change types (fail-safe)" }],
+  [["test/fixtures/img.jpeg"], { tier: "high", reason: "mixed change types (fail-safe)" }],
+];
+
+test("characterisation: forgekit change sets classify exactly as pinned", () => {
+  for (const [files, expected] of PINNED)
+    assert.deepEqual(
+      classifyDeterministic(files, FORGEKIT_PROFILE),
+      expected,
+      JSON.stringify(files),
+    );
+});
+
+test("src/test_select.js holds no forgekit-specific path pattern", () => {
+  const text = readFileSync(join(ROOT, "src", "test_select.js"), "utf8");
+  for (const needle of [
+    "src/cli",
+    "global/hooks",
+    "global/guards",
+    "mintlify",
+    "landing",
+    "biome",
+    "^bin/",
+  ])
+    assert.ok(!text.includes(needle), `src/test_select.js must not contain ${needle}`);
 });
 
 // ── Tier 2: blast radius uses the real impact module (not the CLI) ──────────
