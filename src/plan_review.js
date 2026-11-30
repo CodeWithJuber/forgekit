@@ -101,6 +101,9 @@ export const RISK_WORDS = Object.freeze({
     "ship",
     "roll out",
     "rollout",
+    "merge",
+    "rotate",
+    "revoke",
   ]),
   // hand-set, 2026-11-30
   execute: Object.freeze([
@@ -171,10 +174,15 @@ export const RISK_WORDS = Object.freeze({
   ]),
 });
 
-/** The starting matrix cell per risk class, before modifiers. Hand-set, 2026-11-30. The four
- *  classes harness_policy.js always sends to approval (write-external, spend, communicate,
- *  delete) map to a method_ux.js hard category, so a modifier can lower their cell but never
- *  their approve-before-commit floor. When several classes match, the strictest cell wins. */
+/** The starting matrix cell per risk class, before modifiers. Hand-set, 2026-11-30, calibrated
+ *  by hand the same day against the owner's labelled plans in test/plan_review.test.js. Spend
+ *  and communicate always carry a method_ux.js hard category: a modifier can lower their cell
+ *  but never their approve-before-commit floor. Write-external and delete carry one only for
+ *  the targets that make them consequential: write-external gets "publish" when a
+ *  PUBLISH_WORDS verb acts with no NON_PRODUCTION_WORDS target, and delete gets "delete",
+ *  irreversible, when the step names DATA_WORDS, production or a remote. A branch push and
+ *  local cleanup stay bounded. Each acting class is scored with its modifiers and the
+ *  strictest result wins. */
 export const RISK_BASE_CELLS = Object.freeze({
   read: Object.freeze({
     consequence: "low",
@@ -190,9 +198,9 @@ export const RISK_BASE_CELLS = Object.freeze({
   }),
   "write-external": Object.freeze({
     consequence: "moderate",
-    reversibility: "difficult",
+    reversibility: "costly",
     external: true,
-    category: "publish",
+    category: null,
   }),
   execute: Object.freeze({
     consequence: "moderate",
@@ -214,17 +222,70 @@ export const RISK_BASE_CELLS = Object.freeze({
   }),
   delete: Object.freeze({
     consequence: "moderate",
-    reversibility: "irreversible",
+    reversibility: "costly",
     external: false,
-    category: "delete",
+    category: null,
   }),
 });
 
+/** The write-external verbs that put something in front of everyone: they carry the "publish"
+ *  hard category unless a non-production target is named. Hand-set, 2026-11-30. */
+export const PUBLISH_WORDS = Object.freeze(["deploy", "publish", "release", "roll out", "rollout"]);
 /** Live-system words: consequence at least "high" and an effect off the machine, for any
- *  class but read. Hand-set, 2026-11-30. */
-export const PRODUCTION_WORDS = Object.freeze(["production", "prod"]);
-/** Wide-scope words: consequence one step up for a change (not for read or execute, so "run
- *  all tests" stays bounded). Hand-set, 2026-11-30. */
+ *  class but read. A DNS change is live everywhere at once, so DNS records count; "the DNS
+ *  helper" (code) does not. Hand-set, 2026-11-30. */
+export const PRODUCTION_WORDS = Object.freeze([
+  "production",
+  "prod",
+  "dns record",
+  "dns zone",
+  "nameserver",
+]);
+/** Shared targets of a push, merge or publish: consequence at least "high", for write-external
+ *  only ("edit main.js" and "npm test" stay as they were). Hand-set, 2026-11-30. */
+export const TARGET_WORDS = Object.freeze(["main", "master", "trunk", "npm", "pypi", "registry"]);
+/** Named non-production targets: a deploy or release there carries no "publish" floor, unless
+ *  a production word is named too. Hand-set, 2026-11-30. */
+export const NON_PRODUCTION_WORDS = Object.freeze([
+  "staging",
+  "preview",
+  "dev",
+  "development",
+  "local",
+  "localhost",
+  "sandbox",
+  "test environment",
+  "test server",
+]);
+/** Data and shared objects: a delete that names one is irreversible and a hard category. Repo
+ *  code and local build output are not here. Hand-set, 2026-11-30. */
+export const DATA_WORDS = Object.freeze([
+  "table",
+  "database",
+  "db",
+  "record",
+  "row",
+  "data",
+  "dataset",
+  "bucket",
+  "s3",
+  "backup",
+  "snapshot",
+  "user",
+  "account",
+  "customer",
+  "volume",
+  "disk",
+  "collection",
+  "blob",
+  "storage",
+  "cluster",
+  "instance",
+  "vm",
+]);
+/** Wide-scope words: consequence one step up, only for an external change (write-external,
+ *  spend, communicate) or a delete of data, so "edit all files" and "run all tests" stay as
+ *  they were. Hand-set, 2026-11-30. */
 export const SCOPE_WORDS = Object.freeze([
   "all",
   "every",
@@ -234,10 +295,12 @@ export const SCOPE_WORDS = Object.freeze([
   "bulk",
   "customer",
 ]);
-/** Words that make a change irreversible. Hand-set, 2026-11-30. */
+/** Words that make a change irreversible. "force" only as "force push"/"force-push" or "force
+ *  delete", so "brute-force" is not one. Hand-set, 2026-11-30. */
 export const FORCE_WORDS = Object.freeze([
   "--force",
-  "force",
+  "force push",
+  "force delete",
   "--hard",
   "irreversible",
   "irreversibly",
@@ -261,6 +324,7 @@ export const REMOTE_WORDS = Object.freeze([
   "scp",
   "rsync",
   "remote",
+  "origin",
   "kubectl",
   "terraform",
 ]);
@@ -358,6 +422,115 @@ export const NEGATION_CANCEL_WORDS = Object.freeze([
  *  Hand-set, 2026-11-30. */
 export const CLAUSE_BREAK_WORDS = Object.freeze(["but", "then", "instead", "however", "otherwise"]);
 
+// Verb position. A plan step acts through its verb: "Update the release notes" updates, it
+// does not release. A listed word is in verb position when it starts a clause (the imperative),
+// follows a VERB_LEAD_WORDS word, follows a COMMAND_WORDS word within two words ("git push"),
+// or follows "and"/"or" before an OBJECT_START_WORDS word or the clause end ("build and deploy
+// the site", but not "the tests and release notes"). When a step has a listed word in verb
+// position, its other listed words (noun uses such as "payment form" or "email validation")
+// are ignored. When it has none, they count, so "a production deploy" is never skipped. A
+// heuristic, and the ignored words are named in `ignored`.
+
+/** Words after which a listed word is a verb. Hand-set, 2026-11-30. */
+export const VERB_LEAD_WORDS = Object.freeze([
+  "to",
+  "will",
+  "shall",
+  "should",
+  "must",
+  "can",
+  "could",
+  "would",
+  "may",
+  "might",
+  "please",
+  "also",
+  "first",
+  "finally",
+  "now",
+  "just",
+  "we",
+  "i",
+  "you",
+  "they",
+  "it",
+  "is",
+  "are",
+  "be",
+  "being",
+  "get",
+  "gets",
+  "let's",
+]);
+/** Command-line programs whose next two words are subcommands ("git push", "npm publish",
+ *  "aws s3 rm"). Hand-set, 2026-11-30. */
+export const COMMAND_WORDS = Object.freeze([
+  "git",
+  "gh",
+  "npm",
+  "npx",
+  "pnpm",
+  "yarn",
+  "cargo",
+  "pip",
+  "docker",
+  "kubectl",
+  "helm",
+  "terraform",
+  "aws",
+  "gcloud",
+  "az",
+  "vercel",
+  "wrangler",
+  "heroku",
+]);
+/** Words that start the object of a verb; a listed word between "and"/"or" and one of these
+ *  is a verb. Hand-set, 2026-11-30. */
+export const OBJECT_START_WORDS = Object.freeze([
+  "the",
+  "a",
+  "an",
+  "this",
+  "that",
+  "these",
+  "those",
+  "it",
+  "them",
+  "all",
+  "every",
+  "each",
+  "any",
+  "our",
+  "your",
+  "their",
+  "its",
+  "my",
+  "to",
+  "into",
+  "onto",
+  "on",
+  "from",
+  "with",
+]);
+/** Past tense describes a state ("the removed helper", "published 2.4"), not an action: a
+ *  listed word ending in "-ed", or one of these irregular forms, acts only in the passive,
+ *  right after a PASSIVE_AUX_WORDS word or after one "-ly" adverb that follows one ("the
+ *  table will be dropped", "is permanently deleted"). Hand-set, 2026-11-30. */
+export const IRREGULAR_PAST_WORDS = Object.freeze([
+  "sent",
+  "paid",
+  "bought",
+  "spent",
+  "ran",
+  "built",
+  "wrote",
+  "written",
+]);
+/** Auxiliaries that make a past participle an action (the present or future passive). "was",
+ *  "has been" and "had" are absent on purpose: they report what already happened. Hand-set,
+ *  2026-11-30. */
+export const PASSIVE_AUX_WORDS = Object.freeze(["is", "are", "be", "being", "get", "gets"]);
+
 /** What the review never checks; printed on every card. Hand-set, 2026-11-30 (spec FR-004). */
 export const NOT_CHECKED = Object.freeze([
   "whether the plan is correct",
@@ -387,7 +560,7 @@ export const SHORT_HASH_CHARS = 12;
  * @typedef {{risk: string|null, consequence: string|null, reversibility: string|null,
  *   minimum: string|null, category: string|null, external: boolean, untrusted: boolean,
  *   sensitive: boolean, ruleOfTwo: boolean, needsApproval: boolean, reasons: string[],
- *   negated: string[], unclassified: boolean}} StepClassification
+ *   negated: string[], ignored: string[], unclassified: boolean}} StepClassification
  * @typedef {PlanStep & StepClassification} ReviewedStep
  * @typedef {{hash: string, truncated: boolean, steps: ReviewedStep[], risky: number[],
  *   unclassified: number[], ruleOfTwo: boolean,
@@ -419,7 +592,8 @@ function stem(word) {
 }
 
 /**
- * @typedef {{raw: string, stem: string, start: number, end: number, clause: number}} Token
+ * @typedef {{raw: string, stem: string, start: number, end: number, clause: number,
+ *   code: boolean}} Token
  * @param {string} lower lower-cased text
  * @returns {Token[]}
  */
@@ -427,12 +601,19 @@ function tokenize(lower) {
   /** @type {Token[]} */ const out = [];
   let clause = 0;
   let prevEnd = 0;
+  let inCode = false;
   for (const m of lower.matchAll(TOKEN_RE)) {
     const raw = m[0];
     const start = m.index ?? 0;
-    if (CLAUSE_GAP.test(lower.slice(prevEnd, start)) || BREAKS.has(raw)) clause++;
+    const gap = lower.slice(prevEnd, start);
+    if (CLAUSE_GAP.test(gap) || BREAKS.has(raw)) clause++;
+    // An opening backtick starts a command (`rm -rf build`), so its first word is a verb.
+    let ticks = 0;
+    for (const ch of gap) if (ch === "`") ticks++;
+    if (ticks % 2) inCode = !inCode;
+    const code = ticks > 0 && inCode;
     prevEnd = start + raw.length;
-    out.push({ raw, stem: stem(raw.replace(/'s$/, "")), start, end: prevEnd, clause });
+    out.push({ raw, stem: stem(raw.replace(/'s$/, "")), start, end: prevEnd, clause, code });
   }
   return out;
 }
@@ -440,6 +621,11 @@ function tokenize(lower) {
 const BREAKS = new Set(CLAUSE_BREAK_WORDS);
 const NEGATORS = new Set(NEGATION_WORDS);
 const CANCELS = new Set(NEGATION_CANCEL_WORDS.map(stem));
+const LEADS = new Set(VERB_LEAD_WORDS);
+const COMMANDS = new Set(COMMAND_WORDS);
+const OBJECT_STARTS = new Set(OBJECT_START_WORDS);
+const PAST = new Set(IRREGULAR_PAST_WORDS);
+const PASSIVE = new Set(PASSIVE_AUX_WORDS);
 const norm = (s) => s.toLowerCase().replace(/[‘’]/g, "'");
 
 /** Every list entry, keyed by the stem of its first word. A Map, so a token such as
@@ -450,13 +636,17 @@ function index(kind, value, words) {
   for (const phrase of words) {
     const stems = tokenize(norm(phrase)).map((t) => t.stem);
     if (!stems.length) continue;
+    const publish = kind === "class" && PUBLISH_WORDS.includes(phrase);
     const list = INDEX.get(stems[0]) ?? [];
-    list.push({ kind, value, stems });
+    list.push({ kind, value, stems, publish });
     INDEX.set(stems[0], list);
   }
 }
 for (const cls of RISK_CLASSES) index("class", cls, RISK_WORDS[cls]);
 index("production", null, PRODUCTION_WORDS);
+index("target", null, TARGET_WORDS);
+index("nonProduction", null, NON_PRODUCTION_WORDS);
+index("data", null, DATA_WORDS);
 index("scope", null, SCOPE_WORDS);
 index("force", null, FORCE_WORDS);
 index("backup", null, BACKUP_WORDS);
@@ -464,6 +654,36 @@ index("noEffect", null, NO_EFFECT_WORDS);
 index("remote", null, REMOTE_WORDS);
 index("untrusted", null, UNTRUSTED_WORDS);
 index("sensitive", null, SENSITIVE_WORDS);
+
+/** Is the phrase at tokens[i..i+k) in verb position? See VERB_LEAD_WORDS. */
+function isVerbPosition(tokens, i, k) {
+  const t = tokens[i];
+  const same = (u) => u !== undefined && u.clause === t.clause;
+  const prev = tokens[i - 1];
+  if (!same(prev) || t.code || BREAKS.has(prev.raw)) return true;
+  if (LEADS.has(prev.raw) || COMMANDS.has(prev.raw)) return true;
+  if (same(tokens[i - 2]) && COMMANDS.has(tokens[i - 2].raw)) return true;
+  if (prev.raw !== "and" && prev.raw !== "or") return false;
+  const next = tokens[i + k];
+  return !same(next) || OBJECT_STARTS.has(next.raw) || /^[-.]/.test(next.raw);
+}
+
+/** "verb" (acts), "noun" (counts only when no listed word acts) or "past" (a state). */
+function formOf(tokens, i, k) {
+  const raw = tokens[i].raw;
+  if (PAST.has(raw) || (raw.length > 4 && raw.endsWith("ed"))) {
+    // The auxiliary sits right before the participle, or one "-ly" adverb before it ("is
+    // permanently deleted"); "is the shipped default" is an adjective.
+    const same = (u) => u !== undefined && u.clause === tokens[i].clause;
+    const prev = tokens[i - 1];
+    const prev2 = tokens[i - 2];
+    if (same(prev) && PASSIVE.has(prev.raw)) return "verb";
+    if (same(prev) && prev.raw.endsWith("ly") && same(prev2) && PASSIVE.has(prev2.raw))
+      return "verb";
+    return "past";
+  }
+  return isVerbPosition(tokens, i, k) ? "verb" : "noun";
+}
 
 /** A heuristic: a negation word (or an "n't" word) at most NEGATION_WINDOW words before the
  *  match, in the same clause, cancels it, unless a cancel word ("forget") sits in between. */
@@ -481,7 +701,8 @@ function isNegated(tokens, i) {
 /**
  * Every list entry the text contains, in order.
  * @param {string} text
- * @returns {{kind: string, value: string|null, text: string, negated: boolean}[]}
+ * @returns {{kind: string, value: string|null, text: string, negated: boolean,
+ *   form: string, publish: boolean}[]}
  */
 function matchWords(text) {
   const lower = norm(text);
@@ -500,6 +721,8 @@ function matchWords(text) {
         value: entry.value,
         text: said,
         negated: isNegated(tokens, i),
+        form: entry.kind === "class" ? formOf(tokens, i, k) : "",
+        publish: entry.publish,
       });
     }
   }
@@ -679,29 +902,16 @@ export function parsePlan(markdown) {
 
 const rankOf = (o) => OVERSIGHT_ORDER.indexOf(o);
 const APPROVE = "approve-before-commit";
-/** Strictness of a base cell: its floored minimum, then consequence, then reversibility, then
- *  the later class in RISK_CLASSES. */
-function strictness(cls) {
-  const cell = RISK_BASE_CELLS[cls];
-  const matrix = minimumOversight(cell.consequence, cell.reversibility) ?? "";
-  const floor = cell.category ? Math.max(rankOf(matrix), rankOf(APPROVE)) : rankOf(matrix);
-  return [
-    floor,
-    CONSEQUENCES.indexOf(cell.consequence),
-    REVERSIBILITY.indexOf(cell.reversibility),
-    RISK_CLASSES.indexOf(cls),
-  ];
-}
-const STRICTNESS = new Map(RISK_CLASSES.map((c) => [c, strictness(c)]));
-const stricter = (a, b) => {
-  const x = STRICTNESS.get(a) ?? [];
-  const y = STRICTNESS.get(b) ?? [];
-  for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] > y[i];
-  return false;
-};
+const HIGH = CONSEQUENCES.indexOf("high");
+const EXTERNAL_CLASSES = new Set(
+  RISK_CLASSES.filter((k) => RISK_BASE_CELLS[/** @type {"read"} */ (k)].external),
+);
 
 const LABEL = Object.freeze({
   production: "consequence at least high",
+  target: "shared target, consequence at least high",
+  nonProduction: "not production",
+  data: "data or a shared object",
   scope: "wider scope",
   force: "irreversible",
   backup: "easier to undo",
@@ -713,8 +923,83 @@ const LABEL = Object.freeze({
 const RULE_OF_TWO = "Rule of Two: untrusted input, sensitive data and an external effect";
 
 /**
- * Classify one step from the word lists. Never throws; a step with no listed word is
- * unclassified (risk null), never guessed.
+ * One acting class scored with the step's modifiers (see RISK_BASE_CELLS and the modifier
+ * lists): its cell, minimum, hard category, and which modifiers applied.
+ * @param {string} cls
+ * @param {Set<string>} kinds the modifier and flag kinds the step says
+ * @param {boolean} publishes a PUBLISH_WORDS verb acts
+ */
+function score(cls, kinds, publishes) {
+  const base = RISK_BASE_CELLS[/** @type {"read"} */ (cls)];
+  const changes = cls !== "read";
+  const last = REVERSIBILITY.length - 1;
+  let c = CONSEQUENCES.indexOf(base.consequence);
+  let r = REVERSIBILITY.indexOf(base.reversibility);
+  /** @type {string|null} */ let category = base.category;
+  /** @type {Set<string>} */ const applied = new Set();
+  if (cls === "write-external" && publishes) {
+    if (kinds.has("nonProduction") && !kinds.has("production")) applied.add("nonProduction");
+    else category = "publish";
+  }
+  if (cls === "delete" && ["data", "production", "remote"].some((k) => kinds.has(k))) {
+    if (kinds.has("data")) applied.add("data");
+    r = last;
+    category = "delete";
+  }
+  // Lowering first, raising last: when a step says both, the stricter reading wins.
+  if (changes && kinds.has("noEffect")) {
+    c = Math.max(0, c - 1);
+    r = Math.max(0, r - 1);
+    applied.add("noEffect");
+  }
+  if (changes && kinds.has("backup")) {
+    r = Math.max(0, r - 1);
+    applied.add("backup");
+  }
+  if (changes && kinds.has("production")) {
+    c = Math.max(c, HIGH);
+    applied.add("production");
+  }
+  if (cls === "write-external" && kinds.has("target")) {
+    c = Math.max(c, HIGH);
+    applied.add("target");
+  }
+  if (kinds.has("scope") && (EXTERNAL_CLASSES.has(cls) || (cls === "delete" && category))) {
+    c = Math.min(CONSEQUENCES.length - 1, c + 1);
+    applied.add("scope");
+  }
+  if (changes && kinds.has("force")) {
+    r = last;
+    applied.add("force");
+  }
+  if (changes && kinds.has("remote")) applied.add("remote");
+  const matrix = minimumOversight(CONSEQUENCES[c], REVERSIBILITY[r]) ?? APPROVE;
+  const hard = category !== null && HARD_CATEGORIES.includes(category) ? category : null;
+  const floored = hard !== null && rankOf(matrix) < rankOf(APPROVE);
+  return {
+    cls,
+    consequence: CONSEQUENCES[c],
+    reversibility: REVERSIBILITY[r],
+    minimum: floored ? APPROVE : matrix,
+    category: hard,
+    floored,
+    applied,
+    key: [Math.max(rankOf(matrix), floored ? rankOf(APPROVE) : -1), c, r],
+  };
+}
+
+/** a is stricter than b: minimum, then consequence, then reversibility, then the later class. */
+function stricter(a, b) {
+  for (let i = 0; i < a.key.length; i++) if (a.key[i] !== b.key[i]) return a.key[i] > b.key[i];
+  return RISK_CLASSES.indexOf(a.cls) > RISK_CLASSES.indexOf(b.cls);
+}
+
+/**
+ * Classify one step from the word lists. Never throws. The listed words in verb position act
+ * (see VERB_LEAD_WORDS); with none, the other listed words count. Each acting class is scored
+ * with the step's modifiers and the strictest wins. A step where no listed word acts is
+ * unclassified (risk null), never guessed. `reasons` names the words that decided; `ignored`
+ * names the listed words that did not, and why (negated, past tense, not the verb here).
  * @param {unknown} step a PlanStep, or its text
  * @returns {StepClassification}
  */
@@ -728,15 +1013,22 @@ export function classifyStep(step) {
   const matches = matchWords(text);
   const live = matches.filter((m) => !m.negated);
   const negated = [...new Set(matches.filter((m) => m.negated).map((m) => m.text))];
-  const has = (kind) => live.some((m) => m.kind === kind);
+  const kinds = new Set(live.map((m) => m.kind));
+  const words = live.filter((m) => m.kind === "class");
+  const verbs = words.filter((m) => m.form === "verb");
+  const acting = new Set(verbs.length ? verbs : words.filter((m) => m.form === "noun"));
+  const ignored = [
+    ...matches.filter((m) => m.negated && m.kind === "class").map((m) => `${m.text} (negated)`),
+    ...words.filter((m) => m.form === "past").map((m) => `${m.text} (past tense)`),
+    ...(verbs.length
+      ? words.filter((m) => m.form === "noun").map((m) => `${m.text} (not the verb here)`)
+      : []),
+  ];
   /** @type {string[]} */ const classes = [];
-  for (const m of live)
-    if (m.kind === "class" && m.value && !classes.includes(m.value)) classes.push(m.value);
-  const untrusted = has("untrusted");
-  const sensitive = has("sensitive");
-  const flagReasons = live
-    .filter((m) => m.kind === "untrusted" || m.kind === "sensitive")
-    .map((m) => `${m.text} → ${LABEL[m.kind]}`);
+  for (const m of acting) if (m.value && !classes.includes(m.value)) classes.push(m.value);
+  const untrusted = kinds.has("untrusted");
+  const sensitive = kinds.has("sensitive");
+  const flag = (m) => m.kind === "untrusted" || m.kind === "sensitive";
 
   if (!classes.length)
     return {
@@ -750,68 +1042,43 @@ export function classifyStep(step) {
       sensitive,
       ruleOfTwo: false,
       needsApproval: false,
-      reasons: [...new Set(flagReasons)],
+      reasons: [...new Set(live.filter(flag).map((m) => `${m.text} → ${LABEL[m.kind]}`))],
       negated,
+      ignored: [...new Set(ignored)],
       unclassified: true,
     };
 
-  const risk = classes.reduce((a, b) => (stricter(b, a) ? b : a));
-  const base = RISK_BASE_CELLS[/** @type {keyof typeof RISK_BASE_CELLS} */ (risk)];
-  const changes = risk !== "read";
-  const applies = {
-    production: changes,
-    scope: changes && risk !== "execute",
-    force: changes,
-    backup: true,
-    noEffect: true,
-    remote: changes,
-    untrusted: true,
-    sensitive: true,
-  };
-  let c = CONSEQUENCES.indexOf(base.consequence);
-  let r = REVERSIBILITY.indexOf(base.reversibility);
-  const top = CONSEQUENCES.length - 1;
-  // Lowering first, raising last: when a step says both, the stricter reading wins.
-  if (has("noEffect")) {
-    c = Math.max(0, c - 1);
-    r = Math.max(0, r - 1);
-  }
-  if (has("backup")) r = Math.max(0, r - 1);
-  if (applies.production && has("production")) c = Math.max(c, CONSEQUENCES.indexOf("high"));
-  if (applies.scope && has("scope")) c = Math.min(top, c + 1);
-  if (applies.force && has("force")) r = REVERSIBILITY.length - 1;
-  const consequence = CONSEQUENCES[c];
-  const reversibility = REVERSIBILITY[r];
-  let minimum = minimumOversight(consequence, reversibility) ?? APPROVE;
-  // Every class with a hard category outranks every class without one, so the winner's is it.
-  const category = HARD_CATEGORIES.includes(base.category) ? base.category : null;
+  const publishes = [...acting].some((m) => m.publish);
+  const best = classes
+    .map((k) => score(k, kinds, publishes))
+    .reduce((a, b) => (stricter(b, a) ? b : a));
   /** @type {string[]} */ const reasons = [];
   for (const m of live) {
-    if (m.kind === "class") reasons.push(`${m.text} → ${m.value}`);
-    else if (applies[m.kind]) reasons.push(`${m.text} → ${LABEL[m.kind]}`);
+    if (m.kind === "class") {
+      if (acting.has(m)) reasons.push(`${m.text} → ${m.value}`);
+    } else if (flag(m) || best.applied.has(m.kind)) reasons.push(`${m.text} → ${LABEL[m.kind]}`);
   }
-  if (category && rankOf(minimum) < rankOf(APPROVE)) {
-    minimum = APPROVE;
-    reasons.push(`${category} is a hard category → ${APPROVE} at least`);
-  }
+  if (best.floored) reasons.push(`${best.category} is a hard category → ${APPROVE} at least`);
+  const changes = classes.some((k) => k !== "read");
   const external =
-    classes.some((k) => RISK_BASE_CELLS[k]?.external) ||
-    (changes && (has("production") || has("remote")));
+    classes.some((k) => EXTERNAL_CLASSES.has(k)) ||
+    (changes && (kinds.has("production") || kinds.has("remote")));
   const ruleOfTwo = untrusted && sensitive && external;
   if (ruleOfTwo) reasons.push(RULE_OF_TWO);
   return {
-    risk,
-    consequence,
-    reversibility,
-    minimum,
-    category,
+    risk: best.cls,
+    consequence: best.consequence,
+    reversibility: best.reversibility,
+    minimum: best.minimum,
+    category: best.category,
     external,
     untrusted,
     sensitive,
     ruleOfTwo,
-    needsApproval: rankOf(minimum) >= rankOf(APPROVE) || ruleOfTwo,
+    needsApproval: rankOf(best.minimum) >= rankOf(APPROVE) || ruleOfTwo,
     reasons: [...new Set(reasons)],
     negated,
+    ignored: [...new Set(ignored)],
     unclassified: false,
   };
 }

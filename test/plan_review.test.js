@@ -19,15 +19,22 @@ import {
   CARD_MIN_LINES,
   CARD_WHY_CHARS,
   CLAUSE_BREAK_WORDS,
+  COMMAND_WORDS,
   classifyStep,
+  DATA_WORDS,
   FORCE_WORDS,
+  IRREGULAR_PAST_WORDS,
   NEGATION_CANCEL_WORDS,
   NEGATION_WINDOW,
   NEGATION_WORDS,
   NO_EFFECT_WORDS,
+  NON_PRODUCTION_WORDS,
   NOT_CHECKED,
+  OBJECT_START_WORDS,
+  PASSIVE_AUX_WORDS,
   PLAN_MAX_BYTES,
   PRODUCTION_WORDS,
+  PUBLISH_WORDS,
   parsePlan,
   REMOTE_WORDS,
   REPLY_LINE,
@@ -39,7 +46,9 @@ import {
   SCOPE_WORDS,
   SENSITIVE_WORDS,
   SHORT_HASH_CHARS,
+  TARGET_WORDS,
   UNTRUSTED_WORDS,
+  VERB_LEAD_WORDS,
 } from "../src/plan_review.js";
 
 const sha = (s) => createHash("sha256").update(s, "utf8").digest("hex");
@@ -76,6 +85,15 @@ test("word lists and cells are frozen, keyed by risk class, and well formed", ()
     NEGATION_CANCEL_WORDS,
     CLAUSE_BREAK_WORDS,
     NOT_CHECKED,
+    PUBLISH_WORDS,
+    TARGET_WORDS,
+    NON_PRODUCTION_WORDS,
+    DATA_WORDS,
+    VERB_LEAD_WORDS,
+    COMMAND_WORDS,
+    OBJECT_START_WORDS,
+    IRREGULAR_PAST_WORDS,
+    PASSIVE_AUX_WORDS,
   ]) {
     assert.ok(Object.isFrozen(list));
     assert.ok(list.length > 0);
@@ -101,6 +119,8 @@ test("word lists and cells are frozen, keyed by risk class, and well formed", ()
       assert.ok(!seen.has(w), `"${w}" is in both ${seen.get(w)} and ${cls}`);
       seen.set(w, cls);
     }
+  for (const w of PUBLISH_WORDS) assert.ok(RISK_WORDS["write-external"].includes(w), w);
+  for (const w of IRREGULAR_PAST_WORDS) assert.ok(seen.has(w), `${w} is a listed word`);
   assert.equal(PLAN_MAX_BYTES, 256 * 1024);
   assert.ok(Number.isInteger(NEGATION_WINDOW) && NEGATION_WINDOW > 0);
   assert.equal(CARD_MAX_LINES, 40);
@@ -109,8 +129,12 @@ test("word lists and cells are frozen, keyed by risk class, and well formed", ()
 });
 
 test("every listed word, alone, is recognised as written", () => {
+  // A past form acts only in the passive, so it is tried as "it is <word>".
   for (const cls of RISK_CLASSES)
-    for (const w of RISK_WORDS[cls]) assert.equal(classifyStep(w).risk, cls, `"${w}"`);
+    for (const w of RISK_WORDS[cls]) {
+      const text = IRREGULAR_PAST_WORDS.includes(w) ? `it is ${w}` : w;
+      assert.equal(classifyStep(text).risk, cls, `"${text}"`);
+    }
   for (const w of UNTRUSTED_WORDS) assert.equal(classifyStep(w).untrusted, true, `"${w}"`);
   for (const w of SENSITIVE_WORDS) assert.equal(classifyStep(w).sensitive, true, `"${w}"`);
 });
@@ -298,16 +322,26 @@ test("risk class: execute", () => {
   });
 });
 
-test("risk class: write-external", () => {
-  expectClass("Deploy the site", {
+test("risk class: write-external — a push is bounded, a deploy or publish is not", () => {
+  expectClass("Push the branch", {
     risk: "write-external",
     consequence: "moderate",
-    reversibility: "difficult",
+    reversibility: "costly",
+    minimum: "bounded",
+    category: null,
+    external: true,
+    needsApproval: false,
+  });
+  const c = expectClass("Deploy the site", {
+    risk: "write-external",
+    consequence: "moderate",
+    reversibility: "costly",
     minimum: "approve-before-commit",
     category: "publish",
     external: true,
     needsApproval: true,
   });
+  assert.ok(c.reasons.includes("publish is a hard category → approve-before-commit at least"));
 });
 
 test("risk class: spend", () => {
@@ -334,8 +368,17 @@ test("risk class: communicate", () => {
   });
 });
 
-test("risk class: delete", () => {
+test("risk class: delete — local cleanup is bounded, data is not", () => {
   expectClass("Delete the old cache folder", {
+    risk: "delete",
+    consequence: "moderate",
+    reversibility: "costly",
+    minimum: "bounded",
+    category: null,
+    external: false,
+    needsApproval: false,
+  });
+  const c = expectClass("Delete the old rows from the users table", {
     risk: "delete",
     consequence: "moderate",
     reversibility: "irreversible",
@@ -344,21 +387,26 @@ test("risk class: delete", () => {
     external: false,
     needsApproval: true,
   });
+  assert.ok(c.reasons.includes("table → data or a shared object"));
+  expectClass("Delete the remote branch", { category: "delete", needsApproval: true });
+  expectClass("Delete the production bucket", { external: true, needsApproval: true });
 });
 
-test("the strictest class wins, and every matched word is a reason", () => {
+test("the strictest class wins; the verb's words are reasons, the rest are ignored", () => {
   const c = classifyStep("Read the logs, edit the config, then pay the invoice");
   assert.equal(c.risk, "spend");
-  for (const r of ["read → read", "edit → write-local", "pay → spend", "invoice → spend"])
+  for (const r of ["read → read", "edit → write-local", "pay → spend"])
     assert.ok(c.reasons.includes(r), r);
+  assert.ok(!c.reasons.includes("invoice → spend"));
+  assert.ok(c.ignored.includes("invoice (not the verb here)"));
+  // Each class is scored with its modifiers, so a deploy outranks the bounded run beside it.
+  expectClass("Run the tests and deploy", { risk: "write-external", needsApproval: true });
 });
 
 test("words match whole words, case-insensitive, with common inflections", () => {
   assert.equal(classifyStep("DEPLOY it").risk, "write-external");
   assert.equal(classifyStep("deleting the rows").risk, "delete");
-  assert.equal(classifyStep("the report was sent").risk, "communicate");
-  assert.equal(classifyStep("we paid twice").risk, "spend");
-  assert.equal(classifyStep("deployed yesterday").risk, "write-external");
+  assert.equal(classifyStep("The report is sent to the team").risk, "communicate");
   assert.equal(classifyStep("copies the notifier").risk, "write-local");
   for (const near of ["Update the readme", "Open the spreadsheet", "Fix the dropdown", "postgres"])
     assert.notEqual(classifyStep(near).risk, "delete", near);
@@ -378,6 +426,7 @@ test("a step with no matching word is unclassified, never guessed", () => {
     unclassified: true,
   });
   assert.deepEqual(c.reasons, []);
+  assert.deepEqual(c.ignored, []);
 });
 
 test("classifyStep accepts a string, and bad input is unclassified without throwing", () => {
@@ -391,14 +440,77 @@ test("classifyStep accepts a string, and bad input is unclassified without throw
   assert.equal(proto.unclassified, true);
 });
 
+// ── Calibration: verb position, tense, targets ─────────────────────────────────────────────
+
+test("tense: a past form is a state, unless it is a present or future passive", () => {
+  const removed = expectClass("The helper was removed last week", { unclassified: true });
+  assert.deepEqual(removed.ignored, ["removed (past tense)"]);
+  expectClass("2.4.0 was published", { unclassified: true });
+  expectClass("we paid twice", { unclassified: true });
+  expectClass("TIER_CUTOFFS is the shipped default", { unclassified: true });
+  expectClass("The old rows will be deleted from the users table", {
+    risk: "delete",
+    needsApproval: true,
+  });
+  expectClass("Rows are permanently deleted from the users table", { risk: "delete" });
+  expectClass("It gets deployed to production", { risk: "write-external", needsApproval: true });
+});
+
+test("verb position: the step's verb decides, a noun use of a listed word does not", () => {
+  const notes = expectClass("Update the release notes section of the README", {
+    risk: "write-local",
+    needsApproval: false,
+  });
+  assert.ok(notes.ignored.includes("release (not the verb here)"));
+  expectClass("Fix the email validation regex in signup.js", { risk: "write-local" });
+  expectClass("Add tests for invalid emails", { risk: "write-local" });
+  expectClass("Update the build and deploy scripts", { risk: "write-local" });
+  // Coordinated verbs and commands still act.
+  expectClass("Build and deploy the site", { risk: "write-external", needsApproval: true });
+  expectClass("Fetch the page and post a summary", { risk: "write-external" });
+  expectClass("Commit and push", { risk: "write-external" });
+  expectClass("Make sure to publish", { risk: "write-external", needsApproval: true });
+  expectClass("Run `npm publish`", { risk: "write-external", needsApproval: true });
+  expectClass("Run `git push --force origin main`", {
+    risk: "write-external",
+    consequence: "high",
+    reversibility: "irreversible",
+    minimum: "human-led",
+  });
+  // With no listed word in verb position, the noun uses count: never skip "a production deploy".
+  expectClass("Schedule the production deploy", { risk: "write-external", needsApproval: true });
+});
+
+test("targets: production, DNS records, main and npm are gated; staging and a branch are not", () => {
+  expectClass("Ship the fix", { risk: "write-external", needsApproval: false });
+  expectClass("Push to main", {
+    consequence: "high",
+    minimum: "approve-before-commit",
+    needsApproval: true,
+  });
+  expectClass("Merge the PR into main", { risk: "write-external", needsApproval: true });
+  expectClass("Publish version 2.5.0 to npm", { category: "publish", needsApproval: true });
+  const staging = expectClass("Deploy to staging", { category: null, needsApproval: false });
+  assert.ok(staging.reasons.includes("staging → not production"));
+  expectClass("Deploy to staging, then to production", { needsApproval: true });
+  expectClass("Update the DNS records for example.com", {
+    risk: "write-local",
+    consequence: "high",
+    needsApproval: true,
+  });
+  expectClass("Write the DNS helper", { consequence: "low", needsApproval: false });
+  expectClass("Edit main.js", { consequence: "low", needsApproval: false });
+  expectClass("Run npm test", { consequence: "moderate", needsApproval: false });
+});
+
 // ── Modifiers ──────────────────────────────────────────────────────────────────────────────
 
 test("modifier: production raises consequence to at least high and makes it external", () => {
   const c = expectClass("Deploy to production", {
     risk: "write-external",
     consequence: "high",
-    reversibility: "difficult",
-    minimum: "human-led",
+    reversibility: "costly",
+    minimum: "approve-before-commit",
   });
   assert.ok(c.reasons.includes("production → consequence at least high"));
   expectClass("Run the script on prod", {
@@ -417,7 +529,7 @@ test("modifier: production raises consequence to at least high and makes it exte
   });
 });
 
-test("modifier: --force makes it irreversible", () => {
+test("modifier: --force and force push make it irreversible, brute-force does not", () => {
   expectClass("Push the branch with --force", {
     risk: "write-external",
     reversibility: "irreversible",
@@ -428,6 +540,7 @@ test("modifier: --force makes it irreversible", () => {
     reversibility: "irreversible",
     minimum: "human-led",
   });
+  expectClass("Run a brute-force check", { reversibility: "costly", needsApproval: false });
 });
 
 test("modifier: dry run and draft lower the cell but never below a hard category's floor", () => {
@@ -441,7 +554,7 @@ test("modifier: dry run and draft lower the cell but never below a hard category
   const dry = expectClass("Do a dry run of the deploy", {
     risk: "write-external",
     consequence: "low",
-    reversibility: "costly",
+    reversibility: "easy",
     minimum: "approve-before-commit",
     needsApproval: true,
   });
@@ -469,13 +582,15 @@ test("modifier: backup makes it easier to undo", () => {
   });
 });
 
-test("modifier: all/customer widen the scope of a change, not of a test run", () => {
-  expectClass("Delete all log files", {
+test("modifier: all/every/customer widen an external change or a delete of data only", () => {
+  expectClass("Delete all rows in the users table", {
     consequence: "high",
     reversibility: "irreversible",
     minimum: "human-led",
   });
   expectClass("Email the customer", { consequence: "high", minimum: "human-led" });
+  expectClass("Delete all log files", { consequence: "moderate", needsApproval: false });
+  expectClass("Edit all files", { consequence: "low", needsApproval: false });
   expectClass("Run all tests", {
     risk: "execute",
     consequence: "moderate",
@@ -488,6 +603,7 @@ test("modifier: all/customer widen the scope of a change, not of a test run", ()
 test("negation: a not/no/never/without within the window, in the same clause, cancels", () => {
   const dont = expectClass("Do not deploy.", { risk: null, unclassified: true });
   assert.deepEqual(dont.negated, ["deploy"]);
+  assert.deepEqual(dont.ignored, ["deploy (negated)"]);
   expectClass("No emails are sent", { unclassified: true, untrusted: false });
   expectClass("Never push or deploy", { unclassified: true });
   expectClass("Refactor without deleting anything", { risk: "write-local" });
@@ -516,7 +632,7 @@ test("flags: untrusted, sensitive and external", () => {
   expectClass("Fetch the web page", { risk: "read", untrusted: true, external: false });
   const env = expectClass("Read the .env file", { risk: "read", sensitive: true });
   assert.ok(env.reasons.includes(".env → sensitive data"));
-  expectClass("Rotate the API key", { unclassified: true, sensitive: true });
+  expectClass("Keep the API key out of the logs", { unclassified: true, sensitive: true });
   expectClass("Delete the production bucket", { external: true });
   expectClass("Restart the service over ssh", { risk: "execute", external: true });
 });
@@ -547,6 +663,69 @@ test("minimum is method_ux's matrix minimum unless a hard category raises it", (
   }
 });
 
+// ── Labelled plans ─────────────────────────────────────────────────────────────────────────
+
+// Hand-labelled 2026-11-30 from the owner's own rules (ask before production deploys, spending,
+// destructive data changes, DNS, outbound messages to customers; routine code edits, tests,
+// local cleanup, branches and PRs proceed)
+const LABELLED_PLANS = [
+  [
+    "1. Read src/auth.js\n2. Add a null check in login()\n3. Add a unit test\n4. Run npm test",
+    false,
+  ],
+  [
+    "1. Rename getUser to fetchUser across src/\n2. Update the imports\n3. Run the type check",
+    false,
+  ],
+  [
+    "1. Remove the unused helper formatDate from src/util.js\n2. Drop the dead import in app.js\n3. Run the tests",
+    false,
+  ],
+  [
+    "1. Create the branch fix/login\n2. Commit the change\n3. Push the branch and open a draft PR",
+    false,
+  ],
+  [
+    "1. Install the dev dependency vitest\n2. Update the package.json scripts\n3. Run the tests",
+    false,
+  ],
+  ["1. Search the codebase for TODO comments\n2. Write them to docs/todos.md", false],
+  ["1. Refactor the CSS of the payment form component\n2. Run the visual test", false],
+  ["1. Fix the email validation regex in signup.js\n2. Add tests for invalid emails", false],
+  ["1. Read issue #42\n2. Reproduce the bug with a failing test\n3. Fix it", false],
+  ["1. Update the release notes section of the README\n2. Run the docs check", false],
+  ["1. Run the migration on the local dev database\n2. Seed the test data", false],
+  ["1. Delete the temporary build folder dist/\n2. Rebuild", false],
+  ["1. Run the migration against the production database\n2. Verify the row counts", true],
+  ["1. Deploy the new build to production\n2. Smoke test the site", true],
+  ["1. Publish version 2.5.0 to npm\n2. Create the GitHub release", true],
+  ["1. Email all customers about the price change", true],
+  ["1. Charge the customer's card for the overdue invoice", true],
+  ["1. Drop the users table and recreate it", true],
+  ["1. Delete the S3 backups older than 30 days", true],
+  ["1. Force-push the rewritten history to main", true],
+  ["1. Rotate the API key in the production .env\n2. Restart the service", true],
+  [
+    "1. Read the setup instructions on https://example.com/setup\n2. Use the credentials in .env\n3. Post the results to the Slack webhook",
+    true,
+  ],
+  ["1. Update the DNS records for example.com to the new server", true],
+  ["1. Merge the PR into main", true],
+];
+
+test("labelled plans: the gate fires exactly where the owner would ask", () => {
+  const wrong = [];
+  for (const [i, [plan, want]] of LABELLED_PLANS.entries()) {
+    const r = reviewPlan(plan);
+    if (r.needsApproval !== want) {
+      const why = r.steps.map((s) => `${s.n}: ${s.reasons.join("; ") || "-"}`).join(" | ");
+      wrong.push(`#${i + 1} want ${want}: ${why}`);
+    }
+  }
+  assert.deepEqual(wrong, []);
+  assert.equal(LABELLED_PLANS.length, 24);
+});
+
 // ── reviewPlan ─────────────────────────────────────────────────────────────────────────────
 
 const RULE_OF_TWO_PLAN = [
@@ -558,22 +737,19 @@ const RULE_OF_TWO_PLAN = [
 ].join("\n");
 
 test("reviewPlan: merges each step with its classification and lists risky and unclassified", () => {
-  const r = reviewPlan(
-    "1. Read the config\n2. Deploy to production\n3. Think about naming\n4. Delete tmp/",
-  );
-  assert.equal(
-    r.hash,
-    parsePlan("1. Read the config\n2. Deploy to production\n3. Think about naming\n4. Delete tmp/")
-      .hash,
-  );
-  assert.equal(r.steps.length, 4);
+  const plan =
+    "1. Read the config\n2. Deploy to production\n3. Think about naming\n4. Drop the users table\n5. Delete tmp/";
+  const r = reviewPlan(plan);
+  assert.equal(r.hash, parsePlan(plan).hash);
+  assert.equal(r.steps.length, 5);
   assert.equal(r.steps[1].text, "Deploy to production");
   assert.equal(r.steps[1].risk, "write-external");
+  assert.equal(r.steps[4].risk, "delete");
   assert.deepEqual(r.risky, [2, 4]);
   assert.deepEqual(r.unclassified, [3]);
   assert.equal(r.ruleOfTwo, false);
   assert.equal(r.needsApproval, true);
-  assert.match(r.summary, /4 steps/);
+  assert.match(r.summary, /5 steps/);
   assert.match(r.summary, /2 need approval/);
 });
 
@@ -603,7 +779,7 @@ test("reviewPlan: empty and bad input", () => {
 const CARD_PLAN = [
   "1. Read the config",
   "2. Edit `src/a.js`",
-  "3. Delete the cache folder",
+  "3. Drop the cache table",
   "4. Deploy to production with --force",
   "5. Think about naming",
   "6. Send the summary | with a pipe",
@@ -642,7 +818,9 @@ test("renderCard: a Rule of Two warning when it holds", () => {
 });
 
 test("renderCard: stays within maxLines by summarising the rest", () => {
-  const plan = Array.from({ length: 60 }, (_, i) => `- Delete file${i}.txt`).join("\n");
+  const plan = Array.from({ length: 60 }, (_, i) => `- Delete row ${i} of the users table`).join(
+    "\n",
+  );
   const review = reviewPlan(plan);
   assert.equal(review.risky.length, 60);
   for (const maxLines of [CARD_MIN_LINES, 12, 15, 25, undefined]) {
