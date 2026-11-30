@@ -919,9 +919,12 @@ HANDLERS.recall = async (argv) => {
  * @param {string[]} argv
  */
 async function recallRaw(argv) {
-  const { checkArgs } = await import("./cli/args.js");
+  // `recall` is not strict as a whole (`add` keeps a dash-leading fact verbatim), so the flags
+  // of this one form are checked here, against the same help entry.
+  const { checkArgs, guardArgs } = await import("./cli/args.js");
+  if (!guardArgs("recall", argv, { force: true })) return;
   const { values, positionals } = /** @type {NonNullable<ReturnType<typeof checkArgs>>} */ (
-    checkArgs("recall", argv)
+    checkArgs("recall", argv, { force: true })
   );
   const query = positionals.slice(1).join(" ").trim();
   const fail = (msg) => {

@@ -865,18 +865,14 @@ test("recall raw: usage errors exit 1 with a reason; --k matches MAX_K", async (
     [["x", "--project", ROOT, "--all-projects"], /use one of/],
     [["x", "--from", join(ROOT, "no-such-log.jsonl")], /cannot read .*no-such-log\.jsonl: ENOENT/],
     [["x", "--lexicl"], /unknown flag --lexicl \(did you mean --lexical\?\)/],
+    [["x", "--bogus", "--from", FIXTURE], /recall: unknown flag --bogus/],
   ]) {
     const r = recallRaw(args);
     assert.equal(r.status, 1, `${args.join(" ")}: ${r.stdout}`);
+    assert.equal(r.stdout, "", "nothing on stdout for a usage error");
     assert.match(r.stderr, message, args.join(" "));
   }
-  const list = spawnSync(
-    process.execPath,
-    [join(ROOT, "src", "cli.js"), "recall", "list", "--k", "3"],
-    {
-      encoding: "utf8",
-    },
-  );
-  assert.equal(list.status, 1);
-  assert.match(list.stderr, /--k applies to raw, not list/);
+  // recall is not strict as a whole: only raw checks flags, so add keeps a dash-led fact
+  // (test/recall.test.js runs that through the CLI).
+  assert.equal(COMMANDS.recall.strict, false);
 });

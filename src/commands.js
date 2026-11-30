@@ -404,7 +404,9 @@ export const COMMANDS = {
       "manage cross-session memory (list / add / consolidate), or search what was actually said in past sessions (raw): BM25 over overlapping transcript windows, fused with embeddings when FORGE_EMBED is set",
     usage:
       'forge recall list | add "<name>" "<fact>" | consolidate | raw "<query>" [--k <n>] [--project <dir> | --all-projects | --from <file.jsonl|file.txt>] [--lexical] [--json]',
-    strict: true,
+    // Not strict as a whole: `add` takes its name and fact verbatim, so a fact may start with a
+    // dash ("--no-verify must never be used here"). Only `raw` checks its flags, in its handler.
+    strict: false,
     subcommands: ["list", "add", "consolidate", "raw"],
     defaultSub: "list",
     flags: [
