@@ -1,6 +1,6 @@
 # Self-hosted ForgeKit workspace sync
 
-Use cloud sync when a team wants the contents and history of an explicitly enrolled project on its own server. The service needs Node 20+ and an installed Python 3 with SQLite. Provision the following configuration on the server outside any enrolled directory. Replace the data directory with an absolute, owner-only directory and provision distinct, unpredictable bearer secrets of at least 32 characters in the named environment variables. The example variable names contain no credentials.
+Use cloud sync when a team wants the contents and history of an explicitly enrolled project on its own server. The service needs Node 22+ and an installed Python 3 with SQLite. Provision the following configuration on the server outside any enrolled directory. Replace the data directory with an absolute, owner-only directory and provision distinct, unpredictable bearer secrets of at least 32 characters in the named environment variables. The example variable names contain no credentials.
 
 ```json
 {

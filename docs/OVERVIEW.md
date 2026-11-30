@@ -411,7 +411,7 @@ embedding behavior is defined by [`src/embed.js`](../src/embed.js) and
 
 ## Run a supervised coding task
 
-From a fresh project checkout, use Node 20+ and Python with SQLite FTS5 support. Python 3.11+
+From a fresh project checkout, use Node 22+ and Python with SQLite FTS5 support. Python 3.11+
 also supports the Codex TOML configuration check.
 
 ```bash

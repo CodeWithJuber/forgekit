@@ -5,7 +5,7 @@
 # (ME-23) land with the _forge marker, proves `forge init --settings-only` is idempotent and
 # fails on corrupt JSON (RA-04), reverses cleanly on uninstall, and — the load-bearing bit —
 # installs under a path CONTAINING A SPACE and runs an installed guard from it to guard the
-# RA-12 / ME-23 quoting regression. The full test suite also runs here so >=20 behavior is
+# RA-12 / ME-23 quoting regression. The full test suite also runs here so >=22 behavior is
 # verified on macOS too, not only Ubuntu.
 #
 # TODO(windows-git-bash): the guards are bash scripts and install.sh uses POSIX `ln -s`, so a
@@ -43,7 +43,7 @@ jobs:
         shell: bash
         run: bash scripts/smoke-install.sh
       # Re-run the unit suite here across the matrix. ci.yml already runs it on the Node
-      # 20/22 Linux matrix; running it on macOS too proves the >=20 behavior on APFS +
+      # 22/24 Linux matrix; running it on macOS too proves the >=22 behavior on APFS +
       # /tmp→/private/tmp, where tmpdir() is a symlink (dryRun now canonicalizes worktree
       # paths so per-file attribution string-matches node --test's realpath'd locations).
       - name: Test suite

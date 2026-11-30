@@ -1,5 +1,5 @@
-# CI gate for every push and PR: the Node 20/22 test matrix (matches the ">=20" engines
-# field; 18 is EOL), the research contracts (Python prototype suites + recomputation), plus
+# CI gate for every push and PR: the Node 22/24 test matrix (matches the ">=22" engines
+# field; 20 is EOL), the research contracts (Python prototype suites + recomputation), plus
 # the shared quality gate (Biome, typecheck, ShellCheck, zero-dep assertion, version-drift,
 # docs-drift, pack). The quality gate is the SAME reusable workflow
 # the version bump and release require, so none of the three can drift from the others.
@@ -55,14 +55,14 @@ jobs:
     needs: smart-select
     # NOTE: no job-level `if:` here. A job-level skip prevents matrix expansion, so
     # GitHub records the check as the literal "Test (Node ${{ matrix.node }})" and
-    # branch protection's required "Test (Node 20)"/"Test (Node 22)" contexts never
+    # branch protection's required "Test (Node 22)"/"Test (Node 24)" contexts never
     # appear — blocking every docs-only PR. The cosmetic skip lives INSIDE the steps
     # instead, so the matrix always expands and the check names always resolve.
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        node: [20, 22]
+        node: [22, 24]
     steps:
       - name: Skip matrix for cosmetic changes
         if: needs.smart-select.outputs.tier == 'cosmetic'

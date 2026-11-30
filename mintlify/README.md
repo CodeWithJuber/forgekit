@@ -33,7 +33,7 @@ npx mint broken-links --check-anchors
 npx mint validate
 ```
 
-The Mintlify CLI requires Node.js 20.17.0 or newer. ForgeKit itself supports Node.js 20+.
+The Mintlify CLI requires Node.js 20.17.0 or newer. ForgeKit itself supports Node.js 22+.
 
 ## How deploy works
 

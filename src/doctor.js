@@ -337,21 +337,24 @@ function checkAtlas(out, targetRoot) {
   );
 }
 
-// Reconciled with package.json `engines` (>=20): >=20 ok, 18–19 warn (works, upgrade
-// recommended), <18 hard fail. Ends the old 18-vs-20 threshold mismatch. No auto-fix — the
-// runtime can't upgrade itself.
+// Reconciled with package.json `engines` (>=22): >=22 ok; 20–21 warn (end-of-life and no longer
+// tested, but nothing refuses to run there yet); <20 hard fail. No auto-fix — the runtime can't
+// upgrade itself.
+/** The doctor row for a Node runtime version such as "22.3.0". */
+export function nodeRow(version) {
+  const major = Number(version.split(".")[0]);
+  return major >= 22
+    ? ok("node", `v${version}`)
+    : major >= 20
+      ? warn(
+          "node",
+          `v${version} — Forge targets Node >=22 (package.json engines); 20–21 are end-of-life and untested, upgrade`,
+        )
+      : fail("node", `v${version} < 20`);
+}
+
 function checkNode(out) {
-  const major = Number(process.versions.node.split(".")[0]);
-  out.push(
-    major >= 20
-      ? ok("node", `v${process.versions.node}`)
-      : major >= 18
-        ? warn(
-            "node",
-            `v${process.versions.node} — Forge targets Node >=20 (package.json engines); 18–19 works but upgrade recommended`,
-          )
-        : fail("node", `v${process.versions.node} < 18`),
-  );
+  out.push(nodeRow(process.versions.node));
 }
 
 function checkBrandConsistency(out) {

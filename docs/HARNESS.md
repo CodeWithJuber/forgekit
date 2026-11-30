@@ -6,7 +6,7 @@ ForgeKit can run a task through a model, a gated tool registry and a verifier. T
 
 ## Start with your coding hosts
 
-Use a checkout of the project you want to work on. Install this version of the ForgeKit CLI on your PATH. Use Node 20+ and a Python installation outside the project with SQLite support. The Codex configuration check uses Python 3.11+ for TOML. Generated control files use JSON syntax, which is valid YAML. Install PyYAML for the selected interpreter if you want to use indented YAML syntax.
+Use a checkout of the project you want to work on. Install this version of the ForgeKit CLI on your PATH. Use Node 22+ and a Python installation outside the project with SQLite support. The Codex configuration check uses Python 3.11+ for TOML. Generated control files use JSON syntax, which is valid YAML. Install PyYAML for the selected interpreter if you want to use indented YAML syntax.
 
 ```sh
 forge harness init --hosts claude,codex,kimi --supervised
