@@ -20,10 +20,11 @@ import {
 } from "node:fs";
 import { basename, dirname, isAbsolute, join, posix, resolve } from "node:path";
 import { BRAND } from "./brand.js";
+import { computeCodeState } from "./code_state.js";
 import { isE2eRun, sessionPath } from "./cortex_hook.js";
+import { evidenceMac } from "./evidence_mac.js";
 import { redactSecrets } from "./secrets.js";
 import { git, IGNORE_DIRS, NOT_OWN_STATE } from "./util.js";
-import { computeCodeState, evidenceMac } from "./verify.js";
 
 // Raw NUL-separated porcelain — the ONLY quote-proof status format (paths with
 // spaces/unicode/quotes arrive verbatim, no C-quoting to undo).

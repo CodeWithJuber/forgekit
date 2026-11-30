@@ -57,3 +57,7 @@ lazily inside the capture branch.
   only `computeCodeState` was named → A `computeCodeState` calls or reads all three; leaving
   them in `src/verify.js` would make `src/code_state.js` import `src/verify.js` and load the
   whole closure again.
+- 2026-11-30: Q is FR-003 met → A yes. With a session id, capture loads 26 modules from `src/`
+  (75 before): the 21 of the no-session path plus `src/session.js`, `src/code_state.js`,
+  `src/evidence_mac.js`, `src/stack.js` and `src/session_budget.js` (`src/repo_config.js` was
+  already loaded). Without a session id the count stays 21.

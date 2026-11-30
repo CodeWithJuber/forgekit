@@ -56,21 +56,31 @@ test("capture mode loads at most 25 modules from src/", () => {
   assert.ok(!mods.includes("src/substrate.js"), "capture never needs the substrate");
 });
 
-// A real hook payload carries a session_id, and then capture also records the session trail:
-// src/session.js statically imports src/verify.js, which pulls in src/test_integrity.js and
-// through it src/substrate.js and the atlas. The entry cannot avoid that without changing
-// session.js, which is outside this change, so the limit is the count measured today (a
-// regression guard, hand-set), not the 25 above. Lower it when session.js loads verify lazily.
-const MAX_CAPTURE_WITH_SESSION = 75;
+// A real hook payload carries a session_id, and then capture also records the session trail
+// (src/session.js) and the per-session budget nudge (src/session_budget.js). The trail needs
+// only the code-state fingerprint (src/code_state.js) and the evidence MAC
+// (src/evidence_mac.js), so it no longer pulls in src/verify.js and through it the atlas, the
+// substrate and test integrity (75 modules before, 26 measured on 2026-11-30). The limit
+// covers the capture path above plus those modules and what they import. Hand-set, not
+// calibrated.
+const MAX_CAPTURE_WITH_SESSION = 30;
+const VERIFY_CLOSURE = [
+  "src/verify.js",
+  "src/atlas.js",
+  "src/substrate.js",
+  "src/test_integrity.js",
+];
 
-test("capture mode with a session id stays at the measured module count", () => {
+test("capture mode with a session id loads at most 30 modules and not the verify closure", () => {
   const mods = loadedModules("capture", {
     session_id: "s1",
     tool_name: "Bash",
     tool_input: { command: "ls" },
   });
+  assert.ok(mods.includes("src/session.js"), "the session trail path is exercised");
   assert.ok(
     mods.length <= MAX_CAPTURE_WITH_SESSION,
-    `capture+session loaded ${mods.length} modules (limit ${MAX_CAPTURE_WITH_SESSION})`,
+    `capture+session loaded ${mods.length} modules (limit ${MAX_CAPTURE_WITH_SESSION}):\n${mods.join("\n")}`,
   );
+  for (const m of VERIFY_CLOSURE) assert.ok(!mods.includes(m), `capture+session loaded ${m}`);
 });
