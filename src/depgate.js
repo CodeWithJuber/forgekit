@@ -68,11 +68,16 @@ export {
  * @typedef {{exists: boolean|null, canonical: string|null, indexed: boolean|null,
  *   firstPublishedAt: number|null, versions: number|null, latest: string|null,
  *   malicious: {id: string, summary: string}[]|null,
- *   advisories: {id: string, severity: string|null, summary: string}[]|null}} PkgEvidence
+ *   advisories: {id: string, severity: string|null, summary: string}[]|null,
+ *   budgetMs?: number, timedOut?: string[]}} PkgEvidence
+ * budgetMs / timedOut are timeout provenance, set only when a lookup ran out: the per-lookup
+ * budget the probe had, and which lookups (`registry`, `deps.dev`, `osv`) ran out of it — their
+ * fields stay unknown (`null`). Every Vetted verdict also carries `budgetMs`.
  */
 /** @typedef {"deny"|"ask"|"note"|"ok"|"unknown"} Level */
 /** @typedef {{level: Level, score: number, signals: Record<string, number>, reasons: string[]}} Judgment */
-/** @typedef {{pkg: PkgSpec, evidence: PkgEvidence, judgment: Judgment, cached?: boolean}} Vetted */
+/** @typedef {{pkg: PkgSpec, evidence: PkgEvidence, judgment: Judgment, cached?: boolean,
+ *   budgetMs?: number}} Vetted */
 /** @typedef {{has: (key: string) => boolean, add: (keys: string[]) => void}} VetCache */
 
 /**
@@ -102,7 +107,48 @@ export const YOUTH_HALF_LIFE_DAYS = 30;
 export const DEPGATE_THRESHOLDS = Object.freeze({ ask: 0.5, note: 0.25 });
 /** Packages PROBED per action (cached ones are free) — the rest are reported, not guessed. */
 export const MAX_PACKAGES = 8;
+/** Per-lookup budget of the PreToolUse guard, which must not stall a tool call. */
 export const DEFAULT_TIMEOUT_MS = 2500;
+/** Per-lookup budget of an explicit `forge vet`, where a person waits for the verdict. Hand-set
+ *  from the 2026-11-30 review: public package APIs took 4.7-5.0 s on its connection. */
+export const VET_CLI_TIMEOUT_MS = 10000;
+/** Bounds of `forge vet --timeout <ms>` (the same as the command registry's). Hand-set. */
+export const VET_TIMEOUT_MIN_MS = 500;
+export const VET_TIMEOUT_MAX_MS = 120000;
+
+/**
+ * Read the flags of `forge vet`: `--json`, `--cmd "<command>"`, `--timeout <ms>` (or
+ * `--timeout=<ms>`), and the package arguments. `error` is set for a bad timeout.
+ * @param {string[]} argv the handler's argv, `vet` first
+ * @returns {{json: boolean, cmdGiven: boolean, command: string, args: string[],
+ *   timeoutMs: number, error?: string}}
+ */
+export function parseVetFlags(argv) {
+  let json = false;
+  let cmdGiven = false;
+  let command = "";
+  let timeoutMs = VET_CLI_TIMEOUT_MS;
+  /** @type {string|undefined} */
+  let error;
+  /** @type {string[]} */
+  const args = [];
+  const rest = argv.slice(1);
+  for (let i = 0; i < rest.length; i++) {
+    const a = rest[i];
+    if (a === "--json") json = true;
+    else if (a === "--cmd") {
+      cmdGiven = true;
+      command = String(rest[++i] ?? "");
+    } else if (a === "--timeout" || a.startsWith("--timeout=")) {
+      const raw = a === "--timeout" ? rest[++i] : a.slice("--timeout=".length);
+      const n = /^\d+$/.test(String(raw ?? "")) ? Number(raw) : Number.NaN;
+      if (n >= VET_TIMEOUT_MIN_MS && n <= VET_TIMEOUT_MAX_MS) timeoutMs = n;
+      else
+        error = `--timeout needs a whole number of milliseconds from ${VET_TIMEOUT_MIN_MS} to ${VET_TIMEOUT_MAX_MS}, got "${raw ?? ""}"`;
+    } else if (!a.startsWith("--")) args.push(a);
+  }
+  return { json, cmdGiven, command, args, timeoutMs, ...(error ? { error } : {}) };
+}
 /** A package judged `ok` is not asked about again for this long. */
 export const CACHE_DAYS = 7;
 const CACHE_MAX_ENTRIES = 5000;
@@ -201,17 +247,32 @@ export async function probePackage(pkg, opts = {}) {
   const ev = noEvidence();
   const eco = ECOSYSTEMS[pkg.eco];
   if (!fetchImpl || !eco) return ev;
+  /** @type {string[]} */
+  const timedOut = [];
   const agent = { "user-agent": `${BRAND.pkg}/${BRAND.version} (dep-gate)` };
-  /** @param {string} url @param {RequestInit} [init] */
-  const call = async (url, init = {}) => {
+  /** @param {string} lookup which source this is, for timeout provenance
+   *  @param {string} url @param {RequestInit} [init] */
+  const call = async (lookup, url, init = {}) => {
     const ac = new AbortController();
-    const timer = setTimeout(() => ac.abort(), timeoutMs);
+    let expired = false;
+    const timer = setTimeout(() => {
+      expired = true;
+      ac.abort();
+    }, timeoutMs);
     try {
       return await fetchImpl(url, {
         ...init,
         headers: { ...agent, ...(init.headers ?? {}) },
         signal: ac.signal,
       });
+    } catch (err) {
+      if (expired && !timedOut.includes(lookup)) {
+        timedOut.push(lookup);
+        // Only a probe that ran out carries provenance: the evidence of a clean one is unchanged.
+        ev.budgetMs = timeoutMs;
+        ev.timedOut = timedOut;
+      }
+      throw err;
     } finally {
       clearTimeout(timer);
     }
@@ -224,9 +285,9 @@ export async function probePackage(pkg, opts = {}) {
     const candidates = EXISTS_URLS[pkg.eco](pkg.name);
     for (const c of candidates) {
       try {
-        let res = await call(c.url, { method: "HEAD" });
+        let res = await call("registry", c.url, { method: "HEAD" });
         // A registry that will not answer HEAD is asked with GET; the body is never read.
-        if (res?.status === 405 || res?.status === 501) res = await call(c.url);
+        if (res?.status === 405 || res?.status === 501) res = await call("registry", c.url);
         if (res?.status === 200) {
           ev.canonical = c.name;
           return true;
@@ -244,7 +305,7 @@ export async function probePackage(pkg, opts = {}) {
     if (!eco.depsdev) return;
     try {
       const url = `https://api.deps.dev/v3/systems/${eco.depsdev}/packages/${encodeURIComponent(ev.canonical ?? pkg.name)}`;
-      const res = await call(url);
+      const res = await call("deps.dev", url);
       if (res?.status === 404) {
         ev.indexed = false;
         return;
@@ -281,7 +342,7 @@ export async function probePackage(pkg, opts = {}) {
   const advisories = async () => {
     try {
       const version = pkg.version?.replace(/^v/, "");
-      const res = await call("https://api.osv.dev/v1/query", {
+      const res = await call("osv", "https://api.osv.dev/v1/query", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
@@ -506,7 +567,12 @@ export async function vetPackages(packages, opts = {}) {
   const probed = await Promise.all(
     toProbe.slice(0, MAX_PACKAGES).map(async (pkg) => {
       const evidence = await probePackage(pkg, opts);
-      return { pkg, evidence, judgment: judge(pkg, evidence, opts.nowMs) };
+      return {
+        pkg,
+        evidence,
+        judgment: judge(pkg, evidence, opts.nowMs),
+        budgetMs: Number.isFinite(opts.timeoutMs) ? Number(opts.timeoutMs) : DEFAULT_TIMEOUT_MS,
+      };
     }),
   );
   try {
