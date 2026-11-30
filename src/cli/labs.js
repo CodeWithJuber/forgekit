@@ -1159,6 +1159,74 @@ async function sdlcSpec(argv) {
   }
 }
 
+const METHOD_USAGE = `usage: ${BRAND.cli} method check value <change> [--json]`;
+
+// forge method — the product-development pipeline (phase 1: the uniqueness/value/pain-point gate).
+// `check value <change>` reads intent/<change>/value.json and prints FAIL/WEAK/PASS with the RICE
+// score and what it cannot verify. It never calls a model and shares sdlc's intent/<change>/ folder.
+HANDLERS.method = async (argv) => {
+  if (argv[1] !== "check" || argv[2] !== "value")
+    return fail("method", `unknown command "${argv.slice(1).join(" ") || ""}"`, METHOD_USAGE);
+  const change = argv[3];
+  const json = argv.includes("--json");
+  if (!change || change.startsWith("--"))
+    return fail("method", "name the change (its folder under intent/)", METHOD_USAGE);
+  const root = process.cwd();
+  const { changeDir } = await import("../sdlc_spec.js");
+  const { checkValue } = await import("../method_value.js");
+  const { existsSync, readFileSync } = await import("node:fs");
+  const { execFileSync } = await import("node:child_process");
+  const { join, relative, isAbsolute } = await import("node:path");
+  let dir;
+  try {
+    dir = changeDir(root, change);
+  } catch (e) {
+    return fail("method", e.message, METHOD_USAGE);
+  }
+  const file = join(dir, "value.json");
+  if (!existsSync(file)) {
+    process.exitCode = 1;
+    const msg = `no value.json in ${relative(root, dir) || "."} — add the pain, alternatives, insight, evidence and metric`;
+    return json ? console.log(JSON.stringify({ error: msg })) : console.error(`  ${BRAND.cli} method: ${msg}`);
+  }
+  let value;
+  try {
+    value = JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    process.exitCode = 1;
+    const msg = `${relative(root, file)} is not valid JSON`;
+    return json ? console.log(JSON.stringify({ error: msg })) : console.error(`  ${BRAND.cli} method: ${msg}`);
+  }
+  const resolve = {
+    file: (p) => existsSync(isAbsolute(p) ? p : join(root, p)),
+    git: (oid) => {
+      try {
+        execFileSync("git", ["cat-file", "-e", `${oid}^{object}`], { cwd: root, stdio: "ignore" });
+        return true;
+      } catch {
+        return false;
+      }
+    },
+  };
+  const r = checkValue(value, resolve);
+  process.exitCode = r.verdict === "pass" ? 0 : r.verdict === "weak" ? 2 : 1;
+  if (json) return console.log(JSON.stringify(r, null, 2));
+  const verdict = r.verdict === "pass" ? paint("PASS", "ok") : r.verdict === "weak" ? paint("WEAK", "warn") : paint("FAIL", "err");
+  console.log(`\n${BRAND.brand} method — value gate for ${change}: ${verdict}\n`);
+  for (const f of r.fails) console.log(`  ${paint("fail", "err")}  ${f.field}: ${f.message}`);
+  for (const w of r.weaknesses) console.log(`  ${paint("weak", "warn")}  ${w.field}: ${w.message}`);
+  if (!r.fails.length && !r.weaknesses.length) console.log("  no deterministic objection.");
+  console.log(
+    `\n  evidence: ${r.evidence.resolved} checkable, ${r.evidence.inference} unverifiable (inference)`,
+  );
+  console.log(
+    `  RICE: ${r.score.rice ?? "—"}   confidence: ${r.score.confidence} (declared is capped by the evidence, never raised)`,
+  );
+  console.log(`\n  ${paint("not verified by this gate", "dim")} — a PASS is only "no objection", not "good idea":`);
+  for (const l of r.notVerified) console.log(paint(`    · ${l}`, "dim"));
+  return undefined;
+};
+
 HANDLERS.sdlc = async (argv) => {
   if (SPEC_STEPS.includes(argv[1])) return sdlcSpec(argv);
   const S = await import("../sdlc.js");
