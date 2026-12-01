@@ -10,7 +10,7 @@
 // summary via commandSummary(name) (printHelp is the only value-reader), and the full
 // per-command help via commandHelp(name). docs_check only reads Object.keys(COMMANDS),
 // so migrating a value from string to object never affects the docs reconciler.
-
+import { CERTIFY_COMMAND } from "./commands_certify.js";
 /**
  * @typedef {{flag: string, desc: string, for?: string[], values?: string[],
  *   int?: {min?: number, max?: number}, multiple?: boolean, requires?: string}} FlagEntry
@@ -667,6 +667,7 @@ export const COMMANDS = {
     usage:
       "forge verify [--base <ref>] [--deep [--llm]] [--json] | forge verify --claim <receipt.json> [--json]",
   },
+  certify: CERTIFY_COMMAND,
   demo: "scripted scenario — a throwaway repo goes green → broken → green while forge verify watches (the README hero, runnable)",
   precommit: {
     summary:
@@ -2561,6 +2562,7 @@ export const GROUPS = {
     "squeeze",
     "advisor",
     "verify",
+    "certify",
     "demo",
     "precommit",
     "test-select",

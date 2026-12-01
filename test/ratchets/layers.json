@@ -10,7 +10,9 @@
         "src/math.js",
         "src/secrets.js",
         "src/mathcore/**",
-        "src/commands.js"
+        "src/certify/**",
+        "src/commands.js",
+        "src/commands_certify.js"
       ]
     },
     {

@@ -59,6 +59,26 @@ Each run also appends a MAC-sealed event to `.forge/verify-events.jsonl` (run id
 verifier version, suites, coverage, pre/post state), which `forge route outcome --verify-run
 <id>` can cite from the same checkout, for the code that run finished on.
 
+## `forge certify`
+
+Answers that carry a certificate an independent checker re-checks. A proposer (a model, a person or a hint) may suggest an answer; a checker that always terminates decides, and a complete search answers when the proposal fails. Every answer is YES or NO with a certificate, ASK (the meanings disagree, so the shortest clarifying question is printed) or DEFER (the evidence is invalid). Every certificate lists its assumptions, such as a learner's state bound, and `check` re-checks any certificate by its kind.
+
+```bash
+forge certify reach --graph workflow.json --from plan --to deploy   # a path, or a closed set that separates
+forge certify reach --imports --from src/cli.js --to src/brand.js   # the same over this repo's import graph
+forge certify fsm --a left.json --b right.json                      # a relation, or the first word they differ on
+forge certify learn --target machine.json --bound 3 --json          # exact only if the target has at most 3 states
+forge certify check cert.json --graph workflow.json                 # the independent re-check; exit 1 when it fails
+forge certify clarify --statuses success,skipped                    # ANSWER, ASK with the question, or DEFER
+forge certify ci-attention --snapshot run.json                      # does a CI attempt need attention?
+forge certify ci-attention --receipt receipt.json --public-key collector-public.pem --repo owner/name \
+  --workflow .github/workflows/ci.yml --run 123 --attempt 1 --sha <commit>   # only after the signed receipt verifies
+```
+
+The CI attention receipts follow a stated trust model: the operator controls the transport, the key, the pin, the scope and the clock; a trusted collector can still be wrong; and a source that omits a row and understates its total cannot be detected by signatures alone.
+
+Exit status: 0 for a definite answer or a passed check, 1 for a failed check or refused input, 2 for ASK, DEFER or WAIT. The limits are stated, not hidden: halting is undecidable, a learned machine is exact only under its bound, and ASK, DEFER and UNKNOWN are never counted as answers.
+
 ## `forge scan`
 
 Skill-gate — vet a skill or MCP server for injection / RCE / exfil before install.

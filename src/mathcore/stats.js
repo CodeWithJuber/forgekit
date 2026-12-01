@@ -2,6 +2,8 @@
 // before looking. For a decision re-checked after every observation use sequential.js — an exact
 // bound that is re-read as data arrive stops being a bound (test/mathcore_sequential.test.js).
 
+import { mulberry32 } from "./sample.js";
+
 const LANCZOS = [
   0.99999999999980993, 676.5203681218851, -1259.1392167224028, 771.32342877765313,
   -176.61502916214059, 12.507343278686905, -0.13857109526572012, 9.9843695780195716e-6,
@@ -118,4 +120,104 @@ export function minZeroFailureTrials(q, alpha) {
   let n = Math.max(1, Math.floor(Math.log(alpha) / Math.log(q)));
   while (alpha ** (1 / n) < q) n++;
   return n;
+}
+
+/**
+ * Wilson score interval for k successes in n trials (two-sided, default z = 1.96 for 95%).
+ * Zero-denominator rule: n = 0 returns {lower: 0, upper: 1} and no center. With no data the
+ * interval makes no claim. Throws unless k and n are integers with 0 <= k <= n.
+ * Reproduces the Frontier Research v2 values: 8/16 -> [0.28, 0.72], 22/30 -> [0.56, 0.86],
+ * 0/8 -> [0, 0.32] [ESTABLISHED, test/mathcore_stats.test.js].
+ * @param {number} k successes
+ * @param {number} n trials
+ * @param {{z?: number}} [opts]
+ * @returns {{lower: number, upper: number, center?: number}}
+ */
+export function wilsonInterval(k, n, { z = 1.959963984540054 } = {}) {
+  if (!Number.isInteger(k) || !Number.isInteger(n) || k < 0 || k > n)
+    throw new Error("need integers 0 <= k <= n");
+  if (!(z > 0) || !Number.isFinite(z)) throw new Error("need a finite z > 0");
+  if (n === 0) return { lower: 0, upper: 1 };
+  const p = k / n;
+  const z2 = z * z;
+  const denom = 1 + z2 / n;
+  const center = (p + z2 / (2 * n)) / denom;
+  const half = (z * Math.sqrt((p * (1 - p)) / n + z2 / (4 * n * n))) / denom;
+  // The bounds are exactly 0 at k = 0 and exactly 1 at k = n; clamp the rounding noise.
+  return {
+    lower: k === 0 ? 0 : Math.max(0, center - half),
+    upper: k === n ? 1 : Math.min(1, center + half),
+    center,
+  };
+}
+
+const mean = (v) => v.reduce((s, x) => s + x, 0) / v.length;
+
+/** @param {unknown[]} values @param {string} name */
+const requireFinite = (values, name) => {
+  const at = values.findIndex((v) => typeof v !== "number" || !Number.isFinite(v));
+  if (at >= 0) throw new TypeError(`${name}[${at}] must be a finite number`);
+};
+
+/**
+ * Paired percentile bootstrap of statistic(a) - statistic(b). Rows are resampled together, so the
+ * pairing is kept. The generator is mulberry32 from sample.js, so a seed fixes the output
+ * (default seed 1). Percentiles use linear interpolation. This is a resampling estimate, not an
+ * exact bound [INFERENCE]. Throws on unequal lengths, empty input, or bad resamples/alpha, and a
+ * TypeError when a or b holds anything but finite numbers or the statistic gives anything but a
+ * finite number (on the data or on any resample).
+ * @param {number[]} a
+ * @param {number[]} b
+ * @param {{resamples?: number, seed?: number, alpha?: number, statistic?: (v: number[]) => number}} [opts]
+ * @returns {{estimate: number, lower: number, upper: number, resamples: number}}
+ */
+export function pairedBootstrap(
+  a,
+  b,
+  { resamples = 5000, seed = 1, alpha = 0.05, statistic = mean } = {},
+) {
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length)
+    throw new Error("a and b must be arrays of equal length");
+  const n = a.length;
+  if (n === 0) throw new Error("need at least one pair");
+  if (!Number.isInteger(resamples) || resamples < 1) throw new Error("need integer resamples >= 1");
+  if (!(alpha > 0 && alpha < 1)) throw new Error("need 0 < alpha < 1");
+  requireFinite(a, "a");
+  requireFinite(b, "b");
+  if (typeof statistic !== "function") throw new TypeError("statistic must be a function");
+  /** The statistic of one sample, refusing anything but a finite number. */
+  const measure = (v) => {
+    const s = statistic(v);
+    if (typeof s !== "number" || !Number.isFinite(s))
+      throw new TypeError(
+        `statistic gave ${typeof s === "number" ? s : `a ${typeof s}`}, not a finite number`,
+      );
+    return s;
+  };
+  const estimate = measure(a) - measure(b);
+  const random = mulberry32(seed);
+  const diffs = new Array(resamples);
+  const ra = new Array(n);
+  const rb = new Array(n);
+  for (let r = 0; r < resamples; r++) {
+    for (let i = 0; i < n; i++) {
+      const j = Math.floor(random() * n);
+      ra[i] = a[j];
+      rb[i] = b[j];
+    }
+    diffs[r] = measure(ra) - measure(rb);
+  }
+  diffs.sort((x, y) => x - y);
+  const q = (p) => {
+    const pos = p * (resamples - 1);
+    const lo = Math.floor(pos);
+    const hi = Math.min(lo + 1, resamples - 1);
+    return diffs[lo] + (diffs[hi] - diffs[lo]) * (pos - lo);
+  };
+  return {
+    estimate,
+    lower: q(alpha / 2),
+    upper: q(1 - alpha / 2),
+    resamples,
+  };
 }

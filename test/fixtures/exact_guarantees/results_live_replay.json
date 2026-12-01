@@ -1,0 +1,471 @@
+{
+  "capture_started": "2026-11-30T19:26:07.533Z",
+  "capture_ended": "2026-11-30T19:26:33.435Z",
+  "attempts": 44,
+  "job_rows": 301,
+  "signed": 41,
+  "by_cohort": {
+    "forgekit_ci": {
+      "NO": 16,
+      "YES": 6,
+      "ASK": 8,
+      "DEFER": 2
+    },
+    "forgekit_failed": {
+      "YES": 11,
+      "DEFER": 1
+    }
+  },
+  "direct": 33,
+  "decisions": {
+    "NO": 16,
+    "YES": 17,
+    "ASK": 8,
+    "DEFER": 3
+  },
+  "same_contract_differences": [],
+  "archived_decision_changes": [],
+  "direct_disagreements_with_github_run_failure": [],
+  "attempts_detail": [
+    {
+      "cohort": "forgekit_ci",
+      "run": 46456653491,
+      "attempt": 1,
+      "github_conclusion": "success",
+      "archived": "NO",
+      "local": "NO",
+      "independent": "NO",
+      "reason": null
+    },
+    {
+      "cohort": "forgekit_ci",
+      "run": 46456439783,
+      "attempt": 1,
+      "github_conclusion": "success",
+      "archived": "NO",
+      "local": "NO",
+      "independent": "NO",
+      "reason": null
+    },
+    {
+      "cohort": "forgekit_ci",
+      "run": 46455244027,
+      "attempt": 1,
+      "github_conclusion": "success",
+      "archived": "NO",
+      "local": "NO",
+      "independent": "NO",
+      "reason": null
+    },
+    {
+      "cohort": "forgekit_ci",
+      "run": 46440758802,
+      "attempt": 2,
+      "github_conclusion": "failure",
+      "archived": "YES",
+      "local": "YES",
+      "independent": "YES",
+      "reason": null
+    },
+    {
+      "cohort": "forgekit_ci",
+      "run": 46440298748,
+      "attempt": 2,
+      "github_conclusion": "success",
+      "archived": "ASK",
+      "local": "ASK",
+      "independent": "ASK",
+      "reason": null
+    },
+    {
+      "cohort": "forgekit_ci",
+      "run": 46440171815,
+      "attempt": 1,
+      "github_conclusion": "success",
+      "archived": "ASK",
+      "local": "ASK",
+      "independent": "ASK",
+      "reason": null
+    },
+    {
+      "cohort": "forgekit_ci",
+      "run": 46439188970,
+      "attempt": 1,
+      "github_conclusion": "success",
+      "archived": "NO",
+      "local": "NO",
+      "independent": "NO",
+      "reason": null
+    },
+    {
+      "cohort": "forgekit_ci",
+      "run": 46439022220,
+      "attempt": 1,
+      "github_conclusion": "success",
+      "archived": "DEFER",
+      "local": "DEFER",
+      "independent": "DEFER",
+      "reason": "Nonterminal job in attempt"
+    },
+    {
+      "cohort": "forgekit_ci",
+      "run": 46438235204,
+      "attempt": 1,
+      "github_conclusion": "failure",
+      "archived": "YES",
+      "local": "YES",
+      "independent": "YES",
+      "reason": null
+    },
+    {
+      "cohort": "forgekit_ci",
+      "run": 46436546268,
+      "attempt": 1,
+      "github_conclusion": "failure",
+      "archived": "YES",
+      "local": "YES",
+      "independent": "YES",
+      "reason": null
+    },
+    {
+      "cohort": "forgekit_ci",
+      "run": 46435876674,
+      "attempt": 1,
+      "github_conclusion": "failure",
+      "archived": "YES",
+      "local": "YES",
+      "independent": "YES",
+      "reason": null
+    },
+    {
+      "cohort": "forgekit_ci",
+      "run": 46419388745,
+      "attempt": 2,
+      "github_conclusion": "success",
+      "archived": "NO",
+      "local": "NO",
+      "independent": "NO",
+      "reason": null
+    },
+    {
+      "cohort": "forgekit_ci",
+      "run": 46418944513,
+      "attempt": 2,
+      "github_conclusion": "success",
+      "archived": "ASK",
+      "local": "ASK",
+      "independent": "ASK",
+      "reason": null
+    },
+    {
+      "cohort": "forgekit_ci",
+      "run": 46418843164,
+      "attempt": 1,
+      "github_conclusion": "success",
+      "archived": "ASK",
+      "local": "ASK",
+      "independent": "ASK",
+      "reason": null
+    },
+    {
+      "cohort": "forgekit_ci",
+      "run": 46417306032,
+      "attempt": 1,
+      "github_conclusion": "success",
+      "archived": "NO",
+      "local": "NO",
+      "independent": "NO",
+      "reason": null
+    },
+    {
+      "cohort": "forgekit_ci",
+      "run": 46416736062,
+      "attempt": 1,
+      "github_conclusion": "success",
+      "archived": "ASK",
+      "local": "ASK",
+      "independent": "ASK",
+      "reason": null
+    },
+    {
+      "cohort": "forgekit_ci",
+      "run": 46415369580,
+      "attempt": 1,
+      "github_conclusion": "success",
+      "archived": "NO",
+      "local": "NO",
+      "independent": "NO",
+      "reason": null
+    },
+    {
+      "cohort": "forgekit_ci",
+      "run": 46413553987,
+      "attempt": 1,
+      "github_conclusion": "failure",
+      "archived": "YES",
+      "local": "YES",
+      "independent": "YES",
+      "reason": null
+    },
+    {
+      "cohort": "forgekit_ci",
+      "run": 46412474590,
+      "attempt": 2,
+      "github_conclusion": "success",
+      "archived": "NO",
+      "local": "NO",
+      "independent": "NO",
+      "reason": null
+    },
+    {
+      "cohort": "forgekit_ci",
+      "run": 46411909337,
+      "attempt": 1,
+      "github_conclusion": "success",
+      "archived": "ASK",
+      "local": "ASK",
+      "independent": "ASK",
+      "reason": null
+    },
+    {
+      "cohort": "forgekit_ci",
+      "run": 46410891509,
+      "attempt": 1,
+      "github_conclusion": "success",
+      "archived": "NO",
+      "local": "NO",
+      "independent": "NO",
+      "reason": null
+    },
+    {
+      "cohort": "forgekit_ci",
+      "run": 46410836107,
+      "attempt": 1,
+      "github_conclusion": "success",
+      "archived": "NO",
+      "local": "NO",
+      "independent": "NO",
+      "reason": null
+    },
+    {
+      "cohort": "forgekit_ci",
+      "run": 46409577545,
+      "attempt": 1,
+      "github_conclusion": "success",
+      "archived": "NO",
+      "local": "NO",
+      "independent": "NO",
+      "reason": null
+    },
+    {
+      "cohort": "forgekit_ci",
+      "run": 46407895276,
+      "attempt": 1,
+      "github_conclusion": "failure",
+      "archived": "YES",
+      "local": "YES",
+      "independent": "YES",
+      "reason": null
+    },
+    {
+      "cohort": "forgekit_ci",
+      "run": 46399955847,
+      "attempt": 2,
+      "github_conclusion": "success",
+      "archived": "NO",
+      "local": "NO",
+      "independent": "NO",
+      "reason": null
+    },
+    {
+      "cohort": "forgekit_ci",
+      "run": 46399573768,
+      "attempt": 2,
+      "github_conclusion": "success",
+      "archived": "ASK",
+      "local": "ASK",
+      "independent": "ASK",
+      "reason": null
+    },
+    {
+      "cohort": "forgekit_ci",
+      "run": 46399453222,
+      "attempt": 1,
+      "github_conclusion": "success",
+      "archived": "ASK",
+      "local": "ASK",
+      "independent": "ASK",
+      "reason": null
+    },
+    {
+      "cohort": "forgekit_ci",
+      "run": 46398761450,
+      "attempt": 1,
+      "github_conclusion": "success",
+      "archived": "NO",
+      "local": "NO",
+      "independent": "NO",
+      "reason": null
+    },
+    {
+      "cohort": "forgekit_ci",
+      "run": 46398474912,
+      "attempt": 1,
+      "github_conclusion": "success",
+      "archived": "NO",
+      "local": "NO",
+      "independent": "NO",
+      "reason": null
+    },
+    {
+      "cohort": "forgekit_ci",
+      "run": 46396414766,
+      "attempt": 1,
+      "github_conclusion": "success",
+      "archived": "NO",
+      "local": "NO",
+      "independent": "NO",
+      "reason": null
+    },
+    {
+      "cohort": "forgekit_ci",
+      "run": 46392512174,
+      "attempt": 2,
+      "github_conclusion": "success",
+      "archived": "NO",
+      "local": "NO",
+      "independent": "NO",
+      "reason": null
+    },
+    {
+      "cohort": "forgekit_ci",
+      "run": 46392153487,
+      "attempt": 2,
+      "github_conclusion": "success",
+      "archived": "DEFER",
+      "local": "DEFER",
+      "independent": "DEFER",
+      "reason": "Nonterminal job in attempt"
+    },
+    {
+      "cohort": "forgekit_failed",
+      "run": 46361429826,
+      "attempt": 1,
+      "github_conclusion": "failure",
+      "archived": "YES",
+      "local": "YES",
+      "independent": "YES",
+      "reason": null
+    },
+    {
+      "cohort": "forgekit_failed",
+      "run": 46352216623,
+      "attempt": 1,
+      "github_conclusion": "failure",
+      "archived": "YES",
+      "local": "YES",
+      "independent": "YES",
+      "reason": null
+    },
+    {
+      "cohort": "forgekit_failed",
+      "run": 46351729594,
+      "attempt": 1,
+      "github_conclusion": "failure",
+      "archived": "YES",
+      "local": "YES",
+      "independent": "YES",
+      "reason": null
+    },
+    {
+      "cohort": "forgekit_failed",
+      "run": 46345228437,
+      "attempt": 1,
+      "github_conclusion": "failure",
+      "archived": "DEFER",
+      "local": "DEFER",
+      "independent": "DEFER",
+      "reason": "Attempt returned zero jobs or an invalid count"
+    },
+    {
+      "cohort": "forgekit_failed",
+      "run": 46340429912,
+      "attempt": 1,
+      "github_conclusion": "failure",
+      "archived": "YES",
+      "local": "YES",
+      "independent": "YES",
+      "reason": null
+    },
+    {
+      "cohort": "forgekit_failed",
+      "run": 46340146997,
+      "attempt": 1,
+      "github_conclusion": "failure",
+      "archived": "YES",
+      "local": "YES",
+      "independent": "YES",
+      "reason": null
+    },
+    {
+      "cohort": "forgekit_failed",
+      "run": 46340046690,
+      "attempt": 1,
+      "github_conclusion": "failure",
+      "archived": "YES",
+      "local": "YES",
+      "independent": "YES",
+      "reason": null
+    },
+    {
+      "cohort": "forgekit_failed",
+      "run": 46294640780,
+      "attempt": 2,
+      "github_conclusion": "failure",
+      "archived": "YES",
+      "local": "YES",
+      "independent": "YES",
+      "reason": null
+    },
+    {
+      "cohort": "forgekit_failed",
+      "run": 46291230816,
+      "attempt": 1,
+      "github_conclusion": "failure",
+      "archived": "YES",
+      "local": "YES",
+      "independent": "YES",
+      "reason": null
+    },
+    {
+      "cohort": "forgekit_failed",
+      "run": 46290199892,
+      "attempt": 2,
+      "github_conclusion": "failure",
+      "archived": "YES",
+      "local": "YES",
+      "independent": "YES",
+      "reason": null
+    },
+    {
+      "cohort": "forgekit_failed",
+      "run": 46290128607,
+      "attempt": 1,
+      "github_conclusion": "failure",
+      "archived": "YES",
+      "local": "YES",
+      "independent": "YES",
+      "reason": null
+    },
+    {
+      "cohort": "forgekit_failed",
+      "run": 46289473117,
+      "attempt": 2,
+      "github_conclusion": "failure",
+      "archived": "YES",
+      "local": "YES",
+      "independent": "YES",
+      "reason": null
+    }
+  ]
+}
