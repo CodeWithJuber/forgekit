@@ -3,7 +3,6 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="forge-dash-token" content="__FORGE_DASH_TOKEN__">
     <meta name="theme-color" content="#1d1c1a">
     <link rel="manifest" href="/manifest.webmanifest">
     <title>Overview · ForgeKit</title>
@@ -1044,6 +1043,7 @@
           </div>
           <div id="read-errors" class="notice" role="alert" hidden></div>
           <div id="harness-error" class="notice" role="alert" hidden></div>
+          <div id="session-note" class="notice" role="status" hidden></div>
           <section id="view-overview" aria-label="Overview">
             <div class="hero">
               <h2 id="hero-title">Reading workspace…</h2>
@@ -1296,6 +1296,36 @@
     <script nonce="__FORGE_DASH_NONCE__">
     "use strict";
     const $ = (id) => document.getElementById(id);
+    // Writes need a session: the one-time code in the launch link (#k=…) is taken out of the
+    // address bar at once and exchanged for an HttpOnly cookie and the write token. The token
+    // stays in this page's memory only, so a reload needs a new link (forge dash --url).
+    let writeToken = "";
+    function openSession() {
+      // Any #k= fragment leaves the address bar; the server judges the code.
+      const launch = /^#k=(.*)$/.exec(location.hash);
+      if (launch) history.replaceState(null, "", location.pathname + location.search);
+      const exchange = launch
+        ? fetch("/api/session", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ code: launch[1] }),
+          })
+            .then((res) => (res.ok ? res.json() : null))
+            .then((value) => {
+              if (typeof value?.token === "string") writeToken = value.token;
+            })
+        : Promise.resolve();
+      // A refused or failed exchange leaves the page read-only, and the note says what to do.
+      void exchange
+        .catch(() => undefined)
+        .then(() => {
+          $("session-note").hidden = Boolean(writeToken);
+          $("session-note").textContent =
+            "This view is read-only. To confirm or retract claims, decide plans or start runs, " +
+            "open a new link: run forge dash --url --port " + (location.port || "80") + " in a terminal.";
+        });
+    }
+    openSession();
     const esc = (s) =>
       String(s).replace(
         /[&<>"']/g,
@@ -2229,10 +2259,9 @@
       return value;
     };
     function postJson(body) {
-      const token = document.querySelector('meta[name="forge-dash-token"]').content;
       return {
         method: "POST",
-        headers: { "content-type": "application/json", "x-forge-token": token },
+        headers: { "content-type": "application/json", "x-forge-token": writeToken },
         body: JSON.stringify(body),
       };
     }
@@ -2600,6 +2629,8 @@
     });
     $("mem-kind").addEventListener("change", refreshMemory);
     window.addEventListener("hashchange", () => {
+      // A new link pasted into this tab changes only the fragment: no reload, so exchange here.
+      if (location.hash.startsWith("#k=")) openSession();
       navigate(true);
       void refresh();
     });

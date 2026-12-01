@@ -129,10 +129,11 @@ function exerciseServer(project, env) {
     });
     child.stdout.on("data", (buf) => {
       output += buf;
-      const url = /http:\/\/127\.0\.0\.1:\d+/.exec(output)?.[0];
-      if (url) {
+      // The one-time launch link: the page exchanges its code for the write session.
+      const link = /http:\/\/127\.0\.0\.1:\d+\/#k=[A-Za-z0-9_-]+/.exec(output)?.[0];
+      if (link) {
         clearTimeout(timeout);
-        resolve(url);
+        resolve(link);
       }
     });
   });
@@ -202,7 +203,11 @@ async function capture(check) {
     env.FORGE_HARNESS_TRUSTED_ROUTES = harnessRouteFingerprint(routing.routes[0]);
     command("git", ["init", "-q"]);
     live = exerciseServer(project, env);
-    const url = await live.ready;
+    const link = await live.ready;
+    const url = new URL(link).origin;
+    // A reload drops the page's in-memory write token: a new link restores it, as for a person.
+    const freshLink = () =>
+      command(process.execPath, [cli, "dash", "--url", "--port", new URL(link).port]).trim();
     browser = new driver.ChromeVisualBrowser(chrome);
     const sid = await browser.sessionPromise;
     const send = (method, params = {}) => browser.cdp.send(method, params, sid, 30000);
@@ -268,7 +273,7 @@ async function capture(check) {
       window.addEventListener('unhandledrejection',e=>__errors.push(String(e.reason)));
       const original=console.error; console.error=(...args)=>{__errors.push(args.join(' '));original(...args);};`,
     });
-    await send("Page.navigate", { url });
+    await send("Page.navigate", { url: link });
     await wait(
       "document.querySelector('#page-title') && /no runs yet/i.test(document.body.innerText)",
       "first-run overview",
@@ -310,8 +315,10 @@ async function capture(check) {
     );
     assert.equal(await evaluate("document.activeElement.id"), "page-title");
     // Capture the initial populated page, without the keyboard focus left over
-    // from the preceding navigation check.
-    await send("Page.navigate", { url });
+    // from the preceding navigation check. A fresh load: from this page, a link that differs
+    // only in its fragment would not reload it.
+    await send("Page.navigate", { url: "about:blank" });
+    await send("Page.navigate", { url: freshLink() });
     await wait(
       "document.querySelector('#recent-runs')?.innerText.includes('Update the delivery policy')",
       "populated first load",

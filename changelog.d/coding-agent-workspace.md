@@ -14,9 +14,9 @@
     forgekit's own `protect-paths` guard first, and always protects `.git`.
   - **Hook failures.** Both hooks set `onFailure: "block"`, so a hook that crashes or times out
     blocks the call instead of letting it run.
-  - **Access.** Every `/api/ws/` route is loopback-only. Writes need the page token plus a
-    same-origin request. The hook route takes a per-session token that only reaches that
-    session's broker.
+  - **Access.** Every `/api/ws/` route is loopback-only. Reads and writes need the dashboard
+    session from a launch link (cookie and token), and writes a same-origin request. The hook
+    route takes a per-session token that only reaches that session's broker.
   - **Restarts.** A session that is not running in this dashboard (its agent was lost, or another
     dashboard runs it) shows as not running here. Nothing is ended on its own: you close it,
     which only marks it ended and leaves its files in place.

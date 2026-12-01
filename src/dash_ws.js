@@ -2,15 +2,17 @@
 // `/api/ws/` request here, after its Host guard, before its own GET/POST handling.
 //
 // Access, on top of the dash's Host guard (repeated here):
-//   - Loopback bind only, for every route: the routes start agents and carry code and paths,
-//     and a non-loopback bind would hand the page's token to the network.
-//   - Reads and the SSE stream need the dash token in its header, compared in constant time.
-//     Never in the query string: a URL ends up in logs and history. A browser reads the stream
-//     with `fetch` and the header (EventSource cannot send headers).
-//   - Writes need the dash write gate (token + this origin, src/dash.js writeAllowed), a JSON
-//     content type (415), a body under WS_BODY_MAX_BYTES (413) with only known fields (400).
+//   - Loopback bind only, for every route: the routes start agents and carry code and paths.
+//   - Reads and the SSE stream need the dash session cookie (from a launch link, see src/dash.js
+//     "Access control") AND the dash token in its header, both compared in constant time. The
+//     token never goes in the query string: a URL ends up in logs and history. A browser reads
+//     the stream with `fetch` and the header (EventSource cannot send headers).
+//   - Writes need the dash write gate (session cookie + token + this origin, src/dash.js
+//     writeAllowed), a JSON content type (415), a body under WS_BODY_MAX_BYTES (413) with only
+//     known fields (400).
 //   - The hook route takes the session's own hook token (checked in constant time by
-//     brokerRoute), not the dash token, and no Origin: the caller is the agent's hook process.
+//     brokerRoute), not the dash cookie or token, and no Origin: the caller is the agent's hook
+//     process, which has no browser session.
 // Every answer is JSON, errors included; the SSE stream is the one exception.
 
 import { createHash, timingSafeEqual } from "node:crypto";
@@ -138,8 +140,9 @@ function drained(res) {
 /**
  * The handler for every `/api/ws/` request. Resolves true when it answered the request.
  * @param {{root: string, workspace: Workspace, broker?: Workspace["broker"], token: string,
- *   boundHost: string, port: number, pingMs?: number, sseMax?: number, bodyMax?: number,
- *   bufferMax?: number}} opts
+ *   sessionOk: (req: Req) => boolean, boundHost: string, port: number, pingMs?: number,
+ *   sseMax?: number, bodyMax?: number, bufferMax?: number}} opts
+ *   `sessionOk`: does the request carry a live dash session cookie (src/dash.js)?
  *   `broker`: what the hook route asks (default the workspace's); `pingMs`, `sseMax`,
  *   `bodyMax`, `bufferMax`: SSE_PING_MS, SSE_MAX_PER_SESSION, WS_BODY_MAX_BYTES and
  *   SSE_BUFFER_MAX_BYTES unless a test changes them
@@ -151,6 +154,7 @@ export function wsHandler({
   workspace,
   broker = workspace.broker,
   token,
+  sessionOk,
   boundHost,
   port,
   pingMs = SSE_PING_MS,
@@ -158,7 +162,7 @@ export function wsHandler({
   bodyMax = WS_BODY_MAX_BYTES,
   bufferMax = SSE_BUFFER_MAX_BYTES,
 }) {
-  const bound = { boundHost, port, token };
+  const bound = { boundHost, port, token, sessionOk };
   const hook = brokerRoute(/** @type {any} */ (broker), {
     token: (session) => workspace.hookToken(session),
   });
@@ -379,8 +383,10 @@ export function wsHandler({
     }
     if (route.name === "hook") return hook(req, res);
     if (req.method === "POST") return write(route, req, res);
-    if (!tokenOk(req, token))
-      return send(res, 403, { error: "refused: the dashboard token header is missing or wrong" });
+    if (typeof sessionOk !== "function" || !sessionOk(req) || !tokenOk(req, token))
+      return send(res, 403, {
+        error: "refused: open the dashboard from its launch link (session cookie and token needed)",
+      });
     if (route.name === "events") return events(req, res, url, /** @type {string} */ (route.id));
     return read(route, res);
   }
@@ -412,8 +418,8 @@ export function wsHandler({
  * The workspace and its routes for one dash server (src/dash.js builds this on the first
  * `/api/ws/` request, once the port is known).
  * @param {string} root
- * @param {{token: string, boundHost: string, port: number, address?: string, pingMs?: number,
- *   sseMax?: number, sseBufferMax?: number}
+ * @param {{token: string, sessionOk: (req: Req) => boolean, boundHost: string, port: number,
+ *   address?: string, pingMs?: number, sseMax?: number, sseBufferMax?: number}
  *   & Omit<Parameters<typeof createWorkspace>[0], "root"|"port"|"host">} opts
  *   `address`: the address the server listens on (an IPv6 loopback gets an IPv6 hook URL);
  *   `sseBufferMax`: SSE_BUFFER_MAX_BYTES unless a test changes it; the rest goes to
@@ -421,7 +427,7 @@ export function wsHandler({
  */
 export function mountWorkspace(
   root,
-  { token, boundHost, port, address, pingMs, sseMax, sseBufferMax, ...rest },
+  { token, sessionOk, boundHost, port, address, pingMs, sseMax, sseBufferMax, ...rest },
 ) {
   const host = address === "::1" || boundHost === "::1" ? "::1" : "127.0.0.1";
   const workspace = createWorkspace({ root, port, host, ...rest });
@@ -429,6 +435,7 @@ export function mountWorkspace(
     root,
     workspace,
     token,
+    sessionOk,
     boundHost,
     port,
     pingMs,

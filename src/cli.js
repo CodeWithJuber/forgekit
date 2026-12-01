@@ -2343,21 +2343,45 @@ HANDLERS.report = async (argv) => {
   return;
 };
 HANDLERS.dash = async (argv) => {
-  const { serve } = await import("./dash.js");
+  const { LAUNCH_CODE_TTL_MS, readLaunchLink, serve } = await import("./dash.js");
   const json = argv.includes("--json");
   const i = argv.indexOf("--port");
   const port = i >= 0 ? Number(argv[i + 1]) : 4242;
+  if (argv.includes("--url")) {
+    // A new link to a dashboard this user already started, from its private launch file.
+    let found = null;
+    let reason = "";
+    try {
+      found = readLaunchLink(port);
+    } catch (err) {
+      reason = /** @type {Error} */ (err).message;
+    }
+    if (!reason && (!found || found.expiresAt <= Date.now()))
+      reason = `no dashboard of yours is running on port ${port} — start one with \`${BRAND.cli} dash\`, or pass its --port`;
+    if (reason) {
+      process.exitCode = 1;
+      if (json) return console.log(JSON.stringify({ error: reason }));
+      return console.error(`${BRAND.cli} dash: ${reason}`);
+    }
+    const { link, expiresAt } = /** @type {{link: string, expiresAt: number}} */ (found);
+    if (json) return console.log(JSON.stringify({ link, port, expiresAt }));
+    return console.log(link);
+  }
   const { sourceWorkspaceRoot } = await import("./sources.js");
   const root = sourceWorkspaceRoot(process.cwd());
   const server = serve(root, { port });
   server.on("listening", () => {
     const addr = /** @type {import("node:net").AddressInfo} */ (server.address());
     const url = `http://127.0.0.1:${addr.port}`;
-    // One line, so a script can read it and then talk to the server; the write token is
-    // never printed, it lives only in the page.
-    if (json) return console.log(JSON.stringify({ url, port: addr.port, root }));
+    // The launch link opens a session once; the write token itself is never printed.
+    const link = /** @type {any} */ (server).dashLaunchLink();
+    // One line, so a script can read it and then talk to the server.
+    if (json) return console.log(JSON.stringify({ url, port: addr.port, root, link }));
     heading(`${BRAND.brand} project dashboard\n`);
-    console.log(`  Open ${url} in your browser.`);
+    console.log(`  Open ${link} in your browser.`);
+    console.log(
+      `  The link works once, within ${LAUNCH_CODE_TTL_MS / 60_000} minutes. For a new one: ${BRAND.cli} dash --url --port ${addr.port}`,
+    );
     console.log(`  Project: ${root}\n  Press Ctrl+C to stop.`);
   });
   server.on("error", (err) => {

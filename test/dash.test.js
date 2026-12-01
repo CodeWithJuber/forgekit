@@ -14,6 +14,7 @@ import {
   tombstone,
 } from "../src/ledger_store.js";
 import { record } from "../src/metrics.js";
+import { dashSession } from "./_dash_session.js";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "forge-dash-"));
 const NOW = 100;
@@ -214,14 +215,13 @@ test("serve: POST /api/ratify and /api/retract append human decisions", async ()
   await new Promise((resolve) => server.on("listening", resolve));
   const addr = /** @type {import("node:net").AddressInfo} */ (server.address());
   const base = `http://127.0.0.1:${addr.port}`;
-  // Like the browser: the write token comes from the page the server served (F13).
-  const page = await (await fetch(`${base}/`)).text();
-  const token = /name="forge-dash-token" content="([0-9a-f]+)"/.exec(page)?.[1];
-  assert.ok(token, "the page carries the session write token");
+  // Like the browser: the session cookie and the write token come from the launch link.
+  const { token, cookie } = await dashSession(server, base);
+  assert.ok(token, "the exchange returns the session write token");
   const post = (path, body) =>
     fetch(`${base}${path}`, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-forge-token": token },
+      headers: { "content-type": "application/json", "x-forge-token": token, cookie },
       body: typeof body === "string" ? body : JSON.stringify(body),
     });
   try {
@@ -267,6 +267,7 @@ test("serve: POST /api/ratify and /api/retract append human decisions", async ()
       headers: {
         "content-type": "application/json",
         "x-forge-token": token,
+        cookie,
         origin: "https://evil.example",
       },
       body: JSON.stringify({ id: trusted.id.slice(0, 8) }),
@@ -285,6 +286,7 @@ test("serve: POST /api/ratify and /api/retract append human decisions", async ()
             "content-type": "application/json",
             host: "evil.example",
             "x-forge-token": token,
+            cookie,
           },
         },
         (res) => resolve(res.statusCode),
@@ -543,12 +545,17 @@ test("F13: writes need the session token AND this exact origin", async () => {
   const server = serve(root, { port: 0 });
   await new Promise((resolve) => server.on("listening", resolve));
   const { port } = /** @type {import("node:net").AddressInfo} */ (server.address());
-  const token = /** @type {any} */ (server).dashToken;
+  const { token, cookie } = await dashSession(server, `http://127.0.0.1:${port}`);
   const write = (headers) =>
     rawRequest(port, {
       method: "POST",
       path: "/api/ratify",
-      headers: { host: `127.0.0.1:${port}`, "content-type": "application/json", ...headers },
+      headers: {
+        host: `127.0.0.1:${port}`,
+        "content-type": "application/json",
+        cookie,
+        ...headers,
+      },
       body: JSON.stringify({ id: trusted.id.slice(0, 8) }),
     });
   try {

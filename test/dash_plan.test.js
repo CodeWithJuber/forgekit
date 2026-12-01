@@ -13,6 +13,7 @@ import {
   planGateDecision,
   readPlanRecords,
 } from "../src/plan_gate.js";
+import { dashSession } from "./_dash_session.js";
 
 process.env.FORGE_HOME = mkdtempSync(join(tmpdir(), "forge-dash-plan-home-"));
 
@@ -56,18 +57,18 @@ async function dashboard(t, host = "127.0.0.1") {
   t.after(() => server.close());
   if (!server.listening) await new Promise((resolve) => server.once("listening", resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
-  const page = await (await fetch(base)).text();
-  const token = /name="forge-dash-token" content="([0-9a-f]+)"/.exec(page)?.[1];
+  const { token, cookie } = await dashSession(server, base);
   assert.ok(token);
   return {
     root,
     base,
     token,
+    cookie,
     list: () => fetch(`${base}/api/plans`),
     decide: (payload, headers = {}, raw) =>
       fetch(`${base}/api/plans/decision`, {
         method: "POST",
-        headers: { "content-type": "application/json", "x-forge-token": token, ...headers },
+        headers: { "content-type": "application/json", "x-forge-token": token, cookie, ...headers },
         body: raw ?? JSON.stringify(payload),
       }),
   };
@@ -121,7 +122,11 @@ test("POST decision: a non-loopback bind refuses plan decisions", async (t) => {
 test("POST decision: a request not addressed to this server is refused", async (t) => {
   const d = await dashboard(t);
   seedReview(d.root);
-  const headers = { "content-type": "application/json", "x-forge-token": d.token };
+  const headers = {
+    "content-type": "application/json",
+    "x-forge-token": d.token,
+    cookie: d.cookie,
+  };
   assert.equal(await statusWithHost(d.base, "evil.example", "POST", headers), 403);
   assert.equal(readPlanRecords(d.root).length, 1);
 });

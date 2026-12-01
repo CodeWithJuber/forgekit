@@ -23,6 +23,7 @@ import { serve } from "../src/dash.js";
 import { SSE_MAX_PER_SESSION, SSE_PING_MS, WS_BODY_MAX_BYTES } from "../src/dash_ws.js";
 import { runHook } from "../src/workspace/permission_hook.js";
 import { appendEvent } from "../src/workspace/store.js";
+import { dashSession } from "./_dash_session.js";
 
 process.env.FORGE_HOME = realpathSync(mkdtempSync(join(tmpdir(), "forge-dash-ws-home-")));
 
@@ -125,13 +126,15 @@ async function dash(t, { host = "127.0.0.1", workspace = {} } = {}) {
   });
   const port = /** @type {any} */ (server.address()).port;
   const base = `http://127.0.0.1:${port}`;
-  const token = /** @type {any} */ (server).dashToken;
-  const auth = { "x-forge-token": token };
+  // The session cookie, as the page gets it from the launch link: every call sends it unless a
+  // test names its own, so the token and origin checks below are what each test exercises.
+  const { token, cookie } = await dashSession(server, base);
+  const auth = { "x-forge-token": token, cookie };
   const json = { ...auth, "content-type": "application/json" };
   const call = async (method, path, { headers = {}, body } = {}) => {
     const res = await fetch(base + path, {
       method,
-      headers,
+      headers: { cookie, ...headers },
       body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body),
     });
     const text = await res.text();
@@ -144,6 +147,8 @@ async function dash(t, { host = "127.0.0.1", workspace = {} } = {}) {
     port,
     base,
     token,
+    cookie,
+    auth,
     calls,
     detections: () => detections,
     get: (path, headers = auth) => call("GET", path, { headers }),
@@ -389,13 +394,43 @@ test("the hook route takes the session token, not the dash token, and no Origin"
   assert.equal((await d.call("GET", "/api/ws/hook/permission", { headers: {} })).status, 405);
 });
 
+test("the hook route needs no dashboard session: the agent's hook process has no cookie", async (t) => {
+  const d = await dash(t);
+  const { id } = (await d.post("/api/ws/sessions", ASK)).body;
+  const { opts } = d.calls[0];
+  assert.ok(!Object.keys(opts.env).some((k) => /cookie/i.test(k)), "no cookie is handed down");
+  // runHook asks the broker with node:http and the session's own token only, as Claude Code does.
+  const payload = JSON.stringify({
+    hook_event_name: "PermissionRequest",
+    tool_name: "Bash",
+    tool_input: { command: "npm test" },
+  });
+  const hook = runHook({ stdin: payload, env: opts.env, waitMs: 5000 });
+  const [req] = await waitFor(async () => {
+    const p = (await d.get(`/api/ws/sessions/${id}`)).body.pending;
+    return p.length && p;
+  }, "the request");
+  const answered = await d.post(`/api/ws/sessions/${id}/permissions/${req.requestId}`, {
+    decision: "allow_once",
+    argsHash: req.argsHash,
+  });
+  assert.equal(answered.status, 200);
+  assert.equal(JSON.parse(await hook).hookSpecificOutput.decision.behavior, "allow");
+  // Answering is a dashboard write: the token alone, without the session cookie, is refused.
+  const bare = await d.call("POST", `/api/ws/sessions/${id}/permissions/${randomUUID()}`, {
+    headers: { "x-forge-token": d.token, "content-type": "application/json", cookie: "" },
+    body: { decision: "deny", argsHash: req.argsHash },
+  });
+  assert.equal(bare.status, 403);
+});
+
 test("SSE: token required, replay from Last-Event-ID, then live, heartbeat and a cap", async (t) => {
   const d = await dash(t);
   const { id } = (await d.post("/api/ws/sessions", ASK)).body;
   for (const text of ["two", "three", "four"])
     appendEvent(d.root, id, { v: 1, kind: "message", role: "assistant", text });
   const path = `/api/ws/sessions/${id}/events`;
-  const auth = { "x-forge-token": d.token };
+  const auth = d.auth;
 
   assert.equal((await d.get(path, {})).status, 403);
   assert.equal((await d.get(`${path}?token=${d.token}`, {})).status, 403);
@@ -452,7 +487,7 @@ test("SSE: token required, replay from Last-Event-ID, then live, heartbeat and a
 
 test("a non-loopback bind refuses every workspace route", async (t) => {
   const d = await dash(t, { host: "0.0.0.0" });
-  const auth = { "x-forge-token": d.token };
+  const auth = d.auth;
   assert.equal((await d.get("/api/ws/sessions", auth)).status, 403);
   assert.equal((await d.get("/api/ws/agents", auth)).status, 403);
   assert.equal((await d.post("/api/ws/sessions", ASK)).status, 403);
@@ -482,7 +517,7 @@ test("a slow SSE client does not hold the server's other routes", async (t) => {
   const d = await dash(t);
   const { id } = (await d.post("/api/ws/sessions", ASK)).body;
   const req = httpRequest(`${d.base}/api/ws/sessions/${id}/events`, {
-    headers: { "x-forge-token": d.token },
+    headers: d.auth,
   });
   req.on("error", () => {});
   req.end();
@@ -495,7 +530,7 @@ test("a slow SSE client does not hold the server's other routes", async (t) => {
 test("server.close() alone stops the agents, with an event stream open", async (t) => {
   const d = await dash(t);
   const { id } = (await d.post("/api/ws/sessions", ASK)).body;
-  const s = await stream(d.base, `/api/ws/sessions/${id}/events`, { "x-forge-token": d.token });
+  const s = await stream(d.base, `/api/ws/sessions/${id}/events`, d.auth);
   t.after(() => s.close());
   assert.equal(s.status, 200);
   let closed = false;
@@ -588,7 +623,7 @@ test("SSE: a client that stops reading is dropped once it leaves too much unread
   const d = await dash(t, { workspace: { sseBufferMax: cap, sseMax: 1 } });
   const { id } = (await d.post("/api/ws/sessions", ASK)).body;
   const path = `/api/ws/sessions/${id}/events`;
-  const auth = { "x-forge-token": d.token };
+  const auth = d.auth;
   // A client that takes the headers and then reads nothing more.
   const slow = await new Promise((resolve, reject) => {
     const req = httpGet(d.base + path, { headers: auth }, (res) => {
@@ -621,14 +656,10 @@ test("SSE: a long replay to a slow reader is paced, not dropped; live events fol
   for (let i = 0; i < 40; i++)
     appendEvent(d.root, id, { v: 1, kind: "message", role: "assistant", text });
   const got = await new Promise((resolve, reject) => {
-    const req = httpGet(
-      `${d.base}/api/ws/sessions/${id}/events`,
-      { headers: { "x-forge-token": d.token } },
-      (res) => {
-        res.pause();
-        resolve({ req, res, text: "" });
-      },
-    );
+    const req = httpGet(`${d.base}/api/ws/sessions/${id}/events`, { headers: d.auth }, (res) => {
+      res.pause();
+      resolve({ req, res, text: "" });
+    });
     req.on("error", reject);
   });
   t.after(() => got.req.destroy());

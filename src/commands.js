@@ -2378,7 +2378,7 @@ export const COMMANDS = {
   dash: {
     summary:
       "open a local project dashboard to inspect runs, check agent setup and review project memory",
-    usage: "forge dash [--port <n>] [--json]",
+    usage: "forge dash [--port <n>] [--url] [--json]",
     strict: true,
     flags: [
       {
@@ -2386,16 +2386,14 @@ export const COMMANDS = {
         int: { min: 0, max: 65535 },
         desc: "listen on this port of 127.0.0.1 (default 4242); 0 picks any free port",
       },
-      {
-        flag: "--json",
-        desc: "print one line, {url, port, root}, once the server is listening, so a script can find it; the write token is never printed",
-      },
+      { flag: "--url", desc: "print a new one-time link to your dashboard on --port, then exit" },
+      { flag: "--json", desc: "one JSON line for scripts once listening; never the write token" },
     ],
     exit: [
-      "0  stopped with Ctrl+C or SIGTERM after serving; the server closes before the process exits",
-      "1  the port is in use or not allowed, or a usage error",
+      "0  stopped with Ctrl+C or SIGTERM after serving; the server closes before the process exits; with --url, the link was printed",
+      "1  the port is in use or not allowed; with --url, no dashboard of yours runs on that port or its launch file is not private; or a usage error",
     ],
-    examples: ["forge dash", "forge dash --port 0 --json"],
+    examples: ["forge dash", "forge dash --port 0 --json", "forge dash --url --port 4242"],
   },
   report: {
     summary:
