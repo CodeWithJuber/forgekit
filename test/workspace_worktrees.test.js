@@ -14,11 +14,21 @@ import {
   listWorktrees,
   removeWorktree,
   resolveBase,
+  samePath,
   worktreePath,
 } from "../src/workspace/worktrees.js";
 
 const ID = "0b6c8f2e-1111-4a2b-8c3d-000000000001";
 const ID2 = "0b6c8f2e-1111-4a2b-8c3d-000000000002";
+
+test("samePath: git's `C:/…` spelling matches Windows paths, case-insensitively; POSIX is exact", () => {
+  // `git worktree list` prints forward slashes on Windows, while Node builds backslash paths.
+  assert.equal(samePath("C:/Users/dev/repo/.forge", "C:\\Users\\dev\\repo\\.forge", "win32"), true);
+  assert.equal(samePath("c:/users/DEV/repo", "C:\\Users\\dev\\repo\\", "win32"), true);
+  assert.equal(samePath("C:/Users/dev/repo", "C:\\Users\\dev\\other", "win32"), false);
+  assert.equal(samePath("/home/dev/repo/", "/home/dev/repo", "linux"), true);
+  assert.equal(samePath("/home/dev/Repo", "/home/dev/repo", "linux"), false);
+});
 
 const git = (cwd, ...args) =>
   execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();

@@ -12,7 +12,7 @@
 // trusting the output.
 
 import { existsSync, mkdirSync, realpathSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join, posix, resolve, win32 } from "node:path";
 import { BRAND } from "../brand.js";
 import { git } from "../util.js";
 import { SESSION_ID_RE } from "./events.js";
@@ -94,6 +94,20 @@ export function createWorktree(root, id, { base = "HEAD" } = {}) {
 }
 
 /**
+ * Whether two absolute paths name the same place. `git worktree list` prints `C:/…` on
+ * Windows, where Node builds `C:\…` and case does not matter; POSIX paths compare exactly.
+ * @param {string} a
+ * @param {string} b
+ * @param {string} [platform]
+ * @returns {boolean}
+ */
+export function samePath(a, b, platform = process.platform) {
+  if (platform === "win32")
+    return win32.resolve(a).toLowerCase() === win32.resolve(b).toLowerCase();
+  return posix.resolve(a) === posix.resolve(b);
+}
+
+/**
  * Every session worktree git knows in this repository (`git worktree list --porcelain`).
  * @param {string} root
  * @returns {ListedWorktree[]}
@@ -107,9 +121,12 @@ export function listWorktrees(root) {
         .split("\n")
         .find((l) => l.startsWith(`${name} `))
         ?.slice(name.length + 1) ?? null;
-    const path = field("worktree");
-    if (!path || dirname(path) !== home) continue;
-    const id = path.slice(home.length + 1);
+    const listed = field("worktree");
+    if (!listed) continue;
+    // In this platform's spelling, so later file calls and comparisons agree with `home`.
+    const path = resolve(listed);
+    if (!samePath(dirname(path), home)) continue;
+    const id = basename(path);
     if (!SESSION_ID_RE.test(id)) continue;
     const ref = field("branch");
     found.push({
@@ -136,7 +153,7 @@ export function removeWorktree(root, id) {
   const listed = listWorktrees(root).find((w) => w.id === id);
   if (!listed) return kept(`there is no worktree for this session at ${path}`);
   const top = git(listed.path, ["rev-parse", "--show-toplevel"]);
-  if (!top || realpathSync.native(top) !== listed.path)
+  if (!top || !samePath(realpathSync.native(top), listed.path))
     return kept("its git status could not be read");
   const status = git(listed.path, ["status", "--porcelain"]);
   if (status) {
