@@ -6,6 +6,141 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-01
+
+### Added
+
+- **Coding agent workspace in `forge dash`, first part: the server side.** This release has no
+  screens yet; they come in a later release. What it adds:
+  - **Sessions.** The dashboard can start a Claude Code session in its own git worktree and branch
+    (`<cli>/ws/<id>`), send it prompts, cancel it and close it. At most 4 run at once.
+  - **Your own login.** Each session runs the unmodified `claude` binary on your own login, with
+    `--permission-prompts none`. It needs Claude Code 2.1.295 or later.
+  - **Live events.** The `/api/ws/` routes stream a session's events over server-sent events.
+    A reconnecting client resumes with `Last-Event-ID`, without gaps or repeats.
+  - **Approvals.** A `PermissionRequest` hook asks the dashboard's permission broker. The broker
+    waits `FORGE_WS_APPROVAL_SECONDS` (default 120) for your answer, then denies.
+  - **Protected paths and commands are refused before anyone is asked.** A `PreToolUse` hook calls
+    forgekit's own `protect-paths` guard first, and always protects `.git`.
+  - **Hook failures.** Both hooks set `onFailure: "block"`, so a hook that crashes or times out
+    blocks the call instead of letting it run.
+  - **Access.** Every `/api/ws/` route is loopback-only. Reads and writes need the dashboard
+    session from a launch link (cookie and token), and writes a same-origin request. The hook
+    route takes a per-session token that only reaches that session's broker.
+  - **Restarts.** A session that is not running in this dashboard (its agent was lost, or another
+    dashboard runs it) shows as not running here. Nothing is ended on its own: you close it,
+    which only marks it ended and leaves its files in place.
+  - **Busy moments.** Permission checks run in worker threads with a 2-second budget, and bursts
+    of checks wait in a short queue instead of being refused. The dashboard stays responsive
+    while a slow check runs.
+  - **The event log.** Each session's events go to a private, append-only log (folder 0700, file
+    0600).
+- **`forge dash --url [--port <n>]`** prints a new one-time link to the dashboard you already run
+  on that port (default 4242), from your private launch file, for a new browser or a lost cookie.
+  With `--json`: `{link, port, expiresAt}`. `forge dash --json` now also prints `link`.
+- **`forge certify`: answers that carry a certificate an independent checker re-checks.** A
+  proposer (a model, a person or a hint) may suggest an answer; a checker that always terminates
+  decides, and a complete search answers when the proposal fails, so the answer is right whoever
+  proposed it. The method is the owner's research kit "Exact Guarantees for Local Agents"
+  (v1.1.0) and Frontier Research v2; ADR 0011 (`docs/adr/0011-certified-answers.md`) records it.
+  - **`reach`** decides whether one vertex reaches another in a graph file or in this
+    repository's import graph (`--imports`): YES with a path, NO with a closed set that holds the
+    start, leaves out the target and has no edge leaving it. `--hint` takes a proposed
+    certificate, used only when the checker accepts it.
+  - **`fsm`** compares two state machines: YES with a relation that proves they give the same
+    output after every finite word, NO with the shortest word on which they differ.
+  - **`learn`** learns a machine from a black box (a machine file asked only through queries, or
+    a recorded table of answers) under a stated state bound, with the observation-table learner
+    or `--probing`. The certificate states the bound as an assumption and claims nothing beyond
+    it.
+  - **`clarify`** reads the job statuses of a CI run under the four meanings of "needs
+    attention": ANSWER when they agree, ASK with the shortest separating question when they do
+    not, DEFER on invalid evidence.
+  - **`ci-attention`** answers "does at least one job of this CI attempt need attention?" with
+    YES, NO, ASK (and the clarifying question), DEFER or WAIT, from the research kit's 8-state
+    machine (re-checked against the 68-state reference on load). `--snapshot` replays an
+    archived run offline. `--collect` reads the attempt and every jobs page from the GitHub API,
+    refuses an attempt that changes while it is read, and signs an Ed25519 receipt
+    (`node:crypto`); `--receipt` answers only after the receipt verifies against the operator's
+    pinned `--public-key`, the scope flags and the clock (900 s), and DEFERs otherwise;
+    `--keygen` writes the collector's key pair (private key 0600) and refuses a key folder that
+    is a symbolic link, belongs to another user, or that others can write to.
+  - **`check`** re-checks any certificate by its kind; a tampered certificate, an unknown kind,
+    a reach certificate without its graph, or a receipt answer without the operator's key and
+    scope fails closed. For a ci-attention certificate it prints whether the receipt verified
+    (`signed`).
+  - Every certificate is one JSON shape and lists its assumptions. Exit status 0 for a definite
+    answer or a passed check, 1 for a failed check or refused input, 2 for ASK, DEFER or WAIT.
+- **The research skills** `research-method` and `research-team` gain the owner's research method
+  in tradition-neutral form: the smallest preserving case, an independent first draft, fair
+  critique, stalled-work analysis, preregistration, the six roles, the blocker-as-question loop
+  that re-runs the parent test, the methods catalog and the completion rule.
+- **Statistics:** `wilsonInterval(k, n)` (the Wilson score interval; n = 0 makes no claim) and
+  `pairedBootstrap(a, b, {resamples, seed})` (a seeded, reproducible paired percentile bootstrap)
+  in `src/mathcore/stats.js`.
+- **Plan review gate.** When Claude Code leaves plan mode (`ExitPlanMode`), forgekit reviews the plan.
+  - **Review.** It parses the plan into steps. Each step gets a risk class, its consequence ×
+    reversibility cell and a Rule of Two check. Steps it cannot read or classify are never treated as
+    safe.
+  - **Card.** When a step needs approval, the hook denies once with a short review card in the chat:
+    risky steps first, then what was not checked.
+  - **Approving.** The person replies `approve`, or `approve: <notes>`, which carries the notes to the
+    agent. The approval:
+    - is bound to the plan's SHA-256 and the session;
+    - is used once and expires after `FORGE_PLAN_APPROVAL_MINUTES` (default 30);
+    - is revoked by a later reject.
+  - **Approval comes from the person.** Only a typed chat reply approves through the hook; nothing
+    the agent prints can produce one. The terminal commands refuse a detected agent session, and
+    the dashboard needs its write token. An agent with a shell running as the same OS user could
+    still get past those two and the records file; the limits are printed by `plan status`.
+  - **Policy.** `FORGE_PLAN_REVIEW` selects `risky` (default), `always`, `native` (keep Claude Code's
+    own dialog) or `off`.
+  - **Codex.** Codex gets the same card for a `<proposed_plan>` through its Stop hook.
+  - **Hook timeout.** `forge hooks on` writes a 30 s timeout for the new hook.
+- `forge harness plan check <file> [--json]`: reviews any Markdown plan. It exits 0 (nothing needs
+  approval), 2 (a step needs approval or part was not checked) or 1 (unreadable).
+- `forge harness plan status|approve|reject`: pending reviews and recent decisions. Approving or
+  rejecting from a terminal is refused inside a detected agent session (an environment check).
+- `forge dash`: a Plans panel in the Runs view lists pending reviews, with Approve and Reject behind the
+  existing write token.
+- `forge harness ux` reports plan metrics, each with its numerator and denominator:
+  - plans reviewed, plan acceptance and overrides;
+  - revisions before approval;
+  - median time to decide.
+- **Known limit:** the review is a word-list heuristic, calibrated on 24 hand-labelled plans. Its
+  records belong to the same OS user as the agent.
+- `research-method` points to the universal-frontier-research skill (canonical repo
+  CodeWithJuber/frontier-weaver) for genuinely open research questions: evidence ledger,
+  prior-art checks, kill tests.
+- forgekit's own `.claude/settings.json` offers the mizan-mind plugin at project scope.
+- Spec for the coding agent workspace in `forge dash`:
+  `intent/2026-11-30-coding-agent-workspace-in-the-dashboard/` (30 requirements across six
+  waves; design choices recorded with Jev).
+
+### Changed
+
+- `src/guard_api.js` is now the one place where core code reads the `protect-paths` guard
+  (ADR 0009). Six files cross from `src/` into `global/`, down from 9.
+
+### Fixed
+
+- `forge docs check` now counts an injected `env?.FORGE_X` read as a read, so a documented
+  variable read that way is no longer reported as a phantom.
+
+### Security
+
+- **`forge dash` access is bound to the user who started it.** The page no longer carries the
+  write token. `forge dash` prints a launch link (`http://127.0.0.1:<port>/#k=<code>`) whose
+  one-time code works once, within 10 minutes; the page swaps it for an HttpOnly, SameSite=Strict
+  session cookie and the write token, which it keeps in memory only. Every `/api/` read needs the
+  cookie; writes (confirm, retract, plan decisions, runs and every coding-agent workspace action)
+  and the workspace reads need both the cookie and the token. A reload keeps write access: the
+  page asks for the token again with its cookie, from its own origin only. A new browser or a
+  cleared cookie needs a new link. The agent's own permission hook keeps its per-session token
+  and needs no cookie. The newest link is kept in a 0600 file in a 0700 folder only you own
+  (`$XDG_RUNTIME_DIR/forgekit-dash` when private, else `~/.local/state/forgekit/dash`; never
+  `FORGE_HOME`); a symlink there is refused. Without a session the page shows no data.
+
 ## [2.5.0] - 2026-11-30
 
 ### Added
@@ -5285,7 +5420,8 @@ consolidate` reconciles deletions into tombstones. `putClaim` repairs corrupt/tr
   check; coverage + type-checking (`tsc --checkJs`); 2026 production-standard rules;
   OWASP-LLM / NIST SSDF / SLSA control mapping.
 
-[Unreleased]: https://github.com/CodeWithJuber/forgekit/compare/v2.5.0...HEAD
+[Unreleased]: https://github.com/CodeWithJuber/forgekit/compare/v2.6.0...HEAD
+[2.6.0]: https://github.com/CodeWithJuber/forgekit/compare/v2.5.0...v2.6.0
 [2.5.0]: https://github.com/CodeWithJuber/forgekit/compare/v2.4.0...v2.5.0
 [2.4.0]: https://github.com/CodeWithJuber/forgekit/compare/v2.3.0...v2.4.0
 [2.3.0]: https://github.com/CodeWithJuber/forgekit/compare/v2.2.0...v2.3.0
