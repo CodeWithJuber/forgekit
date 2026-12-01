@@ -1,11 +1,12 @@
 // Start a vendor's own, unmodified CLI binary so the user's own login is used. This module never
 // reads, logs or returns a credential value and never opens a vendor credential file: in
-// subscription mode it only REMOVES the row's key variables from the child environment, so an
-// exported API key cannot silently override the subscription login.
+// subscription mode it only REMOVES the row's key (and routing) variables from the child
+// environment, so an exported API key or endpoint cannot silently override the subscription
+// login.
 
 import { spawn as nodeSpawn } from "node:child_process";
 import { accessSync, constants, realpathSync, statSync } from "node:fs";
-import { delimiter, isAbsolute, join, relative, sep } from "node:path";
+import { basename, delimiter, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { createInterface } from "node:readline";
 import { PARSERS } from "./parsers.js";
 import { validateRow } from "./table.js";
@@ -16,10 +17,63 @@ import { validateRow } from "./table.js";
 
 const real = (p) => realpathSync.native(p);
 
+/**
+ * `p` with its links resolved. A path that does not exist yet resolves through its nearest
+ * existing parent, so a linked folder is followed even before the file in it is created.
+ */
+function realOr(p) {
+  const rest = [];
+  let head = p;
+  for (;;) {
+    try {
+      return join(real(head), ...rest);
+    } catch {
+      const up = dirname(head);
+      if (up === head) return p; // nothing on the way up exists
+      rest.unshift(basename(head));
+      head = up;
+    }
+  }
+}
+
 /** True when `p` is `root` itself or anywhere under it. */
 function inside(root, p) {
   const rel = relative(root, p);
   return rel === "" || !(rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel));
+}
+
+/** True when `p`, as written or with its links resolved, lies in the project. */
+function inProject(p, projectRoot) {
+  const roots = [projectRoot, realOr(projectRoot)];
+  const paths = [p, realOr(p)];
+  return roots.some((r) => paths.some((x) => inside(r, x)));
+}
+
+/**
+ * Is this a CI run? `CI` set to anything but "", "0" or "false" (any case). GitHub Actions and
+ * most CI services export `CI=true`.
+ * @param {Record<string, string|undefined>|undefined} env
+ */
+export function isCi(env) {
+  const v = env?.CI;
+  return typeof v === "string" && !["", "0", "false"].includes(v.trim().toLowerCase());
+}
+
+/**
+ * Why `row` refuses `mode` in this environment, or null. Workspace FR-028: a row marked
+ * `ciRefusesSubscription` never runs on a subscription login in CI, where no person is at the
+ * machine whose login it would use; api-key mode stays available there. CI counts when either
+ * the env the child gets or this process's own environment sets it, so a caller cannot skip
+ * the rule by passing an env without `CI`.
+ * @param {DriverRow} row
+ * @param {string} mode
+ * @param {Record<string, string|undefined>|undefined} env
+ * @returns {string|null}
+ */
+export function ciRefusal(row, mode, env) {
+  if (row.ciRefusesSubscription !== true || mode !== "subscription-cli") return null;
+  if (!isCi(env) && !isCi(process.env)) return null;
+  return `Refusing ${row.id}: subscription mode is refused when CI is set; use api-key mode in CI`;
 }
 
 /**
@@ -78,11 +132,13 @@ function safePath(pathVar, projectRoot) {
 
 /**
  * Check caller-supplied arguments against the row's allow-list, by position. Every argument
- * must be a listed flag (`--flag value` or `--flag=value`) or the value it takes.
+ * must be a listed flag (`--flag value` or `--flag=value`) or the value it takes. A `"path"`
+ * value must be absolute and outside the project, so a repository cannot supply it.
  * @param {DriverRow} row
  * @param {string[]} extraArgs
+ * @param {string} projectRoot
  */
-function checkExtra(row, extraArgs) {
+function checkExtra(row, extraArgs, projectRoot) {
   const refuse = (why) => {
     throw new Error(`Refusing ${row.id}: ${why}`);
   };
@@ -103,6 +159,9 @@ function checkExtra(row, extraArgs) {
       refuse(`"${flag}" needs a value`);
     if (Array.isArray(rule) && !rule.includes(value))
       refuse(`"${flag}" allows only: ${rule.join(", ")}`);
+    if (rule === "path" && !isAbsolute(value)) refuse(`"${flag}" needs an absolute path`);
+    if (rule === "path" && inProject(value, projectRoot))
+      refuse(`"${flag}" must not point inside the project`);
   }
 }
 
@@ -122,9 +181,40 @@ function forbiddenIn(args, forbidden, promptIndex) {
 }
 
 /**
+ * The child's environment and binary: the row's key variables removed when `scrubKeys`, and
+ * PATH cut down to absolute entries outside the project, on which `row.bin` is resolved.
+ * @param {DriverRow} row
+ * @param {boolean} scrubKeys
+ * @param {NodeJS.ProcessEnv|undefined} env
+ * @param {string} projectRoot
+ * @returns {{file: string, env: Record<string, string>}}
+ */
+function childEnvFor(row, scrubKeys, env, projectRoot) {
+  /** @type {Record<string, string>} */
+  const childEnv = {};
+  const drop = new Set(scrubKeys ? row.scrub.map((k) => k.toUpperCase()) : []);
+  for (const [k, v] of Object.entries(env ?? {}))
+    if (typeof v === "string" && !drop.has(k.toUpperCase())) childEnv[k] = v;
+
+  // Windows spells it `Path`; keep whichever key the parent used. If an environment carries
+  // more than one spelling, every copy is replaced by the same cleaned value, so the binary and
+  // its interpreter are always looked up on the same, filtered list.
+  const pathKeys = Object.keys(childEnv).filter((k) => k.toUpperCase() === "PATH");
+  const pathKey = pathKeys[0] ?? "PATH";
+  const file = resolveBin(row.bin, childEnv[pathKey] ?? "", projectRoot);
+  const cleaned = safePath(childEnv[pathKey], projectRoot);
+  // An empty PATH is not "no lookup": some libc versions treat it as the current directory.
+  if (!cleaned)
+    throw new Error(`Refusing ${row.id}: no PATH entry outside the project is left for the child`);
+  for (const k of pathKeys.length ? pathKeys : [pathKey]) childEnv[k] = cleaned;
+  return { file, env: childEnv };
+}
+
+/**
  * Build the child process specification for a driver row. The returned `env` holds real
  * environment values, credentials included in api-key mode, so a caller must never log or
- * store the spec.
+ * store the spec. A `promptVia: "stdin"` row places no prompt in the arguments (the caller
+ * writes it to the child's stdin); every other check still runs, the prompt's included.
  * @param {DriverRow} row
  * @param {{prompt: string, cwd: string, mode: string, env?: NodeJS.ProcessEnv,
  *   projectRoot: string, extraArgs?: string[]}} opts
@@ -141,6 +231,8 @@ export function buildSpec(
     throw new Error(
       `Driver ${row.id} does not allow mode "${mode}". Allowed: ${row.auth.join(", ")}`,
     );
+  const ci = ciRefusal(row, mode, env);
+  if (ci) throw new Error(ci);
   if (typeof prompt !== "string" || !prompt.trim()) throw new Error("A prompt is required");
   // The CLI would read a leading dash as a flag, e.g. a prompt of "--dangerously-skip-permissions".
   if (prompt.startsWith("-")) throw new Error("A prompt must not start with '-'");
@@ -150,37 +242,45 @@ export function buildSpec(
   if (!Array.isArray(extraArgs) || extraArgs.some((a) => typeof a !== "string"))
     throw new Error("extraArgs must be a list of strings");
 
-  checkExtra(row, extraArgs);
+  checkExtra(row, extraArgs, projectRoot);
   // Only the row's argv() places the prompt; a sentinel finds its index so the prompt is never
-  // read as a flag, whatever its text.
+  // read as a flag, whatever its text. A stdin row must not place it at all.
   const SLOT = "\u0000prompt\u0000";
   const shape = row.argv(SLOT);
-  const promptIndex = shape.indexOf(SLOT);
-  if (promptIndex < 0 || shape.lastIndexOf(SLOT) !== promptIndex)
-    throw new Error(`Driver ${row.id}: argv() must place the prompt exactly once`);
+  const stdin = row.promptVia === "stdin";
+  let promptIndex = -1;
+  if (stdin) {
+    if (shape.some((a) => typeof a !== "string" || a.includes(SLOT)))
+      throw new Error(`Driver ${row.id}: a stdin row's argv() must not place the prompt`);
+  } else {
+    promptIndex = shape.indexOf(SLOT);
+    if (promptIndex < 0 || shape.lastIndexOf(SLOT) !== promptIndex)
+      throw new Error(`Driver ${row.id}: argv() must place the prompt exactly once`);
+  }
   const args = [...shape, ...extraArgs];
-  args[promptIndex] = prompt;
+  if (!stdin) args[promptIndex] = prompt;
   const bad = forbiddenIn(args, row.forbiddenFlags, promptIndex);
   if (bad) throw new Error(`Refusing ${row.id}: "${bad}" bypasses the vendor's permission checks`);
 
-  /** @type {Record<string, string>} */
-  const childEnv = {};
-  const drop = new Set(mode === "subscription-cli" ? row.scrub.map((k) => k.toUpperCase()) : []);
-  for (const [k, v] of Object.entries(env ?? {}))
-    if (typeof v === "string" && !drop.has(k.toUpperCase())) childEnv[k] = v;
+  const child = childEnvFor(row, mode === "subscription-cli", env, projectRoot);
+  return { file: child.file, args, env: child.env, cwd };
+}
 
-  // Windows spells it `Path`; keep whichever key the parent used. If an environment carries
-  // more than one spelling, every copy is replaced by the same cleaned value, so the binary and
-  // its interpreter are always looked up on the same, filtered list.
-  const pathKeys = Object.keys(childEnv).filter((k) => k.toUpperCase() === "PATH");
-  const pathKey = pathKeys[0] ?? "PATH";
-  const file = resolveBin(row.bin, childEnv[pathKey] ?? "", projectRoot);
-  const cleaned = safePath(childEnv[pathKey], projectRoot);
-  // An empty PATH is not "no lookup": some libc versions treat it as the current directory.
-  if (!cleaned)
-    throw new Error(`Refusing ${row.id}: no PATH entry outside the project is left for the child`);
-  for (const k of pathKeys.length ? pathKeys : [pathKey]) childEnv[k] = cleaned;
-  return { file, args, env: childEnv, cwd };
+/**
+ * The spec that asks a row's binary for its version (`row.versionArgv`), resolved and cleaned
+ * exactly as a launch is. The key variables are always removed: a version check needs no login.
+ * Like `buildSpec`'s, the returned env must never be logged or stored.
+ * @param {DriverRow} row
+ * @param {{env?: NodeJS.ProcessEnv, projectRoot: string}} opts
+ * @returns {LaunchSpec}
+ */
+export function versionSpec(row, { env = process.env, projectRoot }) {
+  const problems = validateRow(row);
+  if (problems.length) throw new Error(`Invalid driver row: ${problems.join("; ")}`);
+  if (typeof projectRoot !== "string" || !isAbsolute(projectRoot))
+    throw new Error("projectRoot must be an absolute path");
+  const child = childEnvFor(row, true, env, projectRoot);
+  return { file: child.file, args: [...row.versionArgv], env: child.env, cwd: projectRoot };
 }
 
 /**

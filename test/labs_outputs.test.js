@@ -22,6 +22,7 @@ import {
 } from "../src/data_views.js";
 import { activeMs, costOf, DATASETS, datasetRows } from "../src/datasets.js";
 import { columnsOf, toDelimited } from "../src/sheet.js";
+import { dashSession } from "./_dash_session.js";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "forge-labs-"));
 
@@ -239,7 +240,8 @@ test("forge dash serves the manifest, icons and live data views; its CSP allows 
     assert.equal(icon.headers.get("content-type"), "image/png");
     assert.equal(Buffer.from(await icon.arrayBuffer()).readUInt32BE(16), 512);
     assert.equal((await fetch(`${base}/icon-64.png`)).status, 404);
-    const views = await (await fetch(`${base}/api/data-views`)).json();
+    const { cookie } = await dashSession(server, base); // the data routes need a session
+    const views = await (await fetch(`${base}/api/data-views`, { headers: { cookie } })).json();
     assert.equal(views.views[0].name, "spend-by-model");
     const page = await (await fetch(`${base}/`)).text();
     assert.match(page, /<link rel="manifest" href="\/manifest.webmanifest">/);

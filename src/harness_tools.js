@@ -18,7 +18,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { secretKind } from "../global/guards/protect-paths.mjs";
+import { secretKind } from "./guard_api.js";
 import { containsPath, physicalPath } from "./private_paths.js";
 import { hasSecret, redactSecrets } from "./secrets.js";
 import { contentHash, userStateDir } from "./util.js";

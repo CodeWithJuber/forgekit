@@ -66,7 +66,8 @@ is on stderr. Commands whose JSON also carries a refusal say so in the table.
 | `forge reuse mint`          | v1       | `{ok, id?, reason?}`                                                                                                         | 0, 1          |
 | `forge reuse stats`         | v1       | `{events, byOutcome, savedEstimate}`                                                                                         | 0, 1          |
 | `forge rank`                | v1       | `{built, nodes, edges, topFiles, topSymbols, cycles, chokepoints}`                                                           | 0, 1          |
-| `forge dash`                | v1       | `{url, port, root}`                                                                                                          | 0, 1          |
+| `forge dash`                | v1       | `{url, port, root, link}`                                                                                                    | 0, 1          |
+| `forge dash --url`          | v1       | `{link, port, expiresAt}`                                                                                                    | 0, 1          |
 | `forge dash refused`        | v1       | `{error}`                                                                                                                    | 1             |
 | `forge report`              | v1       | `{path, bytes}`                                                                                                              | 0, 1          |
 | `forge report refused`      | v1       | `{error}`                                                                                                                    | 1             |

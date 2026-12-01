@@ -12,11 +12,18 @@ import { PARSERS } from "./parsers.js";
  * @property {string} bin executable name, resolved on PATH (never a path)
  * @property {string[]} versionArgv
  * @property {AuthMode[]} auth login modes the row allows
- * @property {string[]} scrub key variables removed from the child env in subscription mode
- * @property {(prompt: string, opts?: object) => string[]} argv
+ * @property {string[]} scrub key variables (and, for a row that lists them, variables that route
+ *   the CLI to another endpoint or provider) removed from the child env in subscription mode
+ * @property {(prompt: string, opts?: object) => string[]} argv the arguments; it places the
+ *   prompt exactly once, or nowhere for a `promptVia: "stdin"` row
+ * @property {"argv"|"stdin"} [promptVia] where the prompt goes: `argv` (the default) or the
+ *   child's stdin, written by the caller (src/workspace/claude.js)
+ * @property {boolean} [ciRefusesSubscription] refuse subscription-cli mode when `CI` is set
+ *   (workspace FR-028): a subscription login is for a person at their own machine
  * @property {string} parser a key of PARSERS
- * @property {Record<string, boolean|string[]>} extraFlags the ONLY flags a caller may add:
- *   `true` takes one free value, `false` takes none, a list names the permitted values
+ * @property {Record<string, boolean|string[]|"path">} extraFlags the ONLY flags a caller may add:
+ *   `true` takes one free value, `false` takes none, a list names the permitted values, `"path"`
+ *   takes one absolute path outside the project
  * @property {string[]} forbiddenFlags permission-bypass flags (or bypass values) never passed;
  *   a second check over the final argument list, behind the `extraFlags` allow-list
  * @property {Observable[]} observes what the output stream reports
@@ -25,6 +32,7 @@ import { PARSERS } from "./parsers.js";
  */
 
 export const AUTH_MODES = Object.freeze(["subscription-cli", "api-key"]);
+export const PROMPT_VIA = Object.freeze(["argv", "stdin"]);
 export const OBSERVABLES = Object.freeze(["tokens", "costUsd", "turns", "model"]);
 export const REQUIRED_FIELDS = Object.freeze([
   "id",
@@ -42,6 +50,29 @@ export const REQUIRED_FIELDS = Object.freeze([
 
 const READ = "2026-11-29";
 
+// Shared by both Claude Code rows. With ANTHROPIC_API_KEY set, `claude -p` uses the key instead
+// of the subscription login.
+const CLAUDE_SCRUB = Object.freeze(["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"]);
+// Variables that send Claude Code to a custom endpoint or a cloud provider instead of the
+// subscription login (code.claude.com/docs/en/env-vars.md, read 2026-11-30). The stream row
+// scrubs them in subscription mode and reports one as the login's variable in api-key mode.
+const CLAUDE_ROUTING = Object.freeze([
+  "ANTHROPIC_BASE_URL",
+  "CLAUDE_CODE_USE_BEDROCK",
+  "CLAUDE_CODE_USE_VERTEX",
+  "CLAUDE_CODE_USE_FOUNDRY",
+  "CLAUDE_CODE_USE_ANTHROPIC_AWS",
+  "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
+  "CLAUDE_CODE_USE_MANTLE",
+]);
+// --bare never reads OAuth credentials, so it cannot use the subscription login.
+const CLAUDE_FORBIDDEN = Object.freeze([
+  "--bare",
+  "--dangerously-skip-permissions",
+  "--allow-dangerously-skip-permissions",
+  "--permission-mode=bypassPermissions",
+]);
+
 /** @type {readonly DriverRow[]} */
 export const DRIVERS = Object.freeze([
   {
@@ -49,18 +80,11 @@ export const DRIVERS = Object.freeze([
     bin: "claude",
     versionArgv: ["--version"],
     auth: ["subscription-cli", "api-key"],
-    // With ANTHROPIC_API_KEY set, `claude -p` uses the key instead of the subscription login.
-    scrub: ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"],
+    scrub: [...CLAUDE_SCRUB],
     argv: (prompt) => ["-p", prompt, "--output-format", "stream-json", "--verbose"],
     parser: "claude-code",
     extraFlags: { "--model": true, "--max-turns": true },
-    // --bare never reads OAuth credentials, so it cannot use the subscription login.
-    forbiddenFlags: [
-      "--bare",
-      "--dangerously-skip-permissions",
-      "--allow-dangerously-skip-permissions",
-      "--permission-mode=bypassPermissions",
-    ],
+    forbiddenFlags: [...CLAUDE_FORBIDDEN],
     observes: ["tokens", "costUsd", "turns", "model"],
     docs: { url: "https://code.claude.com/docs/en/headless.md", read: READ },
   },
@@ -128,6 +152,48 @@ export const DRIVERS = Object.freeze([
       note: "launch shape from src/portable_team.js; the text-mode line format is undocumented, and `-p` auto-approves regular tool calls",
     },
   },
+  {
+    // The workspace session (spec FR-005): one long-lived `claude -p` that reads its prompts as
+    // stream-json user messages on stdin, so follow-ups reach the same run.
+    id: "claude-code-stream",
+    bin: "claude",
+    versionArgv: ["--version"],
+    auth: ["subscription-cli", "api-key"],
+    // Routing first: with one set, it decides where the run goes, whatever key is also set.
+    scrub: [...CLAUDE_ROUTING, ...CLAUDE_SCRUB],
+    promptVia: "stdin",
+    ciRefusesSubscription: true,
+    // `--permission-prompts none` (2.1.259+): anything that would prompt is denied unless a
+    // PermissionRequest hook allows it, so nothing waits on a terminal prompt (FR-008).
+    argv: () => [
+      "-p",
+      "--output-format",
+      "stream-json",
+      "--input-format",
+      "stream-json",
+      "--verbose",
+      "--include-partial-messages",
+      "--permission-prompts",
+      "none",
+    ],
+    parser: "claude-code",
+    // `--settings` also takes inline JSON, which could set a bypass mode, so only an absolute
+    // path outside the project is allowed: the broker's private settings file (FR-008).
+    // `--permission-mode` never offers bypassPermissions, auto or dontAsk.
+    extraFlags: {
+      "--model": true,
+      "--resume": true,
+      "--settings": "path",
+      "--permission-mode": ["default", "acceptEdits", "plan"],
+    },
+    forbiddenFlags: [...CLAUDE_FORBIDDEN],
+    observes: ["tokens", "costUsd", "turns", "model"],
+    docs: {
+      url: "https://code.claude.com/docs/en/headless.md",
+      read: "2026-11-30",
+      note: "flags from https://code.claude.com/docs/en/cli-reference.md; the stdin user-message shape is the Agent SDK SDKUserMessage (https://code.claude.com/docs/en/agent-sdk/typescript.md), still to confirm on a real run",
+    },
+  },
 ]);
 
 const isStrings = (x) => Array.isArray(x) && x.every((s) => typeof s === "string" && s.length > 0);
@@ -170,12 +236,16 @@ export function validateRow(row) {
       Object.entries(x).every(
         ([flag, rule]) =>
           /^--?[A-Za-z0-9][A-Za-z0-9-]*$/.test(flag) &&
-          (typeof rule === "boolean" || (isStrings(rule) && rule.length > 0)),
+          (typeof rule === "boolean" || rule === "path" || (isStrings(rule) && rule.length > 0)),
       );
-    if (!ok) problems.push("extraFlags must map flags to true, false or a list of values");
+    if (!ok) problems.push('extraFlags must map flags to true, false, "path" or a list of values');
   }
   if (row.refuse !== undefined && (typeof row.refuse !== "string" || !row.refuse.trim()))
     problems.push("refuse must be a reason string");
+  if (row.promptVia !== undefined && !PROMPT_VIA.includes(row.promptVia))
+    problems.push(`promptVia must be one of: ${PROMPT_VIA.join(", ")}`);
+  if (row.ciRefusesSubscription !== undefined && typeof row.ciRefusesSubscription !== "boolean")
+    problems.push("ciRefusesSubscription must be a boolean");
   if (has("forbiddenFlags") && (!isStrings(row.forbiddenFlags) || !row.forbiddenFlags.length))
     problems.push("forbiddenFlags must be a non-empty list of strings");
   if (

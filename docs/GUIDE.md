@@ -2976,16 +2976,18 @@ note. DNS text in a message is cut to 100 characters with control characters rep
 
 <a id="project-dashboard"></a>
 
-### `forge dash [--port <n>] [--json]` — the local dashboard
+### `forge dash [--port <n>] [--url] [--json]` — the local dashboard
 
-Run this inside the checkout you want to inspect. Open the printed URL in your browser. The default is `http://127.0.0.1:4242`. Press Ctrl+C in the terminal to stop the server; Ctrl+C and SIGTERM close it cleanly and exit 0. A port that is in use is refused with exit 1 and a reason.
+Run this inside the checkout you want to inspect. Open the printed link in your browser. It looks like `http://127.0.0.1:4242/#k=…`. Press Ctrl+C in the terminal to stop the server; Ctrl+C and SIGTERM close it cleanly and exit 0. A port that is in use is refused with exit 1 and a reason.
 
 ```sh
 forge dash
 # Choose another port if one is already in use
 forge dash --port 4243
-# Any free port, and one line of JSON a script can read: {"url", "port", "root"}
+# Any free port, and one line of JSON a script can read: {"url", "port", "root", "link"}
 forge dash --port 0 --json
+# A new link to the dashboard you already run on port 4242
+forge dash --url --port 4242
 ```
 
 ![Project dashboard with setup and verification results for a sample workspace](assets/dashboard.png)
@@ -2994,7 +2996,7 @@ forge dash --port 0 --json
 | --- | --- | --- |
 | See what needs your attention | **Overview** | Check whether run supervision is set up and how the most recent runs ended. |
 | Understand a failed or paused task | **Runs** | Open the run to inspect its outcome, reason and suggested next step. Copy any command you want to run in your terminal. |
-| Approve or reject a plan the agent is waiting on | **Runs**, then **Plans** | Each pending plan review shows its short hash, age and risky-step count. **Approve** or **Reject** (with optional notes) is the same as replying in the chat, and goes through the page's write token. Reviews older than the approval window drop off the list. |
+| Approve or reject a plan the agent is waiting on | **Runs**, then **Plans** | Each pending plan review shows its short hash, age and risky-step count. **Approve** or **Reject** (with optional notes) is the same as replying in the chat, and needs the session the launch link opened. Reviews older than the approval window drop off the list. |
 | Connect Claude Code, Codex, Kimi or another client | **Coding hosts** | Check which hosts this checkout selected and whether their configuration is on disk. Complete trust or plugin activation in the coding client. |
 | Review a saved fact | **Project memory** | Search existing claims and inspect their evidence before confirming or retracting one. |
 | Review cost or a code change | **Usage** or **Code tools** | Inspect measured activity, available spend data, dependencies and predicted change impact. |
@@ -3003,7 +3005,9 @@ An empty run history means no run is recorded in this checkout. To start one, co
 
 Session spend estimates come from local Claude logs when available. Missing logs leave spend unknown. For a file or symbol impact lookup, build the project index with `forge atlas build`.
 
-Opening the dashboard reads local state. Starting a run invokes the project harness. In **Project memory**, a person can also confirm or retract a saved claim. The CLI binds the HTTP server to loopback, and every request must name it in its Host header, so a web page that points a domain at 127.0.0.1 is refused. Write requests require the local page’s session token and a matching browser origin. The page shows text that agents and teammates wrote, so its Content-Security-Policy lets only its own script run (a nonce minted at each start), lets it talk only to this server, and lets nothing be loaded from anywhere else. The write token is never printed, including with `--json`.
+Opening the dashboard reads local state. Starting a run invokes the project harness. In **Project memory**, a person can also confirm or retract a saved claim. The CLI binds the HTTP server to loopback, and every request must name it in its Host header, so a web page that points a domain at 127.0.0.1 is refused. Every data request needs the session that the launch link opens, and a write also needs a matching browser origin. The page shows text that agents and teammates wrote, so its Content-Security-Policy lets only its own script run (a nonce minted at each start), lets it talk only to this server, and lets nothing be loaded from anywhere else.
+
+Access is bound to the user who started the dashboard, because on a shared machine every account can reach `127.0.0.1`. The page no longer carries the write token. The printed link holds a one-time code after `#k=`, so it never reaches a request line, a Referer or a log. The page swaps the code for a session cookie (HttpOnly, SameSite=Strict) and the write token, and keeps the token in memory only. A code works once and for 10 minutes. Every view's data needs the cookie; writes and the coding-agent workspace need the cookie and the token. A reload keeps working: the page asks this server for the token again with its cookie, and only its own page on this origin gets an answer. A new browser, or a cleared cookie, needs a new link: `forge dash --url --port <n>` prints one. It reads the newest link from a file that only you can read, and a stopped dashboard removes that file. The file is 0600 in a 0700 folder you own: `$XDG_RUNTIME_DIR/forgekit-dash` when that folder is yours and 0700, else `~/.local/state/forgekit/dash` (or under `$XDG_STATE_HOME`), never under `FORGE_HOME`, which other users may share; on Windows it is `AppData\Local\forgekit\dash` in your profile folder (where `%LOCALAPPDATA%` points by default) and relies on your profile's access control lists. Without a session the page shows no data, only how to get a link. The write token itself is never printed, including with `--json`.
 
 ### `forge report [--out <path> [--force]] [--json]` — the static HTML report
 
@@ -3249,8 +3253,8 @@ you pass `--all-projects`.
 The dashboard is also installable as a desktop app. `forge dash` serves a web app manifest and
 192 and 512 px icons, and the page shows an **Install app** button when the browser can install
 it (Chrome and Edge on macOS and Windows). There is no service worker, so nothing caches the
-page, which carries the session's write token. The installed app works only while `forge dash`
-is running.
+page or its data. The installed app works only while `forge dash` is running and the
+browser holds a session from a link; without one it shows how to get a link (`forge dash --url`).
 
 What these do not do: no live multi-user whiteboard, no spreadsheet editor or formula engine,
 no hosted live dashboard, and no desktop runtime of forgekit's own.
@@ -4792,6 +4796,10 @@ code reads but this table misses fails CI on the forge repo):
 | `FORGE_NO_CATALOG_FETCH` | `1` never fetches a model catalog (Anthropic Models API, gateway `/v1/models`, OpenRouter prices): ids and prices come from the `.forge/cache/` copy, else the shipped snapshot — for air-gapped machines |
 | `FORGE_DEBUG` | `1` writes fail-safe error details to stderr instead of swallowing them |
 | `FORGE_JEV_MEMORY` | Which memory layers Jev decides (`forge memory`): unset = `working,episodic,semantic`; `all` = all five (adds the autonomous `procedural` and `forgetting`); `0` / `off` = none; or a list such as `working,forgetting`. Jev itself still needs `TYPESAFE_API_KEY` and the decisions opt-in. |
+| `FORGE_WS_APPROVAL_SECONDS` | Coding agent workspace: how long a tool call waits for your answer in the dashboard before it is denied. Whole seconds, default `120`, clamped to `5`–`1800`. |
+| `FORGE_WS_BROKER_URL` | Set by the workspace on the agent it starts, not by you: the loopback address of the permission broker (`http://127.0.0.1:<port>/…` or `http://[::1]:<port>/…`; any other address is refused). |
+| `FORGE_WS_TOKEN` | Set by the workspace on the agent it starts, not by you: that session's token, sent in a header to the permission broker. |
+| `FORGE_WS_SESSION` | Set by the workspace on the agent it starts, not by you: the workspace session id, sent in a header to the permission broker. |
 
 ---
 

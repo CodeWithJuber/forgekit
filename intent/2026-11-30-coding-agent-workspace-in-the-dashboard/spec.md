@@ -61,11 +61,19 @@
   - **Hook:** the workspace launches `claude` with `--settings` pointing at a private temp file
     (0600). It holds one `PermissionRequest` hook that asks the broker over loopback with the
     session token. The hook returns the PermissionRequest decision (allow with `updatedInput`
-    unchanged, or deny with the reason). With no broker reachable it returns no decision, which
-    denies in `-p` mode.
+    unchanged, or deny with the reason). The run is launched with `--permission-prompts none`
+    (Claude Code 2.1.259+), so nothing ever waits on a terminal prompt. With no broker reachable
+    the hook returns no decision, and the call is denied. Every hook entry sets
+    `onFailure: "block"` (Claude Code 2.1.295+), so a hook that crashes or times out blocks the
+    call (PreToolUse) or denies it (PermissionRequest); the workspace needs 2.1.295 or later.
   - **Plans:** `ExitPlanMode` goes through the wave-11 plan gate, so the review card appears in
     the session view.
-  - **Contract check:** a recorded run proves the hook fires under `-p` before this ships.
+  - **Contract (docs, read 2026-11-30):** PermissionRequest hooks run "when Claude Code is about
+    to ask you for permission, or when it would otherwise auto-deny a call that can't prompt"
+    (code.claude.com/docs/en/hooks#permissionrequest-input). In `-p` with
+    `--permission-prompts none`, anything that would prompt "is denied unless a
+    `PermissionRequest` hook allows it" (code.claude.com/docs/en/headless). A recorded run on a
+    machine with a normal Claude login still pins the stream shapes in the driver's fixture.
 - **FR-009** **Dash routes** (`src/dash_ws.js`, mounted by `src/dash.js`).
   - **Read:** `GET /api/ws/agents`, `GET /api/ws/sessions`, `GET /api/ws/sessions/:id`.
   - **Events:** `GET /api/ws/sessions/:id/events` is SSE. It replays from `Last-Event-ID`
@@ -241,10 +249,11 @@
 - **Vendor contracts drift.** Every driver is pinned by a recorded fixture and checked against
   `--version`. A shape it does not know becomes a `raw` event; it is never guessed. Unverified
   items (r3) stay behind fixtures before use.
-- **The hook path is new for `-p`.** FR-008 ships only after a recorded run shows the
-  PermissionRequest hook fires in `claude -p`. Until then, Claude Code sessions run in
-  `plan`/`acceptEdits` mode with an allowlist, and the UI says that mid-run approval is
-  unavailable.
+- **The hook path in `-p` is documented, not yet observed here.** The docs above establish it.
+  It could not be run on the owner's runner: a nested `claude -p` inside a remote Claude Code
+  session inherits that session's tokens. The driver test uses a fake `claude` on PATH that
+  calls the hook as documented. The first real run on a normal Claude login is recorded as the
+  fixture, and a mismatch there blocks the release of FR-008.
 - **Security.** The workspace starts agents and, optionally, a shell. Mitigations:
   - loopback only, the token on every route including SSE, and the Origin check on writes;
   - the terminal off by default;

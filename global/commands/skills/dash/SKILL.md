@@ -1,7 +1,7 @@
 ---
 name: dash
 description: "open a local project dashboard to inspect runs, check agent setup and review project memory"
-argument-hint: "[--port <n>] [--json]"
+argument-hint: "[--port <n>] [--url] [--json]"
 disable-model-invocation: true
 ---
 
@@ -18,7 +18,7 @@ Run `forge dash $ARGUMENTS` once with the Bash tool.
 ## Usage
 
 ```
-forge dash [--port <n>] [--json]
+forge dash [--port <n>] [--url] [--json]
 ```
 
 ## Examples
@@ -26,4 +26,5 @@ forge dash [--port <n>] [--json]
 ```
 forge dash
 forge dash --port 0 --json
+forge dash --url --port 4242
 ```

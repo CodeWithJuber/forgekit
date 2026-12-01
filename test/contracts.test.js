@@ -295,6 +295,18 @@ test("dash --json: one line once listening, then a clean stop; a busy port exits
   assert.ok(!String(line).includes("token"), "the write token is never printed");
   const page = await fetch(`${body.url}/`);
   assert.equal(page.status, 200);
+  // --url prints the same one-time link from the private launch file, in both forms.
+  const again = forge(["dash", "--url", "--port", String(body.port), "--json"]);
+  assert.equal(again.code, 0, again.stderr);
+  assert.deepEqual(violations(JSON.parse(again.stdout), CONTRACTS["dash --url"].spec), []);
+  assert.equal(JSON.parse(again.stdout).link, body.link);
+  const plain = forge(["dash", "--url", "--port", String(body.port)]);
+  assert.equal(plain.code, 0);
+  assert.equal(plain.stdout.trim(), body.link);
+  const none = forge(["dash", "--url", "--port", "1", "--json"]);
+  assert.equal(none.code, 1);
+  assert.deepEqual(violations(JSON.parse(none.stdout), CONTRACTS["dash refused"].spec), []);
+  assert.equal(forge(["dash", "--url", "--port", "1"]).code, 1, "the same status without --json");
   // The port is now taken: a second server on it is refused with a reason, not a stack trace.
   const busy = forge(["dash", "--port", String(body.port), "--json"]);
   assert.equal(busy.code, 1);

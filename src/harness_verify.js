@@ -19,7 +19,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
-import { secretKind } from "../global/guards/protect-paths.mjs";
+import { secretKind } from "./guard_api.js";
 import { harnessChildPath, installedHarnessProgram } from "./harness_python.js";
 import { createHarnessTools } from "./harness_tools.js";
 import { hasSecret, redactSecrets } from "./secrets.js";

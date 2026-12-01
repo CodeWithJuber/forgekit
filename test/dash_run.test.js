@@ -12,6 +12,7 @@ import { serve } from "../src/dash.js";
 import { initHarness, trustHarness } from "../src/harness_config.js";
 import { defaultHarnessRouting, harnessRouteFingerprint } from "../src/harness_router.js";
 import { pruneHarnessRuns, readHarnessRun } from "../src/harness_trace.js";
+import { dashSession } from "./_dash_session.js";
 
 async function address(server) {
   if (!server.listening) await new Promise((resolve) => server.once("listening", resolve));
@@ -23,17 +24,17 @@ async function dashboard(t, root, host = "127.0.0.1") {
   const server = serve(root, { port: 0, host, allowRemote: true, warn: () => {} });
   t.after(() => server.close());
   const base = await address(server);
-  const page = await (await fetch(base)).text();
-  const token = /name="forge-dash-token" content="([0-9a-f]+)"/.exec(page)?.[1];
+  const { token, cookie } = await dashSession(server, base);
   assert.ok(token);
   return {
-    snapshot: async () => (await fetch(`${base}/api/harness`)).json(),
+    snapshot: async () => (await fetch(`${base}/api/harness`, { headers: { cookie } })).json(),
     post: (payload, key, headers = {}) =>
       fetch(`${base}/api/harness/runs`, {
         method: "POST",
         headers: {
           "content-type": "application/json",
           "x-forge-token": token,
+          cookie,
           "idempotency-key": key,
           ...headers,
         },

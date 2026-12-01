@@ -230,6 +230,16 @@ export const CONTRACTS = {
       url: { type: "string", pattern: /^http:\/\/127\.0\.0\.1:\d+$/ },
       port: { type: "number", integer: true, min: 1, max: 65535 },
       root: str,
+      link: { type: "string", pattern: /^http:\/\/127\.0\.0\.1:\d+\/#k=[A-Za-z0-9_-]{43}$/ },
+    }),
+  },
+  "dash --url": {
+    version: 1,
+    note: "--url: a new one-time link to a running dashboard, read from the private launch file",
+    spec: obj({
+      link: { type: "string", pattern: /^http:\/\/[^/]+:\d+\/#k=[A-Za-z0-9_-]{43}$/ },
+      port: { type: "number", integer: true, min: 1, max: 65535 },
+      expiresAt: { type: "number", integer: true },
     }),
   },
   "dash refused": { version: 1, spec: errorBody, exit: [1] },

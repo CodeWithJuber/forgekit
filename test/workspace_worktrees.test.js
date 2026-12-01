@@ -1,0 +1,147 @@
+// FR-006: one git worktree per editing session, under .forge/worktrees/ws/<id> on branch
+// forge/ws/<id>. Close removes it only when `git status --porcelain` in it is empty; a dirty one
+// is kept with its branch and a reason. Ids that are not session ids are refused before any
+// path is built.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import {
+  branchName,
+  createWorktree,
+  listWorktrees,
+  removeWorktree,
+  resolveBase,
+  samePath,
+  worktreePath,
+} from "../src/workspace/worktrees.js";
+
+const ID = "0b6c8f2e-1111-4a2b-8c3d-000000000001";
+const ID2 = "0b6c8f2e-1111-4a2b-8c3d-000000000002";
+
+test("samePath: git's `C:/…` spelling matches Windows paths, case-insensitively; POSIX is exact", () => {
+  // `git worktree list` prints forward slashes on Windows, while Node builds backslash paths.
+  assert.equal(samePath("C:/Users/dev/repo/.forge", "C:\\Users\\dev\\repo\\.forge", "win32"), true);
+  assert.equal(samePath("c:/users/DEV/repo", "C:\\Users\\dev\\repo\\", "win32"), true);
+  assert.equal(samePath("C:/Users/dev/repo", "C:\\Users\\dev\\other", "win32"), false);
+  assert.equal(samePath("/home/dev/repo/", "/home/dev/repo", "linux"), true);
+  assert.equal(samePath("/home/dev/Repo", "/home/dev/repo", "linux"), false);
+});
+
+const git = (cwd, ...args) =>
+  execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+
+/** A temp repo with one commit and a local identity (no global config is read for it). */
+function repo(t) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "forge-ws-wt-")));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  git(root, "init", "-q", "-b", "main");
+  git(root, "config", "user.name", "Test");
+  git(root, "config", "user.email", "test@example.com");
+  writeFileSync(join(root, "README.md"), "one\n");
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "one");
+  return root;
+}
+
+test("createWorktree: the path, the branch and the base commit", (t) => {
+  const root = repo(t);
+  const head = git(root, "rev-parse", "HEAD");
+  const wt = createWorktree(root, ID);
+  assert.equal(wt.path, join(root, ".forge", "worktrees", "ws", ID));
+  assert.equal(wt.path, worktreePath(root, ID));
+  assert.equal(wt.branch, `forge/ws/${ID}`);
+  assert.equal(wt.branch, branchName(ID));
+  assert.equal(wt.base, head);
+  assert.ok(existsSync(join(wt.path, "README.md")));
+  assert.equal(git(wt.path, "rev-parse", "--abbrev-ref", "HEAD"), wt.branch);
+  assert.equal(git(wt.path, "rev-parse", "HEAD"), head);
+  assert.deepEqual(
+    listWorktrees(root).map((w) => [w.id, w.branch, w.head]),
+    [[ID, wt.branch, head]],
+  );
+});
+
+test("createWorktree: a chosen base, and a base that is not a commit is refused", (t) => {
+  const root = repo(t);
+  const first = git(root, "rev-parse", "HEAD");
+  writeFileSync(join(root, "README.md"), "two\n");
+  git(root, "commit", "-qam", "two");
+  assert.equal(resolveBase(root), git(root, "rev-parse", "HEAD"));
+  assert.equal(resolveBase(root, "HEAD~1"), first);
+  const wt = createWorktree(root, ID, { base: first });
+  assert.equal(wt.base, first);
+  assert.equal(git(wt.path, "rev-parse", "HEAD"), first);
+  for (const bad of ["no-such-branch", "-b", "--orphan", "a b", "main..HEAD", "", 7])
+    assert.throws(
+      () => createWorktree(root, ID2, { base: /** @type {any} */ (bad) }),
+      /base/,
+      String(bad),
+    );
+  assert.equal(existsSync(worktreePath(root, ID2)), false, "nothing is created for a bad base");
+});
+
+test("createWorktree: an id that is not a session id is refused before any path is built", (t) => {
+  const root = repo(t);
+  for (const bad of ["../escape", "abc", ID.toUpperCase(), `${ID}/x`, "", null])
+    assert.throws(() => createWorktree(root, /** @type {any} */ (bad)), /session id/, String(bad));
+  for (const bad of ["../escape", "abc"])
+    assert.throws(() => removeWorktree(root, bad), /session id/);
+  assert.equal(existsSync(join(root, ".forge")), false);
+});
+
+test("createWorktree: an existing folder or branch is never reused", (t) => {
+  const root = repo(t);
+  mkdirSync(worktreePath(root, ID), { recursive: true });
+  assert.throws(() => createWorktree(root, ID), /exists/);
+  git(root, "branch", branchName(ID2));
+  assert.throws(() => createWorktree(root, ID2), /exists/);
+});
+
+test("removeWorktree: a clean worktree goes, its branch stays", (t) => {
+  const root = repo(t);
+  const wt = createWorktree(root, ID);
+  // A commit made in the worktree is not uncommitted work: the branch keeps it.
+  writeFileSync(join(wt.path, "notes.md"), "kept on the branch\n");
+  git(wt.path, "add", "-A");
+  git(wt.path, "commit", "-q", "-m", "notes");
+  const r = removeWorktree(root, ID);
+  assert.deepEqual(r, { removed: true, path: wt.path, branch: wt.branch });
+  assert.equal(existsSync(wt.path), false);
+  assert.match(git(root, "branch", "--list", wt.branch), /forge\/ws\//);
+  assert.deepEqual(listWorktrees(root), []);
+});
+
+test("removeWorktree: a dirty worktree is kept with its branch and a reason", (t) => {
+  const root = repo(t);
+  const wt = createWorktree(root, ID);
+  writeFileSync(join(wt.path, "untracked.txt"), "work in progress\n");
+  const untracked = removeWorktree(root, ID);
+  assert.equal(untracked.removed, false);
+  assert.match(untracked.reason, /uncommitted/);
+  assert.match(untracked.reason, /untracked\.txt/);
+  assert.ok(existsSync(join(wt.path, "untracked.txt")));
+  assert.match(git(root, "branch", "--list", wt.branch), /forge\/ws\//);
+
+  rmSync(join(wt.path, "untracked.txt"));
+  writeFileSync(join(wt.path, "README.md"), "edited\n");
+  const modified = removeWorktree(root, ID);
+  assert.equal(modified.removed, false);
+  assert.match(modified.reason, /README\.md/);
+  assert.ok(existsSync(wt.path));
+});
+
+test("removeWorktree: no worktree for the id is not removed, and says so", (t) => {
+  const root = repo(t);
+  const r = removeWorktree(root, ID);
+  assert.equal(r.removed, false);
+  assert.match(r.reason, /no worktree/);
+  // A plain folder at the path that git does not know as a worktree is never deleted.
+  mkdirSync(worktreePath(root, ID), { recursive: true });
+  writeFileSync(join(worktreePath(root, ID), "keep.txt"), "x");
+  const plain = removeWorktree(root, ID);
+  assert.equal(plain.removed, false);
+  assert.ok(existsSync(join(worktreePath(root, ID), "keep.txt")));
+});

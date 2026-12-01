@@ -14,6 +14,7 @@ import {
   tombstone,
 } from "../src/ledger_store.js";
 import { record } from "../src/metrics.js";
+import { dashSession } from "./_dash_session.js";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "forge-dash-"));
 const NOW = 100;
@@ -182,13 +183,15 @@ test("serve: / is the page, /api/data is the payload, unknown routes 404, GET-on
     assert.match(html, /forge/);
     assert.doesNotMatch(html, /https?:\/\/(?!localhost)/, "self-contained — no CDN, no remote");
 
-    const data = await fetch(`${base}/api/data`);
+    const { cookie } = await dashSession(server, base); // the data routes need a session
+    const data = await fetch(`${base}/api/data`, { headers: { cookie } });
     assert.equal(data.status, 200);
     const d = await data.json();
     assert.equal(d.ledger.stats.total, 3);
 
-    assert.equal((await fetch(`${base}/api/impact`)).status, 400, "missing target");
-    assert.equal((await fetch(`${base}/api/impact?target=x`)).status, 404, "no atlas yet");
+    const auth = { headers: { cookie } };
+    assert.equal((await fetch(`${base}/api/impact`, auth)).status, 400, "missing target");
+    assert.equal((await fetch(`${base}/api/impact?target=x`, auth)).status, 404, "no atlas yet");
     assert.equal((await fetch(`${base}/nope`)).status, 404);
     // Read endpoints reject POST. Ledger actions require the POST method.
     assert.equal(
@@ -214,14 +217,13 @@ test("serve: POST /api/ratify and /api/retract append human decisions", async ()
   await new Promise((resolve) => server.on("listening", resolve));
   const addr = /** @type {import("node:net").AddressInfo} */ (server.address());
   const base = `http://127.0.0.1:${addr.port}`;
-  // Like the browser: the write token comes from the page the server served (F13).
-  const page = await (await fetch(`${base}/`)).text();
-  const token = /name="forge-dash-token" content="([0-9a-f]+)"/.exec(page)?.[1];
-  assert.ok(token, "the page carries the session write token");
+  // Like the browser: the session cookie and the write token come from the launch link.
+  const { token, cookie } = await dashSession(server, base);
+  assert.ok(token, "the exchange returns the session write token");
   const post = (path, body) =>
     fetch(`${base}${path}`, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-forge-token": token },
+      headers: { "content-type": "application/json", "x-forge-token": token, cookie },
       body: typeof body === "string" ? body : JSON.stringify(body),
     });
   try {
@@ -235,7 +237,7 @@ test("serve: POST /api/ratify and /api/retract append human decisions", async ()
     assert.deepEqual(decision.body, { ratifies: trusted.id, note: "" });
     assert.equal(decision.provenance.author, "dash-tester");
     // …and the new decision shows up in the read payload.
-    const d = await (await fetch(`${base}/api/data`)).json();
+    const d = await (await fetch(`${base}/api/data`, { headers: { cookie } })).json();
     assert.equal(d.ledger.stats.byKind.decision, 1);
     assert.ok(d.ledger.claims.some((c) => c.kind === "decision"));
 
@@ -246,7 +248,7 @@ test("serve: POST /api/ratify and /api/retract append human decisions", async ()
     });
     assert.equal(r2.status, 200);
     assert.equal((await r2.json()).ok, true);
-    const d2 = await (await fetch(`${base}/api/data`)).json();
+    const d2 = await (await fetch(`${base}/api/data`, { headers: { cookie } })).json();
     const row = d2.ledger.claims.find((c) => c.id8 === contested.id.slice(0, 8));
     assert.equal(row.tombstoned, true);
     const onDisk = loadClaims(repoLedger(root)).find((c) => c.id === contested.id);
@@ -267,6 +269,7 @@ test("serve: POST /api/ratify and /api/retract append human decisions", async ()
       headers: {
         "content-type": "application/json",
         "x-forge-token": token,
+        cookie,
         origin: "https://evil.example",
       },
       body: JSON.stringify({ id: trusted.id.slice(0, 8) }),
@@ -285,6 +288,7 @@ test("serve: POST /api/ratify and /api/retract append human decisions", async ()
             "content-type": "application/json",
             host: "evil.example",
             "x-forge-token": token,
+            cookie,
           },
         },
         (res) => resolve(res.statusCode),
@@ -310,7 +314,9 @@ test("serve: /api/impact traces blast radius once an atlas exists", async () => 
   await new Promise((resolve) => server.on("listening", resolve));
   const addr = /** @type {import("node:net").AddressInfo} */ (server.address());
   try {
-    const res = await fetch(`http://127.0.0.1:${addr.port}/api/impact?target=core`);
+    const base = `http://127.0.0.1:${addr.port}`;
+    const { cookie } = await dashSession(server, base);
+    const res = await fetch(`${base}/api/impact?target=core`, { headers: { cookie } });
     assert.equal(res.status, 200);
     const r = await res.json();
     assert.equal(r.found, true);
@@ -471,21 +477,22 @@ test("serve: v2 endpoints answer 200 with their payloads", async () => {
   const addr = /** @type {import("node:net").AddressInfo} */ (server.address());
   const base = `http://127.0.0.1:${addr.port}`;
   try {
-    const hist = await (await fetch(`${base}/api/history`)).json();
+    const auth = { headers: { cookie: (await dashSession(server, base)).cookie } };
+    const hist = await (await fetch(`${base}/api/history`, auth)).json();
     assert.equal(hist.totals.events, 2);
 
-    const radar = await (await fetch(`${base}/api/radar`)).json();
+    const radar = await (await fetch(`${base}/api/radar`, auth)).json();
     assert.equal(radar.present, true);
     assert.equal(radar.deps[0].name, "foo");
 
-    const tl = await (await fetch(`${base}/api/timeline`)).json();
+    const tl = await (await fetch(`${base}/api/timeline`, auth)).json();
     assert.ok(tl.events.length >= 3);
 
-    const mem = await (await fetch(`${base}/api/claims?q=port`)).json();
+    const mem = await (await fetch(`${base}/api/claims?q=port`, auth)).json();
     assert.equal(mem.q, "port");
     assert.ok(mem.rows.every((r) => typeof r.score === "number"));
 
-    const memAll = await (await fetch(`${base}/api/claims`)).json();
+    const memAll = await (await fetch(`${base}/api/claims`, auth)).json();
     assert.equal(memAll.total, 3);
   } finally {
     server.close();
@@ -513,6 +520,7 @@ test("F13: read routes refuse a foreign Host (DNS rebinding) and a wrong port", 
   await new Promise((resolve) => server.on("listening", resolve));
   const { port } = /** @type {import("node:net").AddressInfo} */ (server.address());
   try {
+    const { cookie } = await dashSession(server, `http://127.0.0.1:${port}`);
     for (const path of ["/api/data", "/api/claims", "/api/timeline", "/"]) {
       const evil = await rawRequest(port, {
         path,
@@ -525,8 +533,14 @@ test("F13: read routes refuse a foreign Host (DNS rebinding) and a wrong port", 
       (await rawRequest(port, { headers: { host: `localhost:${port + 1}` } })).status,
       403,
     );
-    assert.equal((await rawRequest(port, { headers: { host: `127.0.0.1:${port}` } })).status, 200);
-    assert.equal((await rawRequest(port, { headers: { host: `localhost:${port}` } })).status, 200);
+    assert.equal(
+      (await rawRequest(port, { headers: { host: `127.0.0.1:${port}`, cookie } })).status,
+      200,
+    );
+    assert.equal(
+      (await rawRequest(port, { headers: { host: `localhost:${port}`, cookie } })).status,
+      200,
+    );
     const page = await rawRequest(port, { path: "/", headers: { host: `127.0.0.1:${port}` } });
     assert.equal(
       page.headers["x-frame-options"],
@@ -543,12 +557,17 @@ test("F13: writes need the session token AND this exact origin", async () => {
   const server = serve(root, { port: 0 });
   await new Promise((resolve) => server.on("listening", resolve));
   const { port } = /** @type {import("node:net").AddressInfo} */ (server.address());
-  const token = /** @type {any} */ (server).dashToken;
+  const { token, cookie } = await dashSession(server, `http://127.0.0.1:${port}`);
   const write = (headers) =>
     rawRequest(port, {
       method: "POST",
       path: "/api/ratify",
-      headers: { host: `127.0.0.1:${port}`, "content-type": "application/json", ...headers },
+      headers: {
+        host: `127.0.0.1:${port}`,
+        "content-type": "application/json",
+        cookie,
+        ...headers,
+      },
       body: JSON.stringify({ id: trusted.id.slice(0, 8) }),
     });
   try {
@@ -598,7 +617,8 @@ test("page policy: only the page's own nonce-tagged script runs, and nothing loa
     ])
       assert.ok(csp.includes(directive), `${directive} in ${csp}`);
     assert.equal(page.headers.get("x-content-type-options"), "nosniff");
-    const data = await fetch(`${base}/api/data`);
+    const { cookie } = await dashSession(server, base);
+    const data = await fetch(`${base}/api/data`, { headers: { cookie } });
     assert.equal(data.headers.get("x-content-type-options"), "nosniff");
     // A second server gets a different nonce: it is per start, not a constant.
     const other = serve(root, { port: 0 });

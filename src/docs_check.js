@@ -78,9 +78,9 @@ export function envVarsRead(root = BRAND.root) {
     for (const m of text.matchAll(/process\.env\[["']([A-Z_][A-Z0-9_]*)["']\]/g)) vars.add(m[1]);
     // An injected environment (`env = process.env` parameters, as in model_catalog.js and
     // advisor.js) is the same contract — the same prefix rule as the guards below, so a
-    // function's own `env.PATH` never counts as forge surface.
+    // function's own `env.PATH` never counts as forge surface. `env?.X` is the same read.
     for (const m of text.matchAll(
-      /\benv\.((?:FORGE|ANTHROPIC|LITELLM|OPENROUTER|ENABLE_CORTEX|TYPESAFE|CLAUDE)_[A-Z0-9_]*)/g,
+      /\benv\??\.((?:FORGE|ANTHROPIC|LITELLM|OPENROUTER|ENABLE_CORTEX|TYPESAFE|CLAUDE)_[A-Z0-9_]*)/g,
     ))
       vars.add(m[1]);
   }
@@ -100,7 +100,7 @@ export function envVarsRead(root = BRAND.root) {
     for (const f of readdirSync(guards).filter((f) => f.endsWith(".mjs"))) {
       const text = readFileSync(join(guards, f), "utf8");
       for (const m of text.matchAll(
-        /\b(?:process\.)?env\.((?:FORGE|ANTHROPIC|LITELLM|OPENROUTER|ENABLE_CORTEX|CLAUDE)_[A-Z0-9_]*)/g,
+        /\b(?:process\.)?env\??\.((?:FORGE|ANTHROPIC|LITELLM|OPENROUTER|ENABLE_CORTEX|CLAUDE)_[A-Z0-9_]*)/g,
       ))
         vars.add(m[1]);
     }
