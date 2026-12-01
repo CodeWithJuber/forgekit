@@ -232,7 +232,8 @@ test("concurrent exchanges of one code: exactly one succeeds", async (t) => {
 });
 
 test("the page's session code: the code leaves the address bar before it is sent, and no token is stored or logged", () => {
-  const html = readFileSync(join(dirname(CLI), "dash.html"), "utf8");
+  // Windows checks the repo out with CRLF line ends.
+  const html = readFileSync(join(dirname(CLI), "dash.html"), "utf8").replace(/\r\n/g, "\n");
   const body = /function openSession\(\) \{\n([\s\S]*?)\n {4}\}\n/.exec(html)?.[1] ?? "";
   assert.ok(body.includes("#k="), "openSession found");
   const cleared = body.indexOf("history.replaceState(");
