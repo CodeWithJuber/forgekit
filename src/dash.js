@@ -9,15 +9,21 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import {
   chmodSync,
+  closeSync,
+  fchmodSync,
+  constants as fsConstants,
+  fstatSync,
   lstatSync,
   mkdirSync,
+  openSync,
   readFileSync,
   renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:http";
-import { basename, dirname, join } from "node:path";
+import { homedir } from "node:os";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { appIconPng, dashManifest } from "./app_icon.js";
 import { impact, load as loadAtlas } from "./atlas.js";
@@ -36,7 +42,7 @@ import {
 } from "./ledger_store.js";
 import { read as readMetrics, summarize } from "./metrics.js";
 import { board as standupBoard } from "./standup.js";
-import { clamp01, epochDay, gitAuthor, MS_PER_DAY, userStateDir } from "./util.js";
+import { clamp01, epochDay, gitAuthor, MS_PER_DAY } from "./util.js";
 
 /** A claim is contested when its val sits in this band AND it carries ≥1 oracle
  *  contradiction — genuinely disputed, not merely fresh (a fresh claim is 0.5 with
@@ -536,8 +542,9 @@ const WRITE_ROUTES = new Set(["/api/ratify", "/api/retract", RUN_PATH, PLAN_PATH
 //  2. A LAUNCH LINK opens a session. The server mints a one-time launch code (32 random bytes)
 //     at start and every LAUNCH_CODE_TTL_MS / 2; each is valid once, for LAUNCH_CODE_TTL_MS.
 //     The CLI prints http://<host>:<port>/#k=<code>, and the newest link is kept in a 0600 file
-//     in a 0700 folder under the per-user state folder (launchFile), so only the user who
-//     started the dashboard can print a new one (`forge dash --url`). The code rides in the URL
+//     in a 0700 folder only this user owns (launchDir; never FORGE_HOME, which other users may
+//     share), so only the user who started the dashboard can print a new one (`forge dash
+//     --url`). The code rides in the URL
 //     fragment, so no request line, Referer or server log carries it. The page posts it once to
 //     SESSION_PATH and gets an HttpOnly, SameSite=Strict session cookie and the write token,
 //     which it keeps in memory only. The page itself carries no token and no data.
@@ -571,10 +578,47 @@ const LAUNCH_CODES_MAX = 4;
 /** A launch code: 32 random bytes, base64url. */
 const LAUNCH_CODE_RE = /^[A-Za-z0-9_-]{43}$/;
 
+/**
+ * The private folder for launch files, from per-user locations only. FORGE_HOME is not used:
+ * other users may share it. POSIX: `$XDG_RUNTIME_DIR/<pkg>-dash` when XDG_RUNTIME_DIR is an
+ * absolute path to a real folder this user owns with mode 0700; else
+ * `$XDG_STATE_HOME/<pkg>/dash` (absolute only), else `~/.local/state/<pkg>/dash`. Windows:
+ * `<profile>\AppData\Local\<pkg>\dash`, where %LOCALAPPDATA% points by default, private by
+ * the profile's access control lists. It is built from the home folder, not read from
+ * LOCALAPPDATA: test processes sandbox the home folder (test/_setup.js), so no test writes a
+ * launch file into a real profile.
+ */
+export function launchDir() {
+  const pkg = BRAND.pkg;
+  if (process.platform === "win32") return join(homedir(), "AppData", "Local", pkg, "dash");
+  const run = process.env.XDG_RUNTIME_DIR;
+  if (run && isAbsolute(run)) {
+    let st;
+    try {
+      st = lstatSync(run, { throwIfNoEntry: false });
+    } catch {
+      st = undefined; // not even readable: not ours to use
+    }
+    if (st?.isDirectory() && st.uid === process.getuid?.() && (st.mode & 0o777) === 0o700)
+      return join(run, `${pkg}-dash`);
+  }
+  const state = process.env.XDG_STATE_HOME;
+  const base = state && isAbsolute(state) ? state : join(homedir(), ".local", "state");
+  return join(base, pkg, "dash");
+}
+
 /** The private file that holds the newest launch link of this user's dashboard on `port`.
  *  @param {number} port */
 export function launchFile(port) {
-  return join(userStateDir(), "dash", `launch-${port}.json`);
+  return join(launchDir(), `launch-${port}.json`);
+}
+
+/** Is this stat private to this user: on POSIX no group or other bits and owned by this uid
+ *  (Windows: the profile's access control lists decide). */
+function privateStat(st) {
+  if (process.platform === "win32") return true;
+  const uid = process.getuid?.();
+  return (st.mode & 0o077) === 0 && (uid === undefined || st.uid === uid);
 }
 
 /** The session cookie's name. One per port: a browser sends a host's cookies to all its ports.
@@ -728,19 +772,22 @@ function launchAuth({ ttlMs, now }) {
 }
 
 /** Make `dir` a private folder: created 0700, an existing wider one tightened to 0700, and a
- *  symlink or a file in its place refused (never written through). */
+ *  symlink, a file or another user's folder in its place refused (never written through). */
 function privateLaunchDir(dir) {
-  const notReal = `the launch file folder ${dir} must be a real folder, not a symlink or a file`;
+  const notReal = `the launch file folder ${dir} must be a real folder you own, not a symlink or a file`;
   const found = lstatSync(dir, { throwIfNoEntry: false });
   if (found && !found.isDirectory()) throw new Error(notReal);
   if (!found) mkdirSync(dir, { recursive: true, mode: 0o700 });
-  if (!lstatSync(dir).isDirectory()) throw new Error(notReal);
+  const st = lstatSync(dir);
+  const uid = process.getuid?.();
+  if (!st.isDirectory() || (uid !== undefined && st.uid !== uid)) throw new Error(notReal);
   // mkdir's mode never changes a folder that exists, so it is always set here, new or not.
   chmodSync(dir, 0o700);
 }
 
-/** Save a launch record: 0600, through a temp file renamed into place; a symlink or anything
- *  but a file at the launch file's path is refused. */
+/** Save a launch record: a new temp file (created exclusively, 0600, checked on its open
+ *  descriptor) renamed into place; a symlink or anything but a file at the launch file's path
+ *  is refused. */
 function writeLaunchFile(file, record) {
   const dir = dirname(file);
   privateLaunchDir(dir);
@@ -748,9 +795,19 @@ function writeLaunchFile(file, record) {
   if (found && !found.isFile())
     throw new Error(`the launch file ${file} must be a file, not a symlink or a folder`);
   const temp = join(dir, `.${randomUUID()}.tmp`);
+  const create =
+    fsConstants.O_CREAT | fsConstants.O_EXCL | fsConstants.O_WRONLY | (fsConstants.O_NOFOLLOW ?? 0);
   try {
-    writeFileSync(temp, `${JSON.stringify(record)}\n`, { mode: 0o600, flag: "wx" });
-    chmodSync(temp, 0o600);
+    const fd = openSync(temp, create, 0o600);
+    try {
+      fchmodSync(fd, 0o600);
+      const st = fstatSync(fd);
+      if (!st.isFile() || !privateStat(st))
+        throw new Error(`the launch file ${temp} is not private after it was made`);
+      writeFileSync(fd, `${JSON.stringify(record)}\n`);
+    } finally {
+      closeSync(fd);
+    }
     renameSync(temp, file);
   } catch (err) {
     rmSync(temp, { force: true });
@@ -768,18 +825,34 @@ function writeLaunchFile(file, record) {
  */
 export function readLaunchLink(port) {
   const file = launchFile(port);
+  const notPrivate = () =>
+    new Error(
+      `the launch file ${file} is not private to you (a symlink, open to others, or not yours); restart ${BRAND.cli} dash`,
+    );
   const dir = lstatSync(dirname(file), { throwIfNoEntry: false });
   const st = lstatSync(file, { throwIfNoEntry: false });
   if (!dir || !st) return null;
-  const uid = process.getuid?.();
-  const loose = (s) =>
-    process.platform !== "win32" &&
-    ((s.mode & 0o077) !== 0 || (uid !== undefined && s.uid !== uid));
-  if (!dir.isDirectory() || !st.isFile() || loose(dir) || loose(st))
-    throw new Error(
-      `the launch file ${file} is not private to you (a symlink, open to others, or not yours); restart ${BRAND.cli} dash`,
-    );
-  const rec = JSON.parse(readFileSync(file, "utf8"));
+  if (!dir.isDirectory() || !st.isFile() || !privateStat(dir)) throw notPrivate();
+  // Opened without following a symlink where the platform can, then judged on the descriptor
+  // itself: what is read is what was checked.
+  let fd;
+  try {
+    fd = openSync(file, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0));
+  } catch (err) {
+    const code = /** @type {NodeJS.ErrnoException} */ (err).code;
+    if (code === "ENOENT") return null;
+    if (code === "ELOOP" || code === "EMLINK") throw notPrivate();
+    throw err;
+  }
+  let text;
+  try {
+    const opened = fstatSync(fd);
+    if (!opened.isFile() || !privateStat(opened)) throw notPrivate();
+    text = readFileSync(fd, "utf8");
+  } finally {
+    closeSync(fd);
+  }
+  const rec = JSON.parse(text);
   const saved = String(rec?.link ?? "");
   // Not a URL at all reads as about:blank, which the http: check below refuses.
   const u = new URL(URL.canParse(saved) ? saved : "about:blank");

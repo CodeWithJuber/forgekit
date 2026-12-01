@@ -15,13 +15,15 @@ import {
   rmSync,
   statSync,
   symlinkSync,
+  writeFileSync,
 } from "node:fs";
 import { createServer, request } from "node:http";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join, relative } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
+  DASH_SESSIONS_MAX,
   LAUNCH_CODE_TTL_MS,
   launchFile,
   SESSION_PATH,
@@ -33,6 +35,7 @@ import { loadClaims, putClaim, repoLedger } from "../src/ledger_store.js";
 import { launchCode } from "./_dash_session.js";
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "cli.js");
+// FORGE_HOME may be a folder other users share; the launch file never goes there.
 const HOME = mkdtempSync(join(tmpdir(), "forge-dash-session-home-"));
 process.env.FORGE_HOME = HOME;
 after(() => rmSync(HOME, { recursive: true, force: true }));
@@ -207,6 +210,44 @@ test("the token is given back only to this origin's own page with a live session
   assert.ok(!foreignHost.body.includes(d.token));
 });
 
+test("sessions: past DASH_SESSIONS_MAX the oldest goes first; a failed exchange evicts nothing", async (t) => {
+  const d = await start(t);
+  const live = async (cookie) =>
+    (await raw(d.port, { path: TOKEN_PATH, headers: { cookie } })).status;
+  const cookies = [];
+  for (let i = 0; i < DASH_SESSIONS_MAX; i++) cookies.push((await session(d)).cookie);
+  for (const cookie of cookies) assert.equal(await live(cookie), 200, "all within the cap");
+  assert.equal((await exchange(d.base, "A".repeat(43))).status, 403);
+  for (const cookie of cookies) assert.equal(await live(cookie), 200, "a refusal evicts nobody");
+  const newest = (await session(d)).cookie;
+  assert.equal(await live(cookies[0]), 403, "the oldest session is gone");
+  for (const cookie of [...cookies.slice(1), newest]) assert.equal(await live(cookie), 200);
+});
+
+test("concurrent exchanges of one code: exactly one succeeds", async (t) => {
+  const d = await start(t);
+  const code = launchCode(d.link());
+  const statuses = await Promise.all(Array.from({ length: 8 }, () => exchange(d.base, code)));
+  assert.deepEqual(statuses.map((r) => r.status).sort(), [200, 403, 403, 403, 403, 403, 403, 403]);
+});
+
+test("the page's session code: the code leaves the address bar before it is sent, and no token is stored or logged", () => {
+  const html = readFileSync(join(dirname(CLI), "dash.html"), "utf8");
+  const body = /function openSession\(\) \{\n([\s\S]*?)\n {4}\}\n/.exec(html)?.[1] ?? "";
+  assert.ok(body.includes("#k="), "openSession found");
+  const cleared = body.indexOf("history.replaceState(");
+  const sent = body.indexOf("fetch(");
+  assert.ok(cleared >= 0 && sent > cleared, "replaceState runs before the first fetch");
+  const script = /<script nonce="[^"]+">([\s\S]*?)<\/script>/.exec(html)?.[1] ?? "";
+  assert.ok(script.length > 0, "the page script found");
+  assert.doesNotMatch(body, /localStorage|sessionStorage|indexedDB|document\.cookie/);
+  for (const line of script.split("\n")) {
+    if (!/writeToken|keepToken|launch\[1\]|"\/api\/session/.test(line)) continue;
+    assert.doesNotMatch(line, /localStorage|sessionStorage|indexedDB|document\.cookie/, line);
+  }
+  assert.doesNotMatch(script, /console\.\w+\([^)]*(writeToken|launch|token|code)/i);
+});
+
 test("a write with the right token but no session cookie is refused, browser headers or not", async (t) => {
   const d = await start(t);
   const json = { "content-type": "application/json", "x-forge-token": d.token };
@@ -344,7 +385,7 @@ test("launch file: 0600 in a 0700 folder under umask 022, rewritten after an exc
   const d = await start(t);
   const file = launchFile(d.port);
   assert.equal(dirname(file), dir);
-  assert.ok(file.startsWith(HOME), "under the per-user state folder");
+  assert.ok(!file.startsWith(HOME), "never under FORGE_HOME");
   assert.equal(statSync(dir).mode & 0o777, 0o700);
   assert.equal(statSync(file).mode & 0o777, 0o600);
   const saved = JSON.parse(readFileSync(file, "utf8"));
@@ -447,6 +488,78 @@ test("launch file: a wider folder is tightened; a symlinked folder or file is re
   assert.match(fileWarnings.join("\n"), /launch file/);
 });
 
+/** Is `path` inside `folder`? */
+const inside = (folder, path) => {
+  const rel = relative(folder, path);
+  return rel !== "" && !rel.startsWith("..") && !rel.startsWith("/");
+};
+
+/** Set (or, with undefined, remove) XDG_RUNTIME_DIR for this test only. */
+function runtimeDir(t, value) {
+  const was = process.env.XDG_RUNTIME_DIR;
+  if (value === undefined) delete process.env.XDG_RUNTIME_DIR;
+  else process.env.XDG_RUNTIME_DIR = value;
+  t.after(() => {
+    if (was === undefined) delete process.env.XDG_RUNTIME_DIR;
+    else process.env.XDG_RUNTIME_DIR = was;
+  });
+}
+
+test("launch folder: per-user, never under FORGE_HOME", async (t) => {
+  runtimeDir(t, undefined);
+  const d = await start(t);
+  const file = launchFile(d.port);
+  assert.ok(!inside(HOME, file), `${file} is not under FORGE_HOME (${HOME})`);
+  assert.ok(inside(homedir(), file), `${file} is under this user's home`);
+  assert.equal(JSON.parse(readFileSync(file, "utf8")).link, d.link());
+  if (POSIX)
+    assert.equal(
+      file,
+      join(homedir(), ".local", "state", "forgekit", "dash", `launch-${d.port}.json`),
+    );
+});
+
+test("launch folder: XDG_RUNTIME_DIR when it is ours and 0700, skipped otherwise", async (t) => {
+  if (!POSIX) return t.skip("XDG_RUNTIME_DIR is POSIX");
+  const fallback = join(homedir(), ".local", "state", "forgekit", "dash");
+  const run = mkdtempSync(join(tmpdir(), "forge-dash-run-"));
+  t.after(() => rmSync(run, { recursive: true, force: true }));
+  chmodSync(run, 0o700);
+  runtimeDir(t, run);
+  assert.equal(dirname(launchFile(1)), join(run, "forgekit-dash"), "ours and 0700: used");
+  const d = await start(t);
+  const file = launchFile(d.port);
+  assert.ok(inside(run, file));
+  assert.equal(statSync(dirname(file)).mode & 0o777, 0o700);
+  assert.equal(statSync(file).mode & 0o777, 0o600);
+  const out = cli(["dash", "--url", "--port", String(d.port)]);
+  assert.equal(out.status, 0, out.stderr);
+  assert.equal(out.stdout.trim(), d.link(), "--url reads from the same place");
+
+  chmodSync(run, 0o755);
+  assert.equal(dirname(launchFile(1)), fallback, "not 0700: skipped");
+  chmodSync(run, 0o700);
+  const linked = `${run}-link`;
+  symlinkSync(run, linked, "dir");
+  t.after(() => rmSync(linked, { force: true }));
+  runtimeDir(t, linked);
+  assert.equal(dirname(launchFile(1)), fallback, "a symlink: skipped");
+  runtimeDir(t, "relative/run");
+  assert.equal(dirname(launchFile(1)), fallback, "not absolute: skipped");
+  runtimeDir(t, join(run, "missing"));
+  assert.equal(dirname(launchFile(1)), fallback, "missing: skipped");
+  // A 0700 folder another account owns (root's home, when this test does not run as root).
+  const theirs = ["/root", "/var/root"].find((p) => {
+    const st = lstatSync(p, { throwIfNoEntry: false });
+    return st?.isDirectory() && (st.mode & 0o777) === 0o700 && st.uid !== process.getuid?.();
+  });
+  if (!theirs) t.diagnostic("no 0700 folder owned by another account here: ownership case not run");
+  else {
+    runtimeDir(t, theirs);
+    assert.equal(dirname(launchFile(1)), fallback, "not ours: skipped");
+  }
+});
+
 test("forge dash --url prints a fresh link from the private launch file", async (t) => {
   const d = await start(t);
   const out = cli(["dash", "--url", "--port", String(d.port)]);
@@ -470,6 +583,16 @@ test("forge dash --url prints a fresh link from the private launch file", async 
   assert.match(none.stderr, /no dashboard/i);
 
   if (POSIX) {
+    const real = join(dirname(launchFile(d.port)), "real.json");
+    writeFileSync(real, readFileSync(launchFile(d.port)), { mode: 0o600 });
+    rmSync(launchFile(d.port));
+    symlinkSync(real, launchFile(d.port));
+    const viaLink = cli(["dash", "--url", "--port", String(d.port)]);
+    assert.equal(viaLink.status, 1, "a symlink at the launch file is not followed");
+    assert.match(viaLink.stderr, /private/);
+    rmSync(launchFile(d.port));
+    writeFileSync(launchFile(d.port), readFileSync(real), { mode: 0o600 });
+    rmSync(real);
     chmodSync(launchFile(d.port), 0o644);
     const loose = cli(["dash", "--url", "--port", String(d.port)]);
     assert.equal(loose.status, 1, "a launch file others can read is not trusted");

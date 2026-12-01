@@ -8,8 +8,9 @@
   and the workspace reads need both the cookie and the token. A reload keeps write access: the
   page asks for the token again with its cookie, from its own origin only. A new browser or a
   cleared cookie needs a new link. The agent's own permission hook keeps its per-session token
-  and needs no cookie. The newest link is kept in a 0600 file in a 0700 folder under ForgeKit's
-  private state folder; a symlink there is refused. Without a session the page shows no data.
+  and needs no cookie. The newest link is kept in a 0600 file in a 0700 folder only you own
+  (`$XDG_RUNTIME_DIR/forgekit-dash` when private, else `~/.local/state/forgekit/dash`; never
+  `FORGE_HOME`); a symlink there is refused. Without a session the page shows no data.
 
 ### Added
 
