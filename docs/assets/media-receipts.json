@@ -1,6 +1,6 @@
 {
   "demos": {
-    "input": "0ae51e987643b273e7da69c2795caa8580171fb260ad1a045f940b5f4350b4e5",
+    "input": "3b29a9a52348e0756684bf3a7479d0877aef96d4c49a044a7cc9ba8cb680a340",
     "artifacts": {
       "docs/assets/demo.gif": "d069e21acb1e7c49a1ebf837706cf6f4cfe6c35dd48131443ec606fc97ff1fa8",
       "mintlify/images/supervised-setup.gif": "d069e21acb1e7c49a1ebf837706cf6f4cfe6c35dd48131443ec606fc97ff1fa8",
@@ -12,7 +12,7 @@
     }
   },
   "hero": {
-    "input": "0e12c37c0525758ce9e2312ab1b49e07e012261ee0c30ecfcb7764161064560a",
+    "input": "44d7d83265e3c23e2cebe56c7ac41a8b90f467c0844e6bd33b18693377cf978d",
     "artifacts": {
       "docs/assets/hero-light.svg": "d23e7e77d48282b0e4144f54aeb2c2e62f51bb61a6485b16c966d12c2121b07f",
       "docs/assets/hero-dark.svg": "98b6b2b3e8486068f6b1694085cc16054bfa42f65291155c00b947914098d300"
@@ -27,7 +27,7 @@
     }
   },
   "dashboard": {
-    "input": "5a74b70993785b6b7585ef1d4f4eae3cbac9ce1d19b049d880e4c873368a631f",
+    "input": "d1f440238a8207a225259333766dea443e93111bf7b82708f59833fffe5684e9",
     "artifacts": {
       "docs/assets/dashboard.png": "f1304f4ad99250357b52e782b986a4f12dea4f1c5bc644a8868e2e7360fb2ae1",
       "mintlify/images/dashboard.png": "f1304f4ad99250357b52e782b986a4f12dea4f1c5bc644a8868e2e7360fb2ae1"
