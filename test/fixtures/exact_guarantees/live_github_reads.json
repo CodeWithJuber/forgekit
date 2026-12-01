@@ -1,0 +1,3641 @@
+{
+  "started": "2026-11-30T19:26:07.533Z",
+  "ended": "2026-11-30T19:26:33.435Z",
+  "transport": "Read-only GitHub REST GET through the GitHub connection. Response objects are projected to the fields used by the study.",
+  "retrieved_utc": {
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46456653491/attempts/1": "2026-11-30T19:26:08.354Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46456653491/attempts/1/jobs?per_page=100&page=1": "2026-11-30T19:26:08.353Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46456439783/attempts/1": "2026-11-30T19:26:08.092Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46456439783/attempts/1/jobs?per_page=100&page=1": "2026-11-30T19:26:08.343Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46455244027/attempts/1": "2026-11-30T19:26:08.092Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46455244027/attempts/1/jobs?per_page=100&page=1": "2026-11-30T19:26:08.496Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46440758802/attempts/2": "2026-11-30T19:26:09.092Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46440758802/attempts/2/jobs?per_page=100&page=1": "2026-11-30T19:26:09.321Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46440298748/attempts/2": "2026-11-30T19:26:09.133Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46440298748/attempts/2/jobs?per_page=100&page=1": "2026-11-30T19:26:09.272Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46440171815/attempts/1": "2026-11-30T19:26:08.945Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46440171815/attempts/1/jobs?per_page=100&page=1": "2026-11-30T19:26:09.516Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46439188970/attempts/1": "2026-11-30T19:26:10.759Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46439188970/attempts/1/jobs?per_page=100&page=1": "2026-11-30T19:26:11.078Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46439022220/attempts/1": "2026-11-30T19:26:10.891Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46439022220/attempts/1/jobs?per_page=100&page=1": "2026-11-30T19:26:10.969Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46438235204/attempts/1": "2026-11-30T19:26:10.829Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46438235204/attempts/1/jobs?per_page=100&page=1": "2026-11-30T19:26:11.089Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46436546268/attempts/1": "2026-11-30T19:26:11.612Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46436546268/attempts/1/jobs?per_page=100&page=1": "2026-11-30T19:26:11.857Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46435876674/attempts/1": "2026-11-30T19:26:11.597Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46435876674/attempts/1/jobs?per_page=100&page=1": "2026-11-30T19:26:11.874Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46419388745/attempts/2": "2026-11-30T19:26:11.615Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46419388745/attempts/2/jobs?per_page=100&page=1": "2026-11-30T19:26:11.926Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46418944513/attempts/2": "2026-11-30T19:26:12.478Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46418944513/attempts/2/jobs?per_page=100&page=1": "2026-11-30T19:26:12.856Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46418843164/attempts/1": "2026-11-30T19:26:12.509Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46418843164/attempts/1/jobs?per_page=100&page=1": "2026-11-30T19:26:12.892Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46417306032/attempts/1": "2026-11-30T19:26:12.478Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46417306032/attempts/1/jobs?per_page=100&page=1": "2026-11-30T19:26:12.772Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46416736062/attempts/1": "2026-11-30T19:26:13.980Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46416736062/attempts/1/jobs?per_page=100&page=1": "2026-11-30T19:26:13.754Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46415369580/attempts/1": "2026-11-30T19:26:13.630Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46415369580/attempts/1/jobs?per_page=100&page=1": "2026-11-30T19:26:13.788Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46413553987/attempts/1": "2026-11-30T19:26:13.460Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46413553987/attempts/1/jobs?per_page=100&page=1": "2026-11-30T19:26:15.811Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46412474590/attempts/2": "2026-11-30T19:26:16.310Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46412474590/attempts/2/jobs?per_page=100&page=1": "2026-11-30T19:26:16.875Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46411909337/attempts/1": "2026-11-30T19:26:16.362Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46411909337/attempts/1/jobs?per_page=100&page=1": "2026-11-30T19:26:16.795Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46410891509/attempts/1": "2026-11-30T19:26:16.436Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46410891509/attempts/1/jobs?per_page=100&page=1": "2026-11-30T19:26:16.639Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46410836107/attempts/1": "2026-11-30T19:26:17.399Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46410836107/attempts/1/jobs?per_page=100&page=1": "2026-11-30T19:26:17.702Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46409577545/attempts/1": "2026-11-30T19:26:17.414Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46409577545/attempts/1/jobs?per_page=100&page=1": "2026-11-30T19:26:17.774Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46407895276/attempts/1": "2026-11-30T19:26:17.336Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46407895276/attempts/1/jobs?per_page=100&page=1": "2026-11-30T19:26:17.838Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46399955847/attempts/2": "2026-11-30T19:26:18.391Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46399955847/attempts/2/jobs?per_page=100&page=1": "2026-11-30T19:26:18.639Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46399573768/attempts/2": "2026-11-30T19:26:18.416Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46399573768/attempts/2/jobs?per_page=100&page=1": "2026-11-30T19:26:18.710Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46399453222/attempts/1": "2026-11-30T19:26:18.330Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46399453222/attempts/1/jobs?per_page=100&page=1": "2026-11-30T19:26:18.594Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46398761450/attempts/1": "2026-11-30T19:26:19.227Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46398761450/attempts/1/jobs?per_page=100&page=1": "2026-11-30T19:26:19.553Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46398474912/attempts/1": "2026-11-30T19:26:19.276Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46398474912/attempts/1/jobs?per_page=100&page=1": "2026-11-30T19:26:19.520Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46396414766/attempts/1": "2026-11-30T19:26:19.308Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46396414766/attempts/1/jobs?per_page=100&page=1": "2026-11-30T19:26:19.624Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46392512174/attempts/2": "2026-11-30T19:26:20.241Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46392512174/attempts/2/jobs?per_page=100&page=1": "2026-11-30T19:26:20.398Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46392153487/attempts/2": "2026-11-30T19:26:20.073Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46392153487/attempts/2/jobs?per_page=100&page=1": "2026-11-30T19:26:20.699Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46361429826/attempts/1": "2026-11-30T19:26:20.211Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46361429826/attempts/1/jobs?per_page=100&page=1": "2026-11-30T19:26:20.586Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46352216623/attempts/1": "2026-11-30T19:26:21.190Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46352216623/attempts/1/jobs?per_page=100&page=1": "2026-11-30T19:26:21.501Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46351729594/attempts/1": "2026-11-30T19:26:21.522Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46351729594/attempts/1/jobs?per_page=100&page=1": "2026-11-30T19:26:21.627Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46345228437/attempts/1": "2026-11-30T19:26:21.410Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46345228437/attempts/1/jobs?per_page=100&page=1": "2026-11-30T19:26:21.168Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46340429912/attempts/1": "2026-11-30T19:26:22.189Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46340429912/attempts/1/jobs?per_page=100&page=1": "2026-11-30T19:26:22.446Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46340146997/attempts/1": "2026-11-30T19:26:22.161Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46340146997/attempts/1/jobs?per_page=100&page=1": "2026-11-30T19:26:22.599Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46340046690/attempts/1": "2026-11-30T19:26:22.120Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46340046690/attempts/1/jobs?per_page=100&page=1": "2026-11-30T19:26:22.512Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46294640780/attempts/2": "2026-11-30T19:26:23.147Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46294640780/attempts/2/jobs?per_page=100&page=1": "2026-11-30T19:26:23.647Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46291230816/attempts/1": "2026-11-30T19:26:23.163Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46291230816/attempts/1/jobs?per_page=100&page=1": "2026-11-30T19:26:23.642Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46290199892/attempts/2": "2026-11-30T19:26:23.222Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46290199892/attempts/2/jobs?per_page=100&page=1": "2026-11-30T19:26:23.682Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46290128607/attempts/1": "2026-11-30T19:26:24.254Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46290128607/attempts/1/jobs?per_page=100&page=1": "2026-11-30T19:26:33.435Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46289473117/attempts/2": "2026-11-30T19:26:24.311Z",
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46289473117/attempts/2/jobs?per_page=100&page=1": "2026-11-30T19:26:24.550Z"
+  },
+  "responses": {
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46456653491/attempts/1": {
+      "id": 46456653491,
+      "run_attempt": 1,
+      "head_sha": "6c2cb844d89d087a8dffa8f5fb14daae81bc17e9",
+      "status": "completed",
+      "conclusion": "success",
+      "path": ".github/workflows/ci.yml",
+      "created_at": "2026-11-30T15:59:33Z",
+      "html_url": "https://github.com/CodeWithJuber/forgekit/actions/runs/46456653491",
+      "updated_at": "2026-11-30T16:09:29Z",
+      "repository": {
+        "full_name": "CodeWithJuber/forgekit"
+      }
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46456653491/attempts/1/jobs?per_page=100&page=1": {
+      "total_count": 7,
+      "jobs": [
+        {
+          "id": 141981403392,
+          "run_id": 46456653491,
+          "run_attempt": 1,
+          "head_sha": "6c2cb844d89d087a8dffa8f5fb14daae81bc17e9",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Smart test selection"
+        },
+        {
+          "id": 141981403695,
+          "run_id": 46456653491,
+          "run_attempt": 1,
+          "head_sha": "6c2cb844d89d087a8dffa8f5fb14daae81bc17e9",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Dependency review"
+        },
+        {
+          "id": 141981403759,
+          "run_id": 46456653491,
+          "run_attempt": 1,
+          "head_sha": "6c2cb844d89d087a8dffa8f5fb14daae81bc17e9",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Research (Python prototypes + recomputation)"
+        },
+        {
+          "id": 141981403928,
+          "run_id": 46456653491,
+          "run_attempt": 1,
+          "head_sha": "6c2cb844d89d087a8dffa8f5fb14daae81bc17e9",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Quality gate / Full quality gate"
+        },
+        {
+          "id": 141981641972,
+          "run_id": 46456653491,
+          "run_attempt": 1,
+          "head_sha": "6c2cb844d89d087a8dffa8f5fb14daae81bc17e9",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Windows / Git Bash)"
+        },
+        {
+          "id": 141981641984,
+          "run_id": 46456653491,
+          "run_attempt": 1,
+          "head_sha": "6c2cb844d89d087a8dffa8f5fb14daae81bc17e9",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 24)"
+        },
+        {
+          "id": 141981642063,
+          "run_id": 46456653491,
+          "run_attempt": 1,
+          "head_sha": "6c2cb844d89d087a8dffa8f5fb14daae81bc17e9",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 22)"
+        }
+      ]
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46456439783/attempts/1": {
+      "id": 46456439783,
+      "run_attempt": 1,
+      "head_sha": "3288f052c754b2697fba0488ca9524621a4f592d",
+      "status": "completed",
+      "conclusion": "success",
+      "path": ".github/workflows/ci.yml",
+      "created_at": "2026-11-30T15:58:25Z",
+      "html_url": "https://github.com/CodeWithJuber/forgekit/actions/runs/46456439783",
+      "updated_at": "2026-11-30T16:05:19Z",
+      "repository": {
+        "full_name": "CodeWithJuber/forgekit"
+      }
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46456439783/attempts/1/jobs?per_page=100&page=1": {
+      "total_count": 7,
+      "jobs": [
+        {
+          "id": 141980626415,
+          "run_id": 46456439783,
+          "run_attempt": 1,
+          "head_sha": "3288f052c754b2697fba0488ca9524621a4f592d",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Dependency review"
+        },
+        {
+          "id": 141980627049,
+          "run_id": 46456439783,
+          "run_attempt": 1,
+          "head_sha": "3288f052c754b2697fba0488ca9524621a4f592d",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Quality gate / Full quality gate"
+        },
+        {
+          "id": 141980627054,
+          "run_id": 46456439783,
+          "run_attempt": 1,
+          "head_sha": "3288f052c754b2697fba0488ca9524621a4f592d",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Research (Python prototypes + recomputation)"
+        },
+        {
+          "id": 141980627246,
+          "run_id": 46456439783,
+          "run_attempt": 1,
+          "head_sha": "3288f052c754b2697fba0488ca9524621a4f592d",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Smart test selection"
+        },
+        {
+          "id": 141980710586,
+          "run_id": 46456439783,
+          "run_attempt": 1,
+          "head_sha": "3288f052c754b2697fba0488ca9524621a4f592d",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 24)"
+        },
+        {
+          "id": 141980710612,
+          "run_id": 46456439783,
+          "run_attempt": 1,
+          "head_sha": "3288f052c754b2697fba0488ca9524621a4f592d",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Windows / Git Bash)"
+        },
+        {
+          "id": 141980710633,
+          "run_id": 46456439783,
+          "run_attempt": 1,
+          "head_sha": "3288f052c754b2697fba0488ca9524621a4f592d",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 22)"
+        }
+      ]
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46455244027/attempts/1": {
+      "id": 46455244027,
+      "run_attempt": 1,
+      "head_sha": "85017188ab7058b7780dd69678bfa38883e434b0",
+      "status": "completed",
+      "conclusion": "success",
+      "path": ".github/workflows/ci.yml",
+      "created_at": "2026-11-30T15:52:05Z",
+      "html_url": "https://github.com/CodeWithJuber/forgekit/actions/runs/46455244027",
+      "updated_at": "2026-11-30T16:00:56Z",
+      "repository": {
+        "full_name": "CodeWithJuber/forgekit"
+      }
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46455244027/attempts/1/jobs?per_page=100&page=1": {
+      "total_count": 7,
+      "jobs": [
+        {
+          "id": 141976327256,
+          "run_id": 46455244027,
+          "run_attempt": 1,
+          "head_sha": "85017188ab7058b7780dd69678bfa38883e434b0",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Research (Python prototypes + recomputation)"
+        },
+        {
+          "id": 141976327819,
+          "run_id": 46455244027,
+          "run_attempt": 1,
+          "head_sha": "85017188ab7058b7780dd69678bfa38883e434b0",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Smart test selection"
+        },
+        {
+          "id": 141976327882,
+          "run_id": 46455244027,
+          "run_attempt": 1,
+          "head_sha": "85017188ab7058b7780dd69678bfa38883e434b0",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Dependency review"
+        },
+        {
+          "id": 141976328033,
+          "run_id": 46455244027,
+          "run_attempt": 1,
+          "head_sha": "85017188ab7058b7780dd69678bfa38883e434b0",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Quality gate / Full quality gate"
+        },
+        {
+          "id": 141976564117,
+          "run_id": 46455244027,
+          "run_attempt": 1,
+          "head_sha": "85017188ab7058b7780dd69678bfa38883e434b0",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 24)"
+        },
+        {
+          "id": 141976564176,
+          "run_id": 46455244027,
+          "run_attempt": 1,
+          "head_sha": "85017188ab7058b7780dd69678bfa38883e434b0",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Windows / Git Bash)"
+        },
+        {
+          "id": 141976564183,
+          "run_id": 46455244027,
+          "run_attempt": 1,
+          "head_sha": "85017188ab7058b7780dd69678bfa38883e434b0",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 22)"
+        }
+      ]
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46440758802/attempts/2": {
+      "id": 46440758802,
+      "run_attempt": 2,
+      "head_sha": "dadae30896ef16c1464bbe6c24eb4ae8fc4dffe2",
+      "status": "completed",
+      "conclusion": "failure",
+      "path": ".github/workflows/ci.yml",
+      "created_at": "2026-11-30T14:53:11Z",
+      "html_url": "https://github.com/CodeWithJuber/forgekit/actions/runs/46440758802",
+      "updated_at": "2026-11-30T15:05:01Z",
+      "repository": {
+        "full_name": "CodeWithJuber/forgekit"
+      }
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46440758802/attempts/2/jobs?per_page=100&page=1": {
+      "total_count": 7,
+      "jobs": [
+        {
+          "id": 141936117935,
+          "run_id": 46440758802,
+          "run_attempt": 2,
+          "head_sha": "dadae30896ef16c1464bbe6c24eb4ae8fc4dffe2",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Research (Python prototypes + recomputation)"
+        },
+        {
+          "id": 141936118207,
+          "run_id": 46440758802,
+          "run_attempt": 2,
+          "head_sha": "dadae30896ef16c1464bbe6c24eb4ae8fc4dffe2",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Dependency review"
+        },
+        {
+          "id": 141936118285,
+          "run_id": 46440758802,
+          "run_attempt": 2,
+          "head_sha": "dadae30896ef16c1464bbe6c24eb4ae8fc4dffe2",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Smart test selection"
+        },
+        {
+          "id": 141936118756,
+          "run_id": 46440758802,
+          "run_attempt": 2,
+          "head_sha": "dadae30896ef16c1464bbe6c24eb4ae8fc4dffe2",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Quality gate / Full quality gate"
+        },
+        {
+          "id": 141936215065,
+          "run_id": 46440758802,
+          "run_attempt": 2,
+          "head_sha": "dadae30896ef16c1464bbe6c24eb4ae8fc4dffe2",
+          "status": "completed",
+          "conclusion": "failure",
+          "name": "Test (Windows / Git Bash)"
+        },
+        {
+          "id": 141936215077,
+          "run_id": 46440758802,
+          "run_attempt": 2,
+          "head_sha": "dadae30896ef16c1464bbe6c24eb4ae8fc4dffe2",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 22)"
+        },
+        {
+          "id": 141936215197,
+          "run_id": 46440758802,
+          "run_attempt": 2,
+          "head_sha": "dadae30896ef16c1464bbe6c24eb4ae8fc4dffe2",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 24)"
+        }
+      ]
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46440298748/attempts/2": {
+      "id": 46440298748,
+      "run_attempt": 2,
+      "head_sha": "dc72cd33296d262a08686c0ae8c18e44ef7a48b5",
+      "status": "completed",
+      "conclusion": "success",
+      "path": ".github/workflows/ci.yml",
+      "created_at": "2026-11-30T15:52:57Z",
+      "html_url": "https://github.com/CodeWithJuber/forgekit/actions/runs/46440298748",
+      "updated_at": "2026-11-30T15:55:35Z",
+      "repository": {
+        "full_name": "CodeWithJuber/forgekit"
+      }
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46440298748/attempts/2/jobs?per_page=100&page=1": {
+      "total_count": 7,
+      "jobs": [
+        {
+          "id": 141976914881,
+          "run_id": 46440298748,
+          "run_attempt": 2,
+          "head_sha": "dc72cd33296d262a08686c0ae8c18e44ef7a48b5",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Dependency review"
+        },
+        {
+          "id": 141976915330,
+          "run_id": 46440298748,
+          "run_attempt": 2,
+          "head_sha": "dc72cd33296d262a08686c0ae8c18e44ef7a48b5",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Research (Python prototypes + recomputation)"
+        },
+        {
+          "id": 141976915410,
+          "run_id": 46440298748,
+          "run_attempt": 2,
+          "head_sha": "dc72cd33296d262a08686c0ae8c18e44ef7a48b5",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Smart test selection"
+        },
+        {
+          "id": 141976918588,
+          "run_id": 46440298748,
+          "run_attempt": 2,
+          "head_sha": "dc72cd33296d262a08686c0ae8c18e44ef7a48b5",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Quality gate / Full quality gate"
+        },
+        {
+          "id": 141977025880,
+          "run_id": 46440298748,
+          "run_attempt": 2,
+          "head_sha": "dc72cd33296d262a08686c0ae8c18e44ef7a48b5",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 22)"
+        },
+        {
+          "id": 141977025881,
+          "run_id": 46440298748,
+          "run_attempt": 2,
+          "head_sha": "dc72cd33296d262a08686c0ae8c18e44ef7a48b5",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 24)"
+        },
+        {
+          "id": 141977030031,
+          "run_id": 46440298748,
+          "run_attempt": 2,
+          "head_sha": "dc72cd33296d262a08686c0ae8c18e44ef7a48b5",
+          "status": "completed",
+          "conclusion": "skipped",
+          "name": "Test (Windows / Git Bash)"
+        }
+      ]
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46440171815/attempts/1": {
+      "id": 46440171815,
+      "run_attempt": 1,
+      "head_sha": "63333a98accba219c4aeab7fb98f582ca702e8b4",
+      "status": "completed",
+      "conclusion": "success",
+      "path": ".github/workflows/ci.yml",
+      "created_at": "2026-11-30T14:32:53Z",
+      "html_url": "https://github.com/CodeWithJuber/forgekit/actions/runs/46440171815",
+      "updated_at": "2026-11-30T14:43:21Z",
+      "repository": {
+        "full_name": "CodeWithJuber/forgekit"
+      }
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46440171815/attempts/1/jobs?per_page=100&page=1": {
+      "total_count": 7,
+      "jobs": [
+        {
+          "id": 141922748859,
+          "run_id": 46440171815,
+          "run_attempt": 1,
+          "head_sha": "63333a98accba219c4aeab7fb98f582ca702e8b4",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Smart test selection"
+        },
+        {
+          "id": 141922749363,
+          "run_id": 46440171815,
+          "run_attempt": 1,
+          "head_sha": "63333a98accba219c4aeab7fb98f582ca702e8b4",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Research (Python prototypes + recomputation)"
+        },
+        {
+          "id": 141922749615,
+          "run_id": 46440171815,
+          "run_attempt": 1,
+          "head_sha": "63333a98accba219c4aeab7fb98f582ca702e8b4",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Quality gate / Full quality gate"
+        },
+        {
+          "id": 141922751702,
+          "run_id": 46440171815,
+          "run_attempt": 1,
+          "head_sha": "63333a98accba219c4aeab7fb98f582ca702e8b4",
+          "status": "completed",
+          "conclusion": "skipped",
+          "name": "Dependency review"
+        },
+        {
+          "id": 141922900542,
+          "run_id": 46440171815,
+          "run_attempt": 1,
+          "head_sha": "63333a98accba219c4aeab7fb98f582ca702e8b4",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 24)"
+        },
+        {
+          "id": 141922900587,
+          "run_id": 46440171815,
+          "run_attempt": 1,
+          "head_sha": "63333a98accba219c4aeab7fb98f582ca702e8b4",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 22)"
+        },
+        {
+          "id": 141922900725,
+          "run_id": 46440171815,
+          "run_attempt": 1,
+          "head_sha": "63333a98accba219c4aeab7fb98f582ca702e8b4",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Windows / Git Bash)"
+        }
+      ]
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46439188970/attempts/1": {
+      "id": 46439188970,
+      "run_attempt": 1,
+      "head_sha": "295b71f1ac6126e53f393a9acd99375afa5b2da1",
+      "status": "completed",
+      "conclusion": "success",
+      "path": ".github/workflows/ci.yml",
+      "created_at": "2026-11-30T14:27:39Z",
+      "html_url": "https://github.com/CodeWithJuber/forgekit/actions/runs/46439188970",
+      "updated_at": "2026-11-30T14:36:28Z",
+      "repository": {
+        "full_name": "CodeWithJuber/forgekit"
+      }
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46439188970/attempts/1/jobs?per_page=100&page=1": {
+      "total_count": 7,
+      "jobs": [
+        {
+          "id": 141919288693,
+          "run_id": 46439188970,
+          "run_attempt": 1,
+          "head_sha": "295b71f1ac6126e53f393a9acd99375afa5b2da1",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Research (Python prototypes + recomputation)"
+        },
+        {
+          "id": 141919289148,
+          "run_id": 46439188970,
+          "run_attempt": 1,
+          "head_sha": "295b71f1ac6126e53f393a9acd99375afa5b2da1",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Smart test selection"
+        },
+        {
+          "id": 141919289312,
+          "run_id": 46439188970,
+          "run_attempt": 1,
+          "head_sha": "295b71f1ac6126e53f393a9acd99375afa5b2da1",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Dependency review"
+        },
+        {
+          "id": 141919290240,
+          "run_id": 46439188970,
+          "run_attempt": 1,
+          "head_sha": "295b71f1ac6126e53f393a9acd99375afa5b2da1",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Quality gate / Full quality gate"
+        },
+        {
+          "id": 141919503720,
+          "run_id": 46439188970,
+          "run_attempt": 1,
+          "head_sha": "295b71f1ac6126e53f393a9acd99375afa5b2da1",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Windows / Git Bash)"
+        },
+        {
+          "id": 141919503980,
+          "run_id": 46439188970,
+          "run_attempt": 1,
+          "head_sha": "295b71f1ac6126e53f393a9acd99375afa5b2da1",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 22)"
+        },
+        {
+          "id": 141919504106,
+          "run_id": 46439188970,
+          "run_attempt": 1,
+          "head_sha": "295b71f1ac6126e53f393a9acd99375afa5b2da1",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 24)"
+        }
+      ]
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46439022220/attempts/1": {
+      "id": 46439022220,
+      "run_attempt": 1,
+      "head_sha": "67ea1ac17d0dc3e1a69bb49c23aef70e6860af34",
+      "status": "completed",
+      "conclusion": "success",
+      "path": ".github/workflows/ci.yml",
+      "created_at": "2026-11-30T14:26:45Z",
+      "html_url": "https://github.com/CodeWithJuber/forgekit/actions/runs/46439022220",
+      "updated_at": "2026-11-30T14:32:46Z",
+      "repository": {
+        "full_name": "CodeWithJuber/forgekit"
+      }
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46439022220/attempts/1/jobs?per_page=100&page=1": {
+      "total_count": 7,
+      "jobs": [
+        {
+          "id": 141918696866,
+          "run_id": 46439022220,
+          "run_attempt": 1,
+          "head_sha": "67ea1ac17d0dc3e1a69bb49c23aef70e6860af34",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Smart test selection"
+        },
+        {
+          "id": 141918697421,
+          "run_id": 46439022220,
+          "run_attempt": 1,
+          "head_sha": "67ea1ac17d0dc3e1a69bb49c23aef70e6860af34",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Research (Python prototypes + recomputation)"
+        },
+        {
+          "id": 141918697561,
+          "run_id": 46439022220,
+          "run_attempt": 1,
+          "head_sha": "67ea1ac17d0dc3e1a69bb49c23aef70e6860af34",
+          "status": "in_progress",
+          "conclusion": "success",
+          "name": "Dependency review"
+        },
+        {
+          "id": 141918697770,
+          "run_id": 46439022220,
+          "run_attempt": 1,
+          "head_sha": "67ea1ac17d0dc3e1a69bb49c23aef70e6860af34",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Quality gate / Full quality gate"
+        },
+        {
+          "id": 141918771994,
+          "run_id": 46439022220,
+          "run_attempt": 1,
+          "head_sha": "67ea1ac17d0dc3e1a69bb49c23aef70e6860af34",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 22)"
+        },
+        {
+          "id": 141918772055,
+          "run_id": 46439022220,
+          "run_attempt": 1,
+          "head_sha": "67ea1ac17d0dc3e1a69bb49c23aef70e6860af34",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Windows / Git Bash)"
+        },
+        {
+          "id": 141918772181,
+          "run_id": 46439022220,
+          "run_attempt": 1,
+          "head_sha": "67ea1ac17d0dc3e1a69bb49c23aef70e6860af34",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 24)"
+        }
+      ]
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46438235204/attempts/1": {
+      "id": 46438235204,
+      "run_attempt": 1,
+      "head_sha": "b8e4e27bb84c3e531810228c7c9cf46c65de4496",
+      "status": "completed",
+      "conclusion": "failure",
+      "path": ".github/workflows/ci.yml",
+      "created_at": "2026-11-30T14:22:30Z",
+      "html_url": "https://github.com/CodeWithJuber/forgekit/actions/runs/46438235204",
+      "updated_at": "2026-11-30T14:29:09Z",
+      "repository": {
+        "full_name": "CodeWithJuber/forgekit"
+      }
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46438235204/attempts/1/jobs?per_page=100&page=1": {
+      "total_count": 7,
+      "jobs": [
+        {
+          "id": 141915915122,
+          "run_id": 46438235204,
+          "run_attempt": 1,
+          "head_sha": "b8e4e27bb84c3e531810228c7c9cf46c65de4496",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Dependency review"
+        },
+        {
+          "id": 141915915859,
+          "run_id": 46438235204,
+          "run_attempt": 1,
+          "head_sha": "b8e4e27bb84c3e531810228c7c9cf46c65de4496",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Research (Python prototypes + recomputation)"
+        },
+        {
+          "id": 141915915863,
+          "run_id": 46438235204,
+          "run_attempt": 1,
+          "head_sha": "b8e4e27bb84c3e531810228c7c9cf46c65de4496",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Smart test selection"
+        },
+        {
+          "id": 141915916327,
+          "run_id": 46438235204,
+          "run_attempt": 1,
+          "head_sha": "b8e4e27bb84c3e531810228c7c9cf46c65de4496",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Quality gate / Full quality gate"
+        },
+        {
+          "id": 141916013466,
+          "run_id": 46438235204,
+          "run_attempt": 1,
+          "head_sha": "b8e4e27bb84c3e531810228c7c9cf46c65de4496",
+          "status": "completed",
+          "conclusion": "failure",
+          "name": "Test (Windows / Git Bash)"
+        },
+        {
+          "id": 141916013472,
+          "run_id": 46438235204,
+          "run_attempt": 1,
+          "head_sha": "b8e4e27bb84c3e531810228c7c9cf46c65de4496",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 24)"
+        },
+        {
+          "id": 141916013555,
+          "run_id": 46438235204,
+          "run_attempt": 1,
+          "head_sha": "b8e4e27bb84c3e531810228c7c9cf46c65de4496",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 22)"
+        }
+      ]
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46436546268/attempts/1": {
+      "id": 46436546268,
+      "run_attempt": 1,
+      "head_sha": "b41ec9afefe9ba339080551b11837705a2a572fb",
+      "status": "completed",
+      "conclusion": "failure",
+      "path": ".github/workflows/ci.yml",
+      "created_at": "2026-11-30T14:13:22Z",
+      "html_url": "https://github.com/CodeWithJuber/forgekit/actions/runs/46436546268",
+      "updated_at": "2026-11-30T14:21:07Z",
+      "repository": {
+        "full_name": "CodeWithJuber/forgekit"
+      }
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46436546268/attempts/1/jobs?per_page=100&page=1": {
+      "total_count": 7,
+      "jobs": [
+        {
+          "id": 141909952000,
+          "run_id": 46436546268,
+          "run_attempt": 1,
+          "head_sha": "b41ec9afefe9ba339080551b11837705a2a572fb",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Smart test selection"
+        },
+        {
+          "id": 141909952812,
+          "run_id": 46436546268,
+          "run_attempt": 1,
+          "head_sha": "b41ec9afefe9ba339080551b11837705a2a572fb",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Research (Python prototypes + recomputation)"
+        },
+        {
+          "id": 141909952906,
+          "run_id": 46436546268,
+          "run_attempt": 1,
+          "head_sha": "b41ec9afefe9ba339080551b11837705a2a572fb",
+          "status": "completed",
+          "conclusion": "failure",
+          "name": "Quality gate / Full quality gate"
+        },
+        {
+          "id": 141909952960,
+          "run_id": 46436546268,
+          "run_attempt": 1,
+          "head_sha": "b41ec9afefe9ba339080551b11837705a2a572fb",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Dependency review"
+        },
+        {
+          "id": 141910036512,
+          "run_id": 46436546268,
+          "run_attempt": 1,
+          "head_sha": "b41ec9afefe9ba339080551b11837705a2a572fb",
+          "status": "completed",
+          "conclusion": "failure",
+          "name": "Test (Windows / Git Bash)"
+        },
+        {
+          "id": 141910036613,
+          "run_id": 46436546268,
+          "run_attempt": 1,
+          "head_sha": "b41ec9afefe9ba339080551b11837705a2a572fb",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 24)"
+        },
+        {
+          "id": 141910036772,
+          "run_id": 46436546268,
+          "run_attempt": 1,
+          "head_sha": "b41ec9afefe9ba339080551b11837705a2a572fb",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 22)"
+        }
+      ]
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46435876674/attempts/1": {
+      "id": 46435876674,
+      "run_attempt": 1,
+      "head_sha": "f279ce23cd454e67cfaac869916b1c841719d23d",
+      "status": "completed",
+      "conclusion": "failure",
+      "path": ".github/workflows/ci.yml",
+      "created_at": "2026-11-30T14:09:45Z",
+      "html_url": "https://github.com/CodeWithJuber/forgekit/actions/runs/46435876674",
+      "updated_at": "2026-11-30T14:17:42Z",
+      "repository": {
+        "full_name": "CodeWithJuber/forgekit"
+      }
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46435876674/attempts/1/jobs?per_page=100&page=1": {
+      "total_count": 7,
+      "jobs": [
+        {
+          "id": 141907606469,
+          "run_id": 46435876674,
+          "run_attempt": 1,
+          "head_sha": "f279ce23cd454e67cfaac869916b1c841719d23d",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Research (Python prototypes + recomputation)"
+        },
+        {
+          "id": 141907606888,
+          "run_id": 46435876674,
+          "run_attempt": 1,
+          "head_sha": "f279ce23cd454e67cfaac869916b1c841719d23d",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Dependency review"
+        },
+        {
+          "id": 141907606988,
+          "run_id": 46435876674,
+          "run_attempt": 1,
+          "head_sha": "f279ce23cd454e67cfaac869916b1c841719d23d",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Smart test selection"
+        },
+        {
+          "id": 141907607019,
+          "run_id": 46435876674,
+          "run_attempt": 1,
+          "head_sha": "f279ce23cd454e67cfaac869916b1c841719d23d",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Quality gate / Full quality gate"
+        },
+        {
+          "id": 141907708153,
+          "run_id": 46435876674,
+          "run_attempt": 1,
+          "head_sha": "f279ce23cd454e67cfaac869916b1c841719d23d",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 24)"
+        },
+        {
+          "id": 141907708249,
+          "run_id": 46435876674,
+          "run_attempt": 1,
+          "head_sha": "f279ce23cd454e67cfaac869916b1c841719d23d",
+          "status": "completed",
+          "conclusion": "failure",
+          "name": "Test (Windows / Git Bash)"
+        },
+        {
+          "id": 141907708263,
+          "run_id": 46435876674,
+          "run_attempt": 1,
+          "head_sha": "f279ce23cd454e67cfaac869916b1c841719d23d",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 22)"
+        }
+      ]
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46419388745/attempts/2": {
+      "id": 46419388745,
+      "run_attempt": 2,
+      "head_sha": "55017e8c6af58cce8b32518d8392fd5397940954",
+      "status": "completed",
+      "conclusion": "success",
+      "path": ".github/workflows/ci.yml",
+      "created_at": "2026-11-30T14:11:38Z",
+      "html_url": "https://github.com/CodeWithJuber/forgekit/actions/runs/46419388745",
+      "updated_at": "2026-11-30T14:17:44Z",
+      "repository": {
+        "full_name": "CodeWithJuber/forgekit"
+      }
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46419388745/attempts/2/jobs?per_page=100&page=1": {
+      "total_count": 7,
+      "jobs": [
+        {
+          "id": 141908825654,
+          "run_id": 46419388745,
+          "run_attempt": 2,
+          "head_sha": "55017e8c6af58cce8b32518d8392fd5397940954",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Smart test selection"
+        },
+        {
+          "id": 141908826059,
+          "run_id": 46419388745,
+          "run_attempt": 2,
+          "head_sha": "55017e8c6af58cce8b32518d8392fd5397940954",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Dependency review"
+        },
+        {
+          "id": 141908826170,
+          "run_id": 46419388745,
+          "run_attempt": 2,
+          "head_sha": "55017e8c6af58cce8b32518d8392fd5397940954",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Research (Python prototypes + recomputation)"
+        },
+        {
+          "id": 141908826322,
+          "run_id": 46419388745,
+          "run_attempt": 2,
+          "head_sha": "55017e8c6af58cce8b32518d8392fd5397940954",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Quality gate / Full quality gate"
+        },
+        {
+          "id": 141908913474,
+          "run_id": 46419388745,
+          "run_attempt": 2,
+          "head_sha": "55017e8c6af58cce8b32518d8392fd5397940954",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 24)"
+        },
+        {
+          "id": 141908913563,
+          "run_id": 46419388745,
+          "run_attempt": 2,
+          "head_sha": "55017e8c6af58cce8b32518d8392fd5397940954",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 22)"
+        },
+        {
+          "id": 141908913575,
+          "run_id": 46419388745,
+          "run_attempt": 2,
+          "head_sha": "55017e8c6af58cce8b32518d8392fd5397940954",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Windows / Git Bash)"
+        }
+      ]
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46418944513/attempts/2": {
+      "id": 46418944513,
+      "run_attempt": 2,
+      "head_sha": "73e792a221d6d48e1f6640c13b79afcccd3398a9",
+      "status": "completed",
+      "conclusion": "success",
+      "path": ".github/workflows/ci.yml",
+      "created_at": "2026-11-30T14:13:41Z",
+      "html_url": "https://github.com/CodeWithJuber/forgekit/actions/runs/46418944513",
+      "updated_at": "2026-11-30T14:16:46Z",
+      "repository": {
+        "full_name": "CodeWithJuber/forgekit"
+      }
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46418944513/attempts/2/jobs?per_page=100&page=1": {
+      "total_count": 7,
+      "jobs": [
+        {
+          "id": 141910153104,
+          "run_id": 46418944513,
+          "run_attempt": 2,
+          "head_sha": "73e792a221d6d48e1f6640c13b79afcccd3398a9",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Smart test selection"
+        },
+        {
+          "id": 141910153617,
+          "run_id": 46418944513,
+          "run_attempt": 2,
+          "head_sha": "73e792a221d6d48e1f6640c13b79afcccd3398a9",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Dependency review"
+        },
+        {
+          "id": 141910153689,
+          "run_id": 46418944513,
+          "run_attempt": 2,
+          "head_sha": "73e792a221d6d48e1f6640c13b79afcccd3398a9",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Quality gate / Full quality gate"
+        },
+        {
+          "id": 141910153694,
+          "run_id": 46418944513,
+          "run_attempt": 2,
+          "head_sha": "73e792a221d6d48e1f6640c13b79afcccd3398a9",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Research (Python prototypes + recomputation)"
+        },
+        {
+          "id": 141910463566,
+          "run_id": 46418944513,
+          "run_attempt": 2,
+          "head_sha": "73e792a221d6d48e1f6640c13b79afcccd3398a9",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 24)"
+        },
+        {
+          "id": 141910463749,
+          "run_id": 46418944513,
+          "run_attempt": 2,
+          "head_sha": "73e792a221d6d48e1f6640c13b79afcccd3398a9",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 22)"
+        },
+        {
+          "id": 141910466167,
+          "run_id": 46418944513,
+          "run_attempt": 2,
+          "head_sha": "73e792a221d6d48e1f6640c13b79afcccd3398a9",
+          "status": "completed",
+          "conclusion": "skipped",
+          "name": "Test (Windows / Git Bash)"
+        }
+      ]
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46418843164/attempts/1": {
+      "id": 46418843164,
+      "run_attempt": 1,
+      "head_sha": "9dc5603197e38383fb6f0f71f34034512c9b190a",
+      "status": "completed",
+      "conclusion": "success",
+      "path": ".github/workflows/ci.yml",
+      "created_at": "2026-11-30T12:27:38Z",
+      "html_url": "https://github.com/CodeWithJuber/forgekit/actions/runs/46418843164",
+      "updated_at": "2026-11-30T12:33:27Z",
+      "repository": {
+        "full_name": "CodeWithJuber/forgekit"
+      }
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46418843164/attempts/1/jobs?per_page=100&page=1": {
+      "total_count": 7,
+      "jobs": [
+        {
+          "id": 141848441537,
+          "run_id": 46418843164,
+          "run_attempt": 1,
+          "head_sha": "9dc5603197e38383fb6f0f71f34034512c9b190a",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Smart test selection"
+        },
+        {
+          "id": 141848442030,
+          "run_id": 46418843164,
+          "run_attempt": 1,
+          "head_sha": "9dc5603197e38383fb6f0f71f34034512c9b190a",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Quality gate / Full quality gate"
+        },
+        {
+          "id": 141848442095,
+          "run_id": 46418843164,
+          "run_attempt": 1,
+          "head_sha": "9dc5603197e38383fb6f0f71f34034512c9b190a",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Research (Python prototypes + recomputation)"
+        },
+        {
+          "id": 141848444207,
+          "run_id": 46418843164,
+          "run_attempt": 1,
+          "head_sha": "9dc5603197e38383fb6f0f71f34034512c9b190a",
+          "status": "completed",
+          "conclusion": "skipped",
+          "name": "Dependency review"
+        },
+        {
+          "id": 141848528205,
+          "run_id": 46418843164,
+          "run_attempt": 1,
+          "head_sha": "9dc5603197e38383fb6f0f71f34034512c9b190a",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Windows / Git Bash)"
+        },
+        {
+          "id": 141848528269,
+          "run_id": 46418843164,
+          "run_attempt": 1,
+          "head_sha": "9dc5603197e38383fb6f0f71f34034512c9b190a",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 24)"
+        },
+        {
+          "id": 141848528291,
+          "run_id": 46418843164,
+          "run_attempt": 1,
+          "head_sha": "9dc5603197e38383fb6f0f71f34034512c9b190a",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 22)"
+        }
+      ]
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46417306032/attempts/1": {
+      "id": 46417306032,
+      "run_attempt": 1,
+      "head_sha": "f24eab8bb13abc8519010367eb5bfd56203f6539",
+      "status": "completed",
+      "conclusion": "success",
+      "path": ".github/workflows/ci.yml",
+      "created_at": "2026-11-30T12:18:09Z",
+      "html_url": "https://github.com/CodeWithJuber/forgekit/actions/runs/46417306032",
+      "updated_at": "2026-11-30T12:27:27Z",
+      "repository": {
+        "full_name": "CodeWithJuber/forgekit"
+      }
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46417306032/attempts/1/jobs?per_page=100&page=1": {
+      "total_count": 7,
+      "jobs": [
+        {
+          "id": 141843162659,
+          "run_id": 46417306032,
+          "run_attempt": 1,
+          "head_sha": "f24eab8bb13abc8519010367eb5bfd56203f6539",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Dependency review"
+        },
+        {
+          "id": 141843162924,
+          "run_id": 46417306032,
+          "run_attempt": 1,
+          "head_sha": "f24eab8bb13abc8519010367eb5bfd56203f6539",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Research (Python prototypes + recomputation)"
+        },
+        {
+          "id": 141843163303,
+          "run_id": 46417306032,
+          "run_attempt": 1,
+          "head_sha": "f24eab8bb13abc8519010367eb5bfd56203f6539",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Smart test selection"
+        },
+        {
+          "id": 141843163324,
+          "run_id": 46417306032,
+          "run_attempt": 1,
+          "head_sha": "f24eab8bb13abc8519010367eb5bfd56203f6539",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Quality gate / Full quality gate"
+        },
+        {
+          "id": 141843230842,
+          "run_id": 46417306032,
+          "run_attempt": 1,
+          "head_sha": "f24eab8bb13abc8519010367eb5bfd56203f6539",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Windows / Git Bash)"
+        },
+        {
+          "id": 141843230950,
+          "run_id": 46417306032,
+          "run_attempt": 1,
+          "head_sha": "f24eab8bb13abc8519010367eb5bfd56203f6539",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 24)"
+        },
+        {
+          "id": 141843231104,
+          "run_id": 46417306032,
+          "run_attempt": 1,
+          "head_sha": "f24eab8bb13abc8519010367eb5bfd56203f6539",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 22)"
+        }
+      ]
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46416736062/attempts/1": {
+      "id": 46416736062,
+      "run_attempt": 1,
+      "head_sha": "49ec7eb8c866781af8427184574f2bfe0c11c834",
+      "status": "completed",
+      "conclusion": "success",
+      "path": ".github/workflows/ci.yml",
+      "created_at": "2026-11-30T12:14:42Z",
+      "html_url": "https://github.com/CodeWithJuber/forgekit/actions/runs/46416736062",
+      "updated_at": "2026-11-30T12:21:09Z",
+      "repository": {
+        "full_name": "CodeWithJuber/forgekit"
+      }
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46416736062/attempts/1/jobs?per_page=100&page=1": {
+      "total_count": 7,
+      "jobs": [
+        {
+          "id": 141841236453,
+          "run_id": 46416736062,
+          "run_attempt": 1,
+          "head_sha": "49ec7eb8c866781af8427184574f2bfe0c11c834",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Research (Python prototypes + recomputation)"
+        },
+        {
+          "id": 141841236766,
+          "run_id": 46416736062,
+          "run_attempt": 1,
+          "head_sha": "49ec7eb8c866781af8427184574f2bfe0c11c834",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Quality gate / Full quality gate"
+        },
+        {
+          "id": 141841236790,
+          "run_id": 46416736062,
+          "run_attempt": 1,
+          "head_sha": "49ec7eb8c866781af8427184574f2bfe0c11c834",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Smart test selection"
+        },
+        {
+          "id": 141841238681,
+          "run_id": 46416736062,
+          "run_attempt": 1,
+          "head_sha": "49ec7eb8c866781af8427184574f2bfe0c11c834",
+          "status": "completed",
+          "conclusion": "skipped",
+          "name": "Dependency review"
+        },
+        {
+          "id": 141841306005,
+          "run_id": 46416736062,
+          "run_attempt": 1,
+          "head_sha": "49ec7eb8c866781af8427184574f2bfe0c11c834",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 22)"
+        },
+        {
+          "id": 141841306053,
+          "run_id": 46416736062,
+          "run_attempt": 1,
+          "head_sha": "49ec7eb8c866781af8427184574f2bfe0c11c834",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Windows / Git Bash)"
+        },
+        {
+          "id": 141841306100,
+          "run_id": 46416736062,
+          "run_attempt": 1,
+          "head_sha": "49ec7eb8c866781af8427184574f2bfe0c11c834",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 24)"
+        }
+      ]
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46415369580/attempts/1": {
+      "id": 46415369580,
+      "run_attempt": 1,
+      "head_sha": "d097bf172a7ca95dbe5ac4de676fbea8a60c3d7a",
+      "status": "completed",
+      "conclusion": "success",
+      "path": ".github/workflows/ci.yml",
+      "created_at": "2026-11-30T12:06:11Z",
+      "html_url": "https://github.com/CodeWithJuber/forgekit/actions/runs/46415369580",
+      "updated_at": "2026-11-30T12:14:41Z",
+      "repository": {
+        "full_name": "CodeWithJuber/forgekit"
+      }
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46415369580/attempts/1/jobs?per_page=100&page=1": {
+      "total_count": 7,
+      "jobs": [
+        {
+          "id": 141836576196,
+          "run_id": 46415369580,
+          "run_attempt": 1,
+          "head_sha": "d097bf172a7ca95dbe5ac4de676fbea8a60c3d7a",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Smart test selection"
+        },
+        {
+          "id": 141836576543,
+          "run_id": 46415369580,
+          "run_attempt": 1,
+          "head_sha": "d097bf172a7ca95dbe5ac4de676fbea8a60c3d7a",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Dependency review"
+        },
+        {
+          "id": 141836576831,
+          "run_id": 46415369580,
+          "run_attempt": 1,
+          "head_sha": "d097bf172a7ca95dbe5ac4de676fbea8a60c3d7a",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Research (Python prototypes + recomputation)"
+        },
+        {
+          "id": 141836577036,
+          "run_id": 46415369580,
+          "run_attempt": 1,
+          "head_sha": "d097bf172a7ca95dbe5ac4de676fbea8a60c3d7a",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Quality gate / Full quality gate"
+        },
+        {
+          "id": 141836670878,
+          "run_id": 46415369580,
+          "run_attempt": 1,
+          "head_sha": "d097bf172a7ca95dbe5ac4de676fbea8a60c3d7a",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Windows / Git Bash)"
+        },
+        {
+          "id": 141836670991,
+          "run_id": 46415369580,
+          "run_attempt": 1,
+          "head_sha": "d097bf172a7ca95dbe5ac4de676fbea8a60c3d7a",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 22)"
+        },
+        {
+          "id": 141836671056,
+          "run_id": 46415369580,
+          "run_attempt": 1,
+          "head_sha": "d097bf172a7ca95dbe5ac4de676fbea8a60c3d7a",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 24)"
+        }
+      ]
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46413553987/attempts/1": {
+      "id": 46413553987,
+      "run_attempt": 1,
+      "head_sha": "7d789bb5634d0de486248fb9e51580ee55bd7220",
+      "status": "completed",
+      "conclusion": "failure",
+      "path": ".github/workflows/ci.yml",
+      "created_at": "2026-11-30T11:54:23Z",
+      "html_url": "https://github.com/CodeWithJuber/forgekit/actions/runs/46413553987",
+      "updated_at": "2026-11-30T12:03:47Z",
+      "repository": {
+        "full_name": "CodeWithJuber/forgekit"
+      }
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46413553987/attempts/1/jobs?per_page=100&page=1": {
+      "total_count": 7,
+      "jobs": [
+        {
+          "id": 141830377984,
+          "run_id": 46413553987,
+          "run_attempt": 1,
+          "head_sha": "7d789bb5634d0de486248fb9e51580ee55bd7220",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Dependency review"
+        },
+        {
+          "id": 141830378360,
+          "run_id": 46413553987,
+          "run_attempt": 1,
+          "head_sha": "7d789bb5634d0de486248fb9e51580ee55bd7220",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Quality gate / Full quality gate"
+        },
+        {
+          "id": 141830378373,
+          "run_id": 46413553987,
+          "run_attempt": 1,
+          "head_sha": "7d789bb5634d0de486248fb9e51580ee55bd7220",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Smart test selection"
+        },
+        {
+          "id": 141830378425,
+          "run_id": 46413553987,
+          "run_attempt": 1,
+          "head_sha": "7d789bb5634d0de486248fb9e51580ee55bd7220",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Research (Python prototypes + recomputation)"
+        },
+        {
+          "id": 141830465392,
+          "run_id": 46413553987,
+          "run_attempt": 1,
+          "head_sha": "7d789bb5634d0de486248fb9e51580ee55bd7220",
+          "status": "completed",
+          "conclusion": "failure",
+          "name": "Test (Windows / Git Bash)"
+        },
+        {
+          "id": 141830465482,
+          "run_id": 46413553987,
+          "run_attempt": 1,
+          "head_sha": "7d789bb5634d0de486248fb9e51580ee55bd7220",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 22)"
+        },
+        {
+          "id": 141830465730,
+          "run_id": 46413553987,
+          "run_attempt": 1,
+          "head_sha": "7d789bb5634d0de486248fb9e51580ee55bd7220",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 24)"
+        }
+      ]
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46412474590/attempts/2": {
+      "id": 46412474590,
+      "run_attempt": 2,
+      "head_sha": "fc7da2795e8dcd00762f17ebd0459400f90c15da",
+      "status": "completed",
+      "conclusion": "success",
+      "path": ".github/workflows/ci.yml",
+      "created_at": "2026-11-30T12:05:18Z",
+      "html_url": "https://github.com/CodeWithJuber/forgekit/actions/runs/46412474590",
+      "updated_at": "2026-11-30T12:14:37Z",
+      "repository": {
+        "full_name": "CodeWithJuber/forgekit"
+      }
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46412474590/attempts/2/jobs?per_page=100&page=1": {
+      "total_count": 7,
+      "jobs": [
+        {
+          "id": 141836099440,
+          "run_id": 46412474590,
+          "run_attempt": 2,
+          "head_sha": "fc7da2795e8dcd00762f17ebd0459400f90c15da",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Smart test selection"
+        },
+        {
+          "id": 141836099767,
+          "run_id": 46412474590,
+          "run_attempt": 2,
+          "head_sha": "fc7da2795e8dcd00762f17ebd0459400f90c15da",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Research (Python prototypes + recomputation)"
+        },
+        {
+          "id": 141836100011,
+          "run_id": 46412474590,
+          "run_attempt": 2,
+          "head_sha": "fc7da2795e8dcd00762f17ebd0459400f90c15da",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Quality gate / Full quality gate"
+        },
+        {
+          "id": 141836100373,
+          "run_id": 46412474590,
+          "run_attempt": 2,
+          "head_sha": "fc7da2795e8dcd00762f17ebd0459400f90c15da",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Dependency review"
+        },
+        {
+          "id": 141836189260,
+          "run_id": 46412474590,
+          "run_attempt": 2,
+          "head_sha": "fc7da2795e8dcd00762f17ebd0459400f90c15da",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Windows / Git Bash)"
+        },
+        {
+          "id": 141836189281,
+          "run_id": 46412474590,
+          "run_attempt": 2,
+          "head_sha": "fc7da2795e8dcd00762f17ebd0459400f90c15da",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 24)"
+        },
+        {
+          "id": 141836189347,
+          "run_id": 46412474590,
+          "run_attempt": 2,
+          "head_sha": "fc7da2795e8dcd00762f17ebd0459400f90c15da",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 22)"
+        }
+      ]
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46411909337/attempts/1": {
+      "id": 46411909337,
+      "run_attempt": 1,
+      "head_sha": "e81b06a55100589140766d37a6d6651719af3cee",
+      "status": "completed",
+      "conclusion": "success",
+      "path": ".github/workflows/ci.yml",
+      "created_at": "2026-11-30T11:43:23Z",
+      "html_url": "https://github.com/CodeWithJuber/forgekit/actions/runs/46411909337",
+      "updated_at": "2026-11-30T11:50:36Z",
+      "repository": {
+        "full_name": "CodeWithJuber/forgekit"
+      }
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46411909337/attempts/1/jobs?per_page=100&page=1": {
+      "total_count": 7,
+      "jobs": [
+        {
+          "id": 141824707314,
+          "run_id": 46411909337,
+          "run_attempt": 1,
+          "head_sha": "e81b06a55100589140766d37a6d6651719af3cee",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Research (Python prototypes + recomputation)"
+        },
+        {
+          "id": 141824707758,
+          "run_id": 46411909337,
+          "run_attempt": 1,
+          "head_sha": "e81b06a55100589140766d37a6d6651719af3cee",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Smart test selection"
+        },
+        {
+          "id": 141824707960,
+          "run_id": 46411909337,
+          "run_attempt": 1,
+          "head_sha": "e81b06a55100589140766d37a6d6651719af3cee",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Quality gate / Full quality gate"
+        },
+        {
+          "id": 141824710028,
+          "run_id": 46411909337,
+          "run_attempt": 1,
+          "head_sha": "e81b06a55100589140766d37a6d6651719af3cee",
+          "status": "completed",
+          "conclusion": "skipped",
+          "name": "Dependency review"
+        },
+        {
+          "id": 141824787095,
+          "run_id": 46411909337,
+          "run_attempt": 1,
+          "head_sha": "e81b06a55100589140766d37a6d6651719af3cee",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 22)"
+        },
+        {
+          "id": 141824787114,
+          "run_id": 46411909337,
+          "run_attempt": 1,
+          "head_sha": "e81b06a55100589140766d37a6d6651719af3cee",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 24)"
+        },
+        {
+          "id": 141824787122,
+          "run_id": 46411909337,
+          "run_attempt": 1,
+          "head_sha": "e81b06a55100589140766d37a6d6651719af3cee",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Windows / Git Bash)"
+        }
+      ]
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46410891509/attempts/1": {
+      "id": 46410891509,
+      "run_attempt": 1,
+      "head_sha": "b40f756d9a3ff552090ac8355638bfba5abe1978",
+      "status": "completed",
+      "conclusion": "success",
+      "path": ".github/workflows/ci.yml",
+      "created_at": "2026-11-30T11:36:33Z",
+      "html_url": "https://github.com/CodeWithJuber/forgekit/actions/runs/46410891509",
+      "updated_at": "2026-11-30T11:43:14Z",
+      "repository": {
+        "full_name": "CodeWithJuber/forgekit"
+      }
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46410891509/attempts/1/jobs?per_page=100&page=1": {
+      "total_count": 7,
+      "jobs": [
+        {
+          "id": 141821193252,
+          "run_id": 46410891509,
+          "run_attempt": 1,
+          "head_sha": "b40f756d9a3ff552090ac8355638bfba5abe1978",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Smart test selection"
+        },
+        {
+          "id": 141821193806,
+          "run_id": 46410891509,
+          "run_attempt": 1,
+          "head_sha": "b40f756d9a3ff552090ac8355638bfba5abe1978",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Research (Python prototypes + recomputation)"
+        },
+        {
+          "id": 141821193848,
+          "run_id": 46410891509,
+          "run_attempt": 1,
+          "head_sha": "b40f756d9a3ff552090ac8355638bfba5abe1978",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Dependency review"
+        },
+        {
+          "id": 141821193892,
+          "run_id": 46410891509,
+          "run_attempt": 1,
+          "head_sha": "b40f756d9a3ff552090ac8355638bfba5abe1978",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Quality gate / Full quality gate"
+        },
+        {
+          "id": 141821262044,
+          "run_id": 46410891509,
+          "run_attempt": 1,
+          "head_sha": "b40f756d9a3ff552090ac8355638bfba5abe1978",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 24)"
+        },
+        {
+          "id": 141821262090,
+          "run_id": 46410891509,
+          "run_attempt": 1,
+          "head_sha": "b40f756d9a3ff552090ac8355638bfba5abe1978",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 22)"
+        },
+        {
+          "id": 141821262115,
+          "run_id": 46410891509,
+          "run_attempt": 1,
+          "head_sha": "b40f756d9a3ff552090ac8355638bfba5abe1978",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Windows / Git Bash)"
+        }
+      ]
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46410836107/attempts/1": {
+      "id": 46410836107,
+      "run_attempt": 1,
+      "head_sha": "b0e293d346b53bc440ddeb816946df131f55be4b",
+      "status": "completed",
+      "conclusion": "success",
+      "path": ".github/workflows/ci.yml",
+      "created_at": "2026-11-30T11:36:11Z",
+      "html_url": "https://github.com/CodeWithJuber/forgekit/actions/runs/46410836107",
+      "updated_at": "2026-11-30T11:45:11Z",
+      "repository": {
+        "full_name": "CodeWithJuber/forgekit"
+      }
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46410836107/attempts/1/jobs?per_page=100&page=1": {
+      "total_count": 7,
+      "jobs": [
+        {
+          "id": 141821006777,
+          "run_id": 46410836107,
+          "run_attempt": 1,
+          "head_sha": "b0e293d346b53bc440ddeb816946df131f55be4b",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Smart test selection"
+        },
+        {
+          "id": 141821007240,
+          "run_id": 46410836107,
+          "run_attempt": 1,
+          "head_sha": "b0e293d346b53bc440ddeb816946df131f55be4b",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Dependency review"
+        },
+        {
+          "id": 141821007245,
+          "run_id": 46410836107,
+          "run_attempt": 1,
+          "head_sha": "b0e293d346b53bc440ddeb816946df131f55be4b",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Quality gate / Full quality gate"
+        },
+        {
+          "id": 141821007403,
+          "run_id": 46410836107,
+          "run_attempt": 1,
+          "head_sha": "b0e293d346b53bc440ddeb816946df131f55be4b",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Research (Python prototypes + recomputation)"
+        },
+        {
+          "id": 141821080667,
+          "run_id": 46410836107,
+          "run_attempt": 1,
+          "head_sha": "b0e293d346b53bc440ddeb816946df131f55be4b",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Windows / Git Bash)"
+        },
+        {
+          "id": 141821080819,
+          "run_id": 46410836107,
+          "run_attempt": 1,
+          "head_sha": "b0e293d346b53bc440ddeb816946df131f55be4b",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 22)"
+        },
+        {
+          "id": 141821080935,
+          "run_id": 46410836107,
+          "run_attempt": 1,
+          "head_sha": "b0e293d346b53bc440ddeb816946df131f55be4b",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 24)"
+        }
+      ]
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46409577545/attempts/1": {
+      "id": 46409577545,
+      "run_attempt": 1,
+      "head_sha": "c19aeec27b41f97865e5c2c2d0f618299e6d4c08",
+      "status": "completed",
+      "conclusion": "success",
+      "path": ".github/workflows/ci.yml",
+      "created_at": "2026-11-30T11:27:58Z",
+      "html_url": "https://github.com/CodeWithJuber/forgekit/actions/runs/46409577545",
+      "updated_at": "2026-11-30T11:35:35Z",
+      "repository": {
+        "full_name": "CodeWithJuber/forgekit"
+      }
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46409577545/attempts/1/jobs?per_page=100&page=1": {
+      "total_count": 7,
+      "jobs": [
+        {
+          "id": 141816671848,
+          "run_id": 46409577545,
+          "run_attempt": 1,
+          "head_sha": "c19aeec27b41f97865e5c2c2d0f618299e6d4c08",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Dependency review"
+        },
+        {
+          "id": 141816672533,
+          "run_id": 46409577545,
+          "run_attempt": 1,
+          "head_sha": "c19aeec27b41f97865e5c2c2d0f618299e6d4c08",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Research (Python prototypes + recomputation)"
+        },
+        {
+          "id": 141816672631,
+          "run_id": 46409577545,
+          "run_attempt": 1,
+          "head_sha": "c19aeec27b41f97865e5c2c2d0f618299e6d4c08",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Smart test selection"
+        },
+        {
+          "id": 141816672768,
+          "run_id": 46409577545,
+          "run_attempt": 1,
+          "head_sha": "c19aeec27b41f97865e5c2c2d0f618299e6d4c08",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Quality gate / Full quality gate"
+        },
+        {
+          "id": 141816763881,
+          "run_id": 46409577545,
+          "run_attempt": 1,
+          "head_sha": "c19aeec27b41f97865e5c2c2d0f618299e6d4c08",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 24)"
+        },
+        {
+          "id": 141816763917,
+          "run_id": 46409577545,
+          "run_attempt": 1,
+          "head_sha": "c19aeec27b41f97865e5c2c2d0f618299e6d4c08",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 22)"
+        },
+        {
+          "id": 141816764104,
+          "run_id": 46409577545,
+          "run_attempt": 1,
+          "head_sha": "c19aeec27b41f97865e5c2c2d0f618299e6d4c08",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Windows / Git Bash)"
+        }
+      ]
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46407895276/attempts/1": {
+      "id": 46407895276,
+      "run_attempt": 1,
+      "head_sha": "7eda8ba2264e5448093cf7280f5d1fc6ec554e61",
+      "status": "completed",
+      "conclusion": "failure",
+      "path": ".github/workflows/ci.yml",
+      "created_at": "2026-11-30T11:17:12Z",
+      "html_url": "https://github.com/CodeWithJuber/forgekit/actions/runs/46407895276",
+      "updated_at": "2026-11-30T11:28:07Z",
+      "repository": {
+        "full_name": "CodeWithJuber/forgekit"
+      }
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46407895276/attempts/1/jobs?per_page=100&page=1": {
+      "total_count": 7,
+      "jobs": [
+        {
+          "id": 141810885025,
+          "run_id": 46407895276,
+          "run_attempt": 1,
+          "head_sha": "7eda8ba2264e5448093cf7280f5d1fc6ec554e61",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Smart test selection"
+        },
+        {
+          "id": 141810885480,
+          "run_id": 46407895276,
+          "run_attempt": 1,
+          "head_sha": "7eda8ba2264e5448093cf7280f5d1fc6ec554e61",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Research (Python prototypes + recomputation)"
+        },
+        {
+          "id": 141810885524,
+          "run_id": 46407895276,
+          "run_attempt": 1,
+          "head_sha": "7eda8ba2264e5448093cf7280f5d1fc6ec554e61",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Dependency review"
+        },
+        {
+          "id": 141810886122,
+          "run_id": 46407895276,
+          "run_attempt": 1,
+          "head_sha": "7eda8ba2264e5448093cf7280f5d1fc6ec554e61",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Quality gate / Full quality gate"
+        },
+        {
+          "id": 141811028855,
+          "run_id": 46407895276,
+          "run_attempt": 1,
+          "head_sha": "7eda8ba2264e5448093cf7280f5d1fc6ec554e61",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 24)"
+        },
+        {
+          "id": 141811028882,
+          "run_id": 46407895276,
+          "run_attempt": 1,
+          "head_sha": "7eda8ba2264e5448093cf7280f5d1fc6ec554e61",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 22)"
+        },
+        {
+          "id": 141811029031,
+          "run_id": 46407895276,
+          "run_attempt": 1,
+          "head_sha": "7eda8ba2264e5448093cf7280f5d1fc6ec554e61",
+          "status": "completed",
+          "conclusion": "failure",
+          "name": "Test (Windows / Git Bash)"
+        }
+      ]
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46399955847/attempts/2": {
+      "id": 46399955847,
+      "run_attempt": 2,
+      "head_sha": "761f188a185c7c7745481356104ab1e8e9901d5c",
+      "status": "completed",
+      "conclusion": "success",
+      "path": ".github/workflows/ci.yml",
+      "created_at": "2026-11-30T11:31:13Z",
+      "html_url": "https://github.com/CodeWithJuber/forgekit/actions/runs/46399955847",
+      "updated_at": "2026-11-30T11:40:20Z",
+      "repository": {
+        "full_name": "CodeWithJuber/forgekit"
+      }
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46399955847/attempts/2/jobs?per_page=100&page=1": {
+      "total_count": 7,
+      "jobs": [
+        {
+          "id": 141818399636,
+          "run_id": 46399955847,
+          "run_attempt": 2,
+          "head_sha": "761f188a185c7c7745481356104ab1e8e9901d5c",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Dependency review"
+        },
+        {
+          "id": 141818400074,
+          "run_id": 46399955847,
+          "run_attempt": 2,
+          "head_sha": "761f188a185c7c7745481356104ab1e8e9901d5c",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Quality gate / Full quality gate"
+        },
+        {
+          "id": 141818400150,
+          "run_id": 46399955847,
+          "run_attempt": 2,
+          "head_sha": "761f188a185c7c7745481356104ab1e8e9901d5c",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Smart test selection"
+        },
+        {
+          "id": 141818400194,
+          "run_id": 46399955847,
+          "run_attempt": 2,
+          "head_sha": "761f188a185c7c7745481356104ab1e8e9901d5c",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Research (Python prototypes + recomputation)"
+        },
+        {
+          "id": 141818565503,
+          "run_id": 46399955847,
+          "run_attempt": 2,
+          "head_sha": "761f188a185c7c7745481356104ab1e8e9901d5c",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Windows / Git Bash)"
+        },
+        {
+          "id": 141818565544,
+          "run_id": 46399955847,
+          "run_attempt": 2,
+          "head_sha": "761f188a185c7c7745481356104ab1e8e9901d5c",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 24)"
+        },
+        {
+          "id": 141818565643,
+          "run_id": 46399955847,
+          "run_attempt": 2,
+          "head_sha": "761f188a185c7c7745481356104ab1e8e9901d5c",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 22)"
+        }
+      ]
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46399573768/attempts/2": {
+      "id": 46399573768,
+      "run_attempt": 2,
+      "head_sha": "2baa028d4c4e096a419ddda3cffdeac6d55e7be6",
+      "status": "completed",
+      "conclusion": "success",
+      "path": ".github/workflows/ci.yml",
+      "created_at": "2026-11-30T11:31:21Z",
+      "html_url": "https://github.com/CodeWithJuber/forgekit/actions/runs/46399573768",
+      "updated_at": "2026-11-30T11:34:06Z",
+      "repository": {
+        "full_name": "CodeWithJuber/forgekit"
+      }
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46399573768/attempts/2/jobs?per_page=100&page=1": {
+      "total_count": 7,
+      "jobs": [
+        {
+          "id": 141818476639,
+          "run_id": 46399573768,
+          "run_attempt": 2,
+          "head_sha": "2baa028d4c4e096a419ddda3cffdeac6d55e7be6",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Smart test selection"
+        },
+        {
+          "id": 141818477431,
+          "run_id": 46399573768,
+          "run_attempt": 2,
+          "head_sha": "2baa028d4c4e096a419ddda3cffdeac6d55e7be6",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Quality gate / Full quality gate"
+        },
+        {
+          "id": 141818477607,
+          "run_id": 46399573768,
+          "run_attempt": 2,
+          "head_sha": "2baa028d4c4e096a419ddda3cffdeac6d55e7be6",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Dependency review"
+        },
+        {
+          "id": 141818477649,
+          "run_id": 46399573768,
+          "run_attempt": 2,
+          "head_sha": "2baa028d4c4e096a419ddda3cffdeac6d55e7be6",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Research (Python prototypes + recomputation)"
+        },
+        {
+          "id": 141818561707,
+          "run_id": 46399573768,
+          "run_attempt": 2,
+          "head_sha": "2baa028d4c4e096a419ddda3cffdeac6d55e7be6",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 22)"
+        },
+        {
+          "id": 141818561807,
+          "run_id": 46399573768,
+          "run_attempt": 2,
+          "head_sha": "2baa028d4c4e096a419ddda3cffdeac6d55e7be6",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 24)"
+        },
+        {
+          "id": 141818565259,
+          "run_id": 46399573768,
+          "run_attempt": 2,
+          "head_sha": "2baa028d4c4e096a419ddda3cffdeac6d55e7be6",
+          "status": "completed",
+          "conclusion": "skipped",
+          "name": "Test (Windows / Git Bash)"
+        }
+      ]
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46399453222/attempts/1": {
+      "id": 46399453222,
+      "run_attempt": 1,
+      "head_sha": "cb762438e9d1a1995d52db8f68c02b8f6105ddde",
+      "status": "completed",
+      "conclusion": "success",
+      "path": ".github/workflows/ci.yml",
+      "created_at": "2026-11-30T10:22:55Z",
+      "html_url": "https://github.com/CodeWithJuber/forgekit/actions/runs/46399453222",
+      "updated_at": "2026-11-30T10:32:12Z",
+      "repository": {
+        "full_name": "CodeWithJuber/forgekit"
+      }
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46399453222/attempts/1/jobs?per_page=100&page=1": {
+      "total_count": 7,
+      "jobs": [
+        {
+          "id": 141781810586,
+          "run_id": 46399453222,
+          "run_attempt": 1,
+          "head_sha": "cb762438e9d1a1995d52db8f68c02b8f6105ddde",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Research (Python prototypes + recomputation)"
+        },
+        {
+          "id": 141781811175,
+          "run_id": 46399453222,
+          "run_attempt": 1,
+          "head_sha": "cb762438e9d1a1995d52db8f68c02b8f6105ddde",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Quality gate / Full quality gate"
+        },
+        {
+          "id": 141781811243,
+          "run_id": 46399453222,
+          "run_attempt": 1,
+          "head_sha": "cb762438e9d1a1995d52db8f68c02b8f6105ddde",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Smart test selection"
+        },
+        {
+          "id": 141781813673,
+          "run_id": 46399453222,
+          "run_attempt": 1,
+          "head_sha": "cb762438e9d1a1995d52db8f68c02b8f6105ddde",
+          "status": "completed",
+          "conclusion": "skipped",
+          "name": "Dependency review"
+        },
+        {
+          "id": 141781876023,
+          "run_id": 46399453222,
+          "run_attempt": 1,
+          "head_sha": "cb762438e9d1a1995d52db8f68c02b8f6105ddde",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Windows / Git Bash)"
+        },
+        {
+          "id": 141781876152,
+          "run_id": 46399453222,
+          "run_attempt": 1,
+          "head_sha": "cb762438e9d1a1995d52db8f68c02b8f6105ddde",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 24)"
+        },
+        {
+          "id": 141781876179,
+          "run_id": 46399453222,
+          "run_attempt": 1,
+          "head_sha": "cb762438e9d1a1995d52db8f68c02b8f6105ddde",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 22)"
+        }
+      ]
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46398761450/attempts/1": {
+      "id": 46398761450,
+      "run_attempt": 1,
+      "head_sha": "4e19332505cf8738b866c31d4bf58b99ee02dcb9",
+      "status": "completed",
+      "conclusion": "success",
+      "path": ".github/workflows/ci.yml",
+      "created_at": "2026-11-30T10:18:29Z",
+      "html_url": "https://github.com/CodeWithJuber/forgekit/actions/runs/46398761450",
+      "updated_at": "2026-11-30T10:26:34Z",
+      "repository": {
+        "full_name": "CodeWithJuber/forgekit"
+      }
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46398761450/attempts/1/jobs?per_page=100&page=1": {
+      "total_count": 7,
+      "jobs": [
+        {
+          "id": 141779436255,
+          "run_id": 46398761450,
+          "run_attempt": 1,
+          "head_sha": "4e19332505cf8738b866c31d4bf58b99ee02dcb9",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Dependency review"
+        },
+        {
+          "id": 141779436578,
+          "run_id": 46398761450,
+          "run_attempt": 1,
+          "head_sha": "4e19332505cf8738b866c31d4bf58b99ee02dcb9",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Smart test selection"
+        },
+        {
+          "id": 141779436738,
+          "run_id": 46398761450,
+          "run_attempt": 1,
+          "head_sha": "4e19332505cf8738b866c31d4bf58b99ee02dcb9",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Research (Python prototypes + recomputation)"
+        },
+        {
+          "id": 141779436779,
+          "run_id": 46398761450,
+          "run_attempt": 1,
+          "head_sha": "4e19332505cf8738b866c31d4bf58b99ee02dcb9",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Quality gate / Full quality gate"
+        },
+        {
+          "id": 141779521662,
+          "run_id": 46398761450,
+          "run_attempt": 1,
+          "head_sha": "4e19332505cf8738b866c31d4bf58b99ee02dcb9",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 24)"
+        },
+        {
+          "id": 141779521685,
+          "run_id": 46398761450,
+          "run_attempt": 1,
+          "head_sha": "4e19332505cf8738b866c31d4bf58b99ee02dcb9",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 22)"
+        },
+        {
+          "id": 141779521783,
+          "run_id": 46398761450,
+          "run_attempt": 1,
+          "head_sha": "4e19332505cf8738b866c31d4bf58b99ee02dcb9",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Windows / Git Bash)"
+        }
+      ]
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46398474912/attempts/1": {
+      "id": 46398474912,
+      "run_attempt": 1,
+      "head_sha": "350a8435da55b9e20d1c5f2ad9b49ee712b5d594",
+      "status": "completed",
+      "conclusion": "success",
+      "path": ".github/workflows/ci.yml",
+      "created_at": "2026-11-30T10:16:40Z",
+      "html_url": "https://github.com/CodeWithJuber/forgekit/actions/runs/46398474912",
+      "updated_at": "2026-11-30T10:22:37Z",
+      "repository": {
+        "full_name": "CodeWithJuber/forgekit"
+      }
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46398474912/attempts/1/jobs?per_page=100&page=1": {
+      "total_count": 7,
+      "jobs": [
+        {
+          "id": 141778449984,
+          "run_id": 46398474912,
+          "run_attempt": 1,
+          "head_sha": "350a8435da55b9e20d1c5f2ad9b49ee712b5d594",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Smart test selection"
+        },
+        {
+          "id": 141778450415,
+          "run_id": 46398474912,
+          "run_attempt": 1,
+          "head_sha": "350a8435da55b9e20d1c5f2ad9b49ee712b5d594",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Quality gate / Full quality gate"
+        },
+        {
+          "id": 141778450464,
+          "run_id": 46398474912,
+          "run_attempt": 1,
+          "head_sha": "350a8435da55b9e20d1c5f2ad9b49ee712b5d594",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Research (Python prototypes + recomputation)"
+        },
+        {
+          "id": 141778450509,
+          "run_id": 46398474912,
+          "run_attempt": 1,
+          "head_sha": "350a8435da55b9e20d1c5f2ad9b49ee712b5d594",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Dependency review"
+        },
+        {
+          "id": 141778538927,
+          "run_id": 46398474912,
+          "run_attempt": 1,
+          "head_sha": "350a8435da55b9e20d1c5f2ad9b49ee712b5d594",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Windows / Git Bash)"
+        },
+        {
+          "id": 141778539054,
+          "run_id": 46398474912,
+          "run_attempt": 1,
+          "head_sha": "350a8435da55b9e20d1c5f2ad9b49ee712b5d594",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 24)"
+        },
+        {
+          "id": 141778539148,
+          "run_id": 46398474912,
+          "run_attempt": 1,
+          "head_sha": "350a8435da55b9e20d1c5f2ad9b49ee712b5d594",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 22)"
+        }
+      ]
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46396414766/attempts/1": {
+      "id": 46396414766,
+      "run_attempt": 1,
+      "head_sha": "98cedf0ac8b577700f230b3177de814f3a5a65db",
+      "status": "completed",
+      "conclusion": "success",
+      "path": ".github/workflows/ci.yml",
+      "created_at": "2026-11-30T10:03:49Z",
+      "html_url": "https://github.com/CodeWithJuber/forgekit/actions/runs/46396414766",
+      "updated_at": "2026-11-30T10:12:28Z",
+      "repository": {
+        "full_name": "CodeWithJuber/forgekit"
+      }
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46396414766/attempts/1/jobs?per_page=100&page=1": {
+      "total_count": 7,
+      "jobs": [
+        {
+          "id": 141771444709,
+          "run_id": 46396414766,
+          "run_attempt": 1,
+          "head_sha": "98cedf0ac8b577700f230b3177de814f3a5a65db",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Smart test selection"
+        },
+        {
+          "id": 141771444990,
+          "run_id": 46396414766,
+          "run_attempt": 1,
+          "head_sha": "98cedf0ac8b577700f230b3177de814f3a5a65db",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Dependency review"
+        },
+        {
+          "id": 141771445057,
+          "run_id": 46396414766,
+          "run_attempt": 1,
+          "head_sha": "98cedf0ac8b577700f230b3177de814f3a5a65db",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Quality gate / Full quality gate"
+        },
+        {
+          "id": 141771445214,
+          "run_id": 46396414766,
+          "run_attempt": 1,
+          "head_sha": "98cedf0ac8b577700f230b3177de814f3a5a65db",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Research (Python prototypes + recomputation)"
+        },
+        {
+          "id": 141771522787,
+          "run_id": 46396414766,
+          "run_attempt": 1,
+          "head_sha": "98cedf0ac8b577700f230b3177de814f3a5a65db",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 22)"
+        },
+        {
+          "id": 141771522861,
+          "run_id": 46396414766,
+          "run_attempt": 1,
+          "head_sha": "98cedf0ac8b577700f230b3177de814f3a5a65db",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Windows / Git Bash)"
+        },
+        {
+          "id": 141771523056,
+          "run_id": 46396414766,
+          "run_attempt": 1,
+          "head_sha": "98cedf0ac8b577700f230b3177de814f3a5a65db",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 24)"
+        }
+      ]
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46392512174/attempts/2": {
+      "id": 46392512174,
+      "run_attempt": 2,
+      "head_sha": "08a803ab45e4a221d155a5c4b5f7031f522c7ab5",
+      "status": "completed",
+      "conclusion": "success",
+      "path": ".github/workflows/ci.yml",
+      "created_at": "2026-11-30T10:01:09Z",
+      "html_url": "https://github.com/CodeWithJuber/forgekit/actions/runs/46392512174",
+      "updated_at": "2026-11-30T10:08:48Z",
+      "repository": {
+        "full_name": "CodeWithJuber/forgekit"
+      }
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46392512174/attempts/2/jobs?per_page=100&page=1": {
+      "total_count": 7,
+      "jobs": [
+        {
+          "id": 141770014992,
+          "run_id": 46392512174,
+          "run_attempt": 2,
+          "head_sha": "08a803ab45e4a221d155a5c4b5f7031f522c7ab5",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Smart test selection"
+        },
+        {
+          "id": 141770015507,
+          "run_id": 46392512174,
+          "run_attempt": 2,
+          "head_sha": "08a803ab45e4a221d155a5c4b5f7031f522c7ab5",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Dependency review"
+        },
+        {
+          "id": 141770015738,
+          "run_id": 46392512174,
+          "run_attempt": 2,
+          "head_sha": "08a803ab45e4a221d155a5c4b5f7031f522c7ab5",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Quality gate / Full quality gate"
+        },
+        {
+          "id": 141770015752,
+          "run_id": 46392512174,
+          "run_attempt": 2,
+          "head_sha": "08a803ab45e4a221d155a5c4b5f7031f522c7ab5",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Research (Python prototypes + recomputation)"
+        },
+        {
+          "id": 141770078006,
+          "run_id": 46392512174,
+          "run_attempt": 2,
+          "head_sha": "08a803ab45e4a221d155a5c4b5f7031f522c7ab5",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Windows / Git Bash)"
+        },
+        {
+          "id": 141770078034,
+          "run_id": 46392512174,
+          "run_attempt": 2,
+          "head_sha": "08a803ab45e4a221d155a5c4b5f7031f522c7ab5",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 24)"
+        },
+        {
+          "id": 141770078088,
+          "run_id": 46392512174,
+          "run_attempt": 2,
+          "head_sha": "08a803ab45e4a221d155a5c4b5f7031f522c7ab5",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 22)"
+        }
+      ]
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46392153487/attempts/2": {
+      "id": 46392153487,
+      "run_attempt": 2,
+      "head_sha": "f06dc2956b55d63319f20392702be7c3156f7b83",
+      "status": "completed",
+      "conclusion": "success",
+      "path": ".github/workflows/ci.yml",
+      "created_at": "2026-11-30T10:01:00Z",
+      "html_url": "https://github.com/CodeWithJuber/forgekit/actions/runs/46392153487",
+      "updated_at": "2026-11-30T10:03:16Z",
+      "repository": {
+        "full_name": "CodeWithJuber/forgekit"
+      }
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46392153487/attempts/2/jobs?per_page=100&page=1": {
+      "total_count": 7,
+      "jobs": [
+        {
+          "id": 141769934337,
+          "run_id": 46392153487,
+          "run_attempt": 2,
+          "head_sha": "f06dc2956b55d63319f20392702be7c3156f7b83",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Research (Python prototypes + recomputation)"
+        },
+        {
+          "id": 141769934760,
+          "run_id": 46392153487,
+          "run_attempt": 2,
+          "head_sha": "f06dc2956b55d63319f20392702be7c3156f7b83",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Smart test selection"
+        },
+        {
+          "id": 141769934876,
+          "run_id": 46392153487,
+          "run_attempt": 2,
+          "head_sha": "f06dc2956b55d63319f20392702be7c3156f7b83",
+          "status": "in_progress",
+          "conclusion": "success",
+          "name": "Dependency review"
+        },
+        {
+          "id": 141769935038,
+          "run_id": 46392153487,
+          "run_attempt": 2,
+          "head_sha": "f06dc2956b55d63319f20392702be7c3156f7b83",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Quality gate / Full quality gate"
+        },
+        {
+          "id": 141770005727,
+          "run_id": 46392153487,
+          "run_attempt": 2,
+          "head_sha": "f06dc2956b55d63319f20392702be7c3156f7b83",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 22)"
+        },
+        {
+          "id": 141770005839,
+          "run_id": 46392153487,
+          "run_attempt": 2,
+          "head_sha": "f06dc2956b55d63319f20392702be7c3156f7b83",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 24)"
+        },
+        {
+          "id": 141770008472,
+          "run_id": 46392153487,
+          "run_attempt": 2,
+          "head_sha": "f06dc2956b55d63319f20392702be7c3156f7b83",
+          "status": "completed",
+          "conclusion": "skipped",
+          "name": "Test (Windows / Git Bash)"
+        }
+      ]
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46361429826/attempts/1": {
+      "id": 46361429826,
+      "run_attempt": 1,
+      "head_sha": "eaf6e4b8d6ad731418bda068d43e4a77009585c2",
+      "status": "completed",
+      "conclusion": "failure",
+      "path": ".github/workflows/ci.yml",
+      "created_at": "2026-11-30T05:42:53Z",
+      "html_url": "https://github.com/CodeWithJuber/forgekit/actions/runs/46361429826",
+      "updated_at": "2026-11-30T05:50:49Z",
+      "repository": {
+        "full_name": "CodeWithJuber/forgekit"
+      }
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46361429826/attempts/1/jobs?per_page=100&page=1": {
+      "total_count": 7,
+      "jobs": [
+        {
+          "id": 141657235130,
+          "run_id": 46361429826,
+          "run_attempt": 1,
+          "head_sha": "eaf6e4b8d6ad731418bda068d43e4a77009585c2",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Dependency review"
+        },
+        {
+          "id": 141657235353,
+          "run_id": 46361429826,
+          "run_attempt": 1,
+          "head_sha": "eaf6e4b8d6ad731418bda068d43e4a77009585c2",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Research (Python prototypes + recomputation)"
+        },
+        {
+          "id": 141657235395,
+          "run_id": 46361429826,
+          "run_attempt": 1,
+          "head_sha": "eaf6e4b8d6ad731418bda068d43e4a77009585c2",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Smart test selection"
+        },
+        {
+          "id": 141657235584,
+          "run_id": 46361429826,
+          "run_attempt": 1,
+          "head_sha": "eaf6e4b8d6ad731418bda068d43e4a77009585c2",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Quality gate / Full quality gate"
+        },
+        {
+          "id": 141657277057,
+          "run_id": 46361429826,
+          "run_attempt": 1,
+          "head_sha": "eaf6e4b8d6ad731418bda068d43e4a77009585c2",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 22)"
+        },
+        {
+          "id": 141657277106,
+          "run_id": 46361429826,
+          "run_attempt": 1,
+          "head_sha": "eaf6e4b8d6ad731418bda068d43e4a77009585c2",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 24)"
+        },
+        {
+          "id": 141657277177,
+          "run_id": 46361429826,
+          "run_attempt": 1,
+          "head_sha": "eaf6e4b8d6ad731418bda068d43e4a77009585c2",
+          "status": "completed",
+          "conclusion": "failure",
+          "name": "Test (Windows / Git Bash)"
+        }
+      ]
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46352216623/attempts/1": {
+      "id": 46352216623,
+      "run_attempt": 1,
+      "head_sha": "8f828dff73de9d96c223f2cb3ab96e059618eaa9",
+      "status": "completed",
+      "conclusion": "failure",
+      "path": ".github/workflows/ci.yml",
+      "created_at": "2026-11-30T04:16:38Z",
+      "html_url": "https://github.com/CodeWithJuber/forgekit/actions/runs/46352216623",
+      "updated_at": "2026-11-30T04:24:17Z",
+      "repository": {
+        "full_name": "CodeWithJuber/forgekit"
+      }
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46352216623/attempts/1/jobs?per_page=100&page=1": {
+      "total_count": 7,
+      "jobs": [
+        {
+          "id": 141628102835,
+          "run_id": 46352216623,
+          "run_attempt": 1,
+          "head_sha": "8f828dff73de9d96c223f2cb3ab96e059618eaa9",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Dependency review"
+        },
+        {
+          "id": 141628103034,
+          "run_id": 46352216623,
+          "run_attempt": 1,
+          "head_sha": "8f828dff73de9d96c223f2cb3ab96e059618eaa9",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Research (Python prototypes + recomputation)"
+        },
+        {
+          "id": 141628103084,
+          "run_id": 46352216623,
+          "run_attempt": 1,
+          "head_sha": "8f828dff73de9d96c223f2cb3ab96e059618eaa9",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Smart test selection"
+        },
+        {
+          "id": 141628103091,
+          "run_id": 46352216623,
+          "run_attempt": 1,
+          "head_sha": "8f828dff73de9d96c223f2cb3ab96e059618eaa9",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Quality gate / Full quality gate"
+        },
+        {
+          "id": 141628140987,
+          "run_id": 46352216623,
+          "run_attempt": 1,
+          "head_sha": "8f828dff73de9d96c223f2cb3ab96e059618eaa9",
+          "status": "completed",
+          "conclusion": "failure",
+          "name": "Test (Windows / Git Bash)"
+        },
+        {
+          "id": 141628141000,
+          "run_id": 46352216623,
+          "run_attempt": 1,
+          "head_sha": "8f828dff73de9d96c223f2cb3ab96e059618eaa9",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 24)"
+        },
+        {
+          "id": 141628141025,
+          "run_id": 46352216623,
+          "run_attempt": 1,
+          "head_sha": "8f828dff73de9d96c223f2cb3ab96e059618eaa9",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 22)"
+        }
+      ]
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46351729594/attempts/1": {
+      "id": 46351729594,
+      "run_attempt": 1,
+      "head_sha": "29d6be7bf8502b4553a6afedbfde4c53239d9566",
+      "status": "completed",
+      "conclusion": "failure",
+      "path": ".github/workflows/ci.yml",
+      "created_at": "2026-11-30T04:12:06Z",
+      "html_url": "https://github.com/CodeWithJuber/forgekit/actions/runs/46351729594",
+      "updated_at": "2026-11-30T04:19:43Z",
+      "repository": {
+        "full_name": "CodeWithJuber/forgekit"
+      }
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46351729594/attempts/1/jobs?per_page=100&page=1": {
+      "total_count": 7,
+      "jobs": [
+        {
+          "id": 141626583032,
+          "run_id": 46351729594,
+          "run_attempt": 1,
+          "head_sha": "29d6be7bf8502b4553a6afedbfde4c53239d9566",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Dependency review"
+        },
+        {
+          "id": 141626583239,
+          "run_id": 46351729594,
+          "run_attempt": 1,
+          "head_sha": "29d6be7bf8502b4553a6afedbfde4c53239d9566",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Smart test selection"
+        },
+        {
+          "id": 141626583313,
+          "run_id": 46351729594,
+          "run_attempt": 1,
+          "head_sha": "29d6be7bf8502b4553a6afedbfde4c53239d9566",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Research (Python prototypes + recomputation)"
+        },
+        {
+          "id": 141626583488,
+          "run_id": 46351729594,
+          "run_attempt": 1,
+          "head_sha": "29d6be7bf8502b4553a6afedbfde4c53239d9566",
+          "status": "completed",
+          "conclusion": "failure",
+          "name": "Quality gate / Full quality gate"
+        },
+        {
+          "id": 141626642007,
+          "run_id": 46351729594,
+          "run_attempt": 1,
+          "head_sha": "29d6be7bf8502b4553a6afedbfde4c53239d9566",
+          "status": "completed",
+          "conclusion": "failure",
+          "name": "Test (Windows / Git Bash)"
+        },
+        {
+          "id": 141626642083,
+          "run_id": 46351729594,
+          "run_attempt": 1,
+          "head_sha": "29d6be7bf8502b4553a6afedbfde4c53239d9566",
+          "status": "completed",
+          "conclusion": "failure",
+          "name": "Test (Node 22)"
+        },
+        {
+          "id": 141626642136,
+          "run_id": 46351729594,
+          "run_attempt": 1,
+          "head_sha": "29d6be7bf8502b4553a6afedbfde4c53239d9566",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 24)"
+        }
+      ]
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46345228437/attempts/1": {
+      "id": 46345228437,
+      "run_attempt": 1,
+      "head_sha": "31bbbeaeab1e9b1486e7a5fb0a26fb54eeca1492",
+      "status": "completed",
+      "conclusion": "failure",
+      "path": ".github/workflows/ci.yml",
+      "created_at": "2026-11-30T03:09:05Z",
+      "html_url": "https://github.com/CodeWithJuber/forgekit/actions/runs/46345228437",
+      "updated_at": "2026-11-30T03:32:51Z",
+      "repository": {
+        "full_name": "CodeWithJuber/forgekit"
+      }
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46345228437/attempts/1/jobs?per_page=100&page=1": {
+      "total_count": 0,
+      "jobs": []
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46340429912/attempts/1": {
+      "id": 46340429912,
+      "run_attempt": 1,
+      "head_sha": "91da0ee77b0a1ab065e953ac16e2ac2cf0dcfe82",
+      "status": "completed",
+      "conclusion": "failure",
+      "path": ".github/workflows/ci.yml",
+      "created_at": "2026-11-30T02:22:04Z",
+      "html_url": "https://github.com/CodeWithJuber/forgekit/actions/runs/46340429912",
+      "updated_at": "2026-11-30T02:30:44Z",
+      "repository": {
+        "full_name": "CodeWithJuber/forgekit"
+      }
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46340429912/attempts/1/jobs?per_page=100&page=1": {
+      "total_count": 7,
+      "jobs": [
+        {
+          "id": 141590536372,
+          "run_id": 46340429912,
+          "run_attempt": 1,
+          "head_sha": "91da0ee77b0a1ab065e953ac16e2ac2cf0dcfe82",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Research (Python prototypes + recomputation)"
+        },
+        {
+          "id": 141590536538,
+          "run_id": 46340429912,
+          "run_attempt": 1,
+          "head_sha": "91da0ee77b0a1ab065e953ac16e2ac2cf0dcfe82",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Smart test selection"
+        },
+        {
+          "id": 141590536632,
+          "run_id": 46340429912,
+          "run_attempt": 1,
+          "head_sha": "91da0ee77b0a1ab065e953ac16e2ac2cf0dcfe82",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Dependency review"
+        },
+        {
+          "id": 141590536673,
+          "run_id": 46340429912,
+          "run_attempt": 1,
+          "head_sha": "91da0ee77b0a1ab065e953ac16e2ac2cf0dcfe82",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Quality gate / Full quality gate"
+        },
+        {
+          "id": 141590584806,
+          "run_id": 46340429912,
+          "run_attempt": 1,
+          "head_sha": "91da0ee77b0a1ab065e953ac16e2ac2cf0dcfe82",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 22)"
+        },
+        {
+          "id": 141590584856,
+          "run_id": 46340429912,
+          "run_attempt": 1,
+          "head_sha": "91da0ee77b0a1ab065e953ac16e2ac2cf0dcfe82",
+          "status": "completed",
+          "conclusion": "failure",
+          "name": "Test (Windows / Git Bash)"
+        },
+        {
+          "id": 141590584880,
+          "run_id": 46340429912,
+          "run_attempt": 1,
+          "head_sha": "91da0ee77b0a1ab065e953ac16e2ac2cf0dcfe82",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 20)"
+        }
+      ]
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46340146997/attempts/1": {
+      "id": 46340146997,
+      "run_attempt": 1,
+      "head_sha": "fd08ef55d938c9a7bb02522f0a7f7e1b1071f9c4",
+      "status": "completed",
+      "conclusion": "failure",
+      "path": ".github/workflows/ci.yml",
+      "created_at": "2026-11-30T02:19:22Z",
+      "html_url": "https://github.com/CodeWithJuber/forgekit/actions/runs/46340146997",
+      "updated_at": "2026-11-30T02:26:45Z",
+      "repository": {
+        "full_name": "CodeWithJuber/forgekit"
+      }
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46340146997/attempts/1/jobs?per_page=100&page=1": {
+      "total_count": 7,
+      "jobs": [
+        {
+          "id": 141589633781,
+          "run_id": 46340146997,
+          "run_attempt": 1,
+          "head_sha": "fd08ef55d938c9a7bb02522f0a7f7e1b1071f9c4",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Dependency review"
+        },
+        {
+          "id": 141589634049,
+          "run_id": 46340146997,
+          "run_attempt": 1,
+          "head_sha": "fd08ef55d938c9a7bb02522f0a7f7e1b1071f9c4",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Smart test selection"
+        },
+        {
+          "id": 141589634099,
+          "run_id": 46340146997,
+          "run_attempt": 1,
+          "head_sha": "fd08ef55d938c9a7bb02522f0a7f7e1b1071f9c4",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Quality gate / Full quality gate"
+        },
+        {
+          "id": 141589634147,
+          "run_id": 46340146997,
+          "run_attempt": 1,
+          "head_sha": "fd08ef55d938c9a7bb02522f0a7f7e1b1071f9c4",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Research (Python prototypes + recomputation)"
+        },
+        {
+          "id": 141589690407,
+          "run_id": 46340146997,
+          "run_attempt": 1,
+          "head_sha": "fd08ef55d938c9a7bb02522f0a7f7e1b1071f9c4",
+          "status": "completed",
+          "conclusion": "failure",
+          "name": "Test (Windows / Git Bash)"
+        },
+        {
+          "id": 141589690426,
+          "run_id": 46340146997,
+          "run_attempt": 1,
+          "head_sha": "fd08ef55d938c9a7bb02522f0a7f7e1b1071f9c4",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 22)"
+        },
+        {
+          "id": 141589690432,
+          "run_id": 46340146997,
+          "run_attempt": 1,
+          "head_sha": "fd08ef55d938c9a7bb02522f0a7f7e1b1071f9c4",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 20)"
+        }
+      ]
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46340046690/attempts/1": {
+      "id": 46340046690,
+      "run_attempt": 1,
+      "head_sha": "60430a3446e00e07ad71284ed63e415b3feab09d",
+      "status": "completed",
+      "conclusion": "failure",
+      "path": ".github/workflows/ci.yml",
+      "created_at": "2026-11-30T02:18:21Z",
+      "html_url": "https://github.com/CodeWithJuber/forgekit/actions/runs/46340046690",
+      "updated_at": "2026-11-30T02:26:01Z",
+      "repository": {
+        "full_name": "CodeWithJuber/forgekit"
+      }
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46340046690/attempts/1/jobs?per_page=100&page=1": {
+      "total_count": 7,
+      "jobs": [
+        {
+          "id": 141589303299,
+          "run_id": 46340046690,
+          "run_attempt": 1,
+          "head_sha": "60430a3446e00e07ad71284ed63e415b3feab09d",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Smart test selection"
+        },
+        {
+          "id": 141589303529,
+          "run_id": 46340046690,
+          "run_attempt": 1,
+          "head_sha": "60430a3446e00e07ad71284ed63e415b3feab09d",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Research (Python prototypes + recomputation)"
+        },
+        {
+          "id": 141589303569,
+          "run_id": 46340046690,
+          "run_attempt": 1,
+          "head_sha": "60430a3446e00e07ad71284ed63e415b3feab09d",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Quality gate / Full quality gate"
+        },
+        {
+          "id": 141589303597,
+          "run_id": 46340046690,
+          "run_attempt": 1,
+          "head_sha": "60430a3446e00e07ad71284ed63e415b3feab09d",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Dependency review"
+        },
+        {
+          "id": 141589363892,
+          "run_id": 46340046690,
+          "run_attempt": 1,
+          "head_sha": "60430a3446e00e07ad71284ed63e415b3feab09d",
+          "status": "completed",
+          "conclusion": "failure",
+          "name": "Test (Windows / Git Bash)"
+        },
+        {
+          "id": 141589363927,
+          "run_id": 46340046690,
+          "run_attempt": 1,
+          "head_sha": "60430a3446e00e07ad71284ed63e415b3feab09d",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 20)"
+        },
+        {
+          "id": 141589363935,
+          "run_id": 46340046690,
+          "run_attempt": 1,
+          "head_sha": "60430a3446e00e07ad71284ed63e415b3feab09d",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 22)"
+        }
+      ]
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46294640780/attempts/2": {
+      "id": 46294640780,
+      "run_attempt": 2,
+      "head_sha": "a0c029fd93a91ea9a7b6cccad19529a1462f0f84",
+      "status": "completed",
+      "conclusion": "failure",
+      "path": ".github/workflows/ci.yml",
+      "created_at": "2026-11-29T18:46:11Z",
+      "html_url": "https://github.com/CodeWithJuber/forgekit/actions/runs/46294640780",
+      "updated_at": "2026-11-29T18:54:28Z",
+      "repository": {
+        "full_name": "CodeWithJuber/forgekit"
+      }
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46294640780/attempts/2/jobs?per_page=100&page=1": {
+      "total_count": 7,
+      "jobs": [
+        {
+          "id": 141453435361,
+          "run_id": 46294640780,
+          "run_attempt": 2,
+          "head_sha": "a0c029fd93a91ea9a7b6cccad19529a1462f0f84",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Dependency review"
+        },
+        {
+          "id": 141453435499,
+          "run_id": 46294640780,
+          "run_attempt": 2,
+          "head_sha": "a0c029fd93a91ea9a7b6cccad19529a1462f0f84",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Research (Python prototypes + recomputation)"
+        },
+        {
+          "id": 141453435550,
+          "run_id": 46294640780,
+          "run_attempt": 2,
+          "head_sha": "a0c029fd93a91ea9a7b6cccad19529a1462f0f84",
+          "status": "completed",
+          "conclusion": "failure",
+          "name": "Quality gate / Full quality gate"
+        },
+        {
+          "id": 141453435558,
+          "run_id": 46294640780,
+          "run_attempt": 2,
+          "head_sha": "a0c029fd93a91ea9a7b6cccad19529a1462f0f84",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Smart test selection"
+        },
+        {
+          "id": 141453475838,
+          "run_id": 46294640780,
+          "run_attempt": 2,
+          "head_sha": "a0c029fd93a91ea9a7b6cccad19529a1462f0f84",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Windows / Git Bash)"
+        },
+        {
+          "id": 141453475895,
+          "run_id": 46294640780,
+          "run_attempt": 2,
+          "head_sha": "a0c029fd93a91ea9a7b6cccad19529a1462f0f84",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 22)"
+        },
+        {
+          "id": 141453476038,
+          "run_id": 46294640780,
+          "run_attempt": 2,
+          "head_sha": "a0c029fd93a91ea9a7b6cccad19529a1462f0f84",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 20)"
+        }
+      ]
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46291230816/attempts/1": {
+      "id": 46291230816,
+      "run_attempt": 1,
+      "head_sha": "1f5a0d201801882b0ca11b6553ab78b54581bc5e",
+      "status": "completed",
+      "conclusion": "failure",
+      "path": ".github/workflows/ci.yml",
+      "created_at": "2026-11-29T17:43:56Z",
+      "html_url": "https://github.com/CodeWithJuber/forgekit/actions/runs/46291230816",
+      "updated_at": "2026-11-29T17:51:32Z",
+      "repository": {
+        "full_name": "CodeWithJuber/forgekit"
+      }
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46291230816/attempts/1/jobs?per_page=100&page=1": {
+      "total_count": 7,
+      "jobs": [
+        {
+          "id": 141435070296,
+          "run_id": 46291230816,
+          "run_attempt": 1,
+          "head_sha": "1f5a0d201801882b0ca11b6553ab78b54581bc5e",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Research (Python prototypes + recomputation)"
+        },
+        {
+          "id": 141435070556,
+          "run_id": 46291230816,
+          "run_attempt": 1,
+          "head_sha": "1f5a0d201801882b0ca11b6553ab78b54581bc5e",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Dependency review"
+        },
+        {
+          "id": 141435070575,
+          "run_id": 46291230816,
+          "run_attempt": 1,
+          "head_sha": "1f5a0d201801882b0ca11b6553ab78b54581bc5e",
+          "status": "completed",
+          "conclusion": "failure",
+          "name": "Quality gate / Full quality gate"
+        },
+        {
+          "id": 141435070594,
+          "run_id": 46291230816,
+          "run_attempt": 1,
+          "head_sha": "1f5a0d201801882b0ca11b6553ab78b54581bc5e",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Smart test selection"
+        },
+        {
+          "id": 141435143642,
+          "run_id": 46291230816,
+          "run_attempt": 1,
+          "head_sha": "1f5a0d201801882b0ca11b6553ab78b54581bc5e",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Windows / Git Bash)"
+        },
+        {
+          "id": 141435143644,
+          "run_id": 46291230816,
+          "run_attempt": 1,
+          "head_sha": "1f5a0d201801882b0ca11b6553ab78b54581bc5e",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 22)"
+        },
+        {
+          "id": 141435143817,
+          "run_id": 46291230816,
+          "run_attempt": 1,
+          "head_sha": "1f5a0d201801882b0ca11b6553ab78b54581bc5e",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 20)"
+        }
+      ]
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46290199892/attempts/2": {
+      "id": 46290199892,
+      "run_attempt": 2,
+      "head_sha": "a919053f0c7b3a259c42ee2acde12a541922b098",
+      "status": "completed",
+      "conclusion": "failure",
+      "path": ".github/workflows/ci.yml",
+      "created_at": "2026-11-29T17:38:32Z",
+      "html_url": "https://github.com/CodeWithJuber/forgekit/actions/runs/46290199892",
+      "updated_at": "2026-11-29T17:46:47Z",
+      "repository": {
+        "full_name": "CodeWithJuber/forgekit"
+      }
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46290199892/attempts/2/jobs?per_page=100&page=1": {
+      "total_count": 7,
+      "jobs": [
+        {
+          "id": 141433518991,
+          "run_id": 46290199892,
+          "run_attempt": 2,
+          "head_sha": "a919053f0c7b3a259c42ee2acde12a541922b098",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Research (Python prototypes + recomputation)"
+        },
+        {
+          "id": 141433519214,
+          "run_id": 46290199892,
+          "run_attempt": 2,
+          "head_sha": "a919053f0c7b3a259c42ee2acde12a541922b098",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Dependency review"
+        },
+        {
+          "id": 141433519284,
+          "run_id": 46290199892,
+          "run_attempt": 2,
+          "head_sha": "a919053f0c7b3a259c42ee2acde12a541922b098",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Smart test selection"
+        },
+        {
+          "id": 141433519285,
+          "run_id": 46290199892,
+          "run_attempt": 2,
+          "head_sha": "a919053f0c7b3a259c42ee2acde12a541922b098",
+          "status": "completed",
+          "conclusion": "failure",
+          "name": "Quality gate / Full quality gate"
+        },
+        {
+          "id": 141433561248,
+          "run_id": 46290199892,
+          "run_attempt": 2,
+          "head_sha": "a919053f0c7b3a259c42ee2acde12a541922b098",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 20)"
+        },
+        {
+          "id": 141433561292,
+          "run_id": 46290199892,
+          "run_attempt": 2,
+          "head_sha": "a919053f0c7b3a259c42ee2acde12a541922b098",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Windows / Git Bash)"
+        },
+        {
+          "id": 141433561310,
+          "run_id": 46290199892,
+          "run_attempt": 2,
+          "head_sha": "a919053f0c7b3a259c42ee2acde12a541922b098",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 22)"
+        }
+      ]
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46290128607/attempts/1": {
+      "id": 46290128607,
+      "run_attempt": 1,
+      "head_sha": "62a4913422e8bb12c161035d96e4a6578f368221",
+      "status": "completed",
+      "conclusion": "failure",
+      "path": ".github/workflows/ci.yml",
+      "created_at": "2026-11-29T17:32:05Z",
+      "html_url": "https://github.com/CodeWithJuber/forgekit/actions/runs/46290128607",
+      "updated_at": "2026-11-29T17:40:18Z",
+      "repository": {
+        "full_name": "CodeWithJuber/forgekit"
+      }
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46290128607/attempts/1/jobs?per_page=100&page=1": {
+      "total_count": 7,
+      "jobs": [
+        {
+          "id": 141431622281,
+          "run_id": 46290128607,
+          "run_attempt": 1,
+          "head_sha": "62a4913422e8bb12c161035d96e4a6578f368221",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Dependency review"
+        },
+        {
+          "id": 141431622385,
+          "run_id": 46290128607,
+          "run_attempt": 1,
+          "head_sha": "62a4913422e8bb12c161035d96e4a6578f368221",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Smart test selection"
+        },
+        {
+          "id": 141431622447,
+          "run_id": 46290128607,
+          "run_attempt": 1,
+          "head_sha": "62a4913422e8bb12c161035d96e4a6578f368221",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Research (Python prototypes + recomputation)"
+        },
+        {
+          "id": 141431622552,
+          "run_id": 46290128607,
+          "run_attempt": 1,
+          "head_sha": "62a4913422e8bb12c161035d96e4a6578f368221",
+          "status": "completed",
+          "conclusion": "failure",
+          "name": "Quality gate / Full quality gate"
+        },
+        {
+          "id": 141431688508,
+          "run_id": 46290128607,
+          "run_attempt": 1,
+          "head_sha": "62a4913422e8bb12c161035d96e4a6578f368221",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Windows / Git Bash)"
+        },
+        {
+          "id": 141431688557,
+          "run_id": 46290128607,
+          "run_attempt": 1,
+          "head_sha": "62a4913422e8bb12c161035d96e4a6578f368221",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 22)"
+        },
+        {
+          "id": 141431688577,
+          "run_id": 46290128607,
+          "run_attempt": 1,
+          "head_sha": "62a4913422e8bb12c161035d96e4a6578f368221",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 20)"
+        }
+      ]
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46289473117/attempts/2": {
+      "id": 46289473117,
+      "run_attempt": 2,
+      "head_sha": "d3357674591a54cc797c625e1083d54d4950f5df",
+      "status": "completed",
+      "conclusion": "failure",
+      "path": ".github/workflows/ci.yml",
+      "created_at": "2026-11-29T17:26:30Z",
+      "html_url": "https://github.com/CodeWithJuber/forgekit/actions/runs/46289473117",
+      "updated_at": "2026-11-29T17:36:32Z",
+      "repository": {
+        "full_name": "CodeWithJuber/forgekit"
+      }
+    },
+    "https://api.github.com/repos/codewithjuber/forgekit/actions/runs/46289473117/attempts/2/jobs?per_page=100&page=1": {
+      "total_count": 7,
+      "jobs": [
+        {
+          "id": 141429952301,
+          "run_id": 46289473117,
+          "run_attempt": 2,
+          "head_sha": "d3357674591a54cc797c625e1083d54d4950f5df",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Smart test selection"
+        },
+        {
+          "id": 141429952502,
+          "run_id": 46289473117,
+          "run_attempt": 2,
+          "head_sha": "d3357674591a54cc797c625e1083d54d4950f5df",
+          "status": "completed",
+          "conclusion": "failure",
+          "name": "Quality gate / Full quality gate"
+        },
+        {
+          "id": 141429952578,
+          "run_id": 46289473117,
+          "run_attempt": 2,
+          "head_sha": "d3357674591a54cc797c625e1083d54d4950f5df",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Research (Python prototypes + recomputation)"
+        },
+        {
+          "id": 141429952592,
+          "run_id": 46289473117,
+          "run_attempt": 2,
+          "head_sha": "d3357674591a54cc797c625e1083d54d4950f5df",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Dependency review"
+        },
+        {
+          "id": 141429995063,
+          "run_id": 46289473117,
+          "run_attempt": 2,
+          "head_sha": "d3357674591a54cc797c625e1083d54d4950f5df",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 22)"
+        },
+        {
+          "id": 141429995069,
+          "run_id": 46289473117,
+          "run_attempt": 2,
+          "head_sha": "d3357674591a54cc797c625e1083d54d4950f5df",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Node 20)"
+        },
+        {
+          "id": 141429995087,
+          "run_id": 46289473117,
+          "run_attempt": 2,
+          "head_sha": "d3357674591a54cc797c625e1083d54d4950f5df",
+          "status": "completed",
+          "conclusion": "success",
+          "name": "Test (Windows / Git Bash)"
+        }
+      ]
+    }
+  }
+}

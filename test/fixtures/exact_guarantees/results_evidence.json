@@ -1,0 +1,87 @@
+{
+  "bounded_identification": {
+    "count_by_states": {
+      "1": 2,
+      "2": 64,
+      "3": 5832
+    },
+    "total": 5898,
+    "behaviorally_identified": 5898,
+    "distinct_behaviors": 1054,
+    "short_suite_words": 31,
+    "longest_word": 4,
+    "distinct_short_signatures": 690,
+    "length_four_necessary": {
+      "left": {
+        "start": 0,
+        "outputs": [0, 0, 1],
+        "transitions": [[0, 1], [0, 2], [0, 0]]
+      },
+      "right": {
+        "start": 0,
+        "outputs": [0, 0, 1],
+        "transitions": [[0, 1], [0, 2], [0, 1]]
+      },
+      "witness": [1, 1, 1, 1]
+    }
+  },
+  "missing_bound": {
+    "matched_fixed_probes": 31,
+    "first_counterexample": [0, 0, 0, 0, 0],
+    "assumed_bound": 3,
+    "actual_states": 6
+  },
+  "complete_decision": {
+    "graphs": 512,
+    "decisions": 4608,
+    "checked_yes": 3456,
+    "checked_no": 1152,
+    "bad_hints_rejected": 4608,
+    "valid_hints_accepted": 4608,
+    "max_fallback_checks": 1,
+    "large_graph": {
+      "vertices": 10000,
+      "path_vertices": 10000,
+      "closed_set_vertices": 9999
+    }
+  },
+  "ci": {
+    "distinct_output_queries": 122,
+    "equivalence_queries": 2,
+    "counterexamples": [[0, 7]],
+    "reference_states": 68,
+    "learned_states": 8,
+    "relation_pairs": 68,
+    "checked_successors": 544,
+    "direct_words": 4681,
+    "mutations": {
+      "detected_output": 32,
+      "detected_transition": 448
+    },
+    "maximum_mutant_witness": {
+      "output": 2,
+      "transition": 3
+    },
+    "malformed_relations_rejected": 5,
+    "snapshots": [
+      {
+        "cohort": "forgekit_ci",
+        "runs": 32,
+        "outcomes": {
+          "NO": 16,
+          "YES": 6,
+          "ASK": 8,
+          "DEFER": 2
+        }
+      },
+      {
+        "cohort": "forgekit_failed",
+        "runs": 12,
+        "outcomes": {
+          "YES": 11,
+          "DEFER": 1
+        }
+      }
+    ]
+  }
+}

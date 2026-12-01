@@ -1,0 +1,9 @@
+{
+  "kind": "reach",
+  "version": 1,
+  "question": { "s": "plan", "t": "deploy" },
+  "answer": "YES",
+  "witness": ["plan", "deploy"],
+  "assumptions": [],
+  "checker": { "name": "reach.verifyReach", "version": 1 }
+}

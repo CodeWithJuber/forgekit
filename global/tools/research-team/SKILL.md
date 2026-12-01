@@ -48,6 +48,51 @@ practice.
    or the release notes beat pages written to rank. A claim with no source stays out of the
    report.
 
+## Specialist roles (for method-driven research)
+
+Use these instead of angle-by-angle splitting when the task is a new idea or a challenge to
+established work. Each is a separate subagent with its own brief. Sequential passes by one
+agent count as one agent, and the report says so.
+
+- **Independent inventor.** Gets only the neutral question and the constraints, before any
+  prior work. Saves a first draft and hands it back.
+- **Prior-work researcher.** Searches after the draft is saved. Reports the exact overlap and
+  the exact difference, and what the search covered.
+- **Advocate for the established method.** Gives the standard approach its strongest case and
+  runs it on cases it handles well.
+- **Counterexample researcher.** Looks for the case, limit or source that breaks the draft.
+- **Experiment or proof verifier.** Gets the claim and the decision rule before seeing any
+  result, then runs the test and reports it unchanged.
+- **Historical-cases researcher.** Finds a documented past case with the same shape and says
+  where it stops applying.
+
+The lead's final rules: count a shared source once, however many roles cite it. Settle a
+disagreement by a test, never by majority vote. If no test settles it, record it as
+unresolved. For the full method, including its guidance step, see the owner's
+`universal-frontier-research` and `generic-deep-thinking` skills; the faith-based guidance step lives there only.
+
+## Method by obstacle
+
+Pick a method because it can change a decision; run it on a small case first. For a field
+outside this table, find a reliable methods source, record the method's assumptions, then try it.
+
+| Obstacle | Method | Check before accepting |
+| --- | --- | --- |
+| A term shifts meaning mid-argument | Socratic questioning from the claimant's own definitions | Isolate the incompatible commitments |
+| Goal clear, path unknown | Analysis and synthesis: reason back to a simpler requirement, then build forward | Each step holds in the needed direction |
+| Many accounts confirm one fact | Trace each witness to its source: perception, inference, comparison or testimony | Independent reports may share one origin |
+| An analogy suggests a law | Mechanical model to a conjecture, then a proof | Name where the analogy fails |
+| Several causes fit one effect | Remove and restore one factor (strong inference) | The predicted effect survives an independent control |
+| A surprise fits several stories | Abduction; deduce a consequence where two stories differ | State what would defeat the favourite |
+| Noise, or interacting factors | Controls, randomisation, replication, factorial design | Report uncertainty and interactions |
+| Noisy evidence for rivals | Bayesian update with an explicit error model | Vary priors; no double-counted evidence |
+| No random assignment possible | Natural experiment | Challenge assignment and other pathways |
+| Past event, witnesses copy each other | Dated, independently produced records | Shared wording suggests a common source |
+| Studies disagree | Systematic review with stated criteria | Conclusion survives dropping weak studies |
+| Universal specification | Formal specification, counterexample search | The statement captures the intended claim |
+| Benchmark gain | Strong baseline, ablation, leakage check | Gain survives; report variation and cost |
+| Model-proposed candidates | Independent evaluator, protected final tests | A high score earns a candidate, not a claim |
+
 ## Procedure
 
 1. **Orient.** Find what is already known before searching: `forge recall list`,
