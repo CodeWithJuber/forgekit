@@ -1,0 +1,29 @@
+# ForgeKit memory retrieval study, protocol v1
+
+This protocol fixes the main comparison before inspecting any accuracy results from the new datasets. The original six-session release benchmark remains an independent historical control. This is a repository protocol, without third-party registration or a blinded future holdout.
+
+## Primary question and decision
+
+At a 512 GPT-2 BPE token output ceiling, does the v2.4.0 default raw retrieval algorithm improve complete evidence retrieval by at least **5 percentage points** over turn-level BM25 on the external LoCoMo test? Five points is a chosen practical difference, not a number fitted to observed results. Use one paired difference per published dialogue, with equal dialogue weight. A complete hit retrieves every annotated support turn in at least one sufficient evidence set, with its exact annotated quote in that same visible source fragment. For LoCoMo the anchor is the complete cited utterance (whitespace normalized). Native annotators supplied references, not exhaustive alternative proof sets.
+
+Support requires the lower endpoint of the two-sided 95% paired cluster bootstrap interval to exceed +0.05. An upper endpoint below +0.05 falsifies this practical advantage on the test. An interval spanning or touching +0.05 is inconclusive. An upper endpoint below zero additionally supports a BM25 advantage on this population of dialogues. The fixed two-sided cluster sign-flip p-value tests the zero-difference null under exchangeability. Report it separately from the interval decision. No other arm, corpus or budget can replace this comparison.
+
+## Test material and units
+
+* Engineering development and test incident families are disjoint. Group all repetitions of an incident template for both weighting and uncertainty. Include changing decisions, historic state, scope confusions, long histories, and absent facts. Use development only to fit the optional abstention gate.
+* A second authoring process supplies standalone handoff workspaces in different domains. One workspace is one statistical cluster. Both authored sources are synthetic.
+* Use all ten dialogues of the third-party LoCoMo corpus, from revision 3eb6f2c585f5e1699204e3c3bdf7adc5c28cb376. Select up to four text-only evidence-linked questions per native category per dialogue by fixed SHA-256 order of IDs. Keep dialogue time order and all text turns. Treat native adversarial category 5 as unanswerable. Document filtering and sample counts. Each trial sees only its own workspace or dialogue and the question. No workspace is concatenated with another.
+
+## Retrieval arms and budget
+
+Use the actual default ForgeKit implementation with native chunking, redaction and diversity. Compare recent contiguous turns, rolling decision/action extracts, generic centroid extracts, turn BM25, turn-level latent semantic analysis, and BM25/LSA reciprocal rank fusion. Additional fixed arms use frozen MiniLM cosine, turn-level BM25/MiniLM fusion and production ForgeKit with the same MiniLM vectors. The two LoCoMo-specific arms use its supplied query-blind session abstracts, either to route raw-turn search or as returned text. Evaluate the latter only on the surface-answer diagnostic for lack of turn alignments. All arms see the same source messages; citations, answers, hazard annotations and question categories are evaluator-only.
+
+Pack ranked content once per budget of 256, 512 or 1,024 tokens using a common tokenizer, separators and a 100-item candidate ceiling. Accept whole returned units, skipping units that cannot fit; the sliding window stops at the first overflow to preserve contiguity. No post-hoc chunk slicing or reference credit for omitted text. Report output tokens actually consumed. The shared cap is a maximum, not forced padding. All methods use independent indexing of each workspace. Output tokens measure evidence transport; they do not measure the encoder, summary generation, training, indexing or an answer model.
+
+## Secondary measures
+
+* Report macro complete evidence by corpus, method and budget, realized output tokens, and counts. Use 10,000 cluster bootstrap draws with fixed seed 2400356. Use an exact paired sign flip for ten external clusters. Report multi-evidence and challenge slices descriptively with denominators. Secondary comparisons are exploratory without multiplicity-adjusted significance claims.
+* Record a stale/distractor exposure if any annotated hazard's quote and source fragment are returned. Correct and stale evidence can occur together. Restrict this endpoint to questions with authored hazard annotations. Do not treat absent external hazard annotations as true negatives.
+* Report empty retrieval on unanswerable queries and answerable coverage separately. Also fit an optional shared-form lexical abstention gate per method on engineering development at 512 tokens, maximizing balanced accuracy for presence versus absence of an answer; prefer the higher threshold on ties. Transfer the threshold unchanged to test; report missing-query abstention and complete retrieval retained on answerable items. Arms absent during development have no calibrated result. The gate is a proxy for deciding whether to show evidence, not an answer generator.
+* For external questions whose scalar answer occurs as a bounded normalized surface in a cited source turn, report answer-string presence in the returned text for all arms including published abstracts. This metric permits paraphrased provenance but misses nonliteral answers and may count incidental mentions.
+* Store paired per-question measurements, corpus fingerprints, runtime and configuration so differences can be reanalysed. No generated answers, costs, real production usage, relevance of uncited alternative evidence or effect on downstream hallucination are inferred from these measurements.
