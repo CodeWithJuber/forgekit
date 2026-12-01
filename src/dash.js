@@ -529,7 +529,7 @@ const PLAN_PATH = "/api/plans/decision";
 const WRITE_ROUTES = new Set(["/api/ratify", "/api/retract", RUN_PATH, PLAN_PATH]);
 
 // Access control. The dashboard is a local convenience server with no login screen; access is
-// bound to the OS user who started it, in four layers:
+// bound to the OS user who started it, in layers:
 //  1. EVERY route (reads too) answers only requests addressed to it: the Host header must name
 //     the loopback interface AND the port it listens on, so a web page that re-points its own
 //     domain at 127.0.0.1 (DNS rebinding) is refused.
@@ -540,20 +540,25 @@ const WRITE_ROUTES = new Set(["/api/ratify", "/api/retract", RUN_PATH, PLAN_PATH
 //     started the dashboard can print a new one (`forge dash --url`). The code rides in the URL
 //     fragment, so no request line, Referer or server log carries it. The page posts it once to
 //     SESSION_PATH and gets an HttpOnly, SameSite=Strict session cookie and the write token,
-//     which it keeps in memory only. The page itself carries no token.
-//  3. Writes, and every workspace route except the agent's own hook, need BOTH that session
-//     cookie and the write token in the `x-forge-token` header, compared in constant time.
-//     A browser sends a host's cookies to every port on it, so the cookie alone is never
-//     enough: the token, which only the page holds, is the other half.
-//  4. A browser write must also come from EXACTLY this origin (http, loopback host, same port).
-// The other read routes keep the Host check alone: they are the project view the page shows
-// also after a reload, when the in-memory token is gone and a new link is needed to write.
+//     which it keeps in memory only. The page itself carries no token and no data.
+//  3. Every other /api/ route needs that session cookie: the project data, the coding-agent
+//     workspace (except the agent's own hook, which has a per-session token of its own) and
+//     every write. Writes and the workspace routes also need the write token in the
+//     `x-forge-token` header, compared in constant time.
+//  4. A reloaded page with a live cookie gets the token again from SESSION_TOKEN_PATH. It is
+//     answered only to a same-origin fetch from exactly this origin (an Origin, when sent, must
+//     be this scheme and Host), so another web page, which cannot read that reply, still cannot
+//     write. A browser sends a host's cookies to every port on it, so the cookie is the
+//     credential that matters; only a launch link from the private file issues one.
+//  5. A browser write must also come from EXACTLY this origin (http, loopback host, same port).
 // A non-loopback bind is refused unless the caller passes `allowRemote: true`; with it the Host
 // allow-list is skipped (its valid names are unknowable here), the launch link, cookie and token
 // are kept, and the read APIs and the page are served to the network.
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
 /** The route the page posts its launch code to, for the session cookie and the write token. */
 export const SESSION_PATH = "/api/session";
+/** The route a reloaded page asks, with its session cookie, for the write token again. */
+export const SESSION_TOKEN_PATH = "/api/session/token";
 /** How long a launch code stays valid. Hand-set, 2026-12-01: time to open the printed link, and
  *  short enough that a link left in terminal scrollback soon stops working. A new code is minted
  *  every half of it, so `forge dash --url` prints one with at least half its life left. */
@@ -642,6 +647,23 @@ function originAllowed(req, { boundHost, port }) {
   const site = req.headers["sec-fetch-site"];
   if (site !== undefined && site !== "same-origin" && site !== "none") return false;
   return true;
+}
+
+/**
+ * May this request have the write token back (SESSION_TOKEN_PATH)? A live session cookie, a
+ * fetch that is same-origin when the browser says (Sec-Fetch-Site), and an Origin, when sent,
+ * that is exactly this origin: http and the Host the request was sent to.
+ * @param {{headers: Record<string, any>}} req
+ * @param {{sessionOk?: (req: {headers: Record<string, any>}) => boolean}} bound
+ */
+function reissueAllowed(req, bound) {
+  if (typeof bound.sessionOk !== "function" || !bound.sessionOk(req)) return false;
+  const site = req.headers["sec-fetch-site"];
+  if (site !== undefined && site !== "same-origin" && site !== "none") return false;
+  const origin = req.headers.origin;
+  return (
+    origin === undefined || origin === `http://${String(req.headers.host ?? "").toLowerCase()}`
+  );
 }
 
 const digest = (s) => createHash("sha256").update(String(s)).digest();
@@ -783,10 +805,12 @@ export function readLaunchLink(port) {
  * (src/dash_plan.js); POST /api/ratify and POST /api/retract → append-only ledger actions.
  * /api/ws/* → the coding-agent workspace (src/dash_ws.js, loaded on first use; its sessions
  * are cancelled when the server closes).
- * POST /api/session → the launch-code exchange (session cookie and write token).
+ * POST /api/session → the launch-code exchange (session cookie and write token); GET
+ * /api/session/token → the write token again, for a reloaded page with a live cookie.
  * Localhost-only by default: a non-loopback host throws unless `allowRemote: true`, which also
- * logs a warning once. Every route checks the Host header; writes also need a session from a
- * launch link and the write token (see "Access control" above). The server's newest launch link
+ * logs a warning once. Every route checks the Host header; every /api/ route but those two and
+ * the agent's hook needs a session from a launch link, and writes also need the write token
+ * (see "Access control" above). The server's newest launch link
  * is `server.dashLaunchLink()` once it listens, and is saved to launchFile(port).
  * @param {string} root
  * @param {{port?: number, host?: string, allowRemote?: boolean, warn?: (msg: string) => void,
@@ -900,6 +924,10 @@ export function serve(
       });
       return;
     }
+    if (req.method === "GET" && url.pathname === SESSION_TOKEN_PATH)
+      return reissueAllowed(req, bound)
+        ? sendJson(res, 200, { token })
+        : sendJson(res, 403, { error: "refused" });
     if (req.method === "POST" && url.pathname === SESSION_PATH) {
       // The launch-code exchange. Any refusal is the same answer, with no detail.
       const refuse = () => sendJson(res, 403, { error: "refused" });
@@ -1010,6 +1038,11 @@ export function serve(
       });
       return res.end(appIconPng(Number(icon[1])));
     }
+    // Every other /api/ route carries project data: only a browser with a session gets it.
+    if (url.pathname.startsWith("/api/") && !sessionOk(req))
+      return sendJson(res, 403, {
+        error: `refused: open the dashboard from its launch link (${BRAND.cli} dash --url --port ${bound.port} prints one)`,
+      });
     if (url.pathname === "/api/data-views") {
       // Views read whole transcript folders; recompute at most once a minute.
       if (Date.now() - viewsCache.at > VIEWS_TTL_MS)

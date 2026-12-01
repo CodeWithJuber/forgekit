@@ -3005,9 +3005,9 @@ An empty run history means no run is recorded in this checkout. To start one, co
 
 Session spend estimates come from local Claude logs when available. Missing logs leave spend unknown. For a file or symbol impact lookup, build the project index with `forge atlas build`.
 
-Opening the dashboard reads local state. Starting a run invokes the project harness. In **Project memory**, a person can also confirm or retract a saved claim. The CLI binds the HTTP server to loopback, and every request must name it in its Host header, so a web page that points a domain at 127.0.0.1 is refused. Write requests need the session that the launch link opens and a matching browser origin. The page shows text that agents and teammates wrote, so its Content-Security-Policy lets only its own script run (a nonce minted at each start), lets it talk only to this server, and lets nothing be loaded from anywhere else.
+Opening the dashboard reads local state. Starting a run invokes the project harness. In **Project memory**, a person can also confirm or retract a saved claim. The CLI binds the HTTP server to loopback, and every request must name it in its Host header, so a web page that points a domain at 127.0.0.1 is refused. Every data request needs the session that the launch link opens, and a write also needs a matching browser origin. The page shows text that agents and teammates wrote, so its Content-Security-Policy lets only its own script run (a nonce minted at each start), lets it talk only to this server, and lets nothing be loaded from anywhere else.
 
-Access is bound to the user who started the dashboard, because on a shared machine every account can reach `127.0.0.1`. The page no longer carries the write token. The printed link holds a one-time code after `#k=`, so it never reaches a request line, a Referer or a log. The page swaps the code for a session cookie (HttpOnly, SameSite=Strict) and the write token, and keeps the token in memory only. A code works once and for 10 minutes. Writes, and the coding-agent workspace, need both the cookie and the token. A reload or a new browser needs a new link: `forge dash --url --port <n>` prints one. It reads the newest link from a file that only you can read (0600, in a 0700 `dash/` folder under ForgeKit's private state folder, `FORGE_HOME` or `~/.local/state/forgekit`), and a stopped dashboard removes that file. The other views still open without a link, read-only. The write token itself is never printed, including with `--json`.
+Access is bound to the user who started the dashboard, because on a shared machine every account can reach `127.0.0.1`. The page no longer carries the write token. The printed link holds a one-time code after `#k=`, so it never reaches a request line, a Referer or a log. The page swaps the code for a session cookie (HttpOnly, SameSite=Strict) and the write token, and keeps the token in memory only. A code works once and for 10 minutes. Every view's data needs the cookie; writes and the coding-agent workspace need the cookie and the token. A reload keeps working: the page asks this server for the token again with its cookie, and only its own page on this origin gets an answer. A new browser, or a cleared cookie, needs a new link: `forge dash --url --port <n>` prints one. It reads the newest link from a file that only you can read (0600, in a 0700 `dash/` folder under ForgeKit's private state folder, `FORGE_HOME` or `~/.local/state/forgekit`), and a stopped dashboard removes that file. Without a session the page shows no data, only how to get a link. The write token itself is never printed, including with `--json`.
 
 ### `forge report [--out <path> [--force]] [--json]` — the static HTML report
 
@@ -3253,8 +3253,8 @@ you pass `--all-projects`.
 The dashboard is also installable as a desktop app. `forge dash` serves a web app manifest and
 192 and 512 px icons, and the page shows an **Install app** button when the browser can install
 it (Chrome and Edge on macOS and Windows). There is no service worker, so nothing caches the
-page or its data. The installed app works only while `forge dash` is running, and opens
-read-only: to make changes, open a link from `forge dash --url` in your browser.
+page or its data. The installed app works only while `forge dash` is running and the
+browser holds a session from a link; without one it shows how to get a link (`forge dash --url`).
 
 What these do not do: no live multi-user whiteboard, no spreadsheet editor or formula engine,
 no hosted live dashboard, and no desktop runtime of forgekit's own.

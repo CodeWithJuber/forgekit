@@ -17,6 +17,7 @@ import { initHarness } from "../src/harness_config.js";
 import { runHarness } from "../src/harness_loop.js";
 import { defaultHarnessPolicy } from "../src/harness_policy.js";
 import { openHarnessRun } from "../src/harness_trace.js";
+import { dashSession } from "./_dash_session.js";
 
 function workspace(t) {
   const root = mkdtempSync(join(tmpdir(), "forge-dash-harness-"));
@@ -67,7 +68,9 @@ test("local run summaries show verified outcomes, redact secrets and omit payloa
   const server = serve(root, { port: 0 });
   await new Promise((resolve) => server.once("listening", resolve));
   t.after(() => server.close());
-  const res = await fetch(`http://127.0.0.1:${server.address().port}/api/harness`);
+  const local = `http://127.0.0.1:${server.address().port}`;
+  const { cookie } = await dashSession(server, local);
+  const res = await fetch(`${local}/api/harness`, { headers: { cookie } });
   assert.equal(res.status, 200);
   const summary = await res.json();
   assert.equal(summary.runs.length, 1);
@@ -94,7 +97,11 @@ test("local run summaries show verified outcomes, redact secrets and omit payloa
   await new Promise((resolve) => shared.once("listening", resolve));
   t.after(() => shared.close());
   const privateView = await (
-    await fetch(`http://127.0.0.1:${shared.address().port}/api/harness`)
+    await fetch(`http://127.0.0.1:${shared.address().port}/api/harness`, {
+      headers: {
+        cookie: (await dashSession(shared, `http://127.0.0.1:${shared.address().port}`)).cookie,
+      },
+    })
   ).json();
   assert.equal(privateView.state, "private");
   assert.equal(privateView.runs.length, 0);

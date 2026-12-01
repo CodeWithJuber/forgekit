@@ -1296,10 +1296,17 @@
     <script nonce="__FORGE_DASH_NONCE__">
     "use strict";
     const $ = (id) => document.getElementById(id);
-    // Writes need a session: the one-time code in the launch link (#k=…) is taken out of the
-    // address bar at once and exchanged for an HttpOnly cookie and the write token. The token
-    // stays in this page's memory only, so a reload needs a new link (forge dash --url).
+    // Every read and write needs a session: the one-time code in the launch link (#k=…) is taken
+    // out of the address bar at once and exchanged for an HttpOnly cookie and the write token,
+    // which stays in this page's memory only. A reload asks for the token again with the cookie;
+    // a new browser, or a lost cookie, needs a new link (forge dash --url).
     let writeToken = "";
+    const keepToken = (res) =>
+      res.ok
+        ? res.json().then((value) => {
+            if (typeof value?.token === "string") writeToken = value.token;
+          })
+        : undefined;
     function openSession() {
       // Any #k= fragment leaves the address bar; the server judges the code.
       const launch = /^#k=(.*)$/.exec(location.hash);
@@ -1309,20 +1316,20 @@
             method: "POST",
             headers: { "content-type": "application/json" },
             body: JSON.stringify({ code: launch[1] }),
-          })
-            .then((res) => (res.ok ? res.json() : null))
-            .then((value) => {
-              if (typeof value?.token === "string") writeToken = value.token;
-            })
+          }).then(keepToken)
         : Promise.resolve();
-      // A refused or failed exchange leaves the page read-only, and the note says what to do.
+      // No code, or a refused one: the cookie from an earlier link may still hold a session.
+      // With none, the page shows no data, only the note that says how to open a link.
       void exchange
+        .catch(() => undefined)
+        .then(() => (writeToken ? undefined : fetch("/api/session/token").then(keepToken)))
         .catch(() => undefined)
         .then(() => {
           $("session-note").hidden = Boolean(writeToken);
           $("session-note").textContent =
-            "This view is read-only. To confirm or retract claims, decide plans or start runs, " +
-            "open a new link: run forge dash --url --port " + (location.port || "80") + " in a terminal.";
+            "This browser has no dashboard session. Run forge dash --url --port " +
+            (location.port || "80") + " in a terminal and open the link it prints.";
+          if (writeToken) void refresh();
         });
     }
     openSession();
@@ -2332,6 +2339,7 @@
       }
     }
     async function refresh() {
+      if (!writeToken) return; // no session yet: nothing to read (see openSession)
       if (refreshing) {
         refreshingAgain = true;
         return;

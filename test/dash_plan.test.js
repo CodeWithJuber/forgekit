@@ -64,7 +64,7 @@ async function dashboard(t, host = "127.0.0.1") {
     base,
     token,
     cookie,
-    list: () => fetch(`${base}/api/plans`),
+    list: () => fetch(`${base}/api/plans`, { headers: { cookie } }),
     decide: (payload, headers = {}, raw) =>
       fetch(`${base}/api/plans/decision`, {
         method: "POST",

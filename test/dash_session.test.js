@@ -109,6 +109,104 @@ test("GET / serves the page with no write token and no launch code in it", async
   assert.doesNotMatch(html, /__FORGE_DASH_TOKEN__|forge-dash-token/);
 });
 
+/** Exchange the current launch code: the `name=value` cookie and the token. */
+async function session(d) {
+  const res = await exchange(d.base, launchCode(d.link()));
+  assert.equal(res.status, 200);
+  const { token } = await res.json();
+  return { token, cookie: String(res.headers.get("set-cookie")).split(";")[0] };
+}
+
+const TOKEN_PATH = "/api/session/token";
+
+test("GET / works without a cookie and carries no project data", async (t) => {
+  const d = await start(t);
+  const res = await raw(d.port, { path: "/" });
+  assert.equal(res.status, 200);
+  assert.match(String(res.headers["content-type"]), /text\/html/);
+  assert.ok(!res.body.includes(d.claim.body.text), "no claim text in the page shell");
+  assert.ok(!res.body.includes(d.root), "no project path in the page shell");
+});
+
+test("every /api read needs the session cookie, and works with it", async (t) => {
+  const d = await start(t);
+  const reads = [
+    "/api/data",
+    "/api/standup",
+    "/api/spend",
+    "/api/data-views",
+    "/api/claims?q=port",
+    "/api/timeline",
+    "/api/plans",
+    "/api/harness",
+    "/api/history",
+    "/api/radar",
+  ];
+  for (const path of reads) {
+    const bare = await raw(d.port, { path });
+    assert.equal(bare.status, 403, `${path} without a session: ${bare.body.slice(0, 80)}`);
+    assert.ok(!bare.body.includes(d.claim.body.text), `${path}: no data in the refusal`);
+  }
+  const { cookie } = await session(d);
+  for (const path of reads) {
+    const ok = await raw(d.port, { path, headers: { cookie } });
+    assert.equal(ok.status, 200, `${path} with the session cookie: ${ok.body.slice(0, 80)}`);
+  }
+  const data = JSON.parse((await raw(d.port, { path: "/api/data", headers: { cookie } })).body);
+  assert.equal(data.ledger.stats.total, 1, "the data itself is served with the cookie");
+});
+
+test("a reload: the session cookie alone gets the write token back, no-store, and writes work", async (t) => {
+  const d = await start(t);
+  const { cookie } = await session(d);
+  // A fresh page load: no token in memory, only the cookie the browser kept.
+  for (const browser of [
+    {},
+    { "sec-fetch-site": "same-origin" },
+    { "sec-fetch-site": "none" },
+    { "sec-fetch-site": "same-origin", origin: d.base },
+  ]) {
+    const res = await raw(d.port, { path: TOKEN_PATH, headers: { cookie, ...browser } });
+    assert.equal(res.status, 200, `${JSON.stringify(browser)}: ${res.body}`);
+    assert.equal(res.headers["cache-control"], "no-store");
+    assert.deepEqual(JSON.parse(res.body), { token: d.token }, "the write token itself");
+  }
+  const { token } = JSON.parse((await raw(d.port, { path: TOKEN_PATH, headers: { cookie } })).body);
+  const write = await raw(d.port, {
+    method: "POST",
+    path: "/api/ratify",
+    headers: { "content-type": "application/json", "x-forge-token": token, cookie },
+    body: JSON.stringify({ id: d.claim.id.slice(0, 8) }),
+  });
+  assert.equal(write.status, 200, write.body);
+});
+
+test("the token is given back only to this origin's own page with a live session", async (t) => {
+  const d = await start(t);
+  const { cookie } = await session(d);
+  const refused = [
+    [{}, "no cookie"],
+    [{ cookie: `${sessionCookieName(d.port)}=${"A".repeat(43)}` }, "a cookie no exchange issued"],
+    [{ cookie, origin: "https://evil.example" }, "a foreign origin"],
+    [{ cookie, origin: "http://127.0.0.1:1" }, "another port"],
+    [{ cookie, origin: `https://127.0.0.1:${d.port}` }, "another scheme"],
+    [{ cookie, origin: "null" }, "an opaque origin"],
+    [{ cookie, "sec-fetch-site": "cross-site" }, "a cross-site fetch"],
+    [{ cookie, "sec-fetch-site": "same-site" }, "a same-site fetch from another origin"],
+  ];
+  for (const [headers, why] of refused) {
+    const res = await raw(d.port, { path: TOKEN_PATH, headers });
+    assert.equal(res.status, 403, why);
+    assert.deepEqual(JSON.parse(res.body), { error: "refused" }, why);
+  }
+  const foreignHost = await raw(d.port, {
+    path: TOKEN_PATH,
+    headers: { cookie, host: "attacker.invalid" },
+  });
+  assert.equal(foreignHost.status, 403, "a request not addressed to this server");
+  assert.ok(!foreignHost.body.includes(d.token));
+});
+
 test("a write with the right token but no session cookie is refused, browser headers or not", async (t) => {
   const d = await start(t);
   const json = { "content-type": "application/json", "x-forge-token": d.token };
@@ -201,7 +299,10 @@ test("exchange: the right code gives the cookie and the token, once", async (t) 
     200,
     "a refusal spends nothing",
   );
-  const get = await fetch(`${d.base}${SESSION_PATH}`);
+  // GET is not the exchange: like any /api/ path it needs a session, and with one it is 404.
+  const get = await fetch(`${d.base}${SESSION_PATH}`, {
+    headers: { cookie: cookie.split(";")[0] },
+  });
   assert.equal(get.status, 404, "the exchange is POST only");
 });
 

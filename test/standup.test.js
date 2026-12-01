@@ -9,6 +9,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { serve } from "../src/dash.js";
 import { board, claudeState, codexState, history, parseSince } from "../src/standup.js";
+import { dashSession } from "./_dash_session.js";
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "cli.js");
 const NOW = Date.parse("2026-11-29T12:00:00Z");
@@ -227,7 +228,9 @@ test("forge standup through the CLI, and the dashboard's Standup route", async (
   await new Promise((done) => server.on("listening", done));
   const addr = /** @type {import("node:net").AddressInfo} */ (server.address());
   try {
-    const res = await fetch(`http://127.0.0.1:${addr.port}/api/standup`);
+    const base = `http://127.0.0.1:${addr.port}`;
+    const { cookie } = await dashSession(server, base); // the data routes need a session
+    const res = await fetch(`${base}/api/standup`, { headers: { cookie } });
     assert.equal(res.status, 200);
     const body = await res.json();
     assert.ok(Array.isArray(body.sessions) && body.inferred === true);

@@ -27,7 +27,7 @@ async function dashboard(t, root, host = "127.0.0.1") {
   const { token, cookie } = await dashSession(server, base);
   assert.ok(token);
   return {
-    snapshot: async () => (await fetch(`${base}/api/harness`)).json(),
+    snapshot: async () => (await fetch(`${base}/api/harness`, { headers: { cookie } })).json(),
     post: (payload, key, headers = {}) =>
       fetch(`${base}/api/harness/runs`, {
         method: "POST",
