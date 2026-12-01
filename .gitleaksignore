@@ -1,0 +1,3 @@
+# Public r50k_base.tiktoken vocabulary SHA-256, verified from the OpenAI distribution.
+# Limit this exception to the original commit, file, detector and line.
+e1eceefd7f5b74a2aca2652bd036fe9e18318a50:bench/memory_study/tokenizer.mjs:generic-api-key:9
