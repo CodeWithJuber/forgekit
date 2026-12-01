@@ -7,9 +7,9 @@ description: Method for new research and finding ideas others miss — start fro
 
 Research stops the moment you assume you already have the full picture. This method keeps an
 agent curious, grounded in observation and honest about what is proven. Match depth to the
-question: a quick comparison needs steps 1, 3 and 6, not the whole drill.
+question: a quick comparison needs steps 1, 3 and 10, not the whole drill.
 
-## The six steps
+## The steps
 
 1. **Start from what you do not know.** Write two lists: what you know with proof, and what
    you only assume. Every item on the second list is a hypothesis, not a premise. Expect new
@@ -22,21 +22,79 @@ question: a quick comparison needs steps 1, 3 and 6, not the whole drill.
    - `forge evidence "<topic>"` finds existing code and cached sources first.
    - `forge ledger query "<topic>"` and `forge deja "<task>"` show what this team already
      learned and solved.
-4. **Rule out hypotheses one at a time.** List the candidate explanations. For each, name an
-   observation that would prove it wrong, then look for that observation. Drop what fails;
-   keep what survives every attempt to break it.
-5. **Borrow from other fields.** Look for a mechanism that already works elsewhere (another
-   project, another language, another domain, nature) and test whether its structure fits.
-6. **Prove it small, then measure precisely.** Turn the idea into a test you can run today
-   on a handful of examples. If it fails, drop it without ego. If it works, measure the
-   variables that matter and record exact numbers with the procedure that produced them.
+4. **Find the smallest case that preserves the problem.** Strip the question until one tiny
+   case still shows it. Then add a second case that changes exactly one feature. Predictions
+   that differ between the two cases are what you test.
+5. **Ask what result would change your mind.** Before testing, write the observation that
+   would drop each hypothesis, and the one that would confirm it. Rule candidates out one at
+   a time; keep what survives every attempt to break it.
+6. **Draft before you search prior work.** Write your own answer to the neutral question and
+   save it. Only then look at what others did. State the exact overlap and the exact
+   difference. If the search was partial, say what it covered and leave priority open.
+7. **Treat established work fairly.** Run the standard method on cases it handles well and
+   report where it wins or ties. Give both sides the same evidence threshold; a rival that
+   loses on your case may still be right elsewhere.
+8. **For stalled work, split documented from inferred.** Record the last step someone
+   verified, and why it stopped. Mark a reason as documented only if a source says so; if
+   there is no record, write "unknown". An inferred obstacle is a hypothesis, not a fact.
+9. **Borrow from other fields.** Find a mechanism that works elsewhere and test whether its
+   structure fits. Name the point where the analogy breaks.
+10. **Preregister, then prove it small.** Fix the decision rule (the measure, the threshold,
+    and what each outcome means) before looking at results. Run the smallest test today. If it
+    fails, drop the idea without ego; if it works, measure precisely and record the numbers
+    with the procedure.
 
-Finish by recording the result and what stays open: `forge remember <name> "<finding>"`, or a
-decision with `forge decide`. Label each claim as established, inferred, conjectured or open.
+When the obvious angles repeat, vary one thing per turn. Targets: the question, the
+representation, the scale or time, an assumption, the measurement or observer, the mechanism.
+Operations: invert it, re-express it, take an extreme case, remove or weaken a condition,
+measure it another way, borrow a mechanism. Pick a pair, record which prediction now differs
+and how you would see it. If the wording changed but the test did not, the angle is a
+duplicate. Run a decisive test as soon as one appears.
 
-For a genuinely open question (no known answer yet), use the `universal-frontier-research`
-skill when it is installed (from CodeWithJuber/frontier-weaver): it adds an evidence ledger,
-prior-art checks and kill tests.
+## Make the blocker the current question
+
+When you cannot decide something, that blocker becomes the question, with the same method.
+
+1. Before any result, write the original question's scope, assumptions and criteria, and the
+   evidence that would satisfy or count against each.
+2. Write "I cannot decide ___ because ___". Save the parent question, its unfinished test and
+   its evidence.
+3. Give the blocker an id, its parent, a local scope, rival explanations and criteria; run the
+   steps above on it. A child may open a further child. Reuse verified work with its source.
+4. Each rotation changes one thing and names the changed prediction and the observation that
+   separates the rivals. For interacting factors, fix the combinations in advance.
+5. Rejoin the parent and re-run its saved test. A child's success alone never closes the parent.
+6. The same question with the same assumptions, evidence and test is reused, not repeated. For
+   a blocked branch, record the exact condition that lets it resume, and continue other branches.
+
+Record per level, one line each: id and parent; local question and scope; criterion; rival
+predictions; method and test; actual evidence; result; parent test to re-run or the resume
+condition.
+
+**Completion rule.** "All agreed criteria passed" needs evidence per criterion and the actual
+parent test. A verified counterexample fully answers a false root claim. A theorem needs its
+assumptions and a proof, or an exhaustive check over a stated finite domain. Empirical work
+reports the effect, the uncertainty and the tested conditions. A checklist percentage measures
+coverage, not the truth of an open claim. For the obstacle-to-method table, see `research-team`.
+
+## Report shape
+
+1. Question and scope.
+2. Competing explanations.
+3. The test and its result.
+4. Verdict, in calibrated words (established, probable, possible, unlikely, ruled out).
+5. Originality, with what the prior-work search covered.
+6. A reusable note: what to try or skip next time.
+
+Label each consequential claim `[ESTABLISHED]`, `[CONTESTED]`, `[INFERENCE]`,
+`[NOVEL HYPOTHESIS]`, `[NEGATIVE RESULT]` or `[UNVERIFIED]`. Mark each test `DESIGNED`,
+`EXECUTED` or `BLOCKED`; a planned or simulated test is never reported as a measurement.
+Record the result with `forge remember <name> "<finding>"`, or a choice with `forge decide`.
+
+For a genuinely open question, or one that needs guidance beyond evidence, the full method
+lives in the owner's companion plugins: the `universal-frontier-research` skill (evidence
+ledger, prior-art checks, kill tests, the faith-based guidance step) and `generic-deep-thinking`. Use
+them when installed. For a team of specialists, see `research-team`.
 
 ## Searching, alone or as a team
 

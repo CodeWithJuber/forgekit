@@ -1,0 +1,11 @@
+{
+  "nodes": ["plan", "build", "lint", "test", "deploy", "docs"],
+  "edges": [
+    ["plan", "build"],
+    ["plan", "lint"],
+    ["build", "test"],
+    ["lint", "test"],
+    ["test", "deploy"],
+    ["docs", "plan"]
+  ]
+}
