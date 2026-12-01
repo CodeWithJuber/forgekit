@@ -1,0 +1,10 @@
+# Supplementary analyses fixed before the first accuracy run
+
+The primary protocol and decision remain as committed in 20bdaa25. The two additional ablations below isolate production result depth and the native grouping of text. They are descriptive and do not create new confirmatory endpoints.
+
+* Run the unmodified raw lexical entry point at its production default candidate count (10). The primary study adapter requests 100 candidates before applying a budget, keeping the native ranking and grouping.
+* Run BM25 on the same native chunks without the diversity rule and without RRF. Contrast with turn BM25 to study the effect of grouping. Any difference from native can also include tie and suppression behavior.
+* Recompute external source localization on answerable questions. Credit each cited utterance if a returned fragment from its correct source includes a contiguous span of five words from that utterance, or the whole utterance when shorter. Require all citations of one proof set. Use casefolded-to-lowercase Unicode alphanumeric tokens and no source-free summary credit. This diagnostic deliberately accepts fragments that need not contain the answer. Compare with the strict full-utterance metric, especially for extractive summaries.
+* Show descriptive results by engineering history length (over 200 turns versus at most 200). Authored histories change other properties with length; the comparison cannot establish a causal effect of length.
+
+The 17-question surface-answer subset was established by an annotation-only audit. The optional abstention gate uses single-item coverage of distinct non-stopword query terms. A query with empty returned text gets a score of −1. Choose from 0, 2 and the nonnegative observed training scores; retain a result at or above threshold. The development score uses class-balanced accuracy and the highest threshold on ties. There are only six missing-evidence development questions across two incident families. Only the 512-token gate is interpreted.
