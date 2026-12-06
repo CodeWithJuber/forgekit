@@ -88,24 +88,72 @@ export function resolveBase(root, base = "HEAD") {
 /**
  * `git worktree add -b <cli>/ws/<id> <root>/.forge/worktrees/ws/<id> <base>`. Refuses an id
  * that is not a session id, a base that is not a commit, and a folder or branch that already
- * exists (a session never reuses another's work).
+ * exists (a session never reuses another's work). With `reuseBranch` (a harness job resuming
+ * after its folder went) an existing branch of the same id is checked out instead, with its
+ * commits; it is never recreated or moved. When git leaves the new worktree on another commit,
+ * what this call made is undone (see undoCreate) and the error says what was kept.
  * @param {string} root the project root (a git checkout)
  * @param {string} id a session id
- * @param {{base?: string, kind?: string}} [opts] base default HEAD, kind default "ws"
- * @returns {Worktree}
+ * @param {{base?: string, kind?: string, reuseBranch?: boolean}} [opts] base default HEAD,
+ *   kind default "ws"
+ * @returns {Worktree & {reused?: true}}
  */
-export function createWorktree(root, id, { base = "HEAD", kind = "ws" } = {}) {
+export function createWorktree(root, id, { base = "HEAD", kind = "ws", reuseBranch = false } = {}) {
   const path = worktreePath(root, id, kind);
   const branch = branchName(id, kind);
-  const sha = resolveBase(root, base);
+  const start = resolveBase(root, base);
   if (existsSync(path)) throw new Error(`a folder already exists at ${path}`);
-  if (git(root, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]))
+  // A folder deleted by hand stays registered until pruned, and git refuses to add a worktree
+  // at a registered path. Pruning drops only the records of folders that no longer exist.
+  if (listWorktrees(root, kind).some((w) => w.id === id)) git(root, ["worktree", "prune"]);
+  const existing = git(root, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]);
+  if (existing && (!reuseBranch || !SHA_RE.test(existing)))
     throw new Error(`the branch ${branch} already exists`);
+  const sha = existing || start;
   mkdirSync(dirname(path), { recursive: true });
-  git(root, ["worktree", "add", "-b", branch, path, sha]);
+  git(
+    root,
+    existing ? ["worktree", "add", path, branch] : ["worktree", "add", "-b", branch, path, sha],
+  );
   const head = existsSync(join(path, ".git")) ? git(path, ["rev-parse", "HEAD"]) : "";
-  if (head !== sha) throw new Error(`git could not create the worktree at ${path}`);
-  return { id, path, branch, base: sha };
+  if (head !== sha) {
+    const kept = undoCreate(root, { id, kind, path, branch, base: sha, madeBranch: !existing });
+    throw new Error(`git could not create the worktree at ${path}${kept}`);
+  }
+  return {
+    id,
+    path,
+    branch,
+    base: sha,
+    ...(existing ? { reused: /** @type {const} */ (true) } : {}),
+  };
+}
+
+/**
+ * Undo a `git worktree add` that left the worktree on the wrong commit: only what that call
+ * made. The folder did not exist before it, so its worktree is removed even with changes; the
+ * branch is deleted only when this call created it and it holds no commit beyond the base, so
+ * no earlier branch and no new work is ever lost. Returns what was kept, for the error.
+ * @param {string} root
+ * @param {{id: string, kind: string, path: string, branch: string, base: string, madeBranch: boolean}} made
+ */
+function undoCreate(root, { id, kind, path, branch, base, madeBranch }) {
+  const notes = [];
+  if (listWorktrees(root, kind).some((w) => w.id === id))
+    git(root, ["worktree", "remove", "--force", path]);
+  git(root, ["worktree", "prune"]);
+  if (existsSync(path)) notes.push(`left ${path} in place`);
+  const ref = `refs/heads/${branch}`;
+  const tip = madeBranch ? git(root, ["rev-parse", "--verify", "--quiet", ref]) : "";
+  if (tip) {
+    const ahead = git(root, ["rev-list", "--count", `${base}..${tip}`]);
+    if (ahead === "0") git(root, ["branch", "-D", branch]);
+    if (git(root, ["rev-parse", "--verify", "--quiet", ref]))
+      notes.push(
+        `kept the branch ${branch}${/^[1-9]\d*$/.test(ahead) ? `: it has ${ahead} commit(s) not on the base` : ""}`,
+      );
+  }
+  return notes.length ? `; ${notes.join("; ")}` : "";
 }
 
 /**

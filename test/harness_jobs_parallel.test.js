@@ -173,3 +173,43 @@ test("jobs work parses --parallel N and --keep-failed and refuses anything else"
   ])
     await assert.rejects(handleHarnessJobs(root, "jobs", bad, ctx), /parallel|keep-failed|jobs:/);
 });
+
+test("a job's leftover branch is reused after its folder went, and a worktree failure names its cause", async (t) => {
+  const root = repo(t);
+  const done = { status: "done", evidence: { ok: true }, certainty: { verification: "L3" } };
+  const { releaseJob } = await import("../src/harness_jobs.js");
+  // The first run commits its work on the job branch, then parks for an approval.
+  const commitThenPark = async (_request, opts) => {
+    writeFileSync(join(opts.workdir, "step1.txt"), "committed work\n");
+    git(opts.workdir, "add", "step1.txt");
+    git(opts.workdir, "commit", "-q", "-m", "step 1");
+    return { status: "approval_pending", approval: { id: "grant-me" } };
+  };
+  const resumeOnBranch = async (_request, opts) => {
+    assert.ok(existsSync(join(opts.workdir, "step1.txt")), "the branch's commit is checked out");
+    return done;
+  };
+  for (const [key, lose] of [
+    ["deleted-folder", (path) => rmSync(path, { recursive: true, force: true })],
+    ["removed-worktree", (path) => git(root, "worktree", "remove", "--force", path)],
+  ]) {
+    enqueueJob(root, { key, request: { task: `job ${key}` } });
+    const parked = await dispatchParallel(root, commitThenPark, { parallel: 1 });
+    assert.equal(parked.jobs[0].state, "awaiting_approval", key);
+    lose(parked.jobs[0].worktree.path);
+    releaseJob(root, parked.jobs[0].id);
+    const resumed = await dispatchParallel(root, resumeOnBranch, { parallel: 1 });
+    assert.equal(resumed.jobs[0].state, "done", `${key}: ${resumed.jobs[0].result}`);
+    assert.equal(resumed.jobs[0].worktree.path, parked.jobs[0].worktree.path);
+  }
+  // A worktree that cannot be made is reported with its real cause, not "Runner unavailable".
+  const blocked = enqueueJob(root, { key: "blocked", request: { task: "job blocked" } });
+  mkdirSync(join(root, ".forge", "worktrees", "jobs"), { recursive: true });
+  writeFileSync(join(root, ".forge", "worktrees", "jobs", blocked.id), "not a worktree\n");
+  const never = async () => assert.fail("the job must not run without its worktree");
+  const r = await dispatchParallel(root, never, { parallel: 1 });
+  assert.equal(r.jobs[0].worktree, null);
+  assert.match(r.jobs[0].result, /worktree could not be prepared: a folder already exists/);
+  assert.doesNotMatch(r.jobs[0].result, /Runner unavailable/);
+  assert.equal(r.jobs[0].state, "queued", "an infrastructure failure is retried, with backoff");
+});

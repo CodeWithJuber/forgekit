@@ -2,7 +2,7 @@
 
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { lstatSync, mkdirSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { installedHarnessPython } from "./harness_python.js";
@@ -285,9 +285,10 @@ export async function dispatchParallel(root, run, { parallel, keepFailed = false
   }
   const worktreeFor = (id) => {
     const listed = listWorktrees(repo, "jobs").find((w) => w.id === id);
-    return listed
-      ? { path: listed.path, branch: listed.branch }
-      : createWorktree(repo, id, { kind: "jobs" });
+    if (listed && existsSync(listed.path)) return { path: listed.path, branch: listed.branch };
+    // A folder removed by hand, or a worktree removed through git, leaves the job's branch. Its
+    // commits are this job's own earlier work, so the job resumes on it; it is never deleted.
+    return createWorktree(repo, id, { kind: "jobs", reuseBranch: true });
   };
   const lane = async () => {
     /** @type {{path: string, branch: string} | null} */
@@ -296,7 +297,16 @@ export async function dispatchParallel(root, run, { parallel, keepFailed = false
       root,
       (request, o) => {
         // The id is the store's UUID; createWorktree refuses anything else before git runs.
-        worktree = worktreeFor(request.id);
+        try {
+          worktree = worktreeFor(request.id);
+        } catch (e) {
+          // dispatchNext reports a thrown runner only as "Runner unavailable". This cause is
+          // known, so it is the job's result; dispatch_error retries it with backoff.
+          return {
+            status: "dispatch_error",
+            reason: `the job's worktree could not be prepared: ${e?.message ?? e}`,
+          };
+        }
         return run(request, { ...o, workdir: worktree.path });
       },
       opts,
