@@ -12,7 +12,8 @@
 //           pre-edit        (PreToolUse Edit|Write)       — advise on lessons/risk before an edit
 //           diagnostics     (format-on-edit, after it)    — the edited file's lint/type/syntax findings
 //           pre-compact     (PreCompact)                  — write the compaction snapshot into state.md
-//           stop            (Stop)                        — distill the session into lessons
+//           stop            (Stop)                        — distill the session into lessons; keep its
+//                                                           failure-signal summary (src/traces.js)
 //           stop-gate       (Stop, synchronous)           — completion gate: block once if code moved but no doc/state did
 //           session-start   (SessionStart)               — inject the orientation + learned lessons as context
 //           plan-gate       (PermissionRequest ExitPlanMode) — the plan review gate: deny with the card,
@@ -192,6 +193,12 @@ async function main() {
           recordSessionSummary(root, sid, events, today);
         } catch {}
       }
+      // The failure signals outlive the log too: one compact summary per stop (failed commands,
+      // failed test runs, edits per file, corrective prompts) for `forge traces analyze`.
+      try {
+        const { recordSessionTrace } = await import("./traces.js");
+        recordSessionTrace(root, sid, events);
+      } catch {}
       clearSession(root, sid);
       await enrichCreated(root, results);
     }
@@ -218,7 +225,14 @@ async function main() {
           outcome: r.allow ? "stop-pass" : "stop-block",
         });
       } catch {}
-      if (!r.allow) process.stdout.write(JSON.stringify({ decision: "block", reason: r.reason }));
+      if (!r.allow) {
+        process.stdout.write(JSON.stringify({ decision: "block", reason: r.reason }));
+        // Kept with the session's summary, so `forge traces analyze` counts the blocks by row.
+        try {
+          const { recordGateBlock } = await import("./traces.js");
+          recordGateBlock(root, sid, r);
+        } catch {}
+      }
     } catch {}
   } else if (mode === "plan-gate") {
     await planGate(root, hook);

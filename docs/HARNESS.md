@@ -342,6 +342,39 @@ A route can declare what it takes, `"effort": {"field": "reasoning_effort", "lev
 
 Loading the controls refuses an unknown key, a wrong type, a duplicate name or a level off the scale. The run records the profile as `modelProfile: {name, digest, model}` on `run.planned` (and `run.resumed`), and in the summary `forge harness run` and `forge harness show` print. `forge harness status` lists `effort` and the profiles in match order.
 
+## Rerun a recorded run against the current harness
+
+`forge harness replay --rerun RUN_ID` runs a recorded run again through the harness as it stands now, then compares the two outcomes. Use it after you change `harness/policy.yaml`, the budgets, a model profile or the loop itself: the old runs show what the change does before you trust it. The rerun reads `harness/` as it stands, so it works before `forge harness trust` too.
+
+What is played back and what decides:
+
+| Part of the run | In a rerun |
+| --- | --- |
+| The model | Its recorded turns are played back in order: the tool calls each turn asked for, with their arguments from the step files, and the answer. Checkpoint verdicts replay as `continue`, or `stop` where the recorded run stopped for drift. Each turn bills the tokens and cost it was recorded with. No model is called. |
+| Tools | Every output is served from the step file of the same call (tool name and argument digest), and a recorded failure fails again. No executor is called, so no file is written, no command runs and nothing reaches the network. A call that has no recorded output (a call the old policy denied and the new one allows) fails with "No recorded output", which shows up as a difference. |
+| Verification | The recorded verdicts are served in order. No check runs. |
+| Approvals | Answered as the recorded run's approvals were decided: granted, denied, expired, or still pending. |
+| Policy, gate, argument validators, budgets, repeat limit, model profile | The current ones decide, as in a live run. The validators read the workspace as it is now. |
+| The rerun's own record | Kept in memory and dropped. No run record, step file or approval is written. |
+
+The result holds `recorded` and `rerun` outcomes: status, usage (turns, tool calls, repairs, tokens, cost), the executed calls (tool, argument digest, failed), the denials and the verification results. `differences` lists each field that differs, with the first unequal entry of a list, and `same` is true when there is none. The command exits 1 when the outcomes differ. `notReplayed` names what the trace could not supply:
+- arguments cut at 4,000 characters or changed by redaction (the call is played with what was kept, and the gate usually refuses it);
+- the text of an answer that failed verification;
+- advisor consultations;
+- harness extensions, which are not loaded because loading one runs its code;
+- elapsed time, so the time budget does not bind a rerun.
+
+A pruned run has no tool outputs left and is refused. The [rerun tests](../test/harness_rerun.test.js) record a run that writes a file and runs a command, then rerun it. The workspace and the private state directory are byte-for-byte unchanged, and neither tool's executor is called. The tests also cover a stricter policy and a smaller budget showing up as differences, a repaired run with its checkpoint, and the CLI.
+
+## Learning from failures
+
+`forge traces analyze` clusters the failure signals of past work and proposes rules and lessons for a person to accept. It reads three sources:
+- the compact summary the Stop hook keeps for each session in `.forge/trace/sessions.jsonl` (failed commands, failed test runs, edits per file, correcting messages, completion-gate blocks);
+- every harness run (failed tool steps, `write_file` edits, failed verifications, denied approvals and `forge harness revert` records);
+- Claude Code's transcripts of this project, which stand in for the summary of a session they cover.
+
+Clusters are keyed by kind and a normalized key (the command's head, an error's first line with its paths and numbers folded, a file path, a gate row, a correcting phrase), so the same traces always give the same clusters. A cluster seen at least `--min` times (default 2) gets a proposal. Proposals are saved to `.forge/trace/proposals.json` and printed with a `forge remember` command that accepts them. The analysis never applies one. [GUIDE](GUIDE.md#forge-traces-analyze--learn-from-failures-across-sessions)
+
 ## Skills and extensions
 
 For an extension under `extensions/retry/`, place this `plugin.json` beside `references/guide.md`. Its tool reads only the reviewed bytes of that reference.
@@ -441,4 +474,5 @@ Run `node --test --import ./test/_setup.js test/harness*.test.js` from a ForgeKi
 | Budget notes, effort and profiles | Notes fire once each at 50%, 75% and 90% of each budget the run was given (steps, time, tokens, tool calls and cost), budgets crossing together share one note, and a budget not given stays silent. Planning, checkpoint and verify steps run one level above the base. Each route is sent the field and the clamped level its model takes, or nothing. Profiles match by model id, and a bad override refuses to load. [Profiles](../test/harness_profiles.test.js) · [Router](../test/harness_router.test.js) |
 | Advice is not permission | An advisor answer that claims to grant a shell and an outside write leaves every gate decision unchanged. An advisor `accept` cannot pass a failing verifier. Each trigger fires only at its moment, and `maxCalls` holds. [Advisor](../test/harness_advisor.test.js) |
 | Audit covers the registry | A smoke run executes each built-in registered tool and matches tool evidence to its trace. The runtime also records denied and failed attempts. [Loop](../test/harness_loop.test.js) |
+| A rerun runs nothing | A recorded run that wrote a file and ran a command is rerun. Neither executor is called, no file appears and the private state directory is unchanged. A stricter policy and a smaller budget show up as differences. [Rerun](../test/harness_rerun.test.js) |
 | Drift is caught | Six selected hosts are generated. Kimi MCP, Codex TOML and Cursor hook tampering are detected. Unrelated user configuration survives the read-only comparison. [Drift](../test/harness_drift.test.js) |

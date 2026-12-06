@@ -1,0 +1,25 @@
+### Added
+
+- **`forge traces analyze`: learn from failures across sessions.** At every Stop the hook now
+  keeps one compact, redacted summary of the session in `.forge/trace/sessions.jsonl` after it
+  clears the raw event log. The summary holds the failed commands (a failed test run counts as a
+  verification failure), the edits per file and any correcting message. The completion gate adds
+  a line when it blocks. `forge traces analyze` reads those summaries, every harness run and
+  Claude Code's transcripts of this project. It clusters five failure signals by kind and
+  normalized key, with counts and examples: tool errors, a file edited 3 or more times in one
+  session, stop-gate blocks, failed verification and human corrections (including denied
+  approvals and `forge harness revert`). It then proposes a rule or lesson for each cluster seen
+  at least `--min` times. Proposals are printed and saved to `.forge/trace/proposals.json`, each
+  with the `forge remember` command that accepts it. Nothing is applied by the analysis.
+- **`forge harness replay --rerun RUN_ID`: rerun a recorded run against the current harness.**
+  The model's recorded turns are played back, and every tool output and verification verdict is
+  served from the trace. The current policy, gate, validators, budgets and model profile decide
+  what happens. The rerun writes no file, runs no command and calls no model, and its own record
+  stays in memory. It prints both outcomes, lists where they differ and exits 1 when they do. It
+  also lists what the trace could not supply (cut arguments, failed drafts, advisor
+  consultations, extensions). It reads `harness/` as it stands, so a harness edit can be tried on
+  old runs before `forge harness trust`.
+
+### Changed
+
+- `forge harness map` suggests `forge harness replay --rerun` for the replays row.

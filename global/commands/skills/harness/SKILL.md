@@ -30,6 +30,7 @@ forge harness run "Fix the retry bug" --accept "Retry tests pass"
 forge harness jobs tick
 forge harness council generation status default
 forge harness steps RUN_ID 12
+forge harness replay --rerun RUN_ID
 forge harness expect RUN_ID expected-tools.json
 forge harness plan check plan.md
 ```
