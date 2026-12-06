@@ -145,3 +145,31 @@ test("removeWorktree: no worktree for the id is not removed, and says so", (t) =
   assert.equal(plain.removed, false);
   assert.ok(existsSync(join(worktreePath(root, ID), "keep.txt")));
 });
+
+test("kind: harness jobs get their own namespace, .forge/worktrees/jobs/<id> on forge/jobs/<id>", (t) => {
+  const root = repo(t);
+  const wt = createWorktree(root, ID, { kind: "jobs" });
+  assert.equal(wt.path, join(root, ".forge", "worktrees", "jobs", ID));
+  assert.equal(wt.branch, `forge/jobs/${ID}`);
+  assert.equal(branchName(ID, "jobs"), wt.branch);
+  assert.equal(worktreePath(root, ID, "jobs"), wt.path);
+  // Each namespace lists and removes only its own worktrees.
+  createWorktree(root, ID2);
+  assert.deepEqual(
+    listWorktrees(root, "jobs").map((w) => w.id),
+    [ID],
+  );
+  assert.deepEqual(
+    listWorktrees(root).map((w) => w.id),
+    [ID2],
+  );
+  assert.equal(removeWorktree(root, ID2, { kind: "jobs" }).removed, false);
+  assert.equal(removeWorktree(root, ID, { kind: "jobs" }).removed, true);
+  assert.ok(!existsSync(wt.path));
+  assert.equal(git(root, "rev-parse", "--verify", `refs/heads/${wt.branch}`).length, 40);
+  // No other namespace, and no id that could become a path or an option.
+  for (const kind of ["../ws", "", "JOBS", "jobs/x"])
+    assert.throws(() => worktreePath(root, ID, kind), /worktree kind/);
+  for (const id of ["..", "../x", "-b", "a/b", `${ID}/..`, ` ${ID}`])
+    assert.throws(() => branchName(id, "jobs"), /session id/);
+});

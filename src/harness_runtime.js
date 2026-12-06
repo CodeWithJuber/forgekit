@@ -113,6 +113,8 @@ export async function runProjectHarness(root, raw, options = {}) {
           : []),
       ],
       resume: resumed?.id,
+      // A parallel job's own worktree (src/harness_jobs.js dispatchParallel); else the project.
+      workdir: options.workdir,
       signal: options.signal,
       onCheckpoint: options.onCheckpoint,
       inputDigest: options.inputDigest,

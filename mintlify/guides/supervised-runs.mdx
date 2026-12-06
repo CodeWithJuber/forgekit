@@ -52,6 +52,14 @@ forge harness ux
 forge harness revert RUN_ID --reason "edited the wrong config file"
 ```
 
+## Running queued jobs in parallel
+
+`forge harness jobs work` runs the next queued job in this checkout. With `--parallel N` (1 to 16) it runs up to N jobs at once. Each job gets its own git worktree, `.forge/worktrees/jobs/<job-id>`, on its own branch, `forge/jobs/<job-id>`, so the jobs never edit the same files. Lanes claim jobs through the queue's lease, so no job runs twice. When a job finishes, its worktree is removed if it holds no uncommitted changes. The branch is always kept, and a worktree with changes is kept and named. A job parked for an approval keeps its worktree and resumes there. `--keep-failed` also keeps the worktrees of failed jobs for inspection.
+
+```sh
+forge harness jobs work --parallel 4 --keep-failed
+```
+
 ## Reviewing a plan before it runs
 
 When Claude Code leaves plan mode (`ExitPlanMode`), forgekit reviews the plan first. Each step gets a risk class, its cell in the consequence × reversibility matrix, and a Rule of Two check. When a step needs approval, the agent shows a short review card in the chat: risky steps first, then what was not checked. Reply `approve`, or `approve: <notes>` to send notes to the agent, or describe the change you want. The approval is bound to that exact plan (its SHA-256) and session, is used once, and expires after `FORGE_PLAN_APPROVAL_MINUTES` (30 by default). Only your typed reply approves through the chat; nothing the agent prints can produce one. The terminal and dashboard paths are guarded against accidental agent use, not against an agent with a shell running as your OS user (`forge harness plan status` lists these limits). `FORGE_PLAN_REVIEW` chooses `risky` (the default), `always`, `native` (keep Claude Code's own dialog) or `off`. Codex shows the same card for a `<proposed_plan>` through its Stop hook. Any Markdown plan can be checked from a terminal, and `forge harness ux` reports plan acceptance, revisions before approval and time to decide.

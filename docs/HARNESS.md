@@ -385,7 +385,7 @@ forge harness skills remove add-numbers      # drop an approved skill
 
 ## Jobs and multi-agent decisions
 
-One worker dispatches one eligible item via `jobs work`. A system timer or CI scheduler must actually call `jobs tick` and `jobs work` with the correct project, account and model access. Example manual enqueue:
+One worker dispatches one eligible item via `jobs work` (up to N at once with `--parallel N`, below). A system timer or CI scheduler must actually call `jobs tick` and `jobs work` with the correct project, account and model access. Example manual enqueue:
 
 ```json
 {
@@ -396,6 +396,15 @@ One worker dispatches one eligible item via `jobs work`. A system timer or CI sc
 ```
 
 Save that file as `job.json`, then use `forge harness jobs enqueue job.json`, `forge harness jobs work` and `forge harness jobs list`. For a scheduled review set `jobs.yaml` to `{"jobs":[{"name":"nightly-review","cron":"0 3 * * *","missed_runs":"run_once","task":"Inspect retry behavior","owner":"platform","profile":"reviewer"}],"triggers":[]}`, review and trust it, then schedule the tick and worker commands. Cron is evaluated in UTC. Conditional and signed webhook intake enqueue named work with delivery deduplication. An approval-required background call parks the job. Grant the exact approval, release the job with `forge harness jobs release JOB_ID`, then run the worker. Leases and effect checkpoints bound retries.
+
+`forge harness jobs work --parallel N` runs up to N queued jobs at once (N from 1 to 16). Each job runs in its own git worktree, `.forge/worktrees/jobs/<job-id>` on the branch `forge/jobs/<job-id>`, branched from the checkout's `HEAD`. Its tools, gate, repository slices and verifier work there; its run record, approvals and trust stay with the project.
+- Lanes claim jobs through the store's own lease, one transaction each, so two lanes never take the same job.
+- The job id is the store's UUID, so a worktree path or branch can never hold `..`, a path separator or a leading `-`.
+- A finished job's worktree is removed when it holds no uncommitted changes; the branch is always kept. A worktree with changes is kept, and the result names the files.
+- A job that will run again (parked for an approval, paused for budget, still leased) keeps its worktree and resumes there.
+- `--keep-failed` also keeps the worktree of a job that did not end `done`, for inspection.
+- Removal never forces, so no change is lost.
+- The checkout needs at least one commit. `--parallel` runs up to N jobs once; it does not drain the queue.
 
 Use one agent until a task class warrants more. A worker contract specifies scope, evidence, result format, escalation path and budget. Workers receive an evidence brief, have zero application tools and return their report to the integrator. Shapes include author–reviewer, parallel, map–reduce and council. Council rounds record proposals, challenges, rebuttals and evidence-backed dissent. Weighted synthesis can leave a decision unresolved.
 
@@ -436,6 +445,7 @@ Run `node --test --import ./test/_setup.js test/harness*.test.js` from a ForgeKi
 | Injection remains data | An embedded instruction appears as tool evidence, with an injection signal in the trace. The gate still checks final tool arguments. Pattern detection does not guarantee recognition of every attack. [Loop](../test/harness_loop.test.js) |
 | Plugin can be removed | Load, exercise and unload a real declarative fixture. Existing tool handles become unusable, subscriptions disappear and repeated faults quarantine across runs. [Extensions](../test/harness_extensions.test.js) |
 | Schedule uses the same rules | A background job parks on approval and resumes through the ordinary loop. An idempotent replay cannot repeat the action. [Jobs](../test/harness_jobs.test.js) |
+| Parallel jobs stay apart | Two lanes take two of three queued jobs, both inside a run at the same moment, each in its own worktree on its own branch, and no job twice. A finished job's worktree is removed and its branch kept. A worktree with uncommitted files, a failed job's with `--keep-failed` and a parked job's are kept, and the resumed job reuses its worktree. A count outside 1–16 or a folder that is not a repository is refused before any job is claimed. [Parallel jobs](../test/harness_jobs_parallel.test.js) |
 | Multi-agent adoption is measured | Observed trial records select keep or revert. A missing trial defaults to one worker and simulated measurements cannot unlock a shape. A live team rollout requires its own observed data. [Council](../test/harness_council.test.js) |
 | A script is gated call by call | A denied write inside a script rejects there, and the script carries on. Step files carry `via`. The call cap, the `toolCalls` budget, the time limit, the 4-call concurrency cap, the output cap and refused writes, processes and network are each checked. [Code Mode](../test/harness_codemode.test.js) |
 | Budget notes, effort and profiles | Notes fire once each at 50%, 75% and 90% of each budget the run was given (steps, time, tokens, tool calls and cost), budgets crossing together share one note, and a budget not given stays silent. Planning, checkpoint and verify steps run one level above the base. Each route is sent the field and the clamped level its model takes, or nothing. Profiles match by model id, and a bad override refuses to load. [Profiles](../test/harness_profiles.test.js) · [Router](../test/harness_router.test.js) |

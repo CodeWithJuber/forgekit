@@ -1,6 +1,7 @@
 // The adapters may supply models, tools and checks. The loop owns all counters,
 // approval boundaries, terminal outcomes and durable transition records.
 import { randomUUID } from "node:crypto";
+import { isAbsolute } from "node:path";
 import { performance } from "node:perf_hooks";
 import {
   ADVISOR_STEP,
@@ -260,6 +261,12 @@ export async function runHarness(options) {
   } = options;
   if (!root || typeof model !== "function" || typeof verify !== "function" || !policy?.profiles)
     throw new Error("Harness requires a workspace, model, verifier and policy");
+  // Where the run's tools read, write and verify: a job's own worktree when it was given one
+  // (src/harness_jobs.js dispatchParallel), else the project. The record, trust, pause switch
+  // and approvals always stay with the project, so `harness show` finds the run either way.
+  const workdir = options.workdir ?? root;
+  if (typeof workdir !== "string" || !isAbsolute(workdir))
+    throw new Error("A run's workdir must be an absolute path");
   const id =
     (typeof options.resume === "string" && options.resume) || options.request?.id || randomUUID();
   const record = openHarnessRun(root, id);
@@ -923,7 +930,7 @@ export async function runHarness(options) {
       let decision = tool
         ? await bounded((child) =>
             (options.gate ?? decideHarnessCall)({
-              root,
+              root: workdir,
               request: { ...request, profile },
               policy: activePolicy,
               tool,
@@ -945,7 +952,7 @@ export async function runHarness(options) {
         value = await bounded(
           (child) =>
             execute(args, {
-              root,
+              root: workdir,
               request: structuredClone(request),
               signal: child,
               runId: id,
@@ -1234,7 +1241,7 @@ export async function runHarness(options) {
           if (s.usage.repairs > budget.repairs)
             return close("verification_failed", s.evidence?.output ?? "Repair budget exhausted");
           const fraction = sumFraction(s, budget);
-          const slices = await bounded(() => harnessRepoSlices(root, request.task));
+          const slices = await bounded(() => harnessRepoSlices(workdir, request.task));
           log("recall", "workspace.context", {
             sources: slices.working.map((x) => x.id),
             warnings: slices.warnings,
@@ -1319,7 +1326,13 @@ export async function runHarness(options) {
             let verdict;
             try {
               verdict = await bounded((child) =>
-                verify({ root, request: structuredClone(request), signal: child, id, runId: id }),
+                verify({
+                  root: workdir,
+                  request: structuredClone(request),
+                  signal: child,
+                  id,
+                  runId: id,
+                }),
               );
             } catch (e) {
               if (e.status) {

@@ -1,6 +1,8 @@
 // One git worktree per editing session (FR-006): `.forge/worktrees/ws/<id>` on branch
 // `<cli>/ws/<id>`, from a chosen base commit. A plan or ask session may run in place and needs
 // none; an accept-edits session always gets one (src/workspace/sessions.js enforces that).
+// Harness jobs run in parallel get the same treatment in their own namespace (`kind: "jobs"`:
+// `.forge/worktrees/jobs/<id>` on `<cli>/jobs/<id>`, src/harness_jobs.js dispatchParallel).
 //
 // Close removes a worktree only when `git status --porcelain` in it is empty, and never with
 // --force: git itself refuses a worktree with changes, so a status that could not be read
@@ -19,6 +21,8 @@ import { SESSION_ID_RE } from "./events.js";
 
 /** Where session worktrees live, relative to the project root. */
 export const WORKTREES_DIR = join(".forge", "worktrees", "ws");
+/** The namespaces a worktree may belong to: editing sessions, and harness jobs. */
+const KINDS = new Set(["ws", "jobs"]);
 // A base is a branch, tag, sha or a simple revision (`HEAD~1`); never an option, a range or
 // anything with spaces. Hand-set, 2026-11-30.
 const BASE_RE = /^[A-Za-z0-9][A-Za-z0-9._/@{}~^-]{0,255}$/;
@@ -32,21 +36,28 @@ const MAX_LISTED = 20; // dirty paths named in a reason
  * @typedef {{id: string, path: string, branch: string, head: string|null}} ListedWorktree
  */
 
+// A session or job id is a UUID, so it can never hold "..", a path separator or a leading
+// "-" that git would read as an option.
 function checkId(id) {
   if (typeof id !== "string" || !SESSION_ID_RE.test(id))
     throw new TypeError("a worktree needs a session id");
 }
+function checkKind(kind) {
+  if (!KINDS.has(kind)) throw new TypeError(`unknown worktree kind ${JSON.stringify(kind)}`);
+  return kind;
+}
+const homeOf = (kind) => join(".forge", "worktrees", checkKind(kind));
 
-/** The branch of a session's worktree: `<cli>/ws/<id>`. */
-export function branchName(id) {
+/** The branch of a session's worktree: `<cli>/ws/<id>` (`<cli>/jobs/<id>` for a job). */
+export function branchName(id, kind = "ws") {
   checkId(id);
-  return `${BRAND.cli}/ws/${id}`;
+  return `${BRAND.cli}/${checkKind(kind)}/${id}`;
 }
 
-/** The folder of a session's worktree. */
-export function worktreePath(root, id) {
+/** The folder of a session's (or job's) worktree. */
+export function worktreePath(root, id, kind = "ws") {
   checkId(id);
-  return join(root, WORKTREES_DIR, id);
+  return join(root, homeOf(kind), id);
 }
 
 /**
@@ -76,12 +87,12 @@ export function resolveBase(root, base = "HEAD") {
  * exists (a session never reuses another's work).
  * @param {string} root the project root (a git checkout)
  * @param {string} id a session id
- * @param {{base?: string}} [opts] default HEAD
+ * @param {{base?: string, kind?: string}} [opts] base default HEAD, kind default "ws"
  * @returns {Worktree}
  */
-export function createWorktree(root, id, { base = "HEAD" } = {}) {
-  const path = worktreePath(root, id);
-  const branch = branchName(id);
+export function createWorktree(root, id, { base = "HEAD", kind = "ws" } = {}) {
+  const path = worktreePath(root, id, kind);
+  const branch = branchName(id, kind);
   const sha = resolveBase(root, base);
   if (existsSync(path)) throw new Error(`a folder already exists at ${path}`);
   if (git(root, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]))
@@ -108,12 +119,13 @@ export function samePath(a, b, platform = process.platform) {
 }
 
 /**
- * Every session worktree git knows in this repository (`git worktree list --porcelain`).
+ * Every session (or job) worktree git knows in this repository (`git worktree list --porcelain`).
  * @param {string} root
+ * @param {string} [kind] default "ws"
  * @returns {ListedWorktree[]}
  */
-export function listWorktrees(root) {
-  const home = join(realpathSync.native(root), WORKTREES_DIR);
+export function listWorktrees(root, kind = "ws") {
+  const home = join(realpathSync.native(root), homeOf(kind));
   const found = [];
   for (const block of git(root, ["worktree", "list", "--porcelain"]).split(/\n\n+/)) {
     const field = (name) =>
@@ -144,13 +156,14 @@ export function listWorktrees(root) {
  * branch) otherwise. Only a folder git lists as this session's worktree is ever touched.
  * @param {string} root
  * @param {string} id
+ * @param {{kind?: string}} [opts] default "ws"
  * @returns {Removal}
  */
-export function removeWorktree(root, id) {
-  const path = worktreePath(root, id);
-  const branch = branchName(id);
+export function removeWorktree(root, id, { kind = "ws" } = {}) {
+  const path = worktreePath(root, id, kind);
+  const branch = branchName(id, kind);
   const kept = (reason) => /** @type {Removal} */ ({ removed: false, path, branch, reason });
-  const listed = listWorktrees(root).find((w) => w.id === id);
+  const listed = listWorktrees(root, kind).find((w) => w.id === id);
   if (!listed) return kept(`there is no worktree for this session at ${path}`);
   const top = git(listed.path, ["rev-parse", "--show-toplevel"]);
   if (!top || !samePath(realpathSync.native(top), listed.path))
