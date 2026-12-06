@@ -191,17 +191,27 @@ test("eval ab compares two profiles on the same route and reports each arm and t
   await assert.rejects(evalCli(root, ["ab", "--a", "x", "--b", "x"], { runner }), /differ/);
 });
 
-test("eval refuses a missing, linked or invalid suite with a message that names it", async (t) => {
+test("eval refuses a missing or invalid suite with a message that names it", async (t) => {
   const root = project(t);
   await assert.rejects(evalCli(root, ["run"], { runner: () => async () => ({}) }), /suite/);
   seedSuite(root, [{ id: "../x", task: "t" }]);
   await assert.rejects(evalCli(root, ["freeze"]), /task id/);
+  await assert.rejects(evalCli(root, ["bogus"]), /subcommand/);
+});
+
+// The suite is read by certify's shared readInput, which refuses a link by opening with
+// O_NOFOLLOW; Windows has no such flag (src/cli/certify.js OPEN_INPUT), as certify's own link
+// tests note.
+const posixOnly = { skip: process.platform === "win32" && "links are refused with O_NOFOLLOW" };
+
+test("eval refuses a suite file that is a symbolic link", posixOnly, async (t) => {
+  const root = project(t);
   const real = join(root, "real.json");
   writeFileSync(real, JSON.stringify({ version: 1, tasks: threeTasks() }));
+  seedSuite(root, threeTasks());
   rmSync(suitePath(root));
   symlinkSync(real, suitePath(root));
   await assert.rejects(evalCli(root, ["freeze"]), /symbolic link/);
-  await assert.rejects(evalCli(root, ["bogus"]), /subcommand/);
 });
 
 const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
@@ -216,6 +226,9 @@ test("the real runner starts every attempt from HEAD in a fresh worktree and thr
     /git repository with a commit/,
   );
   git(root, "init", "-q");
+  // A Windows git converts LF to CRLF on checkout (core.autocrlf), so a worktree would read
+  // "base\r\n"; this test is about which commit an attempt starts from, not line endings.
+  git(root, "config", "core.autocrlf", "false");
   writeFileSync(join(root, "README.md"), "base\n");
   git(root, "add", "README.md");
   git(root, "-c", "user.email=e@x", "-c", "user.name=e", "commit", "-qm", "base");
