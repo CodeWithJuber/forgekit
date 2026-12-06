@@ -3,7 +3,16 @@
 // person accepts. Nothing here is ever applied by the analysis itself.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -16,6 +25,7 @@ import {
   analyzeTraces,
   commandHead,
   proposalsPath,
+  proposeFromClusters,
   readSessionTraces,
   recordGateBlock,
   recordSessionTrace,
@@ -290,4 +300,196 @@ test("forge traces analyze prints clusters and proposals; a bad call is a usage 
 
   assert.equal(cli("bogus").status, 1);
   assert.equal(cli("analyze", "--min", "zero").status, 1);
+});
+
+// Credential-shaped values are built at run time from parts, so no literal sits in the source.
+const LETTERS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+const letters = (n, step) =>
+  Array.from({ length: n }, (_, i) => LETTERS[(i * step + 3) % LETTERS.length]).join("");
+const ghBody = letters(36, 7);
+const ghValue = ["gh", "p_", ghBody].join("");
+const antBody = letters(93, 11);
+const antValue = ["sk", "ant", "api03", antBody].join("-");
+
+/** The value, or its alphabetic body in any case, appears in this text. */
+const leaks = (text) => {
+  const t = String(text).toLowerCase();
+  return [ghValue, antValue, ghBody, antBody].some((v) => t.includes(v.toLowerCase()));
+};
+
+test("credential-shaped text never reaches the kept summaries, proposals or output", async (t) => {
+  const root = tempRoot(t);
+  const config = tempRoot(t);
+  // Hook summaries: a failed command that carries one, and a file named with one.
+  const events = [
+    { type: "bash", command: `npm run ${ghValue}`, exitCode: 1 },
+    { type: "bash", command: `npx ${antValue}`, exitCode: 1 },
+    ...Array.from({ length: 3 }, () => ({ type: "edit", file: `src/${ghValue}.js` })),
+  ];
+  recordSessionTrace(root, "t1", events);
+  recordSessionTrace(root, "t2", events);
+  // Transcripts: the same failed command, and a tool error whose text holds one.
+  const dir = join(config, "projects", projectSlug(root));
+  mkdirSync(dir, { recursive: true });
+  for (const sid of ["t3", "t4"]) {
+    const lines = [
+      {
+        type: "assistant",
+        message: {
+          content: [
+            { type: "tool_use", id: "b", name: "Bash", input: { command: `npm run ${ghValue}` } },
+            { type: "tool_use", id: "w", name: "WebFetch", input: { url: "https://x.invalid" } },
+          ],
+        },
+      },
+      {
+        type: "user",
+        message: {
+          content: [
+            { type: "tool_result", tool_use_id: "b", is_error: true, content: "exit 1" },
+            {
+              type: "tool_result",
+              tool_use_id: "w",
+              is_error: true,
+              content: `Refused ${antValue} for this call`,
+            },
+          ],
+        },
+      },
+    ];
+    writeFileSync(join(dir, `${sid}.jsonl`), lines.map((l) => JSON.stringify(l)).join("\n"));
+  }
+  // A harness run whose tool output carries one, twice.
+  const policy = defaultHarnessPolicy();
+  policy.profiles.coder.tools.call_upstream = "allowed";
+  const upstream = {
+    name: "call_upstream",
+    description: "Call the upstream service",
+    risk: "read",
+    timeoutMs: 1000,
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    execute() {
+      throw new Error(`upstream refused ${antValue}`);
+    },
+  };
+  const replies = [
+    { toolCalls: [{ name: "call_upstream", args: {} }], tokens: 1, costUsd: 0 },
+    { toolCalls: [{ name: "call_upstream", args: {} }], tokens: 1, costUsd: 0 },
+    { finalText: "done", tokens: 1, costUsd: 0 },
+  ];
+  await runHarness({
+    root,
+    request: { task: "call upstream", acceptance: ["answered"], profile: "coder" },
+    policy,
+    tools: [upstream],
+    verify: async () => ({ ok: true, command: "check", output: "ok" }),
+    model: async (x) =>
+      x.step === "checkpoint" || x.step === "review"
+        ? { finalText: '{"verdict":"continue","next":"go"}', tokens: 1, costUsd: 0 }
+        : replies.shift(),
+  });
+
+  // A cluster made outside the analysis is checked too before it becomes a proposal.
+  const direct = proposeFromClusters([
+    {
+      kind: "tool-error",
+      key: `npm run ${ghValue}`,
+      count: 2,
+      sessions: 2,
+      examples: [{ sid: "x", source: "hooks", example: `npm run ${antValue}` }],
+    },
+  ]);
+  assert.equal(direct[0].cluster, "tool-error:npm run [redacted]");
+  assert.ok(!leaks(JSON.stringify(direct)), "a direct proposal holds the value");
+
+  const r = await analyzeTraces(root, { transcriptsDir: join(config, "projects") });
+  const keys = r.clusters.map((c) => `${c.kind}:${c.key}`);
+  // Not vacuous: the clusters are there, with the credential replaced by a neutral label.
+  assert.ok(keys.includes("tool-error:npm run [redacted]"), keys.join(" | "));
+  assert.ok(keys.includes("repeated-edit:src/[redacted].js"), keys.join(" | "));
+  assert.ok(
+    keys.some((k) => k.startsWith("tool-error:call_upstream: ")),
+    keys.join(" | "),
+  );
+  assert.ok(
+    keys.some((k) => k.startsWith("tool-error:webfetch: ")),
+    keys.join(" | "),
+  );
+  assert.ok(r.proposals.length >= 4);
+
+  const env = { ...process.env, FORGE_NO_HINT: "1", CLAUDE_CONFIG_DIR: config };
+  const cli = (...args) =>
+    spawnSync(process.execPath, [CLI, "traces", "analyze", ...args], {
+      cwd: root,
+      env,
+      encoding: "utf8",
+    });
+  const json = cli("--json");
+  const text = cli();
+  assert.equal(json.status, 0, json.stderr);
+  assert.equal(text.status, 0, text.stderr);
+  for (const [where, body] of [
+    ["sessions.jsonl", readFileSync(sessionTracePath(root), "utf8")],
+    ["proposals.json", readFileSync(proposalsPath(root), "utf8")],
+    ["the report", JSON.stringify(r)],
+    ["--json output", json.stdout],
+    ["text output", text.stdout],
+  ])
+    assert.ok(!leaks(body), `${where} holds the credential-shaped value`);
+});
+
+test("transcript reads are bounded: the 50 newest files, the last 5 MB of each, no links", async (t) => {
+  const root = tempRoot(t);
+  const config = tempRoot(t);
+  const dir = join(config, projectSlug(root));
+  mkdirSync(dir, { recursive: true });
+  const failed = (command) =>
+    [
+      {
+        type: "assistant",
+        message: { content: [{ type: "tool_use", id: "b", name: "Bash", input: { command } }] },
+      },
+      {
+        type: "user",
+        message: { content: [{ type: "tool_result", tool_use_id: "b", is_error: true }] },
+      },
+    ]
+      .map((l) => JSON.stringify(l))
+      .join("\n");
+  // 51 sessions, oldest first: only the 50 newest are read.
+  const start = Date.parse("2026-11-01T00:00:00Z") / 1000;
+  for (let i = 0; i < 51; i++) {
+    const file = join(dir, `s${String(i).padStart(2, "0")}.jsonl`);
+    writeFileSync(file, failed(`tool${i} run`));
+    utimesSync(file, start + i * 60, start + i * 60);
+  }
+  // One large session: its first lines fall outside the 5 MB read from its end.
+  const big = join(dir, "s99.jsonl");
+  const filler = JSON.stringify({ type: "user", message: { content: "x".repeat(1000) } });
+  writeFileSync(
+    big,
+    [failed("headcmd run"), ...Array(6000).fill(filler), failed("tailcmd run")].join("\n"),
+  );
+  // Neither a link nor a directory is read as a transcript.
+  mkdirSync(join(dir, "folder.jsonl"));
+  let linked = true;
+  try {
+    symlinkSync(join(dir, "s50.jsonl"), join(dir, "zlink.jsonl"));
+  } catch {
+    linked = false; // creating links needs a privilege on Windows
+  }
+
+  const r = await analyzeTraces(root, { transcriptsDir: config, save: false });
+  const keys = new Set(r.clusters.map((c) => c.key));
+  assert.equal(r.sources.transcripts, 50, "the 50 most recent files");
+  assert.ok(!keys.has("tool0"), "the oldest file is not read");
+  assert.ok(keys.has("tool50") && keys.has("tool2"));
+  assert.ok(keys.has("tailcmd"), "the end of a large file is read");
+  assert.ok(!keys.has("headcmd"), "its start, beyond 5 MB from the end, is not");
+  if (linked)
+    assert.equal(
+      r.clusters.find((c) => c.key === "tool50")?.count,
+      1,
+      "a linked transcript is not read twice",
+    );
 });

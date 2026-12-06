@@ -23,3 +23,12 @@
 ### Changed
 
 - `forge harness map` suggests `forge harness replay --rerun` for the replays row.
+
+### Fixed
+
+- `forge traces analyze` no longer keeps a credential found in a failed command, a tool error or a
+  file path. Before this fix it could store such a value as a cluster key and then propose it.
+  Every key and example now passes the secret redactor where it is made and again when it is
+  clustered, and a matched span reads `[redacted]` in `sessions.jsonl`, `proposals.json`, the
+  printed report and each accept command. Transcript reads are bounded: the 50 most recently
+  written files, the last 5 MB of each, never a link.

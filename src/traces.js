@@ -9,10 +9,16 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
   appendFileSync,
+  closeSync,
+  constants,
   existsSync,
+  fstatSync,
+  lstatSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
+  readSync,
   renameSync,
   statSync,
   writeFileSync,
@@ -37,14 +43,26 @@ const EXAMPLES = 3;
 // The kept log is trimmed to its newest lines when it passes this size.
 const LOG_BYTES = 1024 * 1024;
 const LOG_KEEP = 2000;
+// Transcripts read per analysis, newest first, and the bytes read from the end of each.
+export const TRANSCRIPT_FILES = 50;
+export const TRANSCRIPT_BYTES = 5 * 1024 * 1024;
 
 export const sessionTracePath = (root) => join(root, ".forge", "trace", "sessions.jsonl");
 export const proposalsPath = (root) => join(root, ".forge", "trace", "proposals.json");
 
+// Nothing credential-shaped is kept, printed or proposed. Every key and example passes the
+// repository's secret redactor where it is made and again where it is clustered, so text from an
+// older kept line is checked too. A redacted span reads as one neutral label: the key keeps its
+// shape (`npm run [redacted]`), so failures stay apart by what failed, never by the value.
+const REDACTED = "[redacted]";
+const neutral = (s) => s.replace(/\[REDACTED\]/gi, REDACTED);
+/** A key with every credential-shaped span replaced by the neutral label. */
+const safeKey = (text) => neutral(redactSecrets(String(text ?? "")));
+/** A path, checked by the credential formats only: a random-looking folder name is not one
+ *  (the hooks log edited paths the same way, src/cortex_hook.js). */
+const safePath = (path) => neutral(redactSecrets(String(path ?? ""), { entropy: false }));
 const clip = (text, n = EXAMPLE_CHARS) => {
-  const one = redactSecrets(String(text ?? ""))
-    .replace(/\s+/g, " ")
-    .trim();
+  const one = safeKey(text).replace(/\s+/g, " ").trim();
   return one.length > n ? `${one.slice(0, n - 1)}…` : one;
 };
 
@@ -79,7 +97,8 @@ const RUNNERS = new Set([
 /** The part of a shell command that names what ran: `cd web && FOO=1 npm run build -- -p` is
  *  `npm run build`. Directory changes and leading variable assignments are skipped. Pure. */
 export function commandHead(command) {
-  const parts = String(command ?? "")
+  // Redacted first, before the command is cut into words: a value split later is not found.
+  const parts = safeKey(command)
     .split(/&&|\|\||[;|\n]/)
     .map((s) => s.trim())
     .filter(Boolean);
@@ -96,14 +115,15 @@ export function commandHead(command) {
     if (["run", "exec", "x"].includes(words[1]) && words[2] && !words[2].startsWith("-"))
       head.push(words[2]);
   }
-  return head.join(" ").toLowerCase().slice(0, 60);
+  return safeKey(head.join(" ").toLowerCase()).slice(0, 60);
 }
 
 /** An error's first line with its varying parts (quoted values, paths, numbers) folded, so
  *  the same failure reads the same in every session. Pure. */
 export function errorKey(text) {
+  // Redacted before folding: lowercasing and folding digits would hide a value from the redactor.
   const line =
-    String(text ?? "")
+    safeKey(text)
       .replace(/<\/?[A-Za-z_][\w-]*>/g, " ")
       .split("\n")
       .map((s) => s.trim())
@@ -162,7 +182,7 @@ export function summarizeSession(events, { sid = "default", root = "", at } = {}
           example: clip(e.command),
         });
     } else if (e?.type === "edit" && e.file) {
-      const f = repoPath(root, e.file);
+      const f = safePath(repoPath(root, e.file));
       edits[f] = (edits[f] ?? 0) + 1;
     } else if (e?.type === "prompt") {
       const phrase = correctionPhrase(e.text);
@@ -207,17 +227,29 @@ export function recordGateBlock(root, sid, decision, { now = Date.now() } = {}) 
     .flat()
     .filter((f) => typeof f === "string")
     .slice(0, 5)
-    .map((f) => repoPath(root, f));
+    .map((f) => safePath(repoPath(root, f)));
   const row = {
     v: VERSION,
     sid: String(sid).slice(0, 128),
     at: new Date(now).toISOString(),
     source: "gate",
-    gate: { row: String(decision?.row ?? "blocked").slice(0, 80), files },
+    gate: { row: safeKey(decision?.row ?? "blocked").slice(0, 80), files },
   };
   appendKept(root, row);
   return row;
 }
+
+/** What `fn` returns, or `fallback` when it throws: a torn line, a file that vanished or a
+ *  record that cannot be read is one missing signal, never a failed analysis. */
+function orElse(fn, fallback) {
+  try {
+    return fn();
+  } catch {
+    return fallback;
+  }
+}
+/** One JSON line, or null when it is torn. */
+const parseLine = (line) => orElse(() => JSON.parse(line), null);
 
 /** The kept summaries and gate lines, oldest first; a torn or foreign line is skipped. */
 export function readSessionTraces(root) {
@@ -225,11 +257,8 @@ export function readSessionTraces(root) {
   if (!existsSync(file)) return [];
   const rows = [];
   for (const line of readFileSync(file, "utf8").split("\n")) {
-    if (!line.trim()) continue;
-    try {
-      const row = JSON.parse(line);
-      if (row?.v === VERSION && typeof row.sid === "string") rows.push(row);
-    } catch {}
+    const row = line.trim() ? parseLine(line) : null;
+    if (row?.v === VERSION && typeof row.sid === "string") rows.push(row);
   }
   return rows;
 }
@@ -257,18 +286,21 @@ function hookSessions(rows) {
     const s = by.get(r.sid) ?? emptySession(r.sid, "hooks");
     by.set(r.sid, s);
     if (r.gate) {
-      s.gateBlocks.push({ key: r.gate.row, example: (r.gate.files ?? []).join(", ") });
+      s.gateBlocks.push({
+        key: safeKey(r.gate.row),
+        example: clip((r.gate.files ?? []).join(", ")),
+      });
       continue;
     }
     for (const f of r.failures ?? [])
       (f.kind === "verify" ? s.verifyFailures : s.toolErrors).push({
-        key: String(f.key ?? ""),
-        example: String(f.example ?? ""),
+        key: safeKey(f.key),
+        example: clip(f.example),
       });
     for (const [file, n] of Object.entries(r.edits ?? {}))
-      if (Number.isSafeInteger(n)) s.edits[file] = (s.edits[file] ?? 0) + n;
+      if (Number.isSafeInteger(n)) s.edits[safePath(file)] = (s.edits[safePath(file)] ?? 0) + n;
     for (const c of r.corrections ?? [])
-      s.corrections.push({ key: String(c.key ?? ""), example: String(c.example ?? "") });
+      s.corrections.push({ key: safeKey(c.key), example: clip(c.example) });
   }
   return by;
 }
@@ -318,7 +350,7 @@ export function summarizeTranscript(entries, { sid, root = "" }) {
         uses.set(b.id, { name: b.name, input: b.input ?? {} });
         const file = b.input?.file_path ?? b.input?.notebook_path;
         if (EDIT_TOOLS.has(b.name) && typeof file === "string" && file) {
-          const f = repoPath(root, file);
+          const f = safePath(repoPath(root, file));
           s.edits[f] = (s.edits[f] ?? 0) + 1;
         }
       }
@@ -336,7 +368,7 @@ export function summarizeTranscript(entries, { sid, root = "" }) {
             });
           } else
             s.toolErrors.push({
-              key: `${use.name.toLowerCase()}: ${errorKey(text)}`,
+              key: `${safeKey(use.name).toLowerCase()}: ${errorKey(text)}`,
               example: clip(text.replace(/<\/?[A-Za-z_][\w-]*>/g, " ")),
             });
         }
@@ -348,27 +380,54 @@ export function summarizeTranscript(entries, { sid, root = "" }) {
   return s;
 }
 
-/** Every Claude Code transcript of this project, one session each, in file-name order. */
+/** The last `limit` bytes of a regular file, from the first whole line in them; "" for a link or
+ *  anything else. The file is opened without following a link and checked again once open. */
+function readTail(path, limit) {
+  let fd;
+  try {
+    fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    const st = fstatSync(fd);
+    if (!st.isFile()) return "";
+    const n = Math.min(st.size, limit);
+    const buf = Buffer.alloc(n);
+    let got = 0;
+    while (got < n) {
+      const read = readSync(fd, buf, got, n - got, st.size - n + got);
+      if (!read) break;
+      got += read;
+    }
+    const text = buf.subarray(0, got).toString("utf8");
+    return n < st.size ? text.slice(text.indexOf("\n") + 1) : text;
+  } catch {
+    return "";
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
+/** Claude Code's transcripts of this project, one session each: the TRANSCRIPT_FILES most
+ *  recently written regular files (never a link), the last TRANSCRIPT_BYTES of each, read in
+ *  file-name order. */
 function transcriptSessions(root, dir) {
   const folder = join(dir, projectSlug(root));
-  if (!existsSync(folder)) return [];
+  const files = [];
+  for (const name of orElse(() => readdirSync(folder), [])) {
+    if (!name.endsWith(".jsonl")) continue;
+    const st = orElse(() => lstatSync(join(folder, name)), null);
+    if (st?.isFile()) files.push({ name, mtime: st.mtimeMs });
+  }
+  const chosen = files
+    .sort((a, b) => b.mtime - a.mtime || (a.name < b.name ? -1 : 1))
+    .slice(0, TRANSCRIPT_FILES)
+    .map((f) => f.name)
+    .sort();
   const out = [];
-  for (const f of readdirSync(folder)
-    .filter((n) => n.endsWith(".jsonl"))
-    .sort()) {
-    let text;
-    try {
-      text = readFileSync(join(folder, f), "utf8");
-    } catch {
-      continue;
-    }
-    const entries = [];
-    for (const line of text.split("\n")) {
-      if (!line) continue;
-      try {
-        entries.push(JSON.parse(line));
-      } catch {}
-    }
+  for (const f of chosen) {
+    const text = readTail(join(folder, f), TRANSCRIPT_BYTES);
+    const entries = text
+      .split("\n")
+      .map((line) => (line ? parseLine(line) : null))
+      .filter(Boolean);
     out.push(summarizeTranscript(entries, { sid: f.slice(0, -".jsonl".length), root }));
   }
   return out;
@@ -378,42 +437,28 @@ function transcriptSessions(root, dir) {
  *  failed verifications, and a person's corrections (a denied approval, a recorded revert). */
 async function harnessSessions(root) {
   const T = await import("./harness_trace.js");
-  let records;
-  try {
-    records = T.harnessRunRecords(root);
-  } catch {
-    return [];
-  }
-  let reverts = [];
-  try {
-    reverts = (await import("./harness_ux.js")).harnessReverts(root);
-  } catch {}
+  const ux = await import("./harness_ux.js");
+  const records = orElse(() => T.harnessRunRecords(root), []);
+  const reverts = orElse(() => ux.harnessReverts(root), []);
   const out = [];
   for (const r of [...records].sort((a, b) => (a.id < b.id ? -1 : 1))) {
     const s = emptySession(`run:${r.id}`, "harness");
-    let steps = [];
-    try {
-      steps = r.prunedAt ? [] : T.listHarnessSteps(root, r.id);
-    } catch {}
+    const steps = r.prunedAt ? [] : orElse(() => T.listHarnessSteps(root, r.id), []);
     for (const st of steps) {
       if (st.failed) {
         // The full step says whether it was the advisor's or a call a script was refused.
-        let full = null;
-        try {
-          full = T.readHarnessStep(root, r.id, st.n);
-        } catch {}
+        const full = orElse(() => T.readHarnessStep(root, r.id, st.n), null);
         if (full?.via !== "advisor" && !full?.denied)
           s.toolErrors.push({
-            key: `${st.tool}: ${errorKey(full?.output ?? st.note)}`,
+            key: `${safeKey(st.tool)}: ${errorKey(full?.output ?? st.note)}`,
             example: clip(st.note),
           });
       }
       if (st.tool === "write_file" && !st.failed) {
-        let path = "";
-        try {
-          path = JSON.parse(T.readHarnessStep(root, r.id, st.n)?.args ?? "{}").path ?? "";
-        } catch {}
-        if (path) s.edits[path] = (s.edits[path] ?? 0) + 1;
+        const args = orElse(() => T.readHarnessStep(root, r.id, st.n)?.args, null);
+        const path = typeof args === "string" ? parseLine(args)?.path : "";
+        if (typeof path === "string" && path)
+          s.edits[safePath(path)] = (s.edits[safePath(path)] ?? 0) + 1;
       }
     }
     for (const e of r.events ?? []) {
@@ -424,7 +469,7 @@ async function harnessSessions(root) {
           example: clip(String(d.output ?? "").split("\n")[0]),
         });
       else if (steps.length === 0 && e.type === "tool.failed")
-        s.toolErrors.push({ key: String(d.tool ?? "tool"), example: "" });
+        s.toolErrors.push({ key: safeKey(d.tool ?? "tool"), example: "" });
       else if (e.type === "gate.approval_requested" && d.status === "denied")
         s.corrections.push({ key: "approval denied", example: clip(d.tool) });
     }
@@ -453,7 +498,9 @@ const KINDS = [
  */
 export function clusterSignals(sessions, { repeatEdits = REPEAT_EDITS } = {}) {
   const by = new Map();
-  const add = (kind, key, s, example) => {
+  const add = (kind, raw, s, said) => {
+    const key = kind === "repeated-edit" ? safePath(raw) : safeKey(raw);
+    const example = clip(said);
     if (!key) return;
     const id = `${kind}:${key}`;
     const c = by.get(id) ?? { kind, key, count: 0, sids: new Set(), sources: {}, examples: [] };
@@ -530,11 +577,19 @@ const shellQuote = (s) => `'${String(s).replace(/'/g, "'\\''")}'`;
 export function proposeFromClusters(clusters, { min = PROPOSAL_MIN } = {}) {
   return clusters
     .filter((c) => c.count >= min)
-    .map((c) => {
-      const cluster = `${c.kind}:${c.key}`;
+    .map((raw) => {
+      // A cluster from elsewhere is checked like one clusterSignals made.
+      const key = raw.kind === "repeated-edit" ? safePath(raw.key) : safeKey(raw.key);
+      const c = {
+        ...raw,
+        key,
+        examples: (raw.examples ?? []).map((e) => ({ ...e, example: clip(e.example) })),
+      };
+      const cluster = `${c.kind}:${key}`;
       const id = `trc-${createHash("sha256").update(cluster).digest("hex").slice(0, 10)}`;
-      const { type, text } = proposalFor(c);
-      const name = `trace-${c.kind}-${c.key}`
+      const { type, text: said } = proposalFor(c);
+      const text = safeKey(said);
+      const name = `trace-${c.kind}-${key}`
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, "-")
         .replace(/^-|-$/g, "")

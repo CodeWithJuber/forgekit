@@ -23,16 +23,23 @@ const stop = (status, message) =>
 const callKey = (name, args) => harnessDigest([name, harnessDigest(args)]);
 const direct = (e) => !e.data?.via;
 
+/** A recorded string parsed as JSON; undefined when it is not a string or not JSON (an output
+ *  cut at its byte cap, or text). */
+function parseJson(text) {
+  if (typeof text !== "string") return undefined;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
 /** The arguments a step recorded, and whether they are the exact ones (the digest matches). */
 function stepArgs(step) {
-  if (typeof step?.args === "string") {
-    try {
-      const args = JSON.parse(step.args);
-      if (args && typeof args === "object" && !Array.isArray(args))
-        return { args, exact: harnessDigest(args) === step.argsDigest };
-    } catch {}
-  }
-  return { args: {}, exact: false };
+  const args = parseJson(step?.args);
+  return args && typeof args === "object" && !Array.isArray(args)
+    ? { args, exact: harnessDigest(args) === step.argsDigest }
+    : { args: {}, exact: false };
 }
 
 /** @typedef {{name: string, args: any, exact: boolean, argsDigest?: string, step: any}} RecordedCall */
@@ -203,11 +210,8 @@ function playback(script, view) {
 
 /** A recorded output as the tool returned it: the JSON value when it parses back exactly. */
 function revive(step) {
-  try {
-    const value = JSON.parse(step.output);
-    if (harnessDigest(value) === step.resultDigest) return value;
-  } catch {}
-  return step.output;
+  const value = parseJson(step.output);
+  return value !== undefined && harnessDigest(value) === step.resultDigest ? value : step.output;
 }
 
 /** The current tool descriptors with every executor replaced by the recorded outputs. */

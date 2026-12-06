@@ -2869,12 +2869,18 @@ no `--task`, or no routing record for it, the wording is unchanged.
 At every Stop the hook keeps one compact summary of the session in `.forge/trace/sessions.jsonl`,
 after it clears the session's raw event log. The summary holds the failed commands (a failed test
 run counts as a verification failure), the edits per file and any correcting message ("undo",
-"that's wrong"). The completion gate adds a line when it blocks. Both are redacted, local and
-gitignored, and the file keeps its newest 2000 lines once it passes 1 MB.
+"that's wrong"). The completion gate adds a line when it blocks. Both are local and gitignored,
+and the file keeps its newest 2000 lines once it passes 1 MB.
+
+Nothing credential-shaped is kept, printed or proposed. Every cluster key and example passes the
+secret redactor where it is made and again when it is clustered. A matched span becomes
+`[redacted]` and the rest of the key keeps its shape, so a failed `npm run <token>` clusters as
+`npm run [redacted]`.
 
 `forge traces analyze` reads those summaries, every `forge harness` run and Claude Code's own
-transcripts of this project. A transcript holds the whole session, so it stands in for that
-session's summary. The command clusters five failure signals by kind and normalized key: tool
+transcripts of this project. It reads only the 50 most recently written transcript files, the
+last 5 MB of each, and never a link. A transcript holds the whole session, so it stands in for
+that session's summary. The command clusters five failure signals by kind and normalized key: tool
 errors, a file edited 3 or more times in one session, stop-gate blocks, failed verification and
 human corrections (a correcting message, a denied harness approval, a `forge harness revert`).
 The same traces always give the same clusters in the same order.

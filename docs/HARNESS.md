@@ -371,7 +371,9 @@ A pruned run has no tool outputs left and is refused. The [rerun tests](../test/
 `forge traces analyze` clusters the failure signals of past work and proposes rules and lessons for a person to accept. It reads three sources:
 - the compact summary the Stop hook keeps for each session in `.forge/trace/sessions.jsonl` (failed commands, failed test runs, edits per file, correcting messages, completion-gate blocks);
 - every harness run (failed tool steps, `write_file` edits, failed verifications, denied approvals and `forge harness revert` records);
-- Claude Code's transcripts of this project, which stand in for the summary of a session they cover.
+- Claude Code's transcripts of this project, which stand in for the summary of a session they cover: the 50 most recently written files, the last 5 MB of each, never a link or anything but a regular file.
+
+Every key and example passes the repository's secret redactor where it is made and again when it is clustered (paths by the credential formats only). A matched span reads `[redacted]`, so no credential-shaped text reaches `sessions.jsonl`, `proposals.json`, a proposal's text, its cluster label or its accept command.
 
 Clusters are keyed by kind and a normalized key (the command's head, an error's first line with its paths and numbers folded, a file path, a gate row, a correcting phrase), so the same traces always give the same clusters. A cluster seen at least `--min` times (default 2) gets a proposal. Proposals are saved to `.forge/trace/proposals.json` and printed with a `forge remember` command that accepts them. The analysis never applies one. [GUIDE](GUIDE.md#forge-traces-analyze--learn-from-failures-across-sessions)
 
