@@ -114,12 +114,24 @@ function counts(v) {
   return { repeats, k };
 }
 
+/** The project's verifier mode, and a caution when it is the receipt (src/harness_verify.js). */
+async function verifierNote(root) {
+  const { localVerifier } = await import("../harness_config.js");
+  const verifier = (await localVerifier(root)).mode;
+  if (verifier !== "receipt") return { verifier };
+  return {
+    verifier,
+    caution: `the receipt verifier passes an attempt only if it leaves the tree exactly as \`${BRAND.cli} verify\` verified it, so a task that edits files cannot pass; bind a container verifier with \`${BRAND.cli} harness verifier set\` to evaluate tasks that edit`,
+  };
+}
+
 const f3 = (x) => Number(x).toFixed(3);
 function printRun(r) {
   const lines = [
     `eval: ${r.tasks.length} task(s) × ${r.repeats} run(s)${r.lite ? " (lite)" : ""} · pass@${r.k} ${f3(r.passAtK)} · pass^${r.k} ${f3(r.passHatK)} · ${r.tokens} tokens`,
   ];
   if (r.refrozen.length) lines.push(`  refroze the lite set: ${r.refrozen.join(", ")}`);
+  if (r.caution) lines.push(`  ! ${r.caution}`);
   for (const t of r.tasks)
     lines.push(
       `  ${t.id.padEnd(24)} ${t.c}/${t.n} passed  pass@k ${f3(t.passAtK)}  pass^k ${f3(t.passHatK)}`,
@@ -132,6 +144,7 @@ function printAb(r) {
   const lines = [`eval ab: ${r.tasks} task(s) × ${r.repeats} run(s) per arm`, arm(r.a), arm(r.b)];
   lines.push(`  ladder: n_B ${r.ladder.nB} · level ${r.ladder.level} of 3`);
   for (const w of r.ladder.warnings) lines.push(`  ! ${w}`);
+  if (r.caution) lines.push(`  ! ${r.caution}`);
   lines.push(`  ${r.verdict}`);
   console.log(lines.join("\n"));
 }
@@ -226,6 +239,9 @@ export async function handleEval(argv, opts = {}) {
   if (sub === "run" || sub === "ab") {
     const { repeats, k } = counts(v);
     const runner = opts.runner ?? (await harnessRunner(root, opts.runHarness));
+    // The real runner verifies each attempt with the project's verifier. The default receipt
+    // proves only an unedited tree, so attempts that edit can never pass under it: say so.
+    const checked = opts.runner ? {} : await verifierNote(root);
     if (sub === "ab" && (!str(v.a) || !str(v.b)))
       throw new Error(`${BRAND.cli} eval ab: name both arms with --a and --b`);
     const picked = await selectTasks(path, v);
@@ -240,7 +256,7 @@ export async function handleEval(argv, opts = {}) {
       });
       const summary = E.summarizeRepeats(records, k);
       return show(
-        { ...summary, repeats, lite: picked.lite, refrozen: picked.refrozen, records },
+        { ...summary, repeats, lite: picked.lite, refrozen: picked.refrozen, ...checked, records },
         printRun,
       );
     }
@@ -253,7 +269,7 @@ export async function handleEval(argv, opts = {}) {
       a: { name: a, run: runner({ profile: a, route }) },
       b: { name: b, run: runner({ profile: b, route }) },
     });
-    return show({ ...r, lite: picked.lite, refrozen: picked.refrozen }, printAb);
+    return show({ ...r, lite: picked.lite, refrozen: picked.refrozen, ...checked }, printAb);
   }
 
   throw new Error(`${BRAND.cli} eval: unknown subcommand ${sub}`);

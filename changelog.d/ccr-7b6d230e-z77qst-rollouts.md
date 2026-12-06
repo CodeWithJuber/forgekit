@@ -32,3 +32,8 @@
     failed ones for inspection.
   - **Where a run works.** A harness run can take a `workdir`, an absolute path where its tools
     and verifier work, while its record, approvals and trust stay with the project.
+  - **Receipts in a worktree.** The default `receipt` verifier checks a worktree run against the
+    project checkout's signed receipt, and passes it only while the worktree is the same commit
+    with no edits, so the receipt never vouches for a worktree's edits. Tasks that edit need a
+    `container` verifier, as in the checkout. `forge eval run` and `ab` print a caution under the
+    receipt verifier.

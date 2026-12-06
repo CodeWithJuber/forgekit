@@ -467,6 +467,11 @@ passing evidence.
 - **Nothing left behind.** The worktree and its branch are thrown away after the attempt, while
   the run's record stays in the project's run history.
 - **A commit to start from.** The project needs a git repository with at least one commit.
+- **A verifier that can see edits.** Each attempt is verified in its worktree by the project's
+  verifier. The default `receipt` verifier vouches only for the exact tree `forge verify`
+  tested, so an attempt that edits files cannot pass under it, and `run` and `ab` print a
+  caution saying so. To evaluate tasks that edit, bind a `container` verifier first with
+  `forge harness verifier set`.
 
 The report gives two numbers, per task and over the suite (n runs, c passed):
 - **pass@k**, the chance that at least one of k runs passes. It uses Chen et al.'s (2021)

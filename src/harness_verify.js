@@ -55,8 +55,12 @@ function readBounded(path, limit) {
   }
 }
 
-function checkReceipt(root) {
-  const dir = join(root, ".forge");
+// The receipt is the project's (`project`, where `forge verify` ran); the tree it must match is
+// the one being verified (`root`). They differ for a run in a worktree (a parallel job or an
+// eval attempt): the worktree has no receipt of its own, and the project's vouches for it only
+// while the worktree is exactly the tested commit and bytes, so any edit there is refused.
+function checkReceipt(root, project = root) {
+  const dir = join(project, ".forge");
   for (const path of [dir, join(dir, "provenance.json"), join(dir, "verify-events.jsonl")])
     if (lstatSync(path).isSymbolicLink()) throw new Error("Refusing a linked verification receipt");
   const prov = JSON.parse(
@@ -77,7 +81,7 @@ function checkReceipt(root) {
     throw new Error(
       `A signed PASS for this checkout's current tree is required (${checked.verdict})`,
     );
-  const event = readVerifyEvents(root).find(
+  const event = readVerifyEvents(project).find(
     (e) =>
       e.runId === prov.event?.runId &&
       e.inCheckout &&
@@ -96,7 +100,7 @@ function checkReceipt(root) {
     command: "forge verify --claim",
     fingerprint: prov.codeState.dirtyHash,
     output: redactSecrets(
-      `Authenticated run ${event.runId}\n${event.suites.map((s) => `${s.cwd} ${s.label} — ${s.status}, exit ${s.exitCode}`).join("\n")}`,
+      `Authenticated run ${event.runId}${project === root ? "" : " in the project checkout, for this worktree's identical tree"}\n${event.suites.map((s) => `${s.cwd} ${s.label} — ${s.status}, exit ${s.exitCode}`).join("\n")}`,
     ).slice(0, 10000),
   };
 }
@@ -380,11 +384,13 @@ export function createHarnessVerifier(options = { mode: "receipt" }) {
   const spec = structuredClone(options);
   return async function verify(input) {
     const root = realpathSync.native(input.root);
+    // Where the signed receipt lives: the project checkout, which a worktree run names.
+    const project = input.project ? realpathSync.native(input.project) : root;
     try {
       input.signal?.throwIfAborted();
       if (spec.mode === "receipt") {
         const git = installedHarnessProgram(root, "git");
-        return withVerificationGit(git, harnessChildPath(root), () => checkReceipt(root));
+        return withVerificationGit(git, harnessChildPath(root), () => checkReceipt(root, project));
       }
       if (spec.mode === "assertions") {
         const git = installedHarnessProgram(root, "git");

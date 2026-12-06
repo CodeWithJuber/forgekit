@@ -470,11 +470,13 @@ test("a run given a workdir edits and verifies there; its trace and approvals st
   writeFileSync(join(workdir, "seen.txt"), "only in the worktree\n");
   o.policy.profiles.coder.tools.write_file = "allowed";
   let verifiedIn = null;
+  let verifiedFor = null;
   const r = await runHarness({
     ...o,
     workdir,
-    verify: async ({ root }) => {
+    verify: async ({ root, project }) => {
       verifiedIn = root;
+      verifiedFor = project;
       return { ok: true, command: "test fixture", output: "fixture passed" };
     },
     model: steps(
@@ -490,6 +492,8 @@ test("a run given a workdir edits and verifies there; its trace and approvals st
   assert.throws(() => readFileSync(join(o.root, "out.txt")), /ENOENT/);
   assert.equal(r.events.filter((e) => e.type === "tool.executed").length, 2);
   assert.equal(verifiedIn, workdir);
+  // The verifier also learns the project, whose signed receipt may vouch for an unedited tree.
+  assert.equal(verifiedFor, o.root);
   // The record is the project's: `harness show` from the main checkout finds it.
   assert.equal(readHarnessRun(o.root, r.id).status, "done");
   assert.throws(() => readHarnessRun(workdir, r.id), /ENOENT/);

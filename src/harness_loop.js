@@ -1328,6 +1328,9 @@ export async function runHarness(options) {
               verdict = await bounded((child) =>
                 verify({
                   root: workdir,
+                  // The project's signed receipt may vouch for a worktree only while its tree
+                  // is byte for byte the tested one (src/harness_verify.js checkReceipt).
+                  project: root,
                   request: structuredClone(request),
                   signal: child,
                   id,

@@ -233,6 +233,11 @@ test("the real runner starts every attempt from HEAD in a fresh worktree and thr
   };
   const r = await evalCli(root, ["run", "--repeats", "3", "--route", "default"], { runHarness });
   assert.equal(r.passHatK, 1);
+  // With the default receipt verifier only an attempt that leaves the tree as verified can pass,
+  // so the result says so up front instead of reporting a silent pass@k of 0 for edits.
+  assert.equal(r.verifier, "receipt");
+  assert.match(r.caution, /leaves the tree exactly as .* verified/);
+  assert.match(r.caution, /harness verifier set/);
   assert.equal(seen.length, 3);
   assert.equal(new Set(seen.map((x) => x.dir)).size, 3, "every attempt gets its own worktree");
   assert.ok(seen.every((x) => x.route === "default"));

@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import { createHarnessVerifier } from "../src/harness_verify.js";
 import { verify } from "../src/verify.js";
+import { createWorktree } from "../src/workspace/worktrees.js";
 
 const image = "alpine@sha256:2d8a11041a92082ba21e364dec73559ce44f1de69b60fa68315f6d3774e59117";
 function repo() {
@@ -106,6 +108,52 @@ test("the verifier requires authenticated same-checkout evidence, with no execut
   writeFileSync(join(root, "poisonous.js"), 'require("node:fs").writeFileSync("PWNED","yes")\n');
   assert.equal((await run({ root })).ok, false);
   assert.equal(existsSync(join(root, "PWNED")), false);
+});
+test("in a worktree, the project's receipt passes only while the worktree's tree is the verified one", {
+  skip:
+    process.platform === "win32" &&
+    "The existing npm suite verifier requires a POSIX process entrypoint",
+}, async () => {
+  const root = repo(),
+    run = createHarnessVerifier();
+  const commit = (...files) => {
+    execFileSync("git", ["add", ...files], { cwd: root });
+    execFileSync("git", ["-c", "user.email=v@x", "-c", "user.name=v", "commit", "-qm", "c"], {
+      cwd: root,
+    });
+  };
+  writeFileSync(
+    join(root, "package.json"),
+    JSON.stringify({ name: "fixture", scripts: { test: "node --test result.test.js" } }),
+  );
+  writeFileSync(
+    join(root, "result.test.js"),
+    'require("node:test")("works",()=>require("node:assert/strict").equal(2,2))\n',
+  );
+  commit("package.json", "result.test.js");
+  assert.equal(verify({ targetRoot: root }).tests.status, "PASS");
+  const wt = createWorktree(root, randomUUID(), { kind: "jobs" });
+  // The worktree has no receipt of its own, and a verifier that is not told the project finds none.
+  assert.equal((await run({ root: wt.path })).ok, false);
+  // Told the project, the verifier reads its signed receipt and checks it against the worktree's
+  // own tree: the same commit and no edits, so the tested bytes are these bytes.
+  const pass = await run({ root: wt.path, project: root });
+  assert.equal(pass.ok, true, pass.output);
+  assert.equal(pass.scope, "project-suites");
+  // An edit in the worktree is never vouched for by the project's receipt.
+  writeFileSync(join(wt.path, "result.test.js"), "process.exit(0)\n");
+  const edited = await run({ root: wt.path, project: root });
+  assert.equal(edited.ok, false);
+  assert.match(edited.output, /current tree/);
+  writeFileSync(join(wt.path, "notes.txt"), "an untracked file is an edit too\n");
+  execFileSync("git", ["checkout", "--", "result.test.js"], { cwd: wt.path });
+  assert.equal((await run({ root: wt.path, project: root })).ok, false);
+  execFileSync("git", ["clean", "-fdq"], { cwd: wt.path });
+  assert.equal((await run({ root: wt.path, project: root })).ok, true);
+  // A receipt for uncommitted project changes does not match the worktree's clean tree.
+  writeFileSync(join(root, "extra.js"), "module.exports = 1;\n");
+  assert.equal(verify({ targetRoot: root }).tests.status, "PASS");
+  assert.equal((await run({ root: wt.path, project: root })).ok, false);
 });
 test("container checks reject mutable tags, unknown runtime names and absent runtimes", async () => {
   const root = repo();
