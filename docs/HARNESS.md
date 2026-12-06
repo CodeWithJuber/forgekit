@@ -415,6 +415,8 @@ forge harness council trial parallel frozen.json observed.json retry
 forge harness council run workers.json
 ```
 
+To measure a harness change before trusting it, `forge eval` runs each task of a suite several times as harness runs, each attempt in a fresh worktree of `HEAD` that is thrown away after it, and reports pass@k and pass^k. It keeps a lite set of tasks pinned by SHA-256 (a changed task is refused until `--refreeze`) and turns a failed run into a redacted regression task (`forge eval add-failure RUN_ID`). `forge eval ab --a PROFILE --b PROFILE --route ROUTE` compares two harness profiles on one model at an equal budget on the ladder. See [rollout evals](GUIDE.md#forge-eval--rollout-evals-of-the-harness-passk-passk-and-a-frozen-lite-set).
+
 Create the frozen suite and observation worksheet with `forge team evaluate`, as described in the [paired pilot](V2-IMPLEMENTATION.md). Only measured, paired observations can enable a shape for routine use in that class. `trial:true` explicitly allows an experimental run before adoption. See the [council fixtures](../test/harness_council.test.js) for complete worker contracts, trial data and the dissent record. Local fixtures exercise all branches. They do not establish a team’s productivity improvement.
 
 ## Coverage of the 38-page plan

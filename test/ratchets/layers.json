@@ -12,7 +12,8 @@
         "src/mathcore/**",
         "src/certify/**",
         "src/commands.js",
-        "src/commands_certify.js"
+        "src/commands_certify.js",
+        "src/commands_eval.js"
       ]
     },
     {

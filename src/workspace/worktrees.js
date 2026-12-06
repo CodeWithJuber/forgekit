@@ -3,11 +3,15 @@
 // none; an accept-edits session always gets one (src/workspace/sessions.js enforces that).
 // Harness jobs run in parallel get the same treatment in their own namespace (`kind: "jobs"`:
 // `.forge/worktrees/jobs/<id>` on `<cli>/jobs/<id>`, src/harness_jobs.js dispatchParallel).
+// Each eval attempt gets a throwaway one (`kind: "evals"`, src/cli/eval.js), so every repeat of
+// a task starts from the same commit.
 //
 // Close removes a worktree only when `git status --porcelain` in it is empty, and never with
 // --force: git itself refuses a worktree with changes, so a status that could not be read
 // cannot delete work. A dirty worktree is kept with its branch and the reason. The branch is
-// always kept, so nothing committed in the worktree is lost.
+// always kept, so nothing committed in the worktree is lost. The one exception is
+// discardWorktree, which only takes the "evals" kind: an eval attempt's edits are recorded in
+// its harness run and are not work anyone keeps.
 //
 // Every git call goes through util.git (no new git spawn site). It returns "" on any failure,
 // so each step checks its own effect (the folder exists, the branch resolves) instead of
@@ -21,8 +25,8 @@ import { SESSION_ID_RE } from "./events.js";
 
 /** Where session worktrees live, relative to the project root. */
 export const WORKTREES_DIR = join(".forge", "worktrees", "ws");
-/** The namespaces a worktree may belong to: editing sessions, and harness jobs. */
-const KINDS = new Set(["ws", "jobs"]);
+/** The namespaces a worktree may belong to: editing sessions, harness jobs and eval attempts. */
+const KINDS = new Set(["ws", "jobs", "evals"]);
 // A base is a branch, tag, sha or a simple revision (`HEAD~1`); never an option, a range or
 // anything with spaces. Hand-set, 2026-11-30.
 const BASE_RE = /^[A-Za-z0-9][A-Za-z0-9._/@{}~^-]{0,255}$/;
@@ -179,4 +183,25 @@ export function removeWorktree(root, id, { kind = "ws" } = {}) {
   git(root, ["worktree", "remove", listed.path]);
   if (existsSync(listed.path)) return kept("git refused to remove it");
   return { removed: true, path, branch };
+}
+
+/**
+ * Throw away an eval attempt's worktree: its changes, the folder and its branch. Only the "evals"
+ * kind, whose worktrees src/cli/eval.js creates for one attempt and discards right after it, so
+ * no session's or job's work can reach this. Only a folder git lists as that attempt's worktree
+ * is removed.
+ * @param {string} root
+ * @param {string} id
+ * @returns {{removed: boolean, path: string, branch: string}}
+ */
+export function discardWorktree(root, id) {
+  const path = worktreePath(root, id, "evals");
+  const branch = branchName(id, "evals");
+  const listed = listWorktrees(root, "evals").find((w) => w.id === id);
+  if (listed) git(root, ["worktree", "remove", "--force", listed.path]);
+  if (git(root, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]))
+    git(root, ["branch", "-D", branch]);
+  const gone =
+    !existsSync(path) && !git(root, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]);
+  return { removed: gone, path, branch };
 }

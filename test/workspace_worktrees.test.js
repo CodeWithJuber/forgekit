@@ -11,6 +11,7 @@ import { test } from "node:test";
 import {
   branchName,
   createWorktree,
+  discardWorktree,
   listWorktrees,
   removeWorktree,
   resolveBase,
@@ -172,4 +173,24 @@ test("kind: harness jobs get their own namespace, .forge/worktrees/jobs/<id> on 
     assert.throws(() => worktreePath(root, ID, kind), /worktree kind/);
   for (const id of ["..", "../x", "-b", "a/b", `${ID}/..`, ` ${ID}`])
     assert.throws(() => branchName(id, "jobs"), /session id/);
+});
+
+test("discardWorktree: an eval attempt's worktree goes with its changes and branch; no other kind is touched", (t) => {
+  const root = repo(t);
+  const wt = createWorktree(root, ID, { kind: "evals" });
+  assert.equal(wt.path, join(root, ".forge", "worktrees", "evals", ID));
+  writeFileSync(join(wt.path, "attempt.txt"), "an eval attempt's edit\n");
+  // A session worktree under the same id holds work and must survive the discard.
+  const session = createWorktree(root, ID);
+  writeFileSync(join(session.path, "keep.txt"), "a person's work\n");
+  const r = discardWorktree(root, ID);
+  assert.equal(r.removed, true);
+  assert.ok(!existsSync(wt.path));
+  assert.equal(git(root, "branch", "--list", wt.branch), "");
+  assert.ok(existsSync(join(session.path, "keep.txt")));
+  assert.equal(git(root, "rev-parse", "--verify", `refs/heads/${session.branch}`).length, 40);
+  // Discarding again, or an id that was never made, is a no-op that reports the folder gone.
+  assert.equal(discardWorktree(root, ID).removed, true);
+  assert.equal(discardWorktree(root, ID2).removed, true);
+  assert.throws(() => discardWorktree(root, "../x"), /session id/);
 });

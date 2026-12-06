@@ -1,5 +1,27 @@
 ### Added
 
+- **`forge eval`: rollout evals of the supervised harness.** Each task of a suite
+  (`.forge/evals/suite.json`) runs several times as harness runs. Each run is decided by the
+  harness's own verification.
+  - **Independent attempts.** Each attempt works in a fresh git worktree of `HEAD`
+    (`.forge/worktrees/evals/<uuid>`), so no repeat starts from an earlier attempt's edits. The
+    worktree and its branch are thrown away afterwards, even when the run fails.
+  - **pass@k and pass^k.** `forge eval run --repeats N --k K` reports both, per task and over the
+    suite. pass@k uses Chen et al.'s unbiased estimator 1 − C(n−c, k)/C(n, k), and pass^k is
+    C(c, k)/C(n, k).
+  - **A frozen lite set.** `forge eval freeze --ids a,b` pins a lite set in the repository
+    (`<suite>.lite.json`) by each task's SHA-256. `--lite` runs only those tasks. When a lite
+    task's content changed or left the suite, the run is refused and names the task, until
+    `--refreeze` accepts the change.
+  - **Regression tasks from failures.** `forge eval add-failure RUN_ID` turns a failed recorded
+    harness run into a regression task:
+    - every string passes the secret redactor;
+    - the run id is validated, so it cannot name a path outside the run store;
+    - a passed or unfinished run is refused.
+  - **Harness A/B.** `forge eval ab --a PROFILE --b PROFILE [--route ROUTE]` runs two harness
+    profiles on the same model route. It reports each arm's pass@k and pass^k, and grades the
+    second against the first on the equal-budget ladder.
+  - **Library.** `passAllN` (pass^k) and `LADDER_LEVELS` are exported from the ladder module.
 - **`forge harness jobs work --parallel N [--keep-failed]`** runs up to N queued jobs at once
   (1 to 16).
   - **Worktrees.** Each job runs in its own git worktree, `.forge/worktrees/jobs/<job-id>`, on

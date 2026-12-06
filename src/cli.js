@@ -116,6 +116,7 @@ const HANDLERS = {
   research: async (argv) => (await import("./cli/research.js")).handleResearch(argv),
   choose: async (argv) => (await import("./cli/choose.js")).handleChoose(argv),
   certify: async (argv) => (await import("./cli/certify.js")).handleCertify(argv),
+  eval: async (argv) => (await import("./cli/eval.js")).handleEval(argv),
   method: async (argv) => (await import("./cli/method.js")).handleMethod(argv),
   experiment: async (argv) => (await import("./cli/experiment.js")).handleExperiment(argv),
   "mail-audit": async (argv) => (await import("./cli/mail_audit.js")).handleMailAudit(argv),
