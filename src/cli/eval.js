@@ -15,6 +15,8 @@ import { randomUUID } from "node:crypto";
 import { lstatSync, mkdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { BRAND } from "../brand.js";
+// One bounded, symlink-refusing JSON reader for CLI inputs, shared with forge certify.
+import { inputJson } from "./certify.js";
 
 const SUITE_CAP = 4 * 1024 * 1024;
 const DEFAULT_REPEATS = 3;
@@ -23,10 +25,6 @@ const suiteFile = (root, given) =>
   given ? resolve(process.cwd(), given) : join(root, ".forge", "evals", "suite.json");
 const liteFile = (suite) => suite.replace(/(\.json)?$/i, ".lite.json");
 
-async function readJsonFile(path, what) {
-  const { inputJson } = await import("./certify.js");
-  return inputJson(path, what, SUITE_CAP);
-}
 const missing = (path) => {
   try {
     lstatSync(path);
@@ -96,10 +94,10 @@ async function harnessRunner(root, runHarness) {
 /** The suite's tasks, or its lite set's (checked against their frozen SHA-256). */
 async function selectTasks(path, v) {
   const E = await import("../rollout_eval.js");
-  const suite = E.checkEvalSuite(await readJsonFile(path, "eval suite"));
+  const suite = E.checkEvalSuite(inputJson(path, "eval suite", SUITE_CAP));
   if (!v.lite) return { tasks: suite.tasks, lite: false, refrozen: [] };
   const lite = liteFile(path);
-  const picked = E.liteTasks(suite, await readJsonFile(lite, "lite set"), {
+  const picked = E.liteTasks(suite, inputJson(lite, "lite set", SUITE_CAP), {
     refreeze: v.refreeze === true,
   });
   if (picked.changed.length) writeJsonFile(lite, picked.lite);
@@ -176,7 +174,7 @@ export async function handleEval(argv, opts = {}) {
     throw new Error(`${BRAND.cli} eval ${sub}: unexpected argument ${args[0]}`);
 
   if (sub === "freeze") {
-    const suite = E.checkEvalSuite(await readJsonFile(path, "eval suite"));
+    const suite = E.checkEvalSuite(inputJson(path, "eval suite", SUITE_CAP));
     const ids = v.ids
       ? String(v.ids)
           .split(",")
@@ -204,7 +202,7 @@ export async function handleEval(argv, opts = {}) {
     const task = E.failureTask(record, { id: str(v.id) });
     const suite = missing(path)
       ? { version: 1, tasks: [] }
-      : E.checkEvalSuite(await readJsonFile(path, "eval suite"));
+      : E.checkEvalSuite(inputJson(path, "eval suite", SUITE_CAP));
     const existing = suite.tasks.find((x) => x.id === task.id);
     let added = false;
     if (existing) {
