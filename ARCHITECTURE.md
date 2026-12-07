@@ -762,7 +762,7 @@ flowchart LR
   scripts -- 20+ --> src
   test -- 14 --> scripts
   test -- 13 --> global
-  test -- 9 --> bench
+  test -- 10 --> bench
   src -- 6 --> global
   scripts -- 5 --> test
   examples -- 4 --> src

@@ -180,16 +180,30 @@ function runOne(command, args, input, { cwd, env, groups }) {
   });
 }
 
-/** Does any process of process group `pgid` still exist? */
-function groupAlive(pgid) {
+/**
+ * Send `signal` (0 only probes) to process group `pgid`; whether the group is still there.
+ * ESRCH: it is gone. EPERM: a member is there that this process may not signal. On macOS that
+ * is a member which has exited but is not yet reaped, so the drain waits for it as for any
+ * other member, and a SIGKILL at the deadline counts the run as stopped instead of throwing.
+ * @param {number} pgid
+ * @param {string | number} signal
+ * @param {(pid: number, signal?: string | number) => true} [kill]
+ * @returns {boolean}
+ */
+export function signalGroup(pgid, signal, kill = process.kill) {
   try {
-    process.kill(-pgid, 0);
+    kill(-pgid, signal);
     return true;
   } catch (e) {
-    if (/** @type {NodeJS.ErrnoException} */ (e).code === "ESRCH") return false;
+    const code = /** @type {NodeJS.ErrnoException} */ (e).code;
+    if (code === "ESRCH") return false;
+    if (code === "EPERM") return true;
     throw e;
   }
 }
+
+/** Does any process of process group `pgid` still exist? */
+const groupAlive = (/** @type {number} */ pgid) => signalGroup(pgid, 0);
 
 /** The cortex.sh busy markers still present in `tmp` (a run's TMPDIR). */
 function busyMarkers(tmp) {
@@ -216,11 +230,7 @@ async function drainRun(groups, tmp) {
   for (const pgid of groups) {
     while (groupAlive(pgid)) {
       if (Date.now() >= deadline) {
-        try {
-          process.kill(-pgid, "SIGKILL");
-        } catch (e) {
-          if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ESRCH") throw e;
-        }
+        signalGroup(pgid, "SIGKILL");
         ended = false;
         break;
       }
