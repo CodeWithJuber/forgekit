@@ -1,4 +1,4 @@
-// forge squeeze — command-output compression for agents, by pure algorithms. Most of what a
+// squeeze — command-output compression for agents, by pure algorithms. Most of what a
 // build, a test run or a log prints is noise to an agent: redraws, repeats, the same line with a
 // new number, two hundred passing tests. This keeps the evidence and folds the rest, with no
 // model and no randomness: the same input always squeezes to the same output. The rules, in the

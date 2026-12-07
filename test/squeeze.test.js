@@ -1,4 +1,4 @@
-// forge squeeze: deterministic command-output compression (src/squeeze.js) and its wrapper
+// squeeze: deterministic command-output compression (src/squeeze.js) and its wrapper
 // (src/cli/squeeze.js). Every fixture is realistic output written inline; the assertions are
 // the contract: evidence survives, savings are real, budgets hold, order is kept.
 import assert from "node:assert/strict";
@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { fileURLToPath } from "node:url";
+import { commandLine } from "../src/brand.js";
 import {
   cleanLines,
   collapseRuns,
@@ -20,6 +20,7 @@ import {
   stripAnsi,
   templateCollapse,
 } from "../src/squeeze.js";
+import { cliArgv } from "./_cli.js";
 
 const ESC = "\u001b";
 
@@ -810,8 +811,8 @@ test("token estimate is ceil(utf8 bytes / 4)", () => {
 
 const RUNNER = `import { handleSqueeze } from ${JSON.stringify(new URL("../src/cli/squeeze.js", import.meta.url).href)};
 await handleSqueeze(process.argv.slice(1));`;
-// A throwaway project: a run writes its recall store and savings ledger under .forge/squeeze/.
-const PROJECT = mkdtempSync(join(tmpdir(), "forge-squeeze-cli-"));
+// A throwaway project: a run writes its recall store and savings ledger under <state>/squeeze/.
+const PROJECT = mkdtempSync(join(tmpdir(), "squeeze-cli-"));
 after(() => rmSync(PROJECT, { recursive: true, force: true }));
 const cli = (args, input) =>
   spawnSync(process.execPath, ["--input-type=module", "-e", RUNNER, "squeeze", ...args], {
@@ -820,7 +821,7 @@ const cli = (args, input) =>
     encoding: "utf8",
   });
 
-test("forge squeeze -- <command> passes the command's exit code through", () => {
+test("squeeze -- <command> passes the command's exit code through", () => {
   const r = cli(["--", process.execPath, "-e", "console.log('x'); process.exit(3)"]);
   assert.equal(r.status, 3, r.stderr);
   // Nothing to cut: exactly what the command printed, no footer added.
@@ -836,12 +837,13 @@ test("forge squeeze -- <command> passes the command's exit code through", () => 
 });
 
 test("the dispatcher leaves -h / --help after `--` to the wrapped command", () => {
-  // Regression: src/cli.js caught `-h` anywhere in argv and printed squeeze's own help.
-  const CLI = fileURLToPath(new URL("../src/cli.js", import.meta.url)); // not .pathname: /D:/… on Windows
+  // Regression: src/cli.js caught `-h` anywhere in argv and printed squeeze's own help. The
+  // command line as installed: the full tool's CLI, or the package's own executable.
+  const CLI = cliArgv("squeeze");
   const echo = join(PROJECT, "echo-args.mjs");
   writeFileSync(echo, "console.log('ARGS ' + process.argv.slice(2).join(' '));\n");
   for (const flag of ["-h", "--help"]) {
-    const r = spawnSync(process.execPath, [CLI, "squeeze", "--", process.execPath, echo, flag], {
+    const r = spawnSync(process.execPath, [...CLI, "--", process.execPath, echo, flag], {
       cwd: PROJECT,
       encoding: "utf8",
     });
@@ -849,14 +851,14 @@ test("the dispatcher leaves -h / --help after `--` to the wrapped command", () =
     assert.equal(r.stdout, `ARGS ${flag}\n`, flag);
   }
   // Before `--`, the flag is still squeeze's own.
-  const help = spawnSync(process.execPath, [CLI, "squeeze", "--help"], {
+  const help = spawnSync(process.execPath, [...CLI, "--help"], {
     cwd: PROJECT,
     encoding: "utf8",
   });
   assert.match(help.stdout, /compress a command's output/);
 });
 
-test("forge squeeze captures stdout and stderr, squeezes, and reports stats as JSON", () => {
+test("squeeze captures stdout and stderr, squeezes, and reports stats as JSON", () => {
   // process.exitCode, not process.exit(): a child's stdout to a spawn pipe is asynchronous,
   // and exit() would cut off its own queued output before the wrapper ever saw it.
   const script =
@@ -869,14 +871,20 @@ test("forge squeeze captures stdout and stderr, squeezes, and reports stats as J
   assert.ok(j.stats.lines.in === 301 && j.stats.savedPct > 60, JSON.stringify(j.stats));
 });
 
-test("forge squeeze --stdin reads piped output; usage errors exit 1", () => {
+test("squeeze --stdin reads piped output; usage errors exit 1", () => {
   const r = cli(["--stdin"], tapRun());
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /not ok 57 - rejects negative quantities/);
   assert.match(r.stdout, /squeeze\] stdin · /);
   assert.equal(cli([]).status, 1);
+  // Through the installed command line, the refusal starts with the command's own name, like
+  // every other squeeze refusal, and no stack trace.
+  const bare = spawnSync(process.execPath, cliArgv("squeeze"), { cwd: PROJECT, encoding: "utf8" });
+  assert.equal(bare.status, 1);
+  assert.ok(bare.stderr.startsWith(`${commandLine("squeeze")}: name the command`), bare.stderr);
+  assert.doesNotMatch(bare.stderr, /\n\s+at /);
   assert.equal(cli(["--budget", "zero", "--", "true"]).status, 1);
-  const missing = cli(["--", "forge-no-such-command-xyz"]);
+  const missing = cli(["--", "squeeze-no-such-command-xyz"]);
   assert.equal(missing.status, 127);
-  assert.match(missing.stderr, /could not run "forge-no-such-command-xyz"/);
+  assert.match(missing.stderr, /could not run "squeeze-no-such-command-xyz"/);
 });

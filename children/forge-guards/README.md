@@ -32,7 +32,7 @@ their relative imports work unchanged.
   harness policy (`src/harness_native.js`), whose import closure is about 130 files, so it
   cannot ship here without most of forgekit. Use the full `forgekit` plugin for it.
 - **`dep-gate`** (vets new dependencies before install). It imports `src/depgate.js` (about 20
-  files) and, dynamically, `src/squeeze_rewrite.js` (about 126 files).
+  files) and, dynamically, `src/squeeze_hook.js` (about 135 files).
 - **`cortex` and `completion-gate`** (session capture, plan gates, the completion gate). They run
   `src/cortex_hook_main.js`, whose closure is about 190 files.
 - **`quota-watch`** (plan quota notices). It loads `src/quota.js` and nine more modules, and acts

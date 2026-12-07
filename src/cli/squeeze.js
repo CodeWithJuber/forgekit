@@ -1,13 +1,15 @@
-// forge CLI — `forge squeeze`: run a command (or read stdin) and print its output squeezed —
+// The `squeeze` command: run a command (or read stdin) and print its output squeezed —
 // by the command's own filter (src/squeeze_filters.js) or the generic rules (src/squeeze.js) —
 // with a pointer to the full output and one stats line. Output that squeezing would not cut by
 // at least 20% is printed exactly as the command printed it, with nothing added. The command's
-// exit status is passed through, so `forge squeeze -- npm test` fails exactly when the tests
-// do. Subcommands: recall <id> (the full output, redacted), gain (what squeezing saved here),
+// exit status is passed through, so a squeezed `npm test` fails exactly when the tests do. Subcommands: recall <id> (the full output, redacted), gain (what squeezing saved here),
 // rewrite "<command>" (what the agent hook would run), discover (what it would have saved).
 import { spawn } from "node:child_process";
 import { constants } from "node:os";
-import { BRAND, paint } from "./shared.js";
+import { commandLine } from "../brand.js";
+import { paint } from "../fmt.js";
+
+const SQUEEZE = commandLine("squeeze");
 
 const CAP = 20 * 1024 * 1024; // bytes of output captured
 const HEAD = 4 * 1024 * 1024; // of which the first part is kept; the rest is the most recent
@@ -115,7 +117,7 @@ function footer(stats, code) {
     `${n(stats.lines.in)} → ${n(stats.lines.out)} lines`,
     `kept ${stats.kept.errors} error${stats.kept.errors === 1 ? "" : "s"}, ${stats.kept.warnings} warning${stats.kept.warnings === 1 ? "" : "s"}`,
   ];
-  return `[${BRAND.cli} squeeze] ${parts.join(" · ")}`;
+  return `[${SQUEEZE}] ${parts.join(" · ")}`;
 }
 
 /** Words of a command line, for detecting its filter (`--cmd "git diff --stat"`). */
@@ -154,12 +156,12 @@ async function recall(root, args, values) {
   const id = args[0] ?? "";
   if (!RECALL_ID.test(id))
     throw new Error(
-      `Give the 12-character id from a [full output: …] line.\nusage: ${BRAND.cli} squeeze recall <id>`,
+      `Give the 12-character id from a [full output: …] line.\nusage: ${SQUEEZE} recall <id>`,
     );
   const text = recallRaw(root, id);
   if (text === null) {
     process.stderr.write(
-      `${BRAND.cli} squeeze: no saved output ${id} in this project (the newest 200 runs, up to 50 MB, are kept)\n`,
+      `${SQUEEZE}: no saved output ${id} in this project (the newest 200 runs, up to 50 MB, are kept)\n`,
     );
     process.exitCode = 1;
     return;
@@ -179,9 +181,7 @@ async function rewrite(args, values) {
   const { rewriteDecision } = await import("../squeeze_rewrite.js");
   const command = args.join(" ");
   if (!command.trim())
-    throw new Error(
-      `Give the shell command to check.\nusage: ${BRAND.cli} squeeze rewrite "<command>"`,
-    );
+    throw new Error(`Give the shell command to check.\nusage: ${SQUEEZE} rewrite "<command>"`);
   const d = rewriteDecision(command);
   if (values.json)
     console.log(
@@ -201,19 +201,24 @@ async function discover(root, values) {
   // Claude Code names a project's log folder after the directory it was started in;
   // discoverMissed also tries that directory's real path.
   const r = discoverMissed({ roots: [root] });
+  // The registry entry lists the hook's variable only where the hook is wired (the full tool).
+  const { COMMANDS } = await import("../commands.js");
+  const hook = Boolean(COMMANDS.squeeze?.env?.length);
   if (values.json) console.log(JSON.stringify(r, null, 2));
-  else console.log(renderDiscover(r));
+  else console.log(renderDiscover(r, { hook }));
 }
 
 async function run(root, command, values) {
   const { estimateTokens } = await import("../squeeze.js");
   const { FILTER_RULES, squeezeCommand } = await import("../squeeze_filters.js");
-  const usage = `${BRAND.cli} squeeze [--budget <tokens>] [--json] -- <command> [args…]  |  ${BRAND.cli} squeeze --stdin [--cmd "<command line>"]`;
+  const usage = `${SQUEEZE} [--budget <tokens>] [--json] -- <command> [args…]  |  ${SQUEEZE} --stdin [--cmd "<command line>"]`;
   const budget = values.budget === undefined ? undefined : Number(values.budget); // checkArgs: ≥ 1
   if (values.stdin && command.length)
     throw new Error(`Give a command or --stdin, not both.\nusage: ${usage}`);
   if (!values.stdin && !command.length)
-    throw new Error(`Name the command to run, or pipe output in with --stdin.\nusage: ${usage}`);
+    throw new Error(
+      `${SQUEEZE}: name the command to run, or pipe output in with --stdin.\nusage: ${usage}`,
+    );
 
   let text;
   /** @type {number|null} */
@@ -225,7 +230,7 @@ async function run(root, command, values) {
     code = r.code;
     if (r.error) {
       const why = /** @type {Error & {code?: string}} */ (r.error).code ?? r.error.message;
-      process.stderr.write(`${BRAND.cli} squeeze: could not run "${command[0]}": ${why}\n`);
+      process.stderr.write(`${SQUEEZE}: could not run "${command[0]}": ${why}\n`);
     }
   }
   const argvForFilter = values.stdin ? (values.cmd ? commandWords(values.cmd) : null) : command;
@@ -260,7 +265,7 @@ async function run(root, command, values) {
       2,
     )}\n`;
   } else if (r.cut) {
-    const pointer = recallId ? `[full output: ${BRAND.cli} squeeze recall ${recallId}]\n` : "";
+    const pointer = recallId ? `[full output: ${SQUEEZE} recall ${recallId}]\n` : "";
     printed = `${r.text}\n${pointer}${paint(footer(r.stats, code), "dim")}\n`;
     // The guarantee, checked on what is actually printed: never more than the command printed.
     if (Buffer.byteLength(printed) > Buffer.byteLength(text)) printed = text;

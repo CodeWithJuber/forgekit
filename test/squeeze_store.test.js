@@ -1,4 +1,4 @@
-// forge squeeze: what a run leaves in the project (src/squeeze_store.js). The full output it
+// squeeze: what a run leaves in the project (src/squeeze_store.js). The full output it
 // cut comes back with `recall <id>`, secrets redacted before anything is written; the savings
 // ledger holds no arguments and no content and aggregates into totals, a per-command table, a
 // daily table and a 30-day sparkline.
@@ -16,6 +16,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { BRAND, commandLine } from "../src/brand.js";
 import {
   aggregateGain,
   appendGain,
@@ -32,7 +33,7 @@ import {
 } from "../src/squeeze_store.js";
 
 const project = (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "forge-sqs-"));
+  const dir = mkdtempSync(join(tmpdir(), "squeeze-sqs-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 };
@@ -183,12 +184,14 @@ const cli = (args, cwd, input) =>
     encoding: "utf8",
   });
 
-test("forge squeeze: a cut output points to its recall id; recall prints it back, redacted", (t) => {
+test("squeeze: a cut output points to its recall id; recall prints it back, redacted", (t) => {
   const root = project(t);
   const script = `for (let i = 0; i < 300; i++) console.log('step ' + i + ' done in ' + (i % 7) + 'ms'); console.log('token=${TOKEN}'); console.error('Error: step 300 failed')`;
   const r = cli(["--", process.execPath, "-e", script], root);
   assert.equal(r.status, 0, r.stderr);
-  const id = /\[full output: forge squeeze recall ([0-9a-f]{12})\]/.exec(r.stdout)?.[1];
+  const id = new RegExp(`\\[full output: ${commandLine("squeeze")} recall ([0-9a-f]{12})\\]`).exec(
+    r.stdout,
+  )?.[1];
   assert.ok(id, r.stdout);
   const back = cli(["recall", id], root);
   assert.equal(back.status, 0, back.stderr);
@@ -213,7 +216,7 @@ test("forge squeeze: a cut output points to its recall id; recall prints it back
   assert.match(cli(["gain"], root).stdout, /^1 runs · /);
 });
 
-test("forge squeeze --stdin: an uncut output is passed through and still counted", (t) => {
+test("squeeze --stdin: an uncut output is passed through and still counted", (t) => {
   const root = project(t);
   const r = cli(["--stdin"], root, "short and sweet\n");
   assert.equal(r.stdout, "short and sweet\n");
@@ -229,8 +232,8 @@ test("forge squeeze --stdin: an uncut output is passed through and still counted
 
 test("a project that cannot be written still gets its squeezed output", (t) => {
   const root = project(t);
-  // .forge is a file, so nothing can be created under it.
-  writeFileSync(join(root, ".forge"), "not a directory");
+  // The state folder is a file, so nothing can be created under it.
+  writeFileSync(join(root, BRAND.dir), "not a directory");
   const r = cli(
     ["--", process.execPath, "-e", "for (let i = 0; i < 300; i++) console.log('line ' + i)"],
     root,

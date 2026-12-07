@@ -1169,7 +1169,7 @@ export async function runHook({
       env.FORGE_SQUEEZE_HOOK &&
       !(as === "claude" && detectHost(env))
     ) {
-      const { hookRewrite } = await import("./squeeze_rewrite.js");
+      const { hookRewrite } = await import("./squeeze_hook.js");
       const rw = await hookRewrite({ host: as, payload: first, env, home });
       if (rw) {
         const native = inputObject(pick(payload, FIELDS.tool_input));

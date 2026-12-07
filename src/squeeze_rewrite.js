@@ -1,6 +1,9 @@
-// forge squeeze — the opt-in agent hook that routes a shell command through `forge squeeze`.
-// With FORGE_SQUEEZE_HOOK=1, a PreToolUse hook on the shell tool turns `git status` into
-// `forge squeeze -- git status`, so the agent reads the squeezed output instead of the raw one.
+// squeeze rewrite — which shell commands an agent should run through squeeze, and what that
+// would have saved. rewriteDecision turns `git status` into `<squeeze> -- git status` (the
+// command line as typed: after the CLI's name in the full tool, alone in the package), so the
+// agent reads the squeezed output instead of the raw one; `rewrite` prints that decision and
+// `discover` measures, from Claude Code's session logs, the commands that could have been
+// squeezed. The agent hook that applies the rewrite is the full tool's (./squeeze_hook.js).
 //
 // What is rewritten: one simple command whose program has a dedicated squeeze filter, every
 // word plain (letters, digits and `_@%+=:,./^-`). What is never rewritten: pipelines,
@@ -12,24 +15,21 @@
 // verbatim.
 //
 // A rewrite must never let a command past a permission rule written for it: the host checks
-// its rules against the command it finally runs, and `forge squeeze -- git push` no longer
-// matches `Bash(git push:*)`. So the host's own rules are read first, and a command any rule
-// names (deny or ask in Claude Code; any shell rule in Gemini CLI or OpenCode) is left alone.
-// In Claude Code the rewritten input is auto-approved ("allow") only when the original was
-// already allowed by an allow rule, or is a local read-only inspection (git status/log/diff,
-// ls, grep, cat … with no path outside the project); otherwise it carries no decision and
-// goes through the normal permission flow. Unreadable rule files mean no rewrite.
+// its rules against the command it finally runs, and `<squeeze> -- git push` no longer
+// matches `Bash(git push:*)`. So the host's own rules are read first (the readers below), and
+// a command any rule names (deny or ask in Claude Code; any shell rule in Gemini CLI or
+// OpenCode) is left alone. In Claude Code the rewritten input is auto-approved ("allow") only
+// when the original was already allowed by an allow rule, or is a local read-only inspection
+// (git status/log/diff, ls, grep, cat … with no path outside the project); otherwise it carries
+// no decision and goes through the normal permission flow. Unreadable rule files mean no
+// rewrite.
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { BRAND } from "./brand.js";
-import { claudeLogFolder } from "./cost_report.js";
+import { commandLine } from "./brand.js";
 import { estimateTokens } from "./squeeze.js";
 import { detectCommand, FILTER_RULES, programName, squeezeCommand } from "./squeeze_filters.js";
-
-/** True when FORGE_SQUEEZE_HOOK turns the rewriter on (`1`, `true`, `on`, `yes`). */
-export const squeezeHookEnabled = (env = process.env) =>
-  /^(?:1|true|on|yes)$/i.test(String(env.FORGE_SQUEEZE_HOOK ?? "").trim());
+import { projectSlug } from "./transcripts.js";
 
 // A tilde is plain inside a word (`HEAD~3`); at its start, or after `=` / `:`, the shell
 // expands it to a home directory.
@@ -44,21 +44,26 @@ const STREAMING = {
   git: /^(?:-p|--patch|-i|--interactive|-e|--edit)$/,
 };
 
-/**
- * Should this shell command be rewritten, and to what? Static: the syntax and the filter
- * table only (the host's permission rules are checked by hookRewrite).
- * @param {string} command
- * @returns {{rewrite: string|null, reason: string, argv: string[], key: string}}
- */
 /** Programs where `-h` means human-readable sizes, not help. */
 const HUMAN_READABLE_H = new Set(["ls", "du", "df", "free", "sort"]);
 
+/** The squeeze command line as typed here: after the CLI's name, or alone in the package. */
+const SQUEEZE = commandLine("squeeze");
+const SELF = SQUEEZE.split(" ");
+
+/**
+ * Should this shell command be rewritten, and to what? Static: the syntax and the filter
+ * table only (the host's permission rules are checked by hookRewrite in
+ * ./squeeze_hook.js).
+ * @param {string} command
+ * @returns {{rewrite: string|null, reason: string, argv: string[], key: string}}
+ */
 export function rewriteDecision(command) {
   const text = String(command ?? "").trim();
   const no = (reason, argv = [], key = "") => ({ rewrite: null, reason, argv, key });
   if (!text) return no("empty command");
   const argv = text.split(/ +/);
-  if (programName(argv[0]) === BRAND.cli && argv[1] === "squeeze")
+  if (programName(argv[0]) === SELF[0] && SELF.slice(1).every((w, i) => argv[i + 1] === w))
     return no("already squeezed", argv);
   if (!argv.every((w) => PLAIN_WORD.test(w)))
     return no("shell syntax (pipe, redirection, list, subshell, variable, glob or quote)", argv);
@@ -83,7 +88,7 @@ export function rewriteDecision(command) {
   if (["cat", "head", "tail"].includes(det.tool) && !argv.slice(1).some((w) => !w.startsWith("-")))
     return no("reads standard input", argv, det.key);
   return {
-    rewrite: `${BRAND.cli} squeeze -- ${argv.join(" ")}`,
+    rewrite: `${SQUEEZE} -- ${argv.join(" ")}`,
     reason: "rewritten",
     argv,
     key: det.key,
@@ -142,7 +147,7 @@ export function readOnlyLocal(argv) {
 async function readConfig(path) {
   if (!path || !existsSync(path)) return { value: null };
   try {
-    const { parseJsonc } = await import("./scope.js");
+    const { parseJsonc } = await import("./jsonc.js");
     return { value: parseJsonc(readFileSync(path, "utf8")) };
   } catch (e) {
     return { error: `${path}: ${/** @type {Error} */ (e).message}` };
@@ -305,7 +310,7 @@ async function opencodeRules(o, argv) {
   }
   if (o.env.OPENCODE_CONFIG_CONTENT) {
     try {
-      const { parseJsonc } = await import("./scope.js");
+      const { parseJsonc } = await import("./jsonc.js");
       configs.push(parseJsonc(o.env.OPENCODE_CONFIG_CONTENT));
     } catch {
       return { ok: false, why: "unreadable OPENCODE_CONFIG_CONTENT" };
@@ -346,73 +351,6 @@ export function onPath(bin, env = process.env, platform = process.platform) {
   return false;
 }
 
-/**
- * The rewrite for one PreToolUse shell call, or null to leave it alone. Off unless
- * FORGE_SQUEEZE_HOOK is on; never when the forge CLI is not on PATH (the rewritten command
- * would not start); never when the host's rules name the command.
- * @param {{host: string, payload: any, env?: NodeJS.ProcessEnv, home?: string,
- *   managed?: string|null}} o
- * @returns {Promise<{command: string, approve: boolean, key: string}|null>}
- */
-export async function hookRewrite(o) {
-  const env = o.env ?? process.env;
-  if (!squeezeHookEnabled(env)) return null;
-  const rules = REWRITE_HOSTS[o.host];
-  if (!rules) return null;
-  const input = o.payload?.tool_input ?? {};
-  const command = typeof input.command === "string" ? input.command : "";
-  const d = rewriteDecision(command);
-  if (!d.rewrite || !onPath(BRAND.cli, env)) return null;
-  const cwd = typeof o.payload?.cwd === "string" && o.payload.cwd ? o.payload.cwd : process.cwd();
-  const { PROJECT_DIR_ENV } = await import("./hosts.js");
-  const project = PROJECT_DIR_ENV.map((k) => env[k]).find(Boolean) || cwd;
-  const dirs = [...new Set([project, cwd])];
-  const verdict = await rules(
-    { home: o.home ?? homedir(), env, dirs, managed: o.managed },
-    d.argv,
-    d.argv.join(" "),
-  );
-  if (!verdict.ok) return null;
-  const plan = o.payload?.permission_mode === "plan";
-  const approve =
-    o.host === "claude" && (readOnlyLocal(d.argv) || (Boolean(verdict.allowed) && !plan));
-  return { command: d.rewrite, approve, key: d.key };
-}
-
-/**
- * The Claude Code hook reply for a rewrite delivered straight to Claude Code (the plugin or
- * user-level wiring, where no `forge hooks run` sits in between). Null when there is nothing
- * to say, or when the agent is one that reads Claude Code's hooks but has rules of its own.
- * @param {any} data the PreToolUse payload
- * @param {{env?: NodeJS.ProcessEnv, home?: string, managed?: string|null}} [o]
- */
-export async function claudeRewriteReply(data, o = {}) {
-  const env = o.env ?? process.env;
-  if (data?.tool_name !== "Bash" || !squeezeHookEnabled(env)) return null;
-  const { detectHost } = await import("./hosts.js");
-  if (detectHost(env)) return null;
-  const rw = await hookRewrite({
-    host: "claude",
-    payload: data,
-    env,
-    home: o.home,
-    managed: o.managed,
-  });
-  if (!rw) return null;
-  return {
-    hookSpecificOutput: {
-      hookEventName: "PreToolUse",
-      ...(rw.approve
-        ? {
-            permissionDecision: "allow",
-            permissionDecisionReason: `${BRAND.brand}: ${rw.key} routed through ${BRAND.cli} squeeze (FORGE_SQUEEZE_HOOK)`,
-          }
-        : {}),
-      updatedInput: { ...data.tool_input, command: rw.command },
-    },
-  };
-}
-
 // ── discover: what the hook would have saved ────────────────────────────────────────────
 
 /** The text of a tool_result: Claude Code's structured stdout/stderr first, then content. */
@@ -439,9 +377,9 @@ function resultText(entry, item) {
 export function discoverMissed({ roots, home = homedir() }) {
   const names = new Set();
   for (const r of roots) {
-    names.add(claudeLogFolder(r));
+    names.add(projectSlug(r));
     try {
-      names.add(claudeLogFolder(realpathSync.native(r)));
+      names.add(projectSlug(realpathSync.native(r)));
     } catch {}
   }
   const dirs = [...names]
@@ -538,12 +476,17 @@ export function discoverMissed({ roots, home = homedir() }) {
   };
 }
 
-/** The text report for discoverMissed. @param {ReturnType<typeof discoverMissed>} r */
-export function renderDiscover(r) {
+/**
+ * The text report for discoverMissed. `hook` says the agent hook is there to turn on (the full tool);
+ * without it (the standalone package) the closing line says to run the commands through squeeze.
+ * @param {ReturnType<typeof discoverMissed>} r
+ * @param {{hook?: boolean}} [o]
+ */
+export function renderDiscover(r, { hook = true } = {}) {
   if (!r.folders) return "No Claude Code session logs for this project (~/.claude/projects).";
   const n = (x) => Number(x).toLocaleString("en-US");
   const out = [
-    `${n(r.bashCommands)} Bash commands in ${n(r.sessions)} sessions · ${n(r.rewritable)} the hook would rewrite · ${n(r.alreadySqueezed)} already squeezed`,
+    `${n(r.bashCommands)} Bash commands in ${n(r.sessions)} sessions · ${n(r.rewritable)} ${hook ? "the hook would rewrite" : "squeeze has a filter for"} · ${n(r.alreadySqueezed)} already squeezed`,
     `measured ${n(r.measured)} recorded outputs: ${n(r.inTokens)} → ${n(r.outTokens)} tokens · missed savings ${n(r.savedTokens)} (${r.savedPct}%)`,
   ];
   if (r.commands.length) {
@@ -553,7 +496,8 @@ export function renderDiscover(r) {
         `${c.cmd.padEnd(24).slice(0, 24)} ${String(c.runs).padStart(6)} ${n(c.saved).padStart(12)}`,
       );
   }
-  if (r.rewritable)
-    out.push("", "Turn the hook on with FORGE_SQUEEZE_HOOK=1 (see `forge squeeze --help`).");
+  if (r.rewritable && hook)
+    out.push("", `Turn the hook on with FORGE_SQUEEZE_HOOK=1 (see \`${SQUEEZE} --help\`).`);
+  else if (r.rewritable) out.push("", `Run them as \`${SQUEEZE} -- <command>\`.`);
   return out.join("\n");
 }

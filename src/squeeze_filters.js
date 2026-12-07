@@ -1,4 +1,4 @@
-// forge squeeze — per-command filters. The generic pipeline (src/squeeze.js) knows evidence,
+// squeeze — per-command filters. The generic pipeline (src/squeeze.js) knows evidence,
 // test runners and noise, but not what a command's output MEANS: that `git status` is a set of
 // files by state, that a `git diff` hunk needs one line of context and not three, that eslint's
 // findings read best by rule. This module detects the command from its argv (or from a shell

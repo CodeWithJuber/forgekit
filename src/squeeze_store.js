@@ -1,7 +1,7 @@
-// forge squeeze — what a squeezed run leaves behind in the project: the full output it cut
-// (so `forge squeeze recall <id>` can bring it back) and one savings row per run (so
-// `forge squeeze gain` can say what squeezing saved). Both live under <root>/.forge/squeeze/,
-// which carries its own `.gitignore` so neither is ever committed.
+// squeeze — what a squeezed run leaves behind in the project: the full output it cut (so
+// `recall <id>` can bring it back) and one savings row per run (so `gain` can say what
+// squeezing saved). Both live under <root>/<state folder>/squeeze/ (BRAND.dir), which carries
+// its own `.gitignore` so neither is ever committed.
 //
 // Raw output can hold whatever was on screen, credentials included, so it is passed through
 // the secret redactor (src/secrets.js, the one detector the commit gate and the secret-redact
@@ -23,6 +23,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { BRAND, commandLine } from "./brand.js";
 import { redactSecrets } from "./secrets.js";
 
 export const STORE_LIMITS = Object.freeze({
@@ -33,7 +34,7 @@ export const STORE_LIMITS = Object.freeze({
 });
 
 /** @param {string} root */
-export const squeezeDir = (root) => join(root, ".forge", "squeeze");
+export const squeezeDir = (root) => join(root, BRAND.dir, "squeeze");
 /** @param {string} root */
 export const rawDir = (root) => join(squeezeDir(root), "raw");
 /** @param {string} root */
@@ -42,12 +43,13 @@ export const gainPath = (root) => join(squeezeDir(root), "gain.jsonl");
 /** A recall id: 12 hex characters of a SHA-256. */
 export const RECALL_ID = /^[0-9a-f]{12}$/;
 
-/** Create .forge/squeeze/ with a `*` .gitignore, so neither store is ever committed. */
+/** Create <state folder>/squeeze/ with a `*` .gitignore, so neither store is ever committed. */
 function ensureDir(root) {
   const dir = squeezeDir(root);
   mkdirSync(join(dir, "raw"), { recursive: true });
   const ignore = join(dir, ".gitignore");
-  if (!existsSync(ignore)) writeFileSync(ignore, "# forge squeeze state: never committed\n*\n");
+  if (!existsSync(ignore))
+    writeFileSync(ignore, `# ${commandLine("squeeze")} state: never committed\n*\n`);
   return dir;
 }
 
