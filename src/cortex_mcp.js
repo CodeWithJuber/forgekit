@@ -119,7 +119,8 @@ export async function callTool(name, args = {}, host = undefined, options = {}) 
   if (EVIDENCE_TOOLS.some((tool) => tool.name === name)) return evidenceTool(root, name, args);
   if (name === "forge_memory_decide") {
     const { jevMemoryTool } = await import("./jev_memory_tools.js");
-    return jevMemoryTool(root, name, args);
+    const { assembleWorking } = await import("./jev_memory_forge.js");
+    return jevMemoryTool(root, name, args, { assembleWorking });
   }
   if (name === "cortex_lessons") {
     const files = args.files ?? [];

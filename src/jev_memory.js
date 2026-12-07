@@ -168,12 +168,20 @@ export function jevMemoryOn(layer, { root = process.cwd(), llm } = {}) {
   return jevMemoryStatus(root, { llm }).layers[layer] === true;
 }
 
+/** How decisions are turned on when nothing else is named: the environment variable or the
+ *  flag. A command line that can save the preference passes its own `enableHint`. */
+export const JEV_ENABLE_HINT = "FORGE_LLM=1 or --llm";
+
 /**
- * Why each layer is on or off — the `forge memory status` view.
+ * Why each layer is on or off — the `memory status` view. `enableHint` says how decisions
+ * are turned on when they are off (default JEV_ENABLE_HINT).
  * @param {string} [root]
- * @param {{llm?: boolean, env?: Record<string, string|undefined>}} [opts]
+ * @param {{llm?: boolean, env?: Record<string, string|undefined>, enableHint?: string}} [opts]
  */
-export function jevMemoryStatus(root = process.cwd(), { llm, env = process.env } = {}) {
+export function jevMemoryStatus(
+  root = process.cwd(),
+  { llm, env = process.env, enableHint = JEV_ENABLE_HINT } = {},
+) {
   const wanted = jevMemoryLayers(env);
   const settings = advisorSettings(root, env);
   const decisions = typeof llm === "boolean" ? llm : settings.decisions === true;
@@ -182,7 +190,7 @@ export function jevMemoryStatus(root = process.cwd(), { llm, env = process.env }
   const reason = !key
     ? "TYPESAFE_API_KEY is not set — every layer uses its deterministic rubric"
     : !decisions
-      ? `decisions are off — turn them on with \`${BRAND.cli} discover setup --decisions on\`, FORGE_LLM=1, or --llm`
+      ? `decisions are off — turn them on with ${enableHint}`
       : wanted.size === 0
         ? `FORGE_JEV_MEMORY=${env.FORGE_JEV_MEMORY} turns every layer off — each uses its deterministic rubric`
         : "on";

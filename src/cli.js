@@ -111,7 +111,11 @@ const HANDLERS = {
   relay: async (argv) => (await import("./cli/cloud.js")).cloudHandlers.relay(argv),
   cloud: async (argv) => (await import("./cli/cloud.js")).cloudHandlers.cloud(argv),
   harness: async (argv) => (await import("./cli/harness.js")).handleHarness(argv),
-  memory: async (argv) => (await import("./cli/jev_memory.js")).handleMemory(argv),
+  memory: async (argv) =>
+    (await import("./cli/jev_memory.js")).handleMemory(
+      argv,
+      (await import("./jev_memory_forge.js")).FORGE_MEMORY_OPTIONS,
+    ),
   sprint: async (argv) => (await import("./cli/sprint.js")).handleSprint(argv),
   guides: async (argv) => (await import("./cli/guides.js")).handleGuides(argv),
   research: async (argv) => (await import("./cli/research.js")).handleResearch(argv),

@@ -26,6 +26,14 @@ export const JEV_MEMORY_TOOLS = [
 ];
 
 /**
+ * The working layer's assembler: builds the context block for `task` and measures the memory
+ * it admits. The library has none of its own; forge passes its context assembler
+ * (src/jev_memory_forge.js), and without one the working layer says so.
+ * @typedef {(root: string, task: string, opts: {nowDay: number, llm?: boolean,
+ *   budget?: number}) => Promise<any>|any} WorkingAssembler
+ */
+
+/**
  * One layer's decision as plain data — no store is changed (procedural with `apply`, and
  * the caller of a forgetting plan, are the only writers, and only `forge memory` passes
  * them).
@@ -33,25 +41,21 @@ export const JEV_MEMORY_TOOLS = [
  * @param {string} layer
  * @param {{task?: string, fact?: string, name?: string, llm?: boolean, budget?: number,
  *   apply?: boolean}} [opts]
+ * @param {{assembleWorking?: WorkingAssembler}} [deps] assembleWorking: the working layer
  */
 export async function memoryDryRun(
   root,
   layer,
   { task = "", fact = "", name = "", llm, budget, apply = false } = {},
+  { assembleWorking } = {},
 ) {
   const { epochDay } = await import("./util.js");
   const nowDay = epochDay();
   if (layer === "working") {
     if (!task.trim()) return { layer, error: "working needs a task" };
-    const { assemble } = await import("./context.js");
-    const { load: loadAtlas } = await import("./atlas.js");
-    const r = assemble(root, task, {
-      atlas: loadAtlas(root),
-      nowDay,
-      llm,
-      measure: true,
-      ...(budget ? { budget } : {}),
-    });
+    if (!assembleWorking)
+      return { layer, error: "working needs a context assembler, and none was given" };
+    const r = await assembleWorking(root, task, { nowDay, llm, budget });
     return {
       layer,
       memory: r.memory,
@@ -116,15 +120,22 @@ export async function memoryDryRun(
   };
 }
 
-/** MCP dispatch: null for a name this module does not own. */
-export async function jevMemoryTool(root, name, args = {}) {
+/** MCP dispatch: null for a name this module does not own. `deps` as for memoryDryRun.
+ * @param {string} root @param {string} name @param {Record<string, unknown>} [args]
+ * @param {{assembleWorking?: WorkingAssembler}} [deps] */
+export async function jevMemoryTool(root, name, args = {}, deps = {}) {
   if (name !== "forge_memory_decide") return null;
   return JSON.stringify(
-    await memoryDryRun(root, String(args.layer ?? ""), {
-      task: String(args.task ?? ""),
-      fact: String(args.fact ?? ""),
-      name: String(args.name ?? ""),
-    }),
+    await memoryDryRun(
+      root,
+      String(args.layer ?? ""),
+      {
+        task: String(args.task ?? ""),
+        fact: String(args.fact ?? ""),
+        name: String(args.name ?? ""),
+      },
+      deps,
+    ),
     null,
     2,
   );

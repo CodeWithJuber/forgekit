@@ -363,6 +363,16 @@ the attic and every action is journaled in `.forge/jev-memory.jsonl`. With Jev o
 failed call, every layer is its rubric unchanged. `forge memory` and `forge_memory_decide`
 expose the same dry runs.
 
+The library (`src/jev.js`, `src/jev_memory.js`, `src/jev_memory_tools.js`) and the `memory`
+command (`src/cli/jev_memory.js`, registry entry `src/commands_memory.js`) are cut so they could
+ship as a package of their own: they import nothing from the CLI's shared helpers or the
+context assembler, and they keep their state in the brand's state folder (`BRAND.dir`). What
+needs the rest of forge arrives as options from `src/jev_memory_forge.js`: the context assembler
+for the working layer (`admit`), the learned skills, and the `discover setup` command named when
+decisions are off. Storing a fact after the semantic check (`src/remember_verified.js`) needs
+the brain store, so it stays in forge; the library keeps only the fact-file path its floor
+reads.
+
 **Routing policy and the orchestration pack (`src/route_policy.js`, `src/orchestration.js`).**
 `routeTask` keeps the conservative reconcile above as its default and only behaviour unless the
 policy's mode is `unattended`. Then a pure post-step (`applyRoutePolicy`) runs on the tier the
@@ -743,7 +753,7 @@ from the tree it describes.
 %%{init: {'theme':'base','themeVariables':{'primaryColor':'#201a15','primaryTextColor':'#f2ede7','primaryBorderColor':'#372c22','lineColor':'#f26430','secondaryColor':'#272019','tertiaryColor':'#171310','edgeLabelBackground':'#201a15','clusterBkg':'#171310','clusterBorder':'#4a3b2e','fontFamily':'ui-sans-serif, system-ui, sans-serif','fontSize':'14px'},'flowchart':{'curve':'basis','padding':10,'nodeSpacing':36,'rankSpacing':44}}}%%
 flowchart LR
   src["src<br/>410+ files"]
-  test["test<br/>380+ files"]
+  test["test<br/>390+ files"]
   landing["landing<br/>60+ files"]
   research["research<br/>30+ files"]
   scripts["scripts<br/>20+ files"]
@@ -751,7 +761,7 @@ flowchart LR
   global["global<br/>9 files"]
   docs["docs<br/>1 file"]
   examples["examples<br/>1 file"]
-  test -- 880+ --> src
+  test -- 900+ --> src
   bench -- 20+ --> src
   scripts -- 20+ --> src
   test -- 13 --> global

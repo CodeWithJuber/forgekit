@@ -14,7 +14,8 @@
         "src/commands.js",
         "src/command_help.js",
         "src/commands_certify.js",
-        "src/commands_mail_audit.js"
+        "src/commands_mail_audit.js",
+        "src/commands_memory.js"
       ]
     },
     {
