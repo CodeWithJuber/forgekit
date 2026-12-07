@@ -5,8 +5,8 @@ import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 import { autoStatus } from "../auto_adoption.js";
 import { readForgeConfig, recordedTools } from "../repo_config.js";
-import { sourceWorkspaceRoot } from "../sources.js";
 import { adoptionCatalog, registerCatalogTool, unregisterCatalogTool } from "../tool_adoption.js";
+import { sourceWorkspaceRoot } from "../workspace_root.js";
 
 export function integrationChoices(root, presets) {
   const cfg = readForgeConfig(root);

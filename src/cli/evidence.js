@@ -37,7 +37,7 @@ async function develop(argv) {
   });
   const task = required(positionals.join(" "), "a development task");
   const { runEvidence } = await import("../evidence.js");
-  const { sourceWorkspaceRoot } = await import("../sources.js");
+  const { sourceWorkspaceRoot } = await import("../workspace_root.js");
   const root = sourceWorkspaceRoot(process.cwd());
   const evidence = await runEvidence(task, { root, web: values.web });
   const { development, ...sources } = evidence;
@@ -309,7 +309,7 @@ async function team(argv) {
   const task = required(positionals.join(" "), "a task");
   const { teamPlan, runTeam } = await import("../evidence_team.js");
   const { buildEvidence } = await import("../evidence.js");
-  const { sourceWorkspaceRoot } = await import("../sources.js");
+  const { sourceWorkspaceRoot } = await import("../workspace_root.js");
   const root = sourceWorkspaceRoot(process.cwd());
   let decomposition;
   if (values.brief) {
@@ -352,7 +352,7 @@ async function team(argv) {
 }
 
 export async function handleAdoption(argv) {
-  const { sourceWorkspaceRoot } = await import("../sources.js");
+  const { sourceWorkspaceRoot } = await import("../workspace_root.js");
   const root = sourceWorkspaceRoot(process.cwd());
   const [, , ...rest] = argv;
   if (argv[1] === "run") {

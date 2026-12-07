@@ -810,7 +810,7 @@ HANDLERS.integrations = async (argv) => {
     const presets = Object.entries(ENDPOINTS).map(([id, p]) => ({ id, description: p.purpose }));
     return handleChoices(argv, presets, handleRemoteIntegration);
   }
-  const { sourceWorkspaceRoot } = await import("./sources.js");
+  const { sourceWorkspaceRoot } = await import("./workspace_root.js");
   const root = sourceWorkspaceRoot(process.cwd());
   if (["find", "install", "run", "auto"].includes(argv[1])) {
     const { handleAdoption } = await import("./cli/evidence.js");
@@ -2382,7 +2382,7 @@ HANDLERS.dash = async (argv) => {
     if (json) return console.log(JSON.stringify({ link, port, expiresAt }));
     return console.log(link);
   }
-  const { sourceWorkspaceRoot } = await import("./sources.js");
+  const { sourceWorkspaceRoot } = await import("./workspace_root.js");
   const root = sourceWorkspaceRoot(process.cwd());
   const server = serve(root, { port });
   server.on("listening", () => {

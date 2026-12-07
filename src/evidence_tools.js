@@ -183,7 +183,7 @@ export async function evidenceTool(root, name, args) {
   }
   if (name === "forge_tool_install") {
     const { installAdoption } = await import("./tool_adoption.js");
-    const { sourceWorkspaceRoot } = await import("./sources.js");
+    const { sourceWorkspaceRoot } = await import("./workspace_root.js");
     return JSON.stringify(
       await installAdoption(sourceWorkspaceRoot(root), args.id, { version: args.version }),
     );

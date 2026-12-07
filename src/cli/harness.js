@@ -33,7 +33,7 @@ import {
   readHarnessStep,
   replayHarnessRun,
 } from "../harness_trace.js";
-import { sourceWorkspaceRoot } from "../sources.js";
+import { sourceWorkspaceRoot } from "../workspace_root.js";
 import { BRAND, paint } from "./shared.js";
 
 async function setupHosts(root, chosen, additive = false) {

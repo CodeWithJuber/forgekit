@@ -2,7 +2,7 @@ import { parseArgs } from "node:util";
 import { addIntegration } from "./integrations.js";
 import { ENDPOINTS, remoteDefinition } from "./remote_endpoints.js";
 import { probeMcpEndpoint } from "./source_mcp.js";
-import { sourceWorkspaceRoot } from "./sources.js";
+import { sourceWorkspaceRoot } from "./workspace_root.js";
 
 /** Register a remote server only for a user's selected repository and host set. */
 export async function handleRemoteIntegration(argv) {

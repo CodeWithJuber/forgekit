@@ -9,7 +9,7 @@ import { recentHarnessRuns } from "./harness_trace.js";
 import { HOSTS } from "./hosts.js";
 import { detectTools, KNOWN_TOOLS } from "./repo_config.js";
 import { redactSecrets } from "./secrets.js";
-import { sourceWorkspaceRoot } from "./sources.js";
+import { sourceWorkspaceRoot } from "./workspace_root.js";
 
 const extraLabels = {
   zed: "Zed",

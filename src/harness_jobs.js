@@ -8,8 +8,8 @@ import { fileURLToPath } from "node:url";
 import { installedHarnessPython } from "./harness_python.js";
 import { outsideWorkspace, physicalPath } from "./private_paths.js";
 import { hasSecret, redactSecrets } from "./secrets.js";
-import { sourceWorkspaceRoot } from "./sources.js";
 import { contentHash, userStateDir } from "./util.js";
+import { sourceWorkspaceRoot } from "./workspace_root.js";
 
 const service = fileURLToPath(new URL("./harness_jobs_store.py", import.meta.url));
 export function queueStore(root, op, data = {}) {

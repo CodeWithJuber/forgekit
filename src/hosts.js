@@ -1088,7 +1088,7 @@ export async function runHook({
       // the actual workspace. Respect a project's explicit hook opt-out.
       const cwd = pick(payload, FIELDS.cwd);
       if (typeof cwd !== "string" || !isAbsolute(cwd)) return silent;
-      const { sourceWorkspaceRoot } = await import("./sources.js");
+      const { sourceWorkspaceRoot } = await import("./workspace_root.js");
       const cfg = readForgeConfig(sourceWorkspaceRoot(cwd));
       if (!kimiPluginEnabled(cfg)) return silent;
     }
