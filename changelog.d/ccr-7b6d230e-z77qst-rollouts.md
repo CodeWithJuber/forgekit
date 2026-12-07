@@ -37,6 +37,10 @@
     with no edits, so the receipt never vouches for a worktree's edits. Tasks that edit need a
     `container` verifier, as in the checkout. `forge eval run` and `ab` print a caution under the
     receipt verifier.
+  - **Programs come from outside the project too.** A worktree run's verifier resolves `git`,
+    `docker` and `podman`, and builds its child `PATH`, outside the project checkout as well as
+    outside the worktree. npm puts `<project>/node_modules/.bin` first on `PATH`, so a program of
+    that name tracked there would otherwise have run as the user before the container's limits.
   - **Leftover branches and failed worktrees.** A job whose folder was deleted, or whose
     worktree was removed through git, resumes on its kept branch, with its commits. A worktree
     that cannot be prepared is reported as the job's result with its cause, not as "Runner

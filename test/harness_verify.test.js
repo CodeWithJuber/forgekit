@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
@@ -140,6 +148,27 @@ test("in a worktree, the project's receipt passes only while the worktree's tree
   const pass = await run({ root: wt.path, project: root });
   assert.equal(pass.ok, true, pass.output);
   assert.equal(pass.scope, "project-suites");
+  // npm puts <project>/node_modules/.bin first on PATH. The worktree is not the project, so a
+  // program the project checkout tracks there must not be taken for git (nor docker, podman).
+  const shimDir = join(root, "node_modules", ".bin"),
+    marker = join(root, "shim-called");
+  mkdirSync(shimDir, { recursive: true });
+  writeFileSync(join(shimDir, "git"), '#!/bin/sh\ntouch "$FORGE_TEST_GIT_MARKER"\nexit 47\n', {
+    mode: 0o755,
+  });
+  const savedPath = process.env.PATH;
+  process.env.PATH = [shimDir, savedPath].join(delimiter);
+  process.env.FORGE_TEST_GIT_MARKER = marker;
+  let shimmed;
+  try {
+    shimmed = await run({ root: wt.path, project: root });
+  } finally {
+    process.env.PATH = savedPath;
+    delete process.env.FORGE_TEST_GIT_MARKER;
+  }
+  assert.equal(existsSync(marker), false, "the project's node_modules/.bin/git never ran");
+  assert.equal(shimmed.ok, true, shimmed.output);
+  rmSync(join(root, "node_modules"), { recursive: true });
   // An edit in the worktree is never vouched for by the project's receipt.
   writeFileSync(join(wt.path, "result.test.js"), "process.exit(0)\n");
   const edited = await run({ root: wt.path, project: root });

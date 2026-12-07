@@ -274,13 +274,13 @@ export function validateContainerVerifier(spec) {
     throw new Error("Container timeout must be 100–120000 ms");
   return { mode: "container", runtime, image, command, timeoutMs: timeout };
 }
-async function runContainer(spec, { root, signal }) {
+async function runContainer(spec, { root, signal, also = [] }) {
   const { runtime, image, command, timeoutMs: timeout } = validateContainerVerifier(spec);
-  const bin = installedHarnessProgram(root, runtime),
+  const bin = installedHarnessProgram(root, runtime, also),
     area = mkdtempSync(join(tmpdir(), "forge-harness-check-"));
   const name = `forge-harness-${randomUUID()}`;
   const env = {
-    PATH: harnessChildPath(root),
+    PATH: harnessChildPath(root, also),
     LANG: "C",
     HOME: area,
     DOCKER_CONFIG: join(area, "docker-config"),
@@ -386,19 +386,25 @@ export function createHarnessVerifier(options = { mode: "receipt" }) {
     const root = realpathSync.native(input.root);
     // Where the signed receipt lives: the project checkout, which a worktree run names.
     const project = input.project ? realpathSync.native(input.project) : root;
+    // A worktree run resolves git, docker and podman outside the project checkout as well as
+    // outside the worktree: npm scripts put <project>/node_modules/.bin first on PATH, and a
+    // checkout can track a program of that name there, which would run as the user.
+    const also = project === root ? [] : [project];
     try {
       input.signal?.throwIfAborted();
       if (spec.mode === "receipt") {
-        const git = installedHarnessProgram(root, "git");
-        return withVerificationGit(git, harnessChildPath(root), () => checkReceipt(root, project));
+        const git = installedHarnessProgram(root, "git", also);
+        return withVerificationGit(git, harnessChildPath(root, also), () =>
+          checkReceipt(root, project),
+        );
       }
       if (spec.mode === "assertions") {
-        const git = installedHarnessProgram(root, "git");
-        return withVerificationGit(git, harnessChildPath(root), () =>
+        const git = installedHarnessProgram(root, "git", also);
+        return withVerificationGit(git, harnessChildPath(root, also), () =>
           checkAssertions(spec, { ...input, root }),
         );
       }
-      if (spec.mode === "container") return await runContainer(spec, { ...input, root });
+      if (spec.mode === "container") return await runContainer(spec, { ...input, root, also });
       throw new Error("Unknown harness verification mode");
     } catch (e) {
       if (input.signal?.aborted) throw input.signal.reason;
