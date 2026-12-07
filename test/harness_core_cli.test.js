@@ -1,49 +1,19 @@
 // The harness core command line (src/cli/harness_core.js) on its own: the subcommands it serves
-// without forge's host wiring, jobs, council, extensions, skills or controls, the modules it may
-// not load, and messages that name the command with commandLine().
+// without forge's host wiring, jobs, council, extensions, skills or controls, and messages that
+// name the command with commandLine(). What it may not load: test/harness_seams.test.js.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
-import { closure } from "../scripts/children.mjs";
 import { commandLine } from "../src/brand.js";
 import { harnessCoreCommand } from "../src/cli/harness_core.js";
-import { COMMANDS } from "../src/commands.js";
-import { HARNESS_COMMAND, HARNESS_CORE_COMMAND } from "../src/commands_harness.js";
+import { HARNESS_CORE_COMMAND } from "../src/commands_harness.js";
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const CMD = commandLine("harness");
 
-test("the core command line loads neither the full CLI nor forge's adapters", () => {
-  const files = closure(ROOT, "src/cli/harness_core.js").files;
-  for (const f of [
-    "src/cli/shared.js",
-    "src/commands.js",
-    "src/cli/harness.js",
-    "src/harness_runtime.js",
-    "src/harness_memory.js",
-    "src/harness_receipt.js",
-    "src/harness_skills.js",
-    "src/harness_extensions.js",
-    "src/harness_jobs.js",
-    "src/harness_council.js",
-    "src/verify.js",
-    "src/tripwires.js",
-  ])
-    assert.ok(!files.includes(f), `src/cli/harness_core.js reaches ${f}`);
-  assert.ok(files.includes("src/harness_runtime_core.js"));
-  assert.deepEqual(closure(ROOT, "src/commands_harness.js").files, [
-    "src/brand.js",
-    "src/commands_harness.js",
-  ]);
-});
-
-test("forge's registry entry is the shared one; the core entry lists only core subcommands", () => {
-  assert.equal(COMMANDS.harness, HARNESS_COMMAND);
-  assert.ok(HARNESS_COMMAND.usage.startsWith(`${CMD} init|connect|trust|`));
+test("the core entry lists only the subcommands the core serves", () => {
   const subs = HARNESS_CORE_COMMAND.usage.slice(`${CMD} `.length).split("|");
   assert.deepEqual(subs, [
     "init",

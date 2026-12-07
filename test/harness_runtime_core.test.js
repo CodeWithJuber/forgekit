@@ -1,7 +1,7 @@
 // The single-executor rule and the core runtime's adapters. src/harness_runtime_core.js is the
 // only module that may import the loop; every transport (CLI, MCP, queue, dashboard) reaches it
-// through runProjectHarness, which adds forge's adapters. Without a receipt adapter the core
-// still runs, and its receipt and file-assertion verifiers fail closed.
+// through a caller that passes its adapters (forge's: test/harness_seams.test.js). Without a
+// receipt adapter the core still runs, and its receipt and file-assertion verifiers fail closed.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -11,9 +11,7 @@ import { dirname, join, relative } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { initHarness, trustHarness } from "../src/harness_config.js";
-import { harnessReceipt } from "../src/harness_receipt.js";
 import { harnessRouteFingerprint } from "../src/harness_router.js";
-import { FORGE_HARNESS_ADAPTERS } from "../src/harness_runtime.js";
 import { runHarnessCore } from "../src/harness_runtime_core.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -44,18 +42,6 @@ test("only the core runtime imports the loop: one executor, whatever the transpo
     "sources",
   ])
     assert.ok(!core.includes(`"./${module}.js"`), `the core imports ./${module}.js`);
-});
-
-test("forge's adapters are the complete set the core accepts", () => {
-  assert.deepEqual(Object.keys(FORGE_HARNESS_ADAPTERS).sort(), [
-    "extensions",
-    "memory",
-    "receipt",
-    "skills",
-    "slices",
-  ]);
-  assert.equal(FORGE_HARNESS_ADAPTERS.receipt, harnessReceipt);
-  assert.ok(Object.isFrozen(FORGE_HARNESS_ADAPTERS));
 });
 
 test("without a receipt adapter the core runs, but file assertions cannot pass the run", async (t) => {
@@ -156,7 +142,7 @@ test("without a receipt adapter the core runs, but file assertions cannot pass t
     root,
     request("core-gated"),
     { verifier: verifier("core-gated") },
-    { receipt: harnessReceipt },
+    { receipt: { suites: () => ({ suites: [], coverage: {} }) } },
   );
   assert.equal(gated.status, "done", gated.reason);
   assert.equal(gated.evidence.ok, true);
