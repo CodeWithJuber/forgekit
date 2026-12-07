@@ -139,7 +139,12 @@ const HANDLERS = {
   ...labsHandlers,
 };
 
-async function run(argv) {
+/**
+ * @param {string[]} argv
+ * @param {{ moved?: Record<string, import("./commands_moved.js").MovedEntry> }} [opts] `moved`
+ *   replaces the moved-commands table; tests inject one, the entry point never does.
+ */
+async function run(argv, { moved } = {}) {
   const [cmd] = argv;
   // Top-level help/version — flag AND word forms (`forge help`, `forge version`).
   if (!cmd) maybeFirstRunHint();
@@ -150,7 +155,7 @@ async function run(argv) {
   if (cmd === "-v" || cmd === "--version" || cmd === "version") return printVersion();
   // Per-command help by word form: `forge help <cmd>`.
   if (cmd === "help") {
-    process.exitCode = printCommandHelp(argv[1]);
+    process.exitCode = printCommandHelp(argv[1], moved);
     return;
   }
   // Central interception: `forge <cmd> --help|-h` for ANY real command, BEFORE dispatch,
@@ -159,7 +164,7 @@ async function run(argv) {
   // Only flags BEFORE `--` are ours: `forge squeeze -- ls -h` passes `-h` to ls.
   const ours = argv.indexOf("--") < 0 ? argv.slice(1) : argv.slice(1, argv.indexOf("--"));
   if (cmd !== "cortex-mcp" && cmd in COMMANDS && ours.some((a) => a === "--help" || a === "-h")) {
-    process.exitCode = printCommandHelp(cmd);
+    process.exitCode = printCommandHelp(cmd, moved);
     return;
   }
   if (cmd === "cortex-mcp") {
@@ -170,8 +175,8 @@ async function run(argv) {
   // Dispatch table: migrated commands resolve here; run() is the thin dispatcher.
   const handler = HANDLERS[cmd];
   if (handler) {
-    const moved = movedNotice(cmd);
-    if (moved) process.stderr.write(`${moved}\n`);
+    const notice = movedNotice(cmd, moved);
+    if (notice) process.stderr.write(`${notice}\n`);
     // A command with a complete help entry (`strict`) has its flags checked against that
     // entry first, so a misspelt flag is refused instead of read as text or ignored.
     if (commandHelp(cmd)?.strict) {
@@ -181,7 +186,7 @@ async function run(argv) {
     return handler(argv, cmd);
   }
   if (!(cmd in COMMANDS)) {
-    const pointer = movedPointer(cmd);
+    const pointer = movedPointer(cmd, moved);
     if (pointer) {
       console.error(pointer);
       process.exitCode = 1;

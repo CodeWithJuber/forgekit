@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { BRAND } from "../src/brand.js";
 import { COMMANDS } from "../src/commands.js";
 import { checkMoved, MOVED, movedNotice, movedPointer } from "../src/commands_moved.js";
@@ -75,6 +75,55 @@ test("CLI: mail-audit --help exits 0 with an empty stderr", () => {
   assert.equal(r.status, 0);
   assert.equal(r.stderr, "");
   assert.ok(r.stdout.length > 0);
+});
+
+test("CLI: mail-audit with no arguments prints usage and no moved notice", () => {
+  // This path reaches the notice code (--help returns before it), so it guards against a
+  // notice printed before the owner has published the package.
+  const r = cli("mail-audit");
+  assert.equal(r.status, 1);
+  assert.ok(r.stderr.length > 0);
+  assert.ok(!r.stderr.includes(PKG));
+  assert.ok(!r.stderr.includes("now lives in"));
+});
+
+const RUN_URL = pathToFileURL(CLI).href;
+/** Run the real dispatcher in a child process, optionally with an injected moved table. */
+const viaRun = (args, moved) => {
+  const opts = moved ? `, { moved: ${JSON.stringify(moved)} }` : "";
+  const script = `import { run } from ${JSON.stringify(RUN_URL)};\nawait run(${JSON.stringify(args)}${opts});`;
+  return spawnSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8" });
+};
+const PUBLISHED = { "mail-audit": entry({ published: "0.1.0", removeIn: "9.9.0" }) };
+
+for (const args of [["mail-audit"], ["mail-audit", "--no-such-flag"]]) {
+  test(`dispatcher: \`${args.join(" ")}\` with a published entry adds only the notice line`, () => {
+    const base = viaRun(args);
+    const noted = viaRun(args, PUBLISHED);
+    assert.equal(base.status, 1, "the handler refuses these arguments");
+    assert.ok(base.stderr.length > 0);
+    assert.ok(!base.stderr.includes("now lives in"));
+    const line = movedNotice("mail-audit", PUBLISHED);
+    assert.ok(line);
+    assert.equal(noted.stdout, base.stdout);
+    assert.equal(noted.status, base.status);
+    assert.equal(noted.stderr, `${line}\n${base.stderr}`);
+  });
+}
+
+test("dispatcher: a removed command prints only the pointer, also through help", () => {
+  const moved = {
+    thatname: entry({ published: "0.1.0", removeIn: "9.9.0", removed: "9.9.0" }),
+  };
+  assert.ok(!Object.hasOwn(COMMANDS, "thatname"));
+  const pointer = movedPointer("thatname", moved);
+  assert.ok(pointer);
+  for (const args of [["thatname"], ["help", "thatname"]]) {
+    const r = viaRun(args, moved);
+    assert.equal(r.stdout, "", args.join(" "));
+    assert.equal(r.stderr, `${pointer}\n`, args.join(" "));
+    assert.equal(r.status, 1, args.join(" "));
+  }
 });
 
 test("CLI: an unknown command still prints the generic text and exits 1", () => {

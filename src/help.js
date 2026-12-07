@@ -13,12 +13,13 @@ import { suggest } from "./math.js";
  * to a "did you mean" suggestion for an unknown name. Returns an exit code (0 known,
  * 1 unknown) so the CLI can set process.exitCode.
  * @param {string} name
+ * @param {Record<string, import("./commands_moved.js").MovedEntry>} [moved] moved-commands table; defaults to the real one.
  * @returns {number}
  */
-export function printCommandHelp(name) {
+export function printCommandHelp(name, moved) {
   const help = commandHelp(name);
   if (!help) {
-    const pointer = movedPointer(name);
+    const pointer = movedPointer(name, moved);
     if (pointer) {
       process.stderr.write(`${pointer}\n`);
       return 1;
