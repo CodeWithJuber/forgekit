@@ -7,9 +7,9 @@ import { BRAND } from "./brand.js";
 import { classifyPath } from "./gate.js";
 import { secretKind } from "./guard_api.js";
 import { failureQuery } from "./hook_evidence.js";
-import { readWorkspaceText } from "./reuse_symbols.js";
 import { hasSecret, redactSecrets } from "./secrets.js";
 import { IGNORE_DIRS } from "./util.js";
+import { readWorkspaceText } from "./workspace_read.js";
 
 const MAX_BYTES = 128 * 1024;
 
