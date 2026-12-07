@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { build, buildSccIndex, has, impact, isStale, load, query } from "../src/atlas.js";
+import { llmProposer } from "../src/atlas_llm.js";
 
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), "forge-atlas-"));
@@ -95,14 +96,12 @@ test("impact (llm on): a proposed edge survives only if real + grep-verified", (
   const root = fixture();
   const atlas = build({ root });
   const kept = impact(atlas, "computeTax", {
-    llm: true,
-    run: () => '{"files":["a.js","ghost.js"]}',
+    propose: llmProposer({ llm: true, run: () => '{"files":["a.js","ghost.js"]}' }),
     verify: (f) => f === "a.js",
   });
   assert.ok(!kept.impactedFiles.includes("ghost.js"), "fabricated file dropped");
   const blind = impact(atlas, "computeTax", {
-    llm: true,
-    run: () => '{"files":["a.js"]}',
+    propose: llmProposer({ llm: true, run: () => '{"files":["a.js"]}' }),
   });
   assert.deepEqual(blind.llmVerified, [], "no verify predicate → nothing added blind");
 });

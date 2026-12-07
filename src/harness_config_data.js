@@ -5,8 +5,8 @@ import { realpathSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { installedHarnessPython } from "./harness_python.js";
-import { readWorkspaceText } from "./reuse_symbols.js";
-import { sourceWorkspaceRoot } from "./sources.js";
+import { readWorkspaceText } from "./workspace_read.js";
+import { sourceWorkspaceRoot } from "./workspace_root.js";
 
 const reader = fileURLToPath(new URL("./harness_config_data.py", import.meta.url));
 

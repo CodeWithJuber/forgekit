@@ -1,18 +1,11 @@
 // Advisory pointers for the prompt hook. Verify a small shortlist against the current
 // file's atlas hash, so an old line number never gets presented as current evidence.
-import {
-  closeSync,
-  constants,
-  fstatSync,
-  lstatSync,
-  openSync,
-  readSync,
-  realpathSync,
-} from "node:fs";
-import { extname, isAbsolute, join } from "node:path";
+import { realpathSync } from "node:fs";
+import { extname } from "node:path";
 import { ATLAS_VERSION, CODE_EXTS, indexedText } from "./atlas.js";
 import { INTENT_STOP, intentGrams } from "./intent.js";
 import { setOverlap } from "./math.js";
+import { readWorkspaceText } from "./workspace_read.js";
 
 const MAX_ATLAS_BYTES = 12 * 1024 * 1024;
 const MAX_SOURCE_BYTES = 256 * 1024;
@@ -27,49 +20,6 @@ const STOP = new Set([
 function concepts(text) {
   const words = text.replace(/([A-Z])([A-Z][a-z])/g, "$1 $2").replace(/([a-z\d])([A-Z])/g, "$1 $2");
   return intentGrams(words, STOP);
-}
-
-// The path must refer to ordinary bytes under the canonical root. A fixed-size read
-// keeps the bound even when a different process appends to a file during the read.
-export function readWorkspaceText(root, rel, maxBytes) {
-  let fd;
-  try {
-    if (rel.split(/[\\/]/).includes("..") || isAbsolute(rel)) return null;
-    const path = join(root, rel);
-    if (realpathSync(path) !== path) return null;
-    const before = lstatSync(path);
-    if (!before.isFile() || before.size > maxBytes) return null;
-    fd = openSync(
-      path,
-      constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0),
-    );
-    const stat = fstatSync(fd);
-    if (
-      !stat.isFile() ||
-      stat.size > maxBytes ||
-      stat.dev !== before.dev ||
-      stat.ino !== before.ino ||
-      realpathSync(path) !== path
-    )
-      return null;
-    const bytes = Buffer.alloc(stat.size);
-    let offset = 0;
-    while (offset < bytes.length) {
-      const read = readSync(fd, bytes, offset, bytes.length - offset, offset);
-      if (!read) return null;
-      offset += read;
-    }
-    const after = fstatSync(fd);
-    return after.size === stat.size &&
-      after.mtimeMs === stat.mtimeMs &&
-      after.ctimeMs === stat.ctimeMs
-      ? bytes.toString("utf8")
-      : null;
-  } catch {
-    return null;
-  } finally {
-    if (fd !== undefined) closeSync(fd);
-  }
 }
 
 /** Look up cached declarations related to the task. An absent or unusable atlas is a miss.

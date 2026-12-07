@@ -25,7 +25,7 @@ import {
   impact,
   load as loadAtlas,
 } from "./atlas.js";
-import { isTestFile } from "./substrate.js";
+import { isTestFile } from "./test_files.js";
 import { git } from "./util.js";
 
 /**

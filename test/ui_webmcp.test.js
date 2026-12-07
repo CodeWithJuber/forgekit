@@ -9,18 +9,18 @@ import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
 import { observeWebMCP } from "../src/ui_webmcp.js";
 import { runJourney, validateJourney } from "../src/uijourney.js";
+import { cliArgv } from "./_cli.js";
 
 const step = { role: "heading", name: "Catalog", expect: "visible" };
 const origin = "http://localhost";
 
 test("the journey CLI reports incomplete when its optional runtime is missing", (t) => {
-  const root = mkdtempSync(join(tmpdir(), "forge-no-webmcp-"));
+  const root = mkdtempSync(join(tmpdir(), "no-webmcp-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const cli = fileURLToPath(new URL("../src/cli.js", import.meta.url));
   const spec = fileURLToPath(new URL("../examples/webmcp/journey.json", import.meta.url));
   const result = spawnSync(
     process.execPath,
-    [cli, "uicheck", "journey", origin, "--spec", spec, "--json"],
+    [...cliArgv("uicheck"), "journey", origin, "--spec", spec, "--json"],
     {
       cwd: root,
       encoding: "utf8",

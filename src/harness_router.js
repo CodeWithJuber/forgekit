@@ -1,10 +1,12 @@
 // Tool-capable Chat Completions transport. Each dispatch reserves its prompt, output and
 // maximum configured price. An ambiguous failure consumes that reservation before fallback.
 import { createHash } from "node:crypto";
+import { commandLine } from "./brand.js";
 import { reserveHarnessSpend } from "./harness_spend.js";
 
 export { harnessSpend } from "./harness_spend.js";
 
+const CMD = commandLine("harness");
 const ROUTE_ID = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}$/;
 const TOOL_NAME = /^[a-zA-Z0-9_-]{1,64}$/;
 const STRONG_STEPS = new Set(["security", "approval", "decide", "review"]);
@@ -463,8 +465,8 @@ export function routeFailureHint(route, status) {
     ? `${at} had a server error (${status}): retry later or add a second route`
     : `${at} failed with ${status}`;
   return (
-    `${why ?? generic}. An operator can review routes with \`forge harness routes\`, fix harness/routing.yaml and run ` +
-    "`forge harness trust`; to work without the harness meanwhile, run `forge harness supervise off`."
+    `${why ?? generic}. An operator can review routes with \`${CMD} routes\`, fix harness/routing.yaml and run ` +
+    `\`${CMD} trust\`; to work without the harness meanwhile, run \`${CMD} supervise off\`.`
   );
 }
 

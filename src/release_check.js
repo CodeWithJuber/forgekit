@@ -1,4 +1,4 @@
-// forge release-check — what a build or publish folder would hand to everyone who downloads it.
+// release-check — what a build or publish folder would hand to everyone who downloads it.
 // Read-only and offline: it walks the folder and reports, by path and count, what usually leaks
 // in a release by accident. That means source maps that carry the original source
 // (`sourcesContent`, including maps inlined as data URLs), `sourceMappingURL` lines that point at

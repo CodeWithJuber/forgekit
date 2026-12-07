@@ -13,7 +13,7 @@ import { listStored, add as recallAdd } from "./recall.js";
 import { readForgeConfig } from "./repo_config.js";
 import { epochDay } from "./util.js";
 
-export const brainStore = (targetRoot = process.cwd()) => join(targetRoot, ".forge", "brain");
+export const brainStore = (targetRoot = process.cwd()) => join(targetRoot, BRAND.dir, "brain");
 
 // Brain facts shadow into the REPO ledger (.forge/ledger — the sibling of this store,
 // see `forge remember`), so that is where merged teammate facts arrive.

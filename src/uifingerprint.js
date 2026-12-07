@@ -1,4 +1,4 @@
-// forge uifingerprint — the generated-UI quality gate (P6,
+// The UI fingerprint — the generated-UI quality gate (P6,
 // docs/plans/substrate-v2/07-ui-quality-gate.md). AI-generated UI converges on the
 // max-likelihood template — the same statistical failure as M5 over-engineering, here
 // favoring the *median* design. The taste layer (global/taste/*.md) is prose, and
@@ -9,14 +9,14 @@
 //   conform(v) — too FAR from the project's own stored design system → fail
 // Good output is far from generic and close to home; both are geometry once UI is a
 // feature vector. The subjective residue (beauty) stays with the human reviewer —
-// the gate's job is to stop the template from ever reaching them.
+// the gate's job is to stop the template from ever reaching them. The project's own vector
+// (v_proj) is a claim in the PCM ledger, shared with the team and updated by the same evidence
+// rules as everything else; minting and loading it are in ./ui_ledger.js, so this module, the
+// measurement, runs without the ledger.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { BRAND } from "./brand.js";
-import { mintClaim } from "./ledger.js";
-import { loadClaims, putClaim, reindex, repoLedger } from "./ledger_store.js";
 import { parseColor } from "./uicheck.js";
-import { gitAuthor } from "./util.js";
 
 // ---------------------------------------------------------------------------
 // Color parsing — everything normalizes to integer {h,s,l} so hue geometry (the
@@ -1369,7 +1369,7 @@ export function scaleChecks(fingerprint, opts = {}) {
 
 /**
  * Load a taste-profile constraint set from global/taste/<name>.json (located
- * relative to the installed module via BRAND.root, same as `forge taste` finds the
+ * relative to the installed module via BRAND.root, where the taste command finds the
  * prose files). Null when the name has no JSON sibling or it doesn't parse.
  * @param {string} name
  * @returns {TasteProfile|null}
@@ -1382,6 +1382,28 @@ export function loadTasteProfile(name) {
   } catch {
     return null;
   }
+}
+
+/**
+ * The names of the taste profiles this install ships (global/taste/<name>.json next to the
+ * module, as loadTasteProfile reads them), sorted; empty when it ships none.
+ * @returns {string[]}
+ */
+export function tasteProfiles() {
+  try {
+    return readdirSync(join(BRAND.root, "global", "taste"))
+      .filter((f) => /^[\w-]+\.json$/.test(f) && loadTasteProfile(f.slice(0, -5)))
+      .map((f) => f.slice(0, -5))
+      .sort();
+  } catch {
+    return [];
+  }
+}
+
+/** What to say after an unknown profile name, where no command lists the styles: the names. */
+export function tasteProfileHint() {
+  const names = tasteProfiles();
+  return names.length ? `known profiles: ${names.join(", ")}` : "no taste profile is installed";
 }
 
 /**
@@ -1467,56 +1489,4 @@ export function profileChecks(fingerprint, profile) {
           : "",
     },
   ];
-}
-
-// ---------------------------------------------------------------------------
-// The project fingerprint claim — v_proj lives in the PCM ledger so it is shared
-// with the team and updated by the same evidence rules as everything else.
-// ---------------------------------------------------------------------------
-
-/**
- * Extract the project fingerprint from `files` and store it as a `fingerprint`
- * claim. Content-addressed: the same UI surface mints the same id on every machine,
- * so teammates converge on one claim instead of duplicating. An EMPTY vector is
- * refused (nothing is written): stored as "home", it would fail every later `design`
- * run against a design system with no features.
- * @param {string} root @param {string[]} files
- * @param {{t?:number, theme?:ThemeTokens|null}} [opts] `theme`: see fingerprintText —
- *   mint with the same theme `design` gates with, or token utilities won't match.
- * @returns {{ok:true, id:string, existed:boolean, fingerprint:Fingerprint}|{ok:false, reason:string}}
- */
-export function mintProjectFingerprint(root, files, { t = 0, theme = null } = {}) {
-  const fingerprint = fingerprintFiles(root, files, { theme });
-  if (!hasDesignSignal(fingerprint))
-    return {
-      ok: false,
-      reason:
-        "insufficient-signal: nothing stored — an empty vector is not a design system; mint from the files that carry the styles, and name the theme with --theme <file> if discovery misses it",
-    };
-  const minted = mintClaim({
-    kind: "fingerprint",
-    body: fingerprint,
-    scope: { level: "repo" },
-    provenance: { agent: "uicheck", author: gitAuthor() },
-    t,
-  });
-  if (!minted.ok) return { ok: false, reason: "reason" in minted ? minted.reason : "mint failed" };
-  const dir = repoLedger(root);
-  const put = putClaim(dir, minted.claim);
-  if (!put.ok) return { ok: false, reason: put.reason ?? "putClaim failed" };
-  reindex(dir, t);
-  return { ok: true, id: minted.claim.id, existed: Boolean(put.existed), fingerprint };
-}
-
-/**
- * The stored project fingerprint (latest live `fingerprint` claim), or null on a
- * greenfield repo — the gate then runs slop-only (spec §2).
- * @param {string} root
- * @returns {Fingerprint|null}
- */
-export function loadProjectFingerprint(root) {
-  const live = loadClaims(repoLedger(root)).filter((c) => c.kind === "fingerprint" && !c.tombstone);
-  if (!live.length) return null;
-  live.sort((a, b) => (b.provenance?.t ?? 0) - (a.provenance?.t ?? 0) || (a.id < b.id ? -1 : 1));
-  return live[0].body;
 }

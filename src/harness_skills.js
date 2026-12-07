@@ -14,7 +14,6 @@
 //                 permission model the skill refuses to run (fail closed).
 // Network is NOT confined by Node's permission model on Node 20/22; the human review of the
 // code is the control for that, and docs/HARNESS.md says so.
-import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import {
   existsSync,
@@ -29,6 +28,12 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { commandLine } from "./brand.js";
+import {
+  SANDBOX_ENV_PRELUDE,
+  sandboxPermissionFlag,
+  spawnSandboxedNode,
+} from "./harness_sandbox.js";
 import { hasSecret } from "./secrets.js";
 import { privateWorkspaceFile } from "./workspace_preference.js";
 
@@ -230,7 +235,7 @@ function readApproval(root, name) {
 export function approveHarnessSkill(root, name, digest) {
   if (!NAME.test(name)) throw new Error("Invalid skill name");
   if (typeof digest !== "string" || !/^[a-f0-9]{64}$/.test(digest))
-    throw new Error("Approve with --digest <sha256> from forge harness skills show");
+    throw new Error(`Approve with --digest <sha256> from ${commandLine("harness")} skills show`);
   const candidate = readSkill(dirOf(root, "candidates", name));
   if (!candidate) throw new Error(`No candidate skill ${name}`);
   if (candidate.digest !== digest)
@@ -260,52 +265,6 @@ export function removeHarnessSkill(root, name, kind) {
     writeFileSync(approvalFile(root), JSON.stringify(approvals, null, 2), { mode: 0o600 });
   }
   return { name, status: kind === "active" ? "removed" : "rejected" };
-}
-
-/** The permission-model flag of this Node.js, or null: then nothing may run sandboxed. */
-export function sandboxPermissionFlag() {
-  const flags = process.allowedNodeEnvironmentFlags;
-  if (flags.has("--permission")) return "--permission";
-  if (flags.has("--experimental-permission")) return "--experimental-permission";
-  return null;
-}
-
-// A runner clears the environment before any confined code loads: on Windows, libuv injects
-// required system variables (PATH, TEMP, USERNAME, USERPROFILE, …) into every child even when it
-// is given an empty env. SystemRoot stays, since Windows system calls rely on it.
-export const SANDBOX_ENV_PRELUDE =
-  "for(const k of Object.keys(process.env))if(k.toLowerCase()!=='systemroot')delete process.env[k];";
-
-/**
- * Start a confined Node.js process running `runner` (an ES module source) under the permission
- * model: file reads only inside `readDir` (none at all when it is null), no writes, no child
- * processes, workers, addons or WASI, a heap cap and an empty environment. Skills and Code Mode
- * scripts share it. Throws when this Node.js has no permission model (fail closed).
- * @param {string} runner
- * @param {{readDir?: string|null, memoryMb: number, flags?: string[], argv?: string[]}} options
- */
-export function spawnSandboxedNode(runner, { readDir = null, memoryMb, flags = [], argv = [] }) {
-  const flag = sandboxPermissionFlag();
-  if (!flag) throw new Error("This Node.js has no permission model: nothing can run sandboxed");
-  return spawn(
-    process.execPath,
-    [
-      flag,
-      ...(readDir ? [`--allow-fs-read=${readDir}`] : []),
-      `--max-old-space-size=${memoryMb}`,
-      ...flags,
-      "--input-type=module",
-      "-e",
-      runner,
-      ...argv,
-    ],
-    {
-      ...(readDir ? { cwd: readDir } : {}),
-      env: process.platform === "win32" ? { SystemRoot: process.env.SystemRoot ?? "" } : {},
-      stdio: ["pipe", "pipe", "pipe"],
-      windowsHide: true,
-    },
-  );
 }
 
 const RUNNER =

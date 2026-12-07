@@ -1,10 +1,15 @@
-// forge CLI — `forge choose`: pick between options from a decision file, with the maths in
+// The `choose` command: pick between options from a decision file, with the maths in
 // src/choose.js (musts remove options, a weighted score ranks the rest, exact weight flips and
 // a seeded weight-sampling share say how robust the pick is). Facts come from a sourced catalog
 // under data/choices/ or from the decision file itself; nothing here calls a model or the network.
+// Imported directly, not through ./shared.js: this module is also published on its own in a
+// standalone package, and shared.js reads a variable only the full CLI has.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { BRAND, paint } from "./shared.js";
+import { BRAND, commandLine } from "../brand.js";
+import { paint } from "../fmt.js";
+
+const CMD = commandLine("choose");
 
 const CATALOG_DIR = join(BRAND.root, "data", "choices");
 const out = (x) => console.log(JSON.stringify(x, null, 2));
@@ -84,7 +89,13 @@ export function justify(r, resolved) {
   return `${name(leader.option)}, because ${because || "it ranks first"}; it wins ${pct(share)} of nearby weightings.${gaps}`;
 }
 
-function render(r, resolved, decision) {
+/**
+ * @param {any} r choose()'s result
+ * @param {{options: any[], criteria: any[]}} resolved
+ * @param {any} decision the decision file
+ * @param {string | undefined} recordWith how to type the command that records a decision, if any
+ */
+function render(r, resolved, decision, recordWith) {
   const name = (id) => resolved.options.find((o) => o.id === id)?.name ?? id;
   const label = (id) => resolved.criteria.find((c) => c.id === id)?.label ?? id;
   // heading() prints only with --verbose; the question is part of the answer, so it always prints.
@@ -126,16 +137,34 @@ function render(r, resolved, decision) {
     ),
   );
   if (r.trial) console.log(`  before you commit: ${r.trial}`);
-  if (r.verdict !== "none" && r.ranking.length)
+  if (recordWith && r.verdict !== "none" && r.ranking.length)
     console.log(
       paint(
-        `  record it: ${BRAND.cli} decide "${decision.question ?? "choice"} → ${name(r.ranking[0].option)} — <why>"`,
+        `  record it: ${recordWith} "${decision.question ?? "choice"} → ${name(r.ranking[0].option)} — <why>"`,
         "dim",
       ),
     );
 }
 
-export async function handleChoose(argv) {
+/**
+ * `choose <decision.json> | questions <catalog> | catalogs`. An error (a file it cannot read, an
+ * unknown catalog, bad usage) is printed on stderr with exit status 1, as the full CLI prints any
+ * error a handler throws, so the command reads the same where nothing catches for it.
+ * @param {string[]} argv as the dispatcher passes it (argv[0] is the command)
+ * @param {{recordWith?: string}} [deps] `recordWith`: how to type the command that records a
+ *   decision (the full CLI passes its `decide`); without it the "record it" hint is not printed.
+ */
+export async function handleChoose(argv, { recordWith } = {}) {
+  try {
+    await choose(argv, recordWith);
+  } catch (err) {
+    console.error(/** @type {Error} */ (err).message);
+    process.exitCode = 1;
+  }
+}
+
+/** @param {string[]} argv @param {string | undefined} recordWith */
+async function choose(argv, recordWith) {
   const { checkArgs } = await import("./args.js");
   const C = await import("../choose.js");
   const parsed = checkArgs("choose", argv);
@@ -176,7 +205,7 @@ export async function handleChoose(argv) {
         `  ${q.id.padEnd(22)} ${q.ask}  ${paint(Object.keys(q.answers).join(" | "), "dim")}`,
       );
     console.log(
-      `\n  Answer each with ${paint("yes", "ok")}, ${paint("no", "dim")} or unsure in a decision file, then run \`${BRAND.cli} choose <file>\`:\n`,
+      `\n  Answer each with ${paint("yes", "ok")}, ${paint("no", "dim")} or unsure in a decision file, then run \`${CMD} <file>\`:\n`,
     );
     console.log(JSON.stringify(template, null, 2));
     return;
@@ -184,7 +213,7 @@ export async function handleChoose(argv) {
 
   if (args.length !== 1)
     throw new Error(
-      `Usage: ${BRAND.cli} choose <decision.json> [--catalog <name>] [--samples <n>] [--seed <n>] [--json]`,
+      `Usage: ${CMD} <decision.json> [--catalog <name>] [--samples <n>] [--seed <n>] [--json]`,
     );
   const decision = loadJsonFile(args[0], "decision file");
   if (!decision || typeof decision !== "object" || Array.isArray(decision))
@@ -199,5 +228,5 @@ export async function handleChoose(argv) {
   const r = C.choose(merged, catalog, opts);
   const resolved = C.resolveDecision(merged, catalog);
   if (json) return out({ ...r, sentence: justify(r, resolved) });
-  render(r, resolved, decision);
+  render(r, resolved, decision, recordWith);
 }

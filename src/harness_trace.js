@@ -355,6 +355,8 @@ export function memoryHarnessRun(id) {
     readStep: (n) => structuredClone(steps.get(stepNumber(n)) ?? null),
     release() {},
     recovered: false,
+    // The mark src/harness_runtime_core.js rerunHarnessLoop requires: this record writes nothing.
+    inMemory: true,
   };
 }
 

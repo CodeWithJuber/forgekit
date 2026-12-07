@@ -1,0 +1,22 @@
+{
+  "name": "forge-crew",
+  "description": "Eight Claude Code subagents and the app-harness skill: scout, verifier, independent reviewer, doc-sync, frontend verifier and the planner/generator/evaluator app harness.",
+  "keywords": ["forgekit", "subagents", "agents", "code-review", "verification", "claude-code"],
+  "kind": "plugin",
+  "series": "0.1",
+  "skills": ["global/tools/app-harness"],
+  "agents": [
+    "global/crew/scout.md",
+    "global/crew/verifier.md",
+    "global/crew/independent-reviewer.md",
+    "global/crew/doc-sync.md",
+    "global/crew/frontend-verifier.md",
+    "global/crew/app-planner.md",
+    "global/crew/app-generator.md",
+    "global/crew/app-evaluator.md"
+  ],
+  "requires": "forge",
+  "plugin": {
+    "dependencies": ["forge-core"]
+  }
+}

@@ -14,7 +14,7 @@ const steps = [
   { key: "Enter", role: "heading", name: "Order ready", expect: "visible" },
 ];
 function fixture(t) {
-  const root = mkdtempSync(join(tmpdir(), "forge-journey-"));
+  const root = mkdtempSync(join(tmpdir(), "journey-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const target = join(root, "sample.html");
   writeFileSync(

@@ -19,6 +19,7 @@ import {
   load as loadAtlas,
   relationRank,
 } from "./atlas.js";
+import { llmProposer } from "./atlas_llm.js";
 import { assemble as assembleContext } from "./context.js";
 import { matchingLessons } from "./cortex.js";
 import { recordGate } from "./cost_report.js";
@@ -31,6 +32,7 @@ import { meterRoute, routeTask } from "./route.js";
 import { decompose } from "./scope.js";
 import { currentSessionId, sessionChanges } from "./session.js";
 import { detectStack } from "./stack.js";
+import { isTestFile } from "./test_files.js";
 import { epochDay } from "./util.js";
 
 function loadSubstrateSpec() {
@@ -126,11 +128,6 @@ function minimalityWarnings(_task, route, preflight) {
   }
   return warnings;
 }
-
-const TEST_FILE_RE =
-  /(^|\/)(tests?|__tests__|spec)\/|\.(test|spec)\.[jt]sx?$|_test\.(py|go|rs)$|(^|\/)test_[^/]+\.py$/i;
-
-export const isTestFile = (f) => TEST_FILE_RE.test(String(f));
 
 // Candidate sibling-test paths for a source file: foo.js → foo.test.js / foo.spec.js /
 // __tests__/foo.js / test(s)/foo.js, and foo.py → test_foo.py / tests/test_foo.py.
@@ -240,8 +237,10 @@ export function predictImpact(
     // undefined → impact()'s own default (reverse only). `forge impact --all-relations`
     // passes IMPACT_RELATIONS to add the paper's sibling/forward walk.
     ...(relations ? { relations } : {}),
-    llm: useLLM,
-    run: useLLM ? buildRunner({ model, timeoutMs }) : undefined,
+    propose: llmProposer({
+      llm: useLLM,
+      run: useLLM ? buildRunner({ model, timeoutMs }) : undefined,
+    }),
     verify: makeImpactVerify(root),
     sccIndex: rankData.sccIndex,
     hazards: rankData.hazards,
@@ -354,7 +353,10 @@ export function substrateCheck(
     atlasFresh = false; // no atlas and can't build
   }
   const impactTargets = [...new Set([...entities.symbols, ...entities.files])].slice(0, 8);
-  const impactRun = useLLM ? buildRunner({ model, timeoutMs }) : undefined;
+  const impactPropose = llmProposer({
+    llm: useLLM,
+    run: useLLM ? buildRunner({ model, timeoutMs }) : undefined,
+  });
   const impactVerify = makeImpactVerify(root);
   // Recall-critical: the reverse-only walk the empirical refutation measured at recall 0.022
   // (94.7% of its misses were sibling files) is not the default here. Every file is tagged
@@ -365,8 +367,7 @@ export function substrateCheck(
         impactGraph(atlas, target, {
           threshold,
           relations,
-          llm: useLLM,
-          run: impactRun,
+          propose: impactPropose,
           verify: impactVerify,
         }),
       )

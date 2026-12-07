@@ -1,4 +1,4 @@
-// forge config audit — the risk in the agent's OWN configuration. `forge scan <path>` vets a
+// Config audit — the risk in the agent's OWN configuration. `scan <path>` vets a
 // skill or MCP file someone hands you, as text; this reads the settings the agents on this
 // machine already run with (Claude Code, Cursor, Gemini CLI, Codex, VS Code) and checks their
 // STRUCTURE: which permission rule, hook command or MCP server entry carries the risk, at which
@@ -12,11 +12,11 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "n
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, posix, relative } from "node:path";
 import { scanInjection } from "./injection.js";
+import { parseJsonc } from "./jsonc.js";
 import { shannonEntropy } from "./math.js";
-import { parseJsonc } from "./scope.js";
+import { toPosix } from "./posix_path.js";
 import { hasSecret, redactSecrets } from "./secrets.js";
 import { heuristicScan } from "./skillgate.js";
-import { toPosix } from "./util.js";
 
 /**
  * @typedef {"critical"|"high"|"medium"|"low"} Severity

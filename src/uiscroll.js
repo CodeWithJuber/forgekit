@@ -1,4 +1,4 @@
-// forge uicheck scroll — visual checkpoints for scroll-driven pages. It loads the page in a
+// uicheck scroll — visual checkpoints for scroll-driven pages. It loads the page in a
 // real browser (the optional Playwright tier of uicheck visual), scrolls to each checkpoint at
 // desktop and phone widths, takes a screenshot, and records the computed transform, opacity and
 // stroke state of every animated element. Then it reports what scroll-driven sites most often
@@ -6,6 +6,7 @@
 // motion that still plays when the visitor asked for reduced motion.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { BRAND } from "./brand.js";
 import { launchChromium, resolvePlaywright, resolveTarget } from "./uivisual.js";
 
 export const DEFAULT_AT = [0, 25, 50, 75, 100];
@@ -122,7 +123,7 @@ export async function scrollCheck(target, o = {}) {
       target: url,
       findings: [],
     };
-  const dir = join(root, ".forge", "uicheck", "scroll");
+  const dir = join(root, BRAND.dir, "uicheck", "scroll");
   mkdirSync(dir, { recursive: true });
   const browser = await launchChromium(pw, root);
   const frames = {};

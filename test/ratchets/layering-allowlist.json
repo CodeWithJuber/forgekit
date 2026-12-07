@@ -1,5 +1,4 @@
 [
-  "src/atlas.js -> src/adjudicate.js",
   "src/atlas.js -> src/extract.js",
   "src/cache_prefix.js -> src/emit/_shared.js",
   "src/cache_prefix.js -> src/emit/claude.js",

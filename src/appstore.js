@@ -1,4 +1,4 @@
-// forge appstore — pre-submission checks for the App Store and Google Play. Reads only what is
+// appstore — pre-submission checks for the App Store and Google Play. Reads only what is
 // on disk (Info.plist, PrivacyInfo.xcprivacy, AndroidManifest.xml, Gradle files, app.json,
 // package.json, pubspec.yaml and app source) and reports findings against the rules in
 // appstore_rules.js, each with its official source. No network, no build. A clean scan is not an
@@ -25,8 +25,8 @@ import {
   RULES,
   THIRD_PARTY_LOGIN,
 } from "./appstore_rules.js";
-import { cleanText } from "./loop.js";
-import { toPosix } from "./util.js";
+import { cleanText } from "./clean_text.js";
+import { toPosix } from "./posix_path.js";
 
 export { RULES };
 

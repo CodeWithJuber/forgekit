@@ -17,7 +17,7 @@ import {
 import { harnessBudget } from "../src/harness_config.js";
 import { runHarness } from "../src/harness_loop.js";
 import { defaultHarnessPolicy } from "../src/harness_policy.js";
-import { SANDBOX_ENV_PRELUDE, spawnSandboxedNode } from "../src/harness_skills.js";
+import { SANDBOX_ENV_PRELUDE, spawnSandboxedNode } from "../src/harness_sandbox.js";
 import { createHarnessTools } from "../src/harness_tools.js";
 import { harnessRunStats, listHarnessSteps, readHarnessStep } from "../src/harness_trace.js";
 

@@ -2,7 +2,7 @@
 // reach the output. Scanner messages and snippets can contain credentials; only hash them.
 import { createHash } from "node:crypto";
 import { stripVTControlCharacters } from "node:util";
-import { cleanText } from "./loop.js";
+import { cleanText } from "./clean_text.js";
 import { rankVulnerabilities } from "./mathcore/vulnrank.js";
 import { redactSecrets } from "./secrets.js";
 

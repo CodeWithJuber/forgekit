@@ -1,0 +1,190 @@
+{
+  "name": "@codewithjuber/jev-memory",
+  "description": "Jev, TypeSafe's typed-answer service, makes the decision in each layer of a coding agent's memory: which prior session to replay, whether a fact is durable, a duplicate or a contradiction, and what to archive, each with a probability and reconciled with a deterministic rubric that decides alone without a key. A command line and a library. Zero dependencies.",
+  "keywords": [
+    "agent-memory",
+    "memory",
+    "jev",
+    "typesafe",
+    "llm",
+    "coding-agents",
+    "claude-code",
+    "cli",
+    "zero-dependency"
+  ],
+  "kind": "mirror",
+  "series": "0.1",
+  "brand": {
+    "brand": "Jev Memory",
+    "cli": "jev-memory",
+    "pkg": "@codewithjuber/jev-memory",
+    "home": "~/.jev-memory"
+  },
+  "use": [
+    "brand",
+    "math",
+    "cli-kit",
+    "posix-path",
+    "guard-scanners",
+    "private-paths",
+    "retrieval",
+    "minhash",
+    "util",
+    "ledger",
+    "workspace-state",
+    "skillgate",
+    "mathcore-sequential"
+  ],
+  "devUse": ["test-prng", "test-fixtures", "test-setup"],
+  "files": [
+    "src/jev.js",
+    "src/jev_memory.js",
+    "src/jev_memory_tools.js",
+    "src/jev_skills.js",
+    "src/decisions.js",
+    "src/discovery_config.js",
+    "src/deja.js",
+    "src/ledger_store.js",
+    "src/ledger_retention.js",
+    "src/semantic_guard.js",
+    "src/prompt_wrappers.js",
+    "src/context_tokens.js",
+    "src/intent_grams.js",
+    "src/mathcore/promotion.js",
+    "src/commands_memory.js",
+    "src/cli/heading.js",
+    "src/cli/jev_memory.js"
+  ],
+  "devFiles": [
+    "test/_jev_fakes.js",
+    "test/jev.test.js",
+    "test/jev_memory.test.js",
+    "test/jev_memory_cli.test.js",
+    "test/deja.test.js",
+    "test/ledger_store.test.js",
+    "test/semantic_guard.test.js",
+    "test/context_tokens.test.js"
+  ],
+  "exports": {
+    ".": "./src/jev_memory.js",
+    "./jev": "./src/jev.js",
+    "./package.json": "./package.json"
+  },
+  "cli": {
+    "command": "memory",
+    "bin": "jev-memory",
+    "handler": "src/cli/jev_memory.js#handleMemory",
+    "entry": "src/commands_memory.js#MEMORY_COMMAND"
+  },
+  "plugin": {},
+  "leaks": [
+    {
+      "file": "src/jev_memory.js",
+      "pattern": "FORGE_JEV_MEMORY",
+      "hits": 7,
+      "reason": "The variable that chooses which layers Jev decides keeps forgekit's FORGE_ prefix, so one setting covers forge memory and this package; status names it when it turns every layer off, and the README lists it."
+    },
+    {
+      "file": "src/jev_memory.js",
+      "pattern": "FORGE_LLM",
+      "hits": 2,
+      "reason": "The status line printed when decisions are off says to turn them on with FORGE_LLM=1 or --llm, the variable the code reads (src/discovery_config.js); the README lists it."
+    },
+    {
+      "file": "src/jev_memory.js",
+      "pattern": "forge",
+      "hits": 4,
+      "reason": "Comments naming forge memory, forge remember and the module's forgekit name; nothing printed."
+    },
+    {
+      "file": "src/jev.js",
+      "pattern": "FORGE_JEV_KEY",
+      "hits": 3,
+      "reason": "The API key travels to the request's child process in the variable _FORGE_JEV_KEY, never in argv; the name is internal to this module and the child it starts, and the README says so."
+    },
+    {
+      "file": "src/jev.js",
+      "pattern": "FORGE_DEBUG",
+      "hits": 1,
+      "reason": "The debug switch keeps forgekit's FORGE_ prefix; a package-specific prefix is future work. The README lists it under this name."
+    },
+    {
+      "file": "src/jev.js",
+      "hits": 5,
+      "reason": "Comments, and the prefix (forge jev:) of the line printed only with FORGE_DEBUG=1 when a Jev request fails; not yet taken from the brand layer. The README says so."
+    },
+    {
+      "file": "src/discovery_config.js",
+      "pattern": "FORGE_LLM",
+      "hits": 2,
+      "reason": "FORGE_LLM=1 turns decisions on (FORGE_LLM=0 off) over the saved preference; the name is shared with forgekit on purpose and the README lists it."
+    },
+    {
+      "file": "src/discovery_config.js",
+      "hits": 5,
+      "reason": "The shared preference reader also reads FORGE_EVIDENCE_WEB and FORGE_WEB_SEARCH_PROVIDER, which change nothing this package does, and discoveryStatus() reads FORGE_NO_CATALOG_FETCH but is never called here; the README says so."
+    },
+    {
+      "file": "src/commands_memory.js",
+      "pattern": "FORGE_JEV_MEMORY",
+      "hits": 1,
+      "reason": "The help lists the variable that chooses which layers Jev decides under the name the code reads."
+    },
+    {
+      "file": "src/commands_memory.js",
+      "pattern": "forge",
+      "hits": 2,
+      "reason": "Header comments on what forge's own entry adds (admit and skills); nothing printed."
+    },
+    {
+      "file": "src/cli/heading.js",
+      "hits": 2,
+      "reason": "FORGE_VERBOSE=1, like --verbose, prints the title line; the variable keeps forgekit's FORGE_ prefix and the README lists it."
+    },
+    {
+      "file": "src/deja.js",
+      "hits": 7,
+      "reason": "The package loads this module for the episodic layer's ledger lookup (dejaFromLedger) and its relevance floor. The hits are comments, and FORGE_DEJA, FORGE_DEBUG and a forge deja: prefix in dejaAdvisory and recordSessionSummary, which neither the command line nor the exports call."
+    },
+    {
+      "file": "src/jev_memory_tools.js",
+      "hits": 6,
+      "reason": "Comments, and forge_memory_decide, the name of forgekit's MCP tool in the tool definition this module also holds; the package registers no MCP tool and does not export this module."
+    },
+    {
+      "file": "src/jev_skills.js",
+      "hits": 5,
+      "reason": "The procedural layer (learned skills), which the command line never reaches: comments naming forge memory skills and forge ledger show, and the .forge-learned.json marker of an installed skill."
+    },
+    {
+      "file": "src/ledger_store.js",
+      "hits": 14,
+      "reason": "Comments naming forge ledger commands, plus two lines this store writes into its own folder: the ledger's .gitignore comments end in (forge), and its .gitattributes header says it was generated by forge. The README says so."
+    },
+    {
+      "file": "src/semantic_guard.js",
+      "hits": 1,
+      "reason": "The module's header comment."
+    },
+    {
+      "file": "test/jev_memory.test.js",
+      "hits": 10,
+      "reason": "The test turns every layer on with FORGE_JEV_MEMORY=all and checks that FORGE_LLM is unset, the variables the code reads; a comment names forge's context assembler."
+    },
+    {
+      "file": "test/jev.test.js",
+      "hits": 1,
+      "reason": "An assertion message says FORGE_LLM, the variable the code reads, is unset in tests."
+    },
+    {
+      "file": "test/deja.test.js",
+      "hits": 5,
+      "reason": "A temporary-directory prefix, and the test sets and restores FORGE_DEJA, the switch the code reads."
+    },
+    {
+      "file": "test/ledger_store.test.js",
+      "hits": 6,
+      "reason": "Temporary-directory name prefixes and a comment on forgekit's ledger path; never visible to a package user."
+    }
+  ]
+}

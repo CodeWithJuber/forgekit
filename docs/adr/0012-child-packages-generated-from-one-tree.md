@@ -63,13 +63,37 @@ a child package, as set out here.
 - **Promotion and retirement.** A mirror child that gains outside contributors can become its own
   source of truth. A child with no outside use after two forgekit minor releases stops being
   published.
-- **Pace.** At most three packages per wave. A wave starts when the previous one is published and
-  green.
+- **Pace.** Amended 2026-12-07 (see "Amendment" below): building children is not paced.
+  Publishing to npm stays at most three packages per wave, and a wave starts when the previous
+  one is published and green.
 - **Pilots.** `agent-drivers` (mirror, library), `certify` (mirror, library only for now) and
   `mail-audit` (moved, library and CLI).
 - **Not in this decision.** The job that pushes a child's tree to its own repository and publishes
   it comes in a later change, once the repositories exist. The catalogue and the runbook are in
   `docs/PACKAGES.md`.
+
+## Amendment, 2026-12-07
+
+The owner decided the following. The original decision above stands, except where this section
+says otherwise.
+
+- **Pace.** The first version capped each wave at three packages. Now only publishing is capped.
+  Building and testing children is not paced, so any number of children may exist in
+  `children/` and pass the children check. At most three packages are published to npm per wave,
+  and a wave starts when the previous one is published and green. The reason for the cap is
+  unchanged: each package needs its own trusted publisher and a manual first publish.
+- **More packages now.** `humanize`, a security kit (published as `agent-security`) and impact
+  analysis (atlas, published as `code-atlas`) become children, and so do three candidates found
+  by measuring import closures: `appstore-check`, `decide` and `vector-search`. The catalogue in
+  `docs/PACKAGES.md` has the list and the state of each.
+- **Each tool package is also a Claude Code plugin**, and all of them are listed in one
+  marketplace repository, built by `scripts/children.mjs marketplace`.
+- **The rest of forgekit's skills, agents and hooks** are republished as theme plugins that need
+  the `forge` command line. These are plugins only: they have no npm package, so the pace cap
+  does not count them.
+- **Scope.** A child may now be a plugin with no npm package (manifest kind `plugin`). The
+  rules of this ADR for names, checks and "forgekit never depends on a child" apply to it as
+  well. Plugin names are not scoped (`forge-core`, not `@codewithjuber/forge-core`).
 
 ## Consequences
 
@@ -81,7 +105,7 @@ a child package, as set out here.
   child must stay self-contained. The check names the child, the file and the import. The fix is
   to cut the import or to add the file to the child's manifest. `CONTRIBUTING.md` says so.
 - Each published package needs its own npm trusted publisher, and the first publish of a new
-  package is done by hand. That is why a wave is capped at three packages.
+  package is done by hand. That is why publishing is capped at three packages per wave.
 - Brand strings in copied files need an allow-list entry with a count and a reason. This is
   small work per file, and it keeps forgekit naming from leaking into a child unseen.
 - `mail-audit` needs two small extractions in forgekit (`src/private_address.js` and

@@ -2,6 +2,6 @@
   "metric": "largest-file-lines",
   "rule": "Line count (newline-separated, a final newline not counted) of the longest tracked file under src/.",
   "direction": "max",
-  "value": 2717,
+  "value": 2655,
   "recorded": "2026-12-07"
 }

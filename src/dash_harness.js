@@ -2,14 +2,15 @@
 // shared reports and /api/data, which are also exported through MCP.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { loadHarnessConfig, nativeHarnessPolicy } from "./harness_config.js";
+import { commandLine } from "./brand.js";
+import { HARNESS_NOT_TRUSTED, loadHarnessConfig, nativeHarnessPolicy } from "./harness_config.js";
 import { checkHarnessDrift } from "./harness_drift.js";
 import { GENERIC_HOST, parseHarnessHosts } from "./harness_hosts.js";
 import { recentHarnessRuns } from "./harness_trace.js";
 import { HOSTS } from "./hosts.js";
 import { detectTools, KNOWN_TOOLS } from "./repo_config.js";
 import { redactSecrets } from "./secrets.js";
-import { sourceWorkspaceRoot } from "./sources.js";
+import { sourceWorkspaceRoot } from "./workspace_root.js";
 
 const extraLabels = {
   zed: "Zed",
@@ -56,7 +57,7 @@ function runSummary(record) {
       record.events.some((e) => e.type === "verify.passed") &&
       record.events.some((e) => e.type === "run.completed"),
     nextAction: Object.hasOwn(action, status) ? action[status] : "Inspect the recorded outcome.",
-    command: printableId ? `forge harness show ${id}` : null,
+    command: printableId ? `${commandLine("harness")} show ${id}` : null,
   };
 }
 
@@ -129,10 +130,7 @@ export function dashHarness(root, local = true) {
     }
   } catch (error) {
     workspace = error.harnessRoot ?? workspace;
-    state =
-      error.message === "Review harness/ and run forge harness trust in this worktree"
-        ? "needs-trust"
-        : "invalid";
+    state = error.message === HARNESS_NOT_TRUSTED ? "needs-trust" : "invalid";
   }
   const hosts = hostRows(workspace, selected, state === "active");
   try {

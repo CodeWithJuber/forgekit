@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { clamp01, slug, stripTrailingSlashes } from "../src/util.js";
+import { toPosix as toPosixLeaf } from "../src/posix_path.js";
+import { clamp01, slug, stripTrailingSlashes, toPosix } from "../src/util.js";
 
 test("clamp01 regression (E5): NaN and non-numeric input fail to 0, never propagate", () => {
   // Math.max(0, Math.min(1, NaN)) is NaN — one NaN signal poisoned every score it touched.
@@ -52,4 +53,10 @@ test("stripTrailingSlashes removes only trailing slashes, in linear time", () =>
   const t0 = performance.now();
   assert.equal(stripTrailingSlashes(`${"/".repeat(300000)}x`).length, 300001);
   assert.ok(performance.now() - t0 < 1000);
+});
+
+test("toPosix lives in src/posix_path.js; util.js re-exports the same function", () => {
+  assert.equal(toPosixLeaf, toPosix);
+  assert.equal(toPosix("a\\b\\c.js"), "a/b/c.js");
+  assert.equal(toPosix("a/b"), "a/b");
 });

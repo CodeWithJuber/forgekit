@@ -17,7 +17,7 @@ import { lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseAddedLines } from "./commit_gate.js";
 import { redactSecrets } from "./secrets.js";
-import { isTestFile } from "./substrate.js";
+import { isTestFile } from "./test_files.js";
 import { assessTestIntegrity } from "./test_integrity.js";
 
 const SOURCE = /\.(?:[cm]?[jt]sx?|py|go|rs|java|kt|cs|rb|php|swift)$/i;

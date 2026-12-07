@@ -5,8 +5,9 @@ import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { delimiter, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { readForgeConfig } from "./repo_config.js";
-import { readWorkspaceText, symbolCandidates } from "./reuse_symbols.js";
+import { symbolCandidates } from "./reuse_symbols.js";
 import { redactSecrets } from "./secrets.js";
+import { readWorkspaceText } from "./workspace_read.js";
 
 const label = "jscpd new clones";
 const under = (base, path) => {

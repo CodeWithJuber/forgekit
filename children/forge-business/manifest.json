@@ -1,0 +1,24 @@
+{
+  "name": "forge-business",
+  "description": "Skills for founders and small teams: a lean AI operating system around one goal, being found by search and AI answers, and store-review checks. The founder-methods and records-and-numbers method packs are in forge-method.",
+  "keywords": [
+    "forgekit",
+    "founders",
+    "small-business",
+    "seo",
+    "app-store",
+    "claude-code",
+    "skills"
+  ],
+  "kind": "plugin",
+  "series": "0.1",
+  "skills": [
+    "global/tools/ai-os-designer",
+    "global/tools/discovery-visibility",
+    "global/tools/appstore-review"
+  ],
+  "requires": "forge",
+  "plugin": {
+    "dependencies": ["forge-core"]
+  }
+}

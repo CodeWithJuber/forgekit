@@ -9,6 +9,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { cleanText } from "./clean_text.js";
 
 export const DEFAULTS = {
   maxSteps: 8,
@@ -21,29 +22,9 @@ export const DEFAULTS = {
   },
 };
 export const THINKING_LEVELS = ["low", "medium", "high", "xhigh"];
-const MAX_TEXT = 20000;
-
-/** Printable text only, capped: model output never reaches the terminal or a file raw. */
-export function cleanText(s, max = MAX_TEXT) {
-  let out = "";
-  for (const ch of String(s ?? "")) {
-    const c = ch.codePointAt(0) ?? 0;
-    if (c === 9 || c === 10 || (c >= 32 && (c < 127 || c > 159))) {
-      // Bidi controls, zero-width and invisible characters, line/paragraph separators, tags.
-      if (
-        (c >= 0x200b && c <= 0x200f) ||
-        (c >= 0x2028 && c <= 0x202e) ||
-        (c >= 0x2060 && c <= 0x2069) ||
-        c === 0x061c ||
-        c === 0xfeff ||
-        (c >= 0xe0000 && c <= 0xe007f)
-      )
-        continue;
-      out += ch;
-    }
-  }
-  return out.length > max ? `${out.slice(0, max)}\n[cut at ${max} characters]` : out;
-}
+// cleanText moved to ./clean_text.js, a leaf that modules reading untrusted text can import
+// without this one; it is re-exported for the callers that always took it from here.
+export { cleanText };
 
 /** The most calls a run can make: one plan, then a work and a check per attempt per step. */
 export const callLimit = ({ maxSteps, maxFixes }) => 1 + maxSteps * (1 + maxFixes) * 2;

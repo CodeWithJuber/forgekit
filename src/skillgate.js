@@ -1,4 +1,4 @@
-// forge skill-gate — vet a skill / MCP config BEFORE it's installed. The external
+// skill-gate — vet a skill / MCP config BEFORE it's installed. The external
 // ToxicSkills study reported ~36% of skills flawed / 13.4% critical, with ~60% of the
 // risk in the instruction (markdown) layer — so string prose matters as much as code.
 // Prefer a real scanner (Snyk agent-scan) when present; otherwise a built-in heuristic

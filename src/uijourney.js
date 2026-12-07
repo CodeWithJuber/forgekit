@@ -4,6 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { BRAND } from "./brand.js";
 import { containsPath, physicalPath } from "./private_paths.js";
 import { redactSecrets } from "./secrets.js";
 import { observeWebMCP } from "./ui_webmcp.js";
@@ -74,7 +75,7 @@ export async function runJourney(
     throw new Error("reason" in targetInfo ? targetInfo.reason : "Invalid journey target");
   root = realpathSync.native(root);
   const url = new URL(targetInfo.url);
-  const directory = join(root, ".forge", "ui", "journeys", randomUUID());
+  const directory = join(root, BRAND.dir, "ui", "journeys", randomUUID());
   if (physicalPath(directory) !== directory)
     throw new Error("Journey evidence directory cannot be redirected");
   mkdirSync(directory, { recursive: true, mode: 0o700 });

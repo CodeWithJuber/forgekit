@@ -1,0 +1,38 @@
+{
+  "name": "@codewithjuber/note-vault",
+  "description": "The mechanical side of a second brain kept as a folder of Markdown notes (or an Obsidian vault): set it up, check it for broken links, missing parts, orphans and duplicates, find the notes that answer a question with quotes and paths, resurface an old note, gather a daily or weekly digest, and show word by word what an agent changed. A command line and a library. Local, offline, zero dependencies.",
+  "keywords": [
+    "notes",
+    "markdown",
+    "second-brain",
+    "obsidian",
+    "zettelkasten",
+    "knowledge-base",
+    "digest",
+    "diff",
+    "cli",
+    "zero-dependency"
+  ],
+  "kind": "mirror",
+  "series": "0.1",
+  "brand": {
+    "brand": "Note Vault",
+    "cli": "note-vault",
+    "pkg": "@codewithjuber/note-vault",
+    "home": "~/.note-vault"
+  },
+  "use": ["brand", "math", "cli-kit"],
+  "files": ["src/vault.js", "src/commands_vault.js", "src/cli/vault.js"],
+  "devFiles": ["test/vault.test.js", "test/vault_obsidian.test.js"],
+  "exports": {
+    ".": "./src/vault.js",
+    "./package.json": "./package.json"
+  },
+  "cli": {
+    "command": "vault",
+    "bin": "note-vault",
+    "handler": "src/cli/vault.js#handleVault",
+    "entry": "src/commands_vault.js#VAULT_COMMAND"
+  },
+  "plugin": {}
+}

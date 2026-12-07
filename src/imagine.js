@@ -23,7 +23,8 @@ import { join } from "node:path";
 import { build as buildAtlas, impact, load as loadAtlas } from "./atlas.js";
 import { referencedEntities } from "./preflight.js";
 import { unconfinedWarning, wrapCommand } from "./sandbox.js";
-import { isTestFile, loadRankData, predictFailingTests } from "./substrate.js";
+import { loadRankData, predictFailingTests } from "./substrate.js";
+import { isTestFile } from "./test_files.js";
 import { hasBin, toPosix } from "./util.js";
 
 /**

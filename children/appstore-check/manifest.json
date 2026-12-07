@@ -1,0 +1,56 @@
+{
+  "name": "@codewithjuber/appstore-check",
+  "description": "Pre-submission checks for the App Store and Google Play on an iOS, Android or Expo project: purpose strings, the privacy manifest and required-reason APIs, tracking, account deletion, login options, purchase restore, Play's target API level and restricted permissions. Each finding cites Apple's or Google's own page. A command line and a library. Zero dependencies.",
+  "keywords": [
+    "app-store",
+    "google-play",
+    "ios",
+    "android",
+    "expo",
+    "app-review",
+    "privacy-manifest",
+    "cli",
+    "zero-dependency"
+  ],
+  "kind": "moved",
+  "series": "0.1",
+  "brand": {
+    "brand": "App Store Check",
+    "cli": "appstore-check",
+    "pkg": "@codewithjuber/appstore-check",
+    "home": "~/.appstore-check"
+  },
+  "use": ["brand", "math", "cli-kit", "posix-path", "clean-text"],
+  "files": [
+    "src/appstore.js",
+    "src/appstore_rules.js",
+    "src/commands_appstore.js",
+    "src/cli/appstore.js"
+  ],
+  "devFiles": ["test/appstore.test.js"],
+  "exports": {
+    ".": "./src/appstore.js",
+    "./rules": "./src/appstore_rules.js",
+    "./package.json": "./package.json"
+  },
+  "cli": {
+    "command": "appstore",
+    "bin": "appstore-check",
+    "handler": "src/cli/appstore.js#handleAppstore",
+    "entry": "src/commands_appstore.js#APPSTORE_COMMAND"
+  },
+  "plugin": {},
+  "leaks": [
+    {
+      "file": "src/appstore.js",
+      "pattern": ".forge",
+      "hits": 1,
+      "reason": "The project walk skips forgekit's state folder by name, next to other tool folders (.build, .next, coverage); it is only a name that is skipped, nothing is written there."
+    },
+    {
+      "file": "test/appstore.test.js",
+      "hits": 3,
+      "reason": "A temporary-directory name prefix, a header comment and a test title naming the forgekit command the test was written for; never visible to a package user."
+    }
+  ]
+}

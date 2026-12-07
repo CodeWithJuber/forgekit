@@ -6,9 +6,10 @@
 // no model call. The rerun's own record lives in memory (memoryHarnessRun), so no file is
 // written either. What a trace does not hold (arguments cut at 4000 characters, a draft that
 // failed verification, an advisor's reasoning) is reported in `notReplayed`, never guessed.
+// The loop is reached through src/harness_runtime_core.js, the one module that calls it.
 import { runScriptTool, SCRIPT_BUDGET } from "./harness_codemode.js";
 import { createHarnessHooks } from "./harness_hooks.js";
-import { readStepTool, runHarness } from "./harness_loop.js";
+import { readStepTool, rerunHarnessLoop } from "./harness_runtime_core.js";
 import {
   harnessDigest,
   listHarnessSteps,
@@ -346,7 +347,7 @@ export async function rerunHarnessRun(root, id, options) {
   const served = servedTools(tools, script, { codeMode: options.codeMode === true, budget });
   const record = memoryHarnessRun(id);
   const verdicts = [...script.verdicts];
-  const result = await runHarness({
+  const result = await rerunHarnessLoop({
     root,
     request: { ...structuredClone(view.request), id },
     record,
@@ -396,17 +397,20 @@ export async function rerunHarnessRun(root, id, options) {
 
 /** The CLI's rerun: the harness as it now stands in this worktree, trusted or not (a rerun
  *  runs nothing, so an edit can be tried before `harness trust`). Extensions are not loaded:
- *  loading one runs its code. */
-export async function rerunProjectHarness(root, id) {
+ *  loading one runs its code. `adapters.skills.tools(root)` adds approved skill tools (forge's
+ *  are FORGE_HARNESS_ADAPTERS in src/harness_runtime.js); the core alone has the built-in ones.
+ * @param {string} root @param {string} id
+ * @param {{skills?: {tools?: Function}}} [adapters] */
+export async function rerunProjectHarness(root, id, adapters = {}) {
   const { harnessBudget, loadHarnessConfig } = await import("./harness_config.js");
   const { createHarnessTools } = await import("./harness_tools.js");
-  const { approvedSkillTools } = await import("./harness_skills.js");
   const config = loadHarnessConfig(root, { trusted: false });
   const view = readHarnessRun(root, id);
+  const skillTools = adapters.skills?.tools ? adapters.skills.tools(root) : [];
   return rerunHarnessRun(root, id, {
     policy: config.policy,
     policyDigest: config.digest,
-    tools: [...createHarnessTools(), ...approvedSkillTools(root)],
+    tools: [...createHarnessTools(), ...skillTools],
     codeMode: config.policy.codeMode === true,
     budget: harnessBudget(config, view.request?.priority ?? "P1", {}),
     notes: ["harness extensions are not loaded on a rerun: their tools and hooks are absent"],

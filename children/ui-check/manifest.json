@@ -1,0 +1,141 @@
+{
+  "name": "@codewithjuber/ui-check",
+  "description": "Deterministic UI checks for agent-built interfaces: WCAG contrast for any CSS colour, a design fingerprint and a gate that fails a page too close to the generic template look, optional taste profiles, and, with Playwright installed, a rendered-page gate, keyboard and focus checks, scroll checkpoints and keyboard journeys with receipts. A command line and a library. Zero dependencies.",
+  "keywords": [
+    "ui",
+    "design",
+    "accessibility",
+    "wcag",
+    "contrast",
+    "tailwind",
+    "design-tokens",
+    "playwright",
+    "visual-testing",
+    "cli",
+    "zero-dependency"
+  ],
+  "kind": "mirror",
+  "series": "0.1",
+  "brand": {
+    "brand": "UI Check",
+    "cli": "ui-check",
+    "pkg": "@codewithjuber/ui-check",
+    "home": "~/.ui-check"
+  },
+  "use": ["brand", "math", "cli-kit", "guard-scanners", "private-paths"],
+  "files": [
+    "src/uicheck.js",
+    "src/uifingerprint.js",
+    "src/uivisual.js",
+    "src/uiinteract.js",
+    "src/uiscroll.js",
+    "src/uijourney.js",
+    "src/ui_webmcp.js",
+    "src/commands_uicheck.js",
+    "src/cli/uicheck.js",
+    "global/taste/*.json"
+  ],
+  "devFiles": [
+    "test/uicheck.test.js",
+    "test/uicheck_cli.test.js",
+    "test/uifingerprint.test.js",
+    "test/uiinteract.test.js",
+    "test/uiscroll.test.js",
+    "test/uijourney.test.js",
+    "test/ui_webmcp.test.js",
+    "test/ui_webmcp_browser.test.js",
+    "test/_ui_server.js",
+    "examples/webmcp/index.html",
+    "examples/webmcp/journey.json",
+    "global/tools/scroll-story/references/example.html"
+  ],
+  "exports": {
+    "./contrast": "./src/uicheck.js",
+    "./fingerprint": "./src/uifingerprint.js",
+    "./visual": "./src/uivisual.js",
+    "./interact": "./src/uiinteract.js",
+    "./scroll": "./src/uiscroll.js",
+    "./journey": "./src/uijourney.js",
+    "./package.json": "./package.json"
+  },
+  "cli": {
+    "command": "uicheck",
+    "bin": "ui-check",
+    "handler": "src/cli/uicheck.js#handleUicheck",
+    "entry": "src/commands_uicheck.js#UICHECK_COMMAND"
+  },
+  "plugin": {},
+  "leaks": [
+    {
+      "file": "src/uivisual.js",
+      "pattern": "FORGE_PLAYWRIGHT",
+      "hits": 3,
+      "reason": "resolvePlaywright reads FORGE_PLAYWRIGHT, the path of a Playwright install to use; the variable keeps forgekit's FORGE_ prefix, and a package-specific prefix is future work. The README lists it under this name."
+    },
+    {
+      "file": "src/uiinteract.js",
+      "pattern": "FORGE_PLAYWRIGHT",
+      "hits": 1,
+      "reason": "The note interact prints without a browser runtime names FORGE_PLAYWRIGHT, the variable the code reads; it keeps forgekit's FORGE_ prefix."
+    },
+    {
+      "file": "src/cli/uicheck.js",
+      "pattern": "FORGE_PLAYWRIGHT",
+      "hits": 5,
+      "reason": "The skipped notes of visual, interact and scroll tell the user to set FORGE_PLAYWRIGHT, the variable the code reads, and a header comment names it; it keeps forgekit's FORGE_ prefix."
+    },
+    {
+      "file": "src/cli/uicheck.js",
+      "pattern": "FORGE_ENFORCE",
+      "hits": 2,
+      "reason": "interact also turns --enforce on when FORGE_ENFORCE=1, the name the code reads (and a comment says so); it keeps forgekit's FORGE_ prefix. The README lists it under this name."
+    },
+    {
+      "file": "src/commands_uicheck.js",
+      "pattern": "FORGE_ENFORCE",
+      "hits": 2,
+      "reason": "The help lists FORGE_ENFORCE under the name the code reads, in the --enforce flag and the environment section."
+    },
+    {
+      "file": "src/commands_uicheck.js",
+      "pattern": "FORGE_PLAYWRIGHT",
+      "hits": 1,
+      "reason": "The help's environment section lists FORGE_PLAYWRIGHT under the name the code reads."
+    },
+    {
+      "file": "src/commands_uicheck.js",
+      "pattern": "forge",
+      "hits": 1,
+      "reason": "The --taste help says the default is the style pinned by a DESIGN.md that forgekit's taste command wrote (forge-taste); this package has no taste command but reads such a file."
+    },
+    {
+      "file": "src/uifingerprint.js",
+      "hits": 6,
+      "reason": "activeTasteStyle reads the header forgekit's taste command writes into DESIGN.md (<!-- Forge taste: <style> … forge:sync:<hash> -->); the regular expression and its doc comment name that format, which is not this package's to rename."
+    },
+    {
+      "file": "examples/webmcp/index.html",
+      "pattern": "ForgeKit",
+      "hits": 2,
+      "reason": "forgekit's WebMCP demo page, which the journey tests drive; its title and heading name forgekit. A test fixture, never published."
+    },
+    {
+      "file": "global/tools/scroll-story/references/example.html",
+      "pattern": "forge",
+      "hits": 1,
+      "reason": "The example page of forgekit's scroll-story skill, which the scroll test runs the command line on; its text names forge uicheck scroll. A test fixture, never published."
+    },
+    {
+      "file": "test/ui_webmcp.test.js",
+      "pattern": "FORGE_PLAYWRIGHT",
+      "hits": 1,
+      "reason": "The test points FORGE_PLAYWRIGHT, the variable the code reads, at a missing module so the journey runs without a browser."
+    },
+    {
+      "file": "test/uicheck_cli.test.js",
+      "pattern": "FORGE_PLAYWRIGHT",
+      "hits": 2,
+      "reason": "The test points FORGE_PLAYWRIGHT, the variable the code reads, at a missing module so visual and interact run without a browser, and its header comment says so."
+    }
+  ]
+}

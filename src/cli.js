@@ -111,20 +111,61 @@ const HANDLERS = {
   relay: async (argv) => (await import("./cli/cloud.js")).cloudHandlers.relay(argv),
   cloud: async (argv) => (await import("./cli/cloud.js")).cloudHandlers.cloud(argv),
   harness: async (argv) => (await import("./cli/harness.js")).handleHarness(argv),
-  memory: async (argv) => (await import("./cli/jev_memory.js")).handleMemory(argv),
+  memory: async (argv) =>
+    (await import("./cli/jev_memory.js")).handleMemory(
+      argv,
+      (await import("./jev_memory_forge.js")).FORGE_MEMORY_OPTIONS,
+    ),
   sprint: async (argv) => (await import("./cli/sprint.js")).handleSprint(argv),
   guides: async (argv) => (await import("./cli/guides.js")).handleGuides(argv),
-  research: async (argv) => (await import("./cli/research.js")).handleResearch(argv),
-  choose: async (argv) => (await import("./cli/choose.js")).handleChoose(argv),
+  // research and crawl print their title line only with --verbose (./cli/shared.js), so the full
+  // CLI lends its heading; a package without it prints no title.
+  research: async (argv) => (await import("./cli/research.js")).handleResearch(argv, { heading }),
+  // `decide` records a decision in forgekit; a package without it prints no "record it" hint.
+  choose: async (argv) =>
+    (await import("./cli/choose.js")).handleChoose(argv, { recordWith: `${BRAND.cli} decide` }),
   certify: async (argv) => (await import("./cli/certify.js")).handleCertify(argv),
   eval: async (argv) => (await import("./cli/eval.js")).handleEval(argv),
+  atlas: async (argv) => (await import("./cli/atlas.js")).handleAtlas(argv),
+  // forgekit's optional embedding provider and its model client reach humanize from here, so
+  // neither is in the import closure of the humanize command or library.
+  humanize: async (argv) => {
+    const { cosine, embed, getProvider } = await import("./embed.js");
+    const embedder = { name: "FORGE_EMBED", ready: () => Boolean(getProvider()), embed, cosine };
+    const llm = () => import("./llm.js");
+    return (await import("./cli/humanize.js")).handleHumanize(argv, { embedder, llm });
+  },
   method: async (argv) => (await import("./cli/method.js")).handleMethod(argv),
   experiment: async (argv) => (await import("./cli/experiment.js")).handleExperiment(argv),
   "mail-audit": async (argv) => (await import("./cli/mail_audit.js")).handleMailAudit(argv),
   "skill-audit": async (argv) => (await import("./cli/skill_audit.js")).handleSkillAudit(argv),
   "vuln-rank": async (argv) => (await import("./cli/vuln_rank.js")).handleVulnRank(argv),
+  // The title line prints only with --verbose (./cli/shared.js), so the full CLI lends its own.
+  scan: async (argv) => (await import("./cli/scan.js")).handleScan(argv, { heading }),
+  "release-check": async (argv) =>
+    (await import("./cli/release_check.js")).handleReleaseCheck(argv),
+  appstore: async (argv) => (await import("./cli/appstore.js")).handleAppstore(argv),
+  // The UI checks run without the project ledger; forgekit lends it (the stored design vector,
+  // --mint, interact --record, the completion gate's stamp), its --verbose title line, and the
+  // command that lists taste styles.
+  uicheck: async (argv) =>
+    (await import("./cli/uicheck.js")).handleUicheck(argv, {
+      heading,
+      ledger: () => import("./ui_ledger.js"),
+      tasteHint: `run \`${BRAND.cli} taste\` to list styles`,
+    }),
+  vault: async (argv) => (await import("./cli/vault.js")).handleVault(argv),
+  // forgekit keeps peer keys in its user state folder (FORGE_HOME, else the XDG state folder),
+  // where they have always been; a package without one keeps them under its own BRAND.home.
+  peer: async (argv) => {
+    const { userStateDir } = await import("./util.js");
+    return (await import("./cli/peer.js")).handlePeer(argv, {
+      stateDir: join(userStateDir(), "peer"),
+      stateFix: "set FORGE_HOME to a folder outside it",
+    });
+  },
   skills: async (argv) => (await import("./cli/skills.js")).handleSkills(argv),
-  crawl: async (argv) => (await import("./cli/crawl.js")).handleCrawl(argv),
+  crawl: async (argv) => (await import("./cli/crawl.js")).handleCrawl(argv, { heading }),
   squeeze: async (argv) => (await import("./cli/squeeze.js")).handleSqueeze(argv),
   recap: async (argv) => (await import("./cli/recap.js")).handleRecap(argv),
   ship: async (argv) => (await import("./cli/ship.js")).handleShip(argv),
@@ -812,7 +853,7 @@ HANDLERS.integrations = async (argv) => {
     const presets = Object.entries(ENDPOINTS).map(([id, p]) => ({ id, description: p.purpose }));
     return handleChoices(argv, presets, handleRemoteIntegration);
   }
-  const { sourceWorkspaceRoot } = await import("./sources.js");
+  const { sourceWorkspaceRoot } = await import("./workspace_root.js");
   const root = sourceWorkspaceRoot(process.cwd());
   if (["find", "install", "run", "auto"].includes(argv[1])) {
     const { handleAdoption } = await import("./cli/evidence.js");
@@ -1015,46 +1056,6 @@ async function recallRaw(argv) {
       `\nskipped ${read.skipped} ${from ? "line(s) that did not parse or held no text" : "turn(s) past a size cap"}`,
     );
 }
-HANDLERS.atlas = async (argv) => {
-  const a = await import("./atlas.js");
-  const sub = argv[1] || "build";
-  const need = () => {
-    if (a.load()) return a.load();
-    console.error("  no index — run `forge atlas build` first");
-    process.exitCode = 1;
-    return null;
-  };
-  if (sub === "build") {
-    const at = a.build({ root: process.cwd() });
-    console.log(
-      `  indexed ${at.symbols.length} symbols in ${at.files} files → .forge/atlas.json${at.capped ? " (capped)" : ""}`,
-    );
-  } else if (sub === "query") {
-    const at = need();
-    if (!at) return;
-    // Ranked: exact definitions first, path-only (qname) matches last.
-    const hits = a.query(at, argv.slice(2).join(" "));
-    console.log(
-      hits.length
-        ? hits
-            .slice(0, 30)
-            .map((s) => `  ${s.file}:${s.line}  ${s.kind} ${s.name}`)
-            .join("\n") + (hits.length > 30 ? `\n  … ${hits.length - 30} more` : "")
-        : "  no match",
-    );
-  } else if (sub === "has") {
-    const at = need();
-    if (!at) return;
-    const name = argv[2];
-    const yes = a.has(at, name);
-    console.log(`  ${yes ? "✓ defined" : "✗ not found (possible hallucinated symbol)"}: ${name}`);
-    if (!yes) process.exitCode = 1;
-  } else {
-    console.error(`atlas: unknown subcommand "${sub}" (build | query | has)`);
-    process.exitCode = 1;
-  }
-  return;
-};
 HANDLERS.collide = async (argv) => {
   const { collideReport } = await import("./collide.js");
   const json = argv.includes("--json");
@@ -1119,31 +1120,6 @@ HANDLERS.rank = async (argv) => {
     for (const c of r.chokepoints.slice(0, 10))
       console.log(`    ${c.file}  ${paint(`splits off ${c.splits} subtree(s)`, "dim")}`);
   }
-  return;
-};
-HANDLERS.scan = async (argv) => {
-  if (argv.includes("--config"))
-    return (await import("./cli/config_audit.js")).handleConfigAudit(argv);
-  const { scan } = await import("./skillgate.js");
-  const target = argv[1];
-  if (!target) {
-    console.error("usage: forge scan <SKILL.md | .mcp.json | path>");
-    process.exitCode = 1;
-    return;
-  }
-  const r = scan(target);
-  heading(`${BRAND.brand} scan — skill-gate (${r.scanner})\n`);
-  if (r.findings?.length) {
-    for (const f of r.findings) console.log(`  [${f.sev}] ${f.msg}`);
-  } else if (r.raw) {
-    console.log(`  ${r.raw.trim().split("\n").slice(-6).join("\n  ")}`);
-  } else {
-    console.log("  no obvious red flags");
-  }
-  console.log(
-    `\n  ${r.verdict || (r.critical ? "BLOCKED — critical finding" : "no critical signature detected — not a safety certification")}`,
-  );
-  if (r.critical) process.exitCode = 1;
   return;
 };
 HANDLERS.vet = async (argv) => {
@@ -1348,7 +1324,7 @@ HANDLERS.hooks = async (argv) => {
 };
 HANDLERS.remember = async (argv) => {
   const b = await import("./brain.js");
-  const { rememberVerified } = await import("./jev_memory.js");
+  const { rememberVerified } = await import("./remember_verified.js");
   const force = argv.includes("--force");
   const args = argv.filter((a) => a !== "--force");
   const name = args[1];
@@ -2384,7 +2360,7 @@ HANDLERS.dash = async (argv) => {
     if (json) return console.log(JSON.stringify({ link, port, expiresAt }));
     return console.log(link);
   }
-  const { sourceWorkspaceRoot } = await import("./sources.js");
+  const { sourceWorkspaceRoot } = await import("./workspace_root.js");
   const root = sourceWorkspaceRoot(process.cwd());
   const server = serve(root, { port });
   server.on("listening", () => {

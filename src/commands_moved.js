@@ -16,6 +16,13 @@ import { BRAND } from "./brand.js";
 
 /** @type {Readonly<Record<string, Readonly<MovedEntry>>>} */
 export const MOVED = Object.freeze({
+  appstore: Object.freeze({
+    pkg: "@codewithjuber/appstore-check",
+    bin: "appstore-check",
+    published: null,
+    removeIn: null,
+    removed: null,
+  }),
   "mail-audit": Object.freeze({
     pkg: "@codewithjuber/mail-audit",
     bin: "mail-audit",

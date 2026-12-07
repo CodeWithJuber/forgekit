@@ -1,0 +1,7 @@
+# Findings gitleaks may skip, one fingerprint per line (commit:file:rule:line). Each names
+# exactly one finding in one commit; the same text anywhere else is still reported.
+#
+# A made-up example token in children/agent-security/README.md, shown being redacted; not a
+# credential. The README was reworded in the next commit; this skips only the old line's
+# history. Approved by the repository owner, 2026-12-07.
+ac976a67559bd8fa1df297cd133135462f857c40:children/agent-security/README.md:generic-api-key:85

@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { cleanText as cleanTextLeaf } from "../src/clean_text.js";
 import {
   callLimit,
   cleanText,
@@ -351,4 +352,9 @@ test("a result cannot close its data fence, and a 401 fetches a new gcloud token
     calls.map((c) => c.headers.authorization),
     ["Bearer tok1", "Bearer tok2"],
   );
+});
+
+test("cleanText lives in src/clean_text.js; loop.js re-exports the same function", () => {
+  assert.equal(cleanTextLeaf, cleanText);
+  assert.equal(cleanTextLeaf("a\u202eb"), "ab");
 });

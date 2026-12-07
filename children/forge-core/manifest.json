@@ -1,0 +1,21 @@
+{
+  "name": "forge-core",
+  "description": "The forge command line and forgekit's forge-cortex MCP server, fetched from npm on first use, for the forge-* theme plugins whose skills run forge. Claude Code only.",
+  "keywords": ["forgekit", "forge", "mcp", "cli", "claude-code"],
+  "kind": "plugin",
+  "series": "0.1",
+  "leaks": [
+    {
+      "file": "children/forge-core/bin/forge",
+      "pattern": "forgekit",
+      "hits": 1,
+      "reason": "The shim runs forgekit's own npm package (@codewithjuber/forgekit@2); this plugin exists to provide that command."
+    },
+    {
+      "file": "children/forge-core/.mcp.json",
+      "pattern": "forge",
+      "hits": 2,
+      "reason": "The MCP server is forgekit's forge-cortex, started through this plugin's bin/forge; the names are the point of the plugin."
+    }
+  ]
+}

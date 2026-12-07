@@ -1,4 +1,4 @@
-// forge uicheck scroll: scroll checkpoints for scroll-driven pages. The analysis runs on
+// uicheck scroll: scroll checkpoints for scroll-driven pages. The analysis runs on
 // recorded frames; the browser flow runs against a fake Playwright, so no browser is needed.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -7,10 +7,11 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { BRAND } from "../src/brand.js";
 import { analyze, parseList, scrollCheck } from "../src/uiscroll.js";
+import { cliArgv } from "./_cli.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const CLI = join(here, "..", "src", "cli.js");
 const EXAMPLE = join(here, "..", "global", "tools", "scroll-story", "references", "example.html");
 const frame = (rows, overflow = 0) => ({ rows, overflow, range: 1000 });
 
@@ -88,13 +89,13 @@ function fakePw({ overflowAt390 = 0 } = {}) {
 }
 
 test("scrollCheck: screenshots every checkpoint at every width and reports the findings", async () => {
-  const root = mkdtempSync(join(tmpdir(), "forge-uiscroll-"));
+  const root = mkdtempSync(join(tmpdir(), "uiscroll-"));
   writeFileSync(join(root, "page.html"), "<!doctype html><p>hi</p>");
   const r = await scrollCheck("page.html", { root, pw: fakePw() });
   assert.equal(r.skipped, false);
   assert.equal(r.screenshots.length, 10);
   assert.deepEqual(
-    readdirSync(join(root, ".forge", "uicheck", "scroll"))
+    readdirSync(join(root, BRAND.dir, "uicheck", "scroll"))
       .sort()
       .slice(0, 2),
     ["1280w-0.png", "1280w-100.png"],
@@ -115,9 +116,9 @@ test("scrollCheck: screenshots every checkpoint at every width and reports the f
   );
 });
 
-test("forge uicheck scroll through the CLI: skipped without a browser, usage errors exit 1", () => {
+test("uicheck scroll through the command line: skipped without a browser, usage errors exit 1", () => {
   const cli = (...args) =>
-    spawnSync(process.execPath, [CLI, "uicheck", "scroll", ...args], { encoding: "utf8" });
+    spawnSync(process.execPath, [...cliArgv("uicheck"), "scroll", ...args], { encoding: "utf8" });
   assert.ok(existsSync(EXAMPLE), "the skill ships its example page");
   const skipped = cli(EXAMPLE, "--json");
   assert.equal(skipped.status, 0, skipped.stderr);

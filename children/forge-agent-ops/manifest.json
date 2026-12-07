@@ -1,0 +1,25 @@
+{
+  "name": "forge-agent-ops",
+  "description": "Run coding agents well: cross-session recall and ledger, handoffs, cost and quota control, self-correction, two-model loops, peer agents and harness audits.",
+  "keywords": ["forgekit", "agents", "memory", "handoff", "cost", "quota", "claude-code", "skills"],
+  "kind": "plugin",
+  "series": "0.1",
+  "skills": [
+    "global/tools/agent-harness",
+    "global/tools/cost-guard",
+    "global/tools/usage-windows",
+    "global/tools/two-model-loop",
+    "global/tools/peer-agents",
+    "global/tools/recall",
+    "global/tools/self-improve",
+    "global/tools/handoff",
+    "global/tools/catchup",
+    "global/tools/cognitive-substrate",
+    "global/tools/meeting-ledger",
+    "skills/forge-ledger"
+  ],
+  "requires": "forge",
+  "plugin": {
+    "dependencies": ["forge-core"]
+  }
+}

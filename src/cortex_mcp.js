@@ -119,7 +119,8 @@ export async function callTool(name, args = {}, host = undefined, options = {}) 
   if (EVIDENCE_TOOLS.some((tool) => tool.name === name)) return evidenceTool(root, name, args);
   if (name === "forge_memory_decide") {
     const { jevMemoryTool } = await import("./jev_memory_tools.js");
-    return jevMemoryTool(root, name, args);
+    const { assembleWorking } = await import("./jev_memory_forge.js");
+    return jevMemoryTool(root, name, args, { assembleWorking });
   }
   if (name === "cortex_lessons") {
     const files = args.files ?? [];
@@ -272,7 +273,7 @@ export async function callTool(name, args = {}, host = undefined, options = {}) 
   }
   if (name === "forge_remember") {
     const { brainStore } = await import("./brain.js");
-    const { rememberVerified } = await import("./jev_memory.js");
+    const { rememberVerified } = await import("./remember_verified.js");
     const store = brainStore(root);
     // Report what the store actually did: it REFUSES secret-shaped content, and saying
     // "Remembered" over a refusal taught the caller a fact that was never stored. Jev's

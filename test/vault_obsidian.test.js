@@ -1,19 +1,19 @@
-// forge vault on an Obsidian vault (YAML front matter, aliases, templates, free-form layout)
-// and forge vault diff (word-level, since a snapshot or a git revision).
+// The vault command on an Obsidian vault (YAML front matter, aliases, templates, free-form layout)
+// and vault diff (word-level, since a snapshot or a git revision).
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
+import { BRAND } from "../src/brand.js";
 import { check, diff, frontMatter, hunks, load, snapshot, wordDiff } from "../src/vault.js";
+import { cliArgv } from "./_cli.js";
 
-const CLI = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "cli.js");
 const NOW = Date.parse("2026-11-29T12:00:00Z");
 
 function vault(files) {
-  const d = mkdtempSync(join(tmpdir(), "forge-obsidian-"));
+  const d = mkdtempSync(join(tmpdir(), "obsidian-"));
   for (const [rel, body] of Object.entries(files)) {
     mkdirSync(dirname(join(d, rel)), { recursive: true });
     writeFileSync(join(d, rel), body);
@@ -52,7 +52,7 @@ test("load: aliases and tags on each note; wiki links resolve through aliases", 
   );
 });
 
-test("a free-form Obsidian vault is not held to the forge layout; broken links still are", () => {
+test("a free-form Obsidian vault is not held to the folder layout; broken links still are", () => {
   const d = vault({
     ".obsidian/app.json": "{}",
     ".obsidian/templates.json": '{"folder": "Templates"}',
@@ -71,7 +71,7 @@ test("a free-form Obsidian vault is not held to the forge layout; broken links s
   assert.ok(r.findings.some((f) => f.rule === "unlinked"));
 });
 
-test("an Obsidian vault that uses forge's folders gets the full rules", () => {
+test("an Obsidian vault that uses the standard folders gets the full rules", () => {
   const d = vault({
     ".obsidian/app.json": "{}",
     "inbox/.keep": "",
@@ -83,7 +83,7 @@ test("an Obsidian vault that uses forge's folders gets the full rules", () => {
     "index.md": "# Index\n",
   });
   const r = check(d, { now: NOW });
-  assert.equal(r.mode, "obsidian+forge");
+  assert.equal(r.mode, `obsidian+${BRAND.cli}`);
   assert.ok(r.findings.some((f) => f.rule === "missing-parts" && f.file === "notes/idea.md"));
 });
 
@@ -117,7 +117,7 @@ test("diff since a snapshot: added, changed and removed notes", () => {
   );
   assert.equal(r.changed[0].hunks?.[0].words, "the price is [-10-]{+12+}");
   assert.equal(
-    load(d).some((n) => n.rel.includes(".forge")),
+    load(d).some((n) => n.rel.includes(BRAND.dir)),
     false,
     "the snapshot is not a note",
   );
@@ -203,7 +203,8 @@ test("diff without a snapshot outside git says what to run", () => {
 
 test("cli: vault diff --snapshot, then vault diff", () => {
   const d = vault({ "a.md": "one two\n" });
-  const run = (...a) => spawnSync(process.execPath, [CLI, "vault", ...a], { encoding: "utf8" });
+  const run = (...a) =>
+    spawnSync(process.execPath, [...cliArgv("vault"), ...a], { encoding: "utf8" });
   assert.equal(run("diff", d, "--snapshot").status, 0);
   writeFileSync(join(d, "a.md"), "one three\n");
   const r = run("diff", d);

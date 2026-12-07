@@ -1,4 +1,4 @@
-// Optional security scanners forgekit reports on (`forge doctor`) and runs (`forge scan` runs
+// Optional security scanners the doctor command reports on and the scan command runs (it runs
 // SkillSpector). None is a dependency: each is found on PATH or reported as not installed.
 // Two known-bad installs are checked before anything is executed:
 //   - Trivy 0.69.4–0.69.6 were the malicious builds of the March 2026 supply-chain compromise

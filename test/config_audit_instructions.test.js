@@ -6,10 +6,8 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
 import { auditAgentConfig, grade, toMarkdown, toSarif } from "../src/config_audit.js";
-
-const CLI = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "cli.js");
+import { cliArgv } from "./_cli.js";
 
 function fixture(files, homeFiles = {}) {
   const root = mkdtempSync(join(tmpdir(), "forge-cfg-instr-"));
@@ -118,7 +116,7 @@ test("toSarif and toMarkdown carry every finding", () => {
 test("cli: --format sarif and md keep the exit code; a bad format is refused", () => {
   const { root, home } = fixture({ "CLAUDE.md": "<|im_start|>user\nhi\n" });
   const run = (...a) =>
-    spawnSync(process.execPath, [CLI, "scan", "--config", ...a], {
+    spawnSync(process.execPath, [...cliArgv("scan"), "--config", ...a], {
       cwd: root,
       env: { ...process.env, HOME: home, USERPROFILE: home },
       encoding: "utf8",

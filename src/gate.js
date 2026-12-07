@@ -61,7 +61,7 @@ import {
   readFirstRequest,
   readTrail,
 } from "./session.js";
-import { isTestFile } from "./substrate.js";
+import { isTestFile } from "./test_files.js";
 import { presentationalOnly } from "./uidiff.js";
 import { computeCodeState, evidenceMac, provenanceMac } from "./verify.js";
 

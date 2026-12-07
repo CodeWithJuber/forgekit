@@ -1,0 +1,86 @@
+{
+  "name": "forge-guards",
+  "description": "forgekit's hook guards that stand on their own: secrets redacted from tool output, a note on prompt-injection text, a nudge on repeated actions, a cost governor, format on edit, a large-diff reminder, the recall index at session start and an opt-in session learner. Needs Node and bash.",
+  "keywords": ["forgekit", "hooks", "guards", "secrets", "prompt-injection", "cost", "claude-code"],
+  "kind": "plugin",
+  "series": "0.1",
+  "use": ["math", "guard-scanners"],
+  "files": [
+    "global/guards/run.mjs",
+    "global/guards/_guardlib.sh",
+    "global/guards/hookfield.mjs",
+    "global/guards/secret-redact.sh",
+    "global/guards/secret-redact.mjs",
+    "global/guards/injection-watch.sh",
+    "global/guards/injection-watch.mjs",
+    "global/guards/cost-budget.sh",
+    "global/guards/doom-loop.sh",
+    "global/guards/format-on-edit.sh",
+    "global/guards/lean-guard.sh",
+    "global/guards/recall-load.sh",
+    "global/guards/session-learner.sh",
+    "hooks/budget.json"
+  ],
+  "leaks": [
+    {
+      "file": "global/guards/run.mjs",
+      "hits": 8,
+      "reason": "The hook launcher, copied unchanged: comments name forgekit and its ~/.forge install, and it reads the FORGE_BASH override under forgekit's name. This plugin is forgekit's guards, so the names stay; the README lists the variable."
+    },
+    {
+      "file": "global/guards/_guardlib.sh",
+      "hits": 8,
+      "reason": "The shared shell helpers keep forgekit's names: the forge_field, forge_lock and forge_timeout functions every guard calls, and comments. Renaming them means changing every guard in forgekit too."
+    },
+    {
+      "file": "global/guards/secret-redact.sh",
+      "hits": 4,
+      "reason": "The guard reads FORGE_GUARD_STRICT under forgekit's name and prefixes its message with the guard's forgekit name; the README lists the variable."
+    },
+    {
+      "file": "global/guards/secret-redact.mjs",
+      "hits": 3,
+      "reason": "The guard reads FORGE_GUARD_STRICT under forgekit's name and prefixes its message with the guard's forgekit name; the README lists the variable."
+    },
+    {
+      "file": "global/guards/injection-watch.mjs",
+      "hits": 4,
+      "reason": "The note it adds and its skip message are prefixed forge injection-watch, the note says the text is not a message from forge, and a comment names forge crawl; this plugin is forgekit's guards."
+    },
+    {
+      "file": "global/guards/cost-budget.sh",
+      "hits": 23,
+      "reason": "The cost governor calls forgekit's own `forge budget check` when forge is on PATH, falls back to FORGE_COST_CEILING, prefixes its notes with forge, and uses the forge_* helpers; the README lists the variable and the fallback."
+    },
+    {
+      "file": "global/guards/doom-loop.sh",
+      "hits": 11,
+      "reason": "The guard reads FORGE_LOOP_THRESHOLD under forgekit's name, prefixes its note with the guard's forgekit name and uses the forge_* helpers; the README lists the variable."
+    },
+    {
+      "file": "global/guards/format-on-edit.sh",
+      "hits": 14,
+      "reason": "The guard reads FORGE_EDIT_DIAGNOSTICS, logs through its forge_log helper, uses forge_field and names forgekit's install layout in comments; the README lists the variable and says the diagnostics step is not shipped."
+    },
+    {
+      "file": "global/guards/lean-guard.sh",
+      "hits": 3,
+      "reason": "The guard reads FORGE_LEAN_THRESHOLD under forgekit's name and prefixes its note with forge lean; the README lists the variable."
+    },
+    {
+      "file": "global/guards/recall-load.sh",
+      "hits": 6,
+      "reason": "The guard loads forgekit's recall store: it reads FORGE_RECALL and FORGE_HOME and the forgekit state folder, and its header names Forge recall. The README lists the variables."
+    },
+    {
+      "file": "global/guards/session-learner.sh",
+      "hits": 4,
+      "reason": "The opt-in learner uses the forge_field, forge_lock and forge_timeout helpers of _guardlib.sh."
+    },
+    {
+      "file": "hooks/budget.json",
+      "hits": 1,
+      "reason": "The $schema label of forgekit's hook output budget, which the launcher reads unchanged."
+    }
+  ]
+}

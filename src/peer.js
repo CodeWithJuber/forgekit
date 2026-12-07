@@ -1,11 +1,13 @@
-// forge peer — ask a teammate's agent a question, with a person approving every message that
+// Peer messaging — ask a teammate's agent a question, with a person approving every message that
 // leaves. Each machine has an identity (X25519 for key agreement, Ed25519 for signatures); two
 // people exchange invite codes and compare a safety number by voice. A message is sealed per
 // recipient with an ephemeral X25519 key, HKDF-SHA256 and AES-256-GCM, and signed with Ed25519
 // over the whole envelope; ids and timestamps stop replays. Envelopes travel through a shared
 // folder or a small mailbox server that stores ciphertext only. Keys never leave the machine.
 // Nothing is sent until `approve`, which the CLI runs only at an interactive terminal; what
-// arrives is shown as data from a peer, never as instructions.
+// arrives is shown as data from a peer, never as instructions. The wire format (the invite prefix
+// and the HKDF label) is the same in every package that ships this module, so they all talk to each
+// other, and mailbox tokens are read from the same FORGE_PEER_* variables in each.
 import {
   createCipheriv,
   createDecipheriv,
@@ -40,7 +42,8 @@ import {
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
-import { cleanText } from "./loop.js";
+import { commandLine } from "./brand.js";
+import { cleanText } from "./clean_text.js";
 
 export const VERSION = 1;
 export const MAX_TEXT = 32_000;
@@ -83,7 +86,8 @@ const ensure = (dir) => mkdirSync(dir, { recursive: true, mode: 0o700 });
 /** This machine's identity, or a clear error when there is none. */
 export function loadIdentity(home) {
   const id = readJson(join(home, "identity.json"), null);
-  if (!id) throw new Error("no peer identity on this machine: run forge peer init first");
+  if (!id)
+    throw new Error(`no peer identity on this machine: run ${commandLine("peer")} init first`);
   return id;
 }
 
@@ -121,7 +125,7 @@ export function inviteCode(identity) {
 
 export function parseInvite(code) {
   const c = String(code ?? "").trim();
-  if (!c.startsWith(INVITE_PREFIX)) throw new Error("not a forge peer invite code");
+  if (!c.startsWith(INVITE_PREFIX)) throw new Error(`not a ${commandLine("peer")} invite code`);
   let o;
   try {
     o = JSON.parse(unb64u(c.slice(INVITE_PREFIX.length)).toString("utf8"));
@@ -217,7 +221,7 @@ const newId = () => randomBytes(16).toString("hex");
 export function queue(home, { to, text, kind = "ask", replyTo = null }) {
   const peers = loadPeers(home);
   const peer = peers.find((p) => p.name === to);
-  if (!peer) throw new Error(`no peer called ${to} (forge peer add first)`);
+  if (!peer) throw new Error(`no peer called ${to} (${commandLine("peer")} add first)`);
   const t = cleanText(stripVTControlCharacters(String(text ?? "")), Number.MAX_SAFE_INTEGER).trim();
   if (!t) throw new Error("the message is empty");
   if (t.length > MAX_TEXT) throw new Error(`the message is over ${MAX_TEXT} characters`);

@@ -1,12 +1,14 @@
-// forge vault — the mechanical side of a self-organising second brain: a folder of markdown notes
+// The vault — the mechanical side of a self-organising second brain: a folder of markdown notes
 // (inbox/, notes/, people/, projects/, sources/, daily/ and an index.md) that a model files and
 // links, and that code checks, searches and resurfaces. Everything here is local and offline: no
 // note leaves the machine. The model's side (filing, writing, linking with reasons, answering
-// only from notes) is the second-brain skill.
+// only from notes) is the second-brain skill. The snapshot `diff` compares against lives in the
+// vault's state folder (BRAND.dir), and the folder layout is named after the command line that
+// ships this module (BRAND.cli).
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
-import { BRAND } from "./brand.js";
+import { BRAND, commandLine } from "./brand.js";
 
 export const FOLDERS = ["inbox", "notes", "people", "projects", "sources", "daily"];
 export const INDEX_MAX_LINES = 200;
@@ -337,7 +339,7 @@ export function check(root, o = {}) {
   const now = o.now ?? Date.now();
   const obs = obsidian(resolve(root));
   // A free-form Obsidian vault is not held to the inbox/notes/… layout: only a vault that has
-  // forge's folders gets the parts, link-count, orphan and index rules.
+  // this layout's folders gets the parts, link-count, orphan and index rules.
   const layout = FOLDERS.every((f) => existsSync(join(resolve(root), f)));
   const strict = !obs || layout;
   // Note paths use "/" on every OS, and the folder setting may be written either way.
@@ -433,7 +435,7 @@ export function check(root, o = {}) {
   const count = (l) => out.filter((f) => f.level === l).length;
   return {
     root,
-    mode: obs ? (layout ? "obsidian+forge" : "obsidian") : "forge",
+    mode: obs ? (layout ? `obsidian+${BRAND.cli}` : "obsidian") : BRAND.cli,
     notes: notes.length,
     findings: out,
     summary: { error: count("error"), warn: count("warn"), info: count("info") },
@@ -662,7 +664,7 @@ export function digest(kind, root, o = {}) {
 
 // ── What changed in the notes: a word-level diff ────────────────────────────
 
-const SNAPSHOT = join(".forge", "vault-snapshot.json");
+const SNAPSHOT = join(BRAND.dir, "vault-snapshot.json");
 const MAX_SNAPSHOT = 50_000_000;
 
 /** Longest common subsequence pairs of two token lists (bounded, so a huge pair is refused). */
@@ -742,7 +744,7 @@ const markdownFiles = (root) => walk(root).md.map((f) => relative(root, f).split
 
 /**
  * Save the notes as they are now, so `diff` can show what an agent changes next. The snapshot
- * lives in the vault's `.forge/` folder, which the vault's own checks skip.
+ * lives in the vault's state folder (BRAND.dir), which the vault's own checks skip.
  * @param {string} dir
  */
 export function snapshot(dir) {
@@ -756,7 +758,7 @@ export function snapshot(dir) {
       throw new Error("the vault is over 50 MB of notes; use git and --since instead");
     notes[rel] = text;
   }
-  mkdirSync(join(root, ".forge"), { recursive: true });
+  mkdirSync(join(root, BRAND.dir), { recursive: true });
   writeFileSync(join(root, SNAPSHOT), JSON.stringify({ at: new Date().toISOString(), notes }));
   return { root, notes: Object.keys(notes).length, file: join(root, SNAPSHOT) };
 }
@@ -833,7 +835,7 @@ export function diff(dir, { since } = {}) {
   }
   if (!existsSync(snap))
     throw new Error(
-      `no snapshot yet: run ${BRAND.cli} vault diff --snapshot before the agent works`,
+      `no snapshot yet: run ${commandLine("vault")} diff --snapshot before the agent works`,
     );
   const before = JSON.parse(readFileSync(snap, "utf8"));
   const now = new Set(markdownFiles(root));

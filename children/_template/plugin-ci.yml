@@ -1,0 +1,26 @@
+# GENERATED from CodeWithJuber/forgekit (children/_template/plugin-ci.yml) by scripts/children.mjs.
+# Do not edit it in this repository: change the template in forgekit and rebuild the plugin.
+# Checks the plugin's layout with the validator generated next to it: plugin.json, each
+# skill's SKILL.md frontmatter, the agent files, hooks/hooks.json, .mcp.json, the plugin-root
+# paths they name, and bin/ executables. Node built-ins only, so nothing is installed.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate the plugin layout
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          package-manager-cache: false
+          node-version: 22
+      - run: node scripts/validate-plugin.mjs

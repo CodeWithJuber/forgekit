@@ -1,8 +1,13 @@
-// forge CLI — `forge research`: what happened on a topic recently, weighed by evidence
-// (src/recent_research.js). Items come from the keyless Hacker News source and/or a JSON file the
+// The `research` command: what happened on a topic recently, weighed by evidence
+// (../recent_research.js). Items come from the keyless Hacker News source and/or a JSON file the
 // host gathered with its own search tools; every claim is reported with its support and status.
+// Imported directly, not through ./shared.js: this module is also published on its own in a
+// standalone package, and shared.js reads a variable only the full CLI has.
 import { readFileSync } from "node:fs";
-import { BRAND, heading, paint } from "./shared.js";
+import { BRAND, commandLine } from "../brand.js";
+import { paint } from "../fmt.js";
+
+const CMD = commandLine("research");
 
 const out = (x) => console.log(JSON.stringify(x, null, 2));
 const STATUS = {
@@ -13,7 +18,13 @@ const STATUS = {
   weak: "err",
 };
 
-export async function handleResearch(argv) {
+/**
+ * `research recent "<topic>" …` or `research outcome <domain> confirmed|contradicted`.
+ * @param {string[]} argv as the dispatcher passes it (argv[0] is the command)
+ * @param {{heading?: (text: string) => void}} [deps] `heading` prints the title line; the full
+ *   CLI passes its own, which prints only when asked for (--verbose). Without one, no title.
+ */
+export async function handleResearch(argv, { heading = () => {} } = {}) {
   const { checkArgs } = await import("./args.js");
   const r = await import("../recent_research.js");
   const root = process.cwd();
@@ -27,7 +38,7 @@ export async function handleResearch(argv) {
   if (sub === "outcome") {
     const [domain, verdict] = args;
     if (!domain || !["confirmed", "contradicted"].includes(verdict))
-      throw new Error(`Usage: ${BRAND.cli} research outcome <domain> confirmed|contradicted`);
+      throw new Error(`Usage: ${CMD} outcome <domain> confirmed|contradicted`);
     const e = r.recordOutcome(root, domain, verdict === "confirmed");
     return json
       ? out(e)
@@ -37,9 +48,7 @@ export async function handleResearch(argv) {
   }
   const topic = args.join(" ").trim();
   if (!topic)
-    throw new Error(
-      `Usage: ${BRAND.cli} research recent "<topic>" [--days N] [--items file.json] [--no-hn]`,
-    );
+    throw new Error(`Usage: ${CMD} recent "<topic>" [--days N] [--items file.json] [--no-hn]`);
   const days = v.days === undefined ? 30 : Number(v.days);
   const items = [];
   if (v.items) {

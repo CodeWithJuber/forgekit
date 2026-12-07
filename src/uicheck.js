@@ -1,4 +1,4 @@
-// forge uicheck — the ASSERTABLE half of UI review. AI UI-audits hallucinate on subjective
+// uicheck — the ASSERTABLE half of UI review. AI UI-audits hallucinate on subjective
 // calls (hierarchy, taste); this computes the things that are pure math or a DOM fact, so a
 // verifier can state them without guessing. WCAG contrast is exact arithmetic — no LLM, no
 // false positives. The subjective calls stay ADVISORY (see the frontend-verifier calibration).

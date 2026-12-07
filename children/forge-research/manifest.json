@@ -1,0 +1,19 @@
+{
+  "name": "forge-research",
+  "description": "Research and knowledge skills: evidence-weighed research, parallel research teams, recent-news digests, developer signal, a self-organizing second brain and prompt anatomy. The source-knowledge, writing-voice and signals-and-story method packs are in forge-method.",
+  "keywords": ["forgekit", "research", "knowledge", "prompting", "claude-code", "skills"],
+  "kind": "plugin",
+  "series": "0.1",
+  "skills": [
+    "global/tools/research-method",
+    "global/tools/research-team",
+    "global/tools/recent-research",
+    "global/tools/dev-radar",
+    "global/tools/second-brain",
+    "global/tools/prompt-anatomy"
+  ],
+  "requires": "forge",
+  "plugin": {
+    "dependencies": ["forge-core"]
+  }
+}

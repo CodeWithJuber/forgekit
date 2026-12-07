@@ -19,9 +19,9 @@ import { fileURLToPath } from "node:url";
 import { stableVersion } from "./integrations.js";
 import { readForgeConfig } from "./repo_config.js";
 import { redactSecrets } from "./secrets.js";
-import { sourceWorkspaceRoot } from "./sources.js";
 import { adoptionCatalog, installAdoption, matchAdoption } from "./tool_adoption.js";
 import { contentHash, userStateDir } from "./util.js";
+import { sourceWorkspaceRoot } from "./workspace_root.js";
 
 const BACKOFF = 10 * 60 * 1000;
 const MAX_RUN = 180000;

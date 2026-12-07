@@ -40,6 +40,10 @@ import {
   remoteScope,
 } from "./source_remote.js";
 import { contentHash, userStateDir } from "./util.js";
+import { sourceWorkspaceRoot } from "./workspace_root.js";
+
+// Moved to a leaf (src/workspace_root.js); re-exported for the callers that also use this store.
+export { sourceWorkspaceRoot };
 
 const MAX_SOURCES = 12;
 const MAX_CHUNKS = 1200;
@@ -66,15 +70,6 @@ function bucket(term) {
 function jsonFile(path, max) {
   if (statSync(path).size > max) throw new Error("Evidence metadata exceeds the read limit");
   return JSON.parse(readFileSync(path, "utf8"));
-}
-/** Canonical working tree for repository-scoped evidence; keep standalone folders distinct. */
-export function sourceWorkspaceRoot(root) {
-  const tree = realpathSync(root);
-  // Agent hook cwd may be a package folder. A linked worktree has a .git file.
-  for (let dir = tree; ; dir = dirname(dir)) {
-    if (existsSync(join(dir, ".git"))) return dir;
-    if (dirname(dir) === dir) return tree;
-  }
 }
 function configPathFor(root) {
   const tree = sourceWorkspaceRoot(root);

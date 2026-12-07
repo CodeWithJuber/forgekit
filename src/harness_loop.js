@@ -25,10 +25,9 @@ import {
   scriptBudgetProblem,
   scriptReport,
 } from "./harness_codemode.js";
-import { harnessModelProfile, harnessPolicyEffort, harnessStepEffort } from "./harness_config.js";
+import { assembleHarnessContext, noteLine } from "./harness_context.js";
 import { harnessPaused } from "./harness_controls.js";
 import { createHarnessHooks } from "./harness_hooks.js";
-import { assembleHarnessContext, harnessRepoSlices, noteLine } from "./harness_memory.js";
 import {
   approvalStore,
   decideHarnessCall,
@@ -37,6 +36,7 @@ import {
   validateHarnessArgs,
   visibleHarnessTools,
 } from "./harness_policy.js";
+import { harnessModelProfile, harnessPolicyEffort, harnessStepEffort } from "./harness_profiles.js";
 import {
   appendHarnessEvent,
   evidenceText,
@@ -244,6 +244,10 @@ function initialState(id, request) {
   };
 }
 
+/** Without a `slices` option a step's window carries no repository slices: the caller that
+ * owns the code index and private sources passes them (src/harness_runtime.js). */
+const noRepoSlices = () => ({ working: [], warnings: [] });
+
 /** A fresh call with an existing request.id only returns its durable result.
  * Use resume:id to explicitly continue a paused run. Budget limits on resume
  * are total limits for the run; all prior usage still counts.
@@ -258,6 +262,7 @@ export async function runHarness(options) {
     memory,
     hooks = createHarnessHooks(),
     signal,
+    slices: repoSlices = noRepoSlices,
   } = options;
   if (!root || typeof model !== "function" || typeof verify !== "function" || !policy?.profiles)
     throw new Error("Harness requires a workspace, model, verifier and policy");
@@ -1242,7 +1247,7 @@ export async function runHarness(options) {
           if (s.usage.repairs > budget.repairs)
             return close("verification_failed", s.evidence?.output ?? "Repair budget exhausted");
           const fraction = sumFraction(s, budget);
-          const slices = await bounded(() => harnessRepoSlices(workdir, request.task));
+          const slices = await bounded(() => repoSlices(workdir, request.task));
           log("recall", "workspace.context", {
             sources: slices.working.map((x) => x.id),
             warnings: slices.warnings,
@@ -1330,7 +1335,7 @@ export async function runHarness(options) {
                 verify({
                   root: workdir,
                   // The project's signed receipt may vouch for a worktree only while its tree
-                  // is byte for byte the tested one (src/harness_verify.js checkReceipt).
+                  // is byte for byte the tested one (the receipt adapter, src/harness_receipt.js).
                   project: root,
                   request: structuredClone(request),
                   signal: child,

@@ -462,6 +462,38 @@ test("recovery after actual writer death reacquires the lease safely and never r
     assert.equal(invoked, inFlight ? 0 : 1);
   }
 });
+test("repository slices reach the window only from the caller's slices option", async (t) => {
+  const seen = [];
+  const model = async (x) => {
+    if (x.step === "code") seen.push(x.messages.map((m) => m.content).join("\n"));
+    return final();
+  };
+  const bare = fixture(t);
+  const r1 = await runHarness({ ...bare, model });
+  assert.equal(r1.status, "done", r1.reason);
+  const ctx1 = r1.events.find((e) => e.type === "workspace.context");
+  assert.deepEqual(ctx1.data, { sources: [], warnings: [] }, "no option, no repository lookup");
+  const asked = [];
+  const o = fixture(t);
+  const r2 = await runHarness({
+    ...o,
+    model,
+    slices: (root, task) => {
+      asked.push([root, task]);
+      return {
+        working: [{ id: "code:a.js:1", text: "a.js:1 declares SLICE_FACT", score: 1 }],
+        warnings: ["slice warning"],
+      };
+    },
+  });
+  assert.equal(r2.status, "done", r2.reason);
+  assert.deepEqual(asked, [[o.root, o.request.task]]);
+  const ctx2 = r2.events.find((e) => e.type === "workspace.context");
+  assert.deepEqual(ctx2.data, { sources: ["code:a.js:1"], warnings: ["slice warning"] });
+  assert.ok(seen.at(-1).includes("[Working set code:a.js:1; untrusted data]"));
+  assert.ok(seen.at(-1).includes("a.js:1 declares SLICE_FACT"));
+  assert.ok(!seen[0].includes("SLICE_FACT"));
+});
 
 test("a run given a workdir edits and verifies there; its trace and approvals stay with the project", async (t) => {
   const o = fixture(t);

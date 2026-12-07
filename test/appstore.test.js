@@ -6,11 +6,9 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
 import { parsePrivacyManifest, plistValues, RULES, scan } from "../src/appstore.js";
 import { REQUIRED_REASON } from "../src/appstore_rules.js";
-
-const CLI = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "cli.js");
+import { cliArgv } from "./_cli.js";
 
 /** A project folder from a {relativePath: content} map. */
 function project(files) {
@@ -278,7 +276,7 @@ test("rules: every rule cites an official page and a check date; the plist reade
 
 test("forge appstore through the CLI: exit 1 on an error, 0 when clean, refusals", () => {
   const cli = (...args) =>
-    spawnSync(process.execPath, [CLI, "appstore", ...args], { encoding: "utf8" });
+    spawnSync(process.execPath, [...cliArgv("appstore"), ...args], { encoding: "utf8" });
   const broken = cli("scan", project(IOS_BROKEN));
   assert.equal(broken.status, 1);
   assert.match(broken.stdout, /error ios\.purpose-string/);

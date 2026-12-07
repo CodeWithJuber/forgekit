@@ -1,0 +1,28 @@
+{
+  "name": "@codewithjuber/vector-search",
+  "description": "Search building blocks in plain JavaScript: an HNSW index for approximate nearest neighbours on cosine similarity that saves to JSON and resumes, plus BM25, reciprocal rank fusion, MMR diversification and a Markdown-aware chunker. A library. Zero dependencies.",
+  "keywords": [
+    "hnsw",
+    "vector-search",
+    "nearest-neighbor",
+    "ann",
+    "bm25",
+    "rrf",
+    "mmr",
+    "hybrid-search",
+    "retrieval",
+    "chunking",
+    "zero-dependency"
+  ],
+  "kind": "mirror",
+  "series": "0.1",
+  "use": ["retrieval"],
+  "devUse": ["test-prng"],
+  "files": ["src/hnsw.js"],
+  "devFiles": ["test/hnsw_index.test.js"],
+  "exports": {
+    "./hnsw": "./src/hnsw.js",
+    "./retrieval": "./src/retrieval.js",
+    "./package.json": "./package.json"
+  }
+}

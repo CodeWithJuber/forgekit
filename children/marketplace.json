@@ -1,0 +1,12 @@
+{
+  "name": "forge-plugins",
+  "description": "forgekit's Claude Code plugins: forge-core (the forge command line and its MCP server), theme plugins of skills and agents, the forge-guards hooks, and standalone tools that need no forgekit (humanize, agent-security, code-atlas, appstore-check, decide). The full forgekit plugin is listed too.",
+  "owner": { "name": "CodeWithJuber" },
+  "extra": [
+    {
+      "name": "forgekit",
+      "source": { "source": "github", "repo": "CodeWithJuber/forgekit" },
+      "description": "Everything in one plugin: every forgekit skill, agent and guard and the forge-cortex MCP server. Install it, or forge-core plus the theme plugins you want, not both."
+    }
+  ]
+}
