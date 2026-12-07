@@ -11,6 +11,7 @@
 // per-command help via commandHelp(name). docs_check only reads Object.keys(COMMANDS),
 // so migrating a value from string to object never affects the docs reconciler.
 import { CERTIFY_COMMAND } from "./commands_certify.js";
+import { MAIL_AUDIT_COMMAND } from "./commands_mail_audit.js";
 /**
  * @typedef {{flag: string, desc: string, for?: string[], values?: string[],
  *   int?: {min?: number, max?: number}, multiple?: boolean, requires?: string}} FlagEntry
@@ -1774,26 +1775,7 @@ export const COMMANDS = {
       'forge sdlc bug check intent/bugs/2026-11-29-pager-skips-page-2/bug.md --run "node --test test/orders.test.js"',
     ],
   },
-  "mail-audit": {
-    summary:
-      "can a domain's mail be delivered and trusted, from its DNS: MX and null MX, SPF (one record, the 10-lookup and 2-void-lookup limits counted through every include and redirect, risky terms), DKIM keys at the selectors you name (revoked, RSA size, Ed25519), DMARC (policy, reports, pct, testing, alignment), Google's and Yahoo's sender rules, MTA-STS (the record and the policy file, its mx lines against the real MX hosts), TLS-RPT and BIMI; each finding cites its RFC or the vendor's page. It makes live DNS queries and at most one HTTPS GET, of the MTA-STS policy",
-    usage: "forge mail-audit <domain> [--selector <s>]… [--json]",
-    strict: true,
-    flags: [
-      {
-        flag: "--selector <s>",
-        multiple: true,
-        desc: "a DKIM selector to check, such as google or s1 (repeat for more, at most 10); without one DKIM is not checked",
-      },
-      { flag: "--json", desc: "machine-readable result: findings and a summary" },
-    ],
-    exit: ["0  no error-level finding", "1  an error-level finding, or bad input"],
-    examples: [
-      "forge mail-audit example.com",
-      "forge mail-audit example.com --selector google --selector s1",
-      "forge mail-audit example.com --json",
-    ],
-  },
+  "mail-audit": MAIL_AUDIT_COMMAND,
   appstore: {
     summary:
       "pre-submission checks for the App Store and Google Play: purpose strings, the privacy manifest and required-reason APIs (ITMS-91053), tracking, account deletion, login options, a restore path for In-App Purchase, Play's target API level and restricted permissions, cleartext and debuggable builds; each finding cites Apple's or Google's own page; reads files only, and a clean scan is not an approval",
