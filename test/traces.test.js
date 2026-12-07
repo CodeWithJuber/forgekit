@@ -7,8 +7,10 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
@@ -492,4 +494,85 @@ test("transcript reads are bounded: the 50 newest files, the last 5 MB of each, 
       1,
       "a linked transcript is not read twice",
     );
+});
+
+// A checkout may commit `.forge`, `.forge/trace` or the ignored sessions.jsonl as a symlink. The
+// Stop hook writes the session's command lines there, so writing through a link would append
+// text the repository chose (here a `$(…)` that a shell would run) to a file of the user's.
+test("a linked .forge, .forge/trace or trace file is refused, never written through", async (t) => {
+  const root = tempRoot(t);
+  const outside = mkdtempSync(join(tmpdir(), "forge-traces-outside-"));
+  t.after(() => rmSync(outside, { recursive: true, force: true }));
+  const startup = join(outside, "bashrc");
+  writeFileSync(startup, "# mine\n");
+  const link = (to, at, kind) => {
+    try {
+      symlinkSync(to, at, kind);
+      return true;
+    } catch {
+      return false; // creating links needs a privilege on Windows
+    }
+  };
+  const events = [{ type: "bash", command: "echo $(touch pwned)", exitCode: 1 }];
+  const block = { row: "blocked", classes: { code: ["src/a.js"] } };
+  const untouched = () => {
+    assert.equal(readFileSync(startup, "utf8"), "# mine\n", "the link's target is unchanged");
+    assert.deepEqual(readdirSync(outside), ["bashrc"], "nothing was made beside it");
+  };
+
+  mkdirSync(join(root, ".forge", "trace"), { recursive: true });
+  if (!link(startup, sessionTracePath(root), "file")) {
+    t.skip("creating links needs a privilege here");
+    return;
+  }
+  assert.throws(() => recordSessionTrace(root, "s1", events), /Refusing sessions\.jsonl/);
+  assert.throws(() => recordGateBlock(root, "s1", block), /Refusing sessions\.jsonl/);
+  assert.throws(() => readSessionTraces(root), /Refusing sessions\.jsonl/);
+  untouched();
+
+  // proposals.json is written beside it and moved in: a link there is replaced, not followed.
+  rmSync(sessionTracePath(root));
+  link(startup, proposalsPath(root), "file");
+  await analyzeTraces(root, { transcripts: false });
+  assert.equal(JSON.parse(readFileSync(proposalsPath(root), "utf8")).v, 1);
+  untouched();
+
+  rmSync(join(root, ".forge", "trace"), { recursive: true });
+  link(outside, join(root, ".forge", "trace"), "dir");
+  assert.throws(() => recordSessionTrace(root, "s1", events), /Refusing \.forge[\\/]trace/);
+  await assert.rejects(analyzeTraces(root, { transcripts: false }), /Refusing \.forge[\\/]trace/);
+  untouched();
+
+  rmSync(join(root, ".forge"), { recursive: true });
+  link(outside, join(root, ".forge"), "dir");
+  assert.throws(() => recordGateBlock(root, "s1", block), /Refusing \.forge:/);
+  assert.deepEqual(readSessionTraces(join(root, "missing")), [], "no .forge reads as no traces");
+  untouched();
+});
+
+test("the kept log is made private and trimmed to its newest lines past 1 MB", (t) => {
+  const root = tempRoot(t);
+  recordSessionTrace(root, "first", sessionEvents);
+  if (process.platform !== "win32") {
+    assert.equal(statSync(join(root, ".forge", "trace")).mode & 0o777, 0o700);
+    assert.equal(statSync(sessionTracePath(root)).mode & 0o777, 0o600);
+  }
+  const filler = JSON.stringify({
+    v: 1,
+    sid: "old",
+    at: "2026-01-01T00:00:00Z",
+    pad: "x".repeat(500),
+  });
+  writeFileSync(sessionTracePath(root), `${Array(2500).fill(filler).join("\n")}\n`, {
+    mode: 0o600,
+  });
+  recordSessionTrace(root, "newest", sessionEvents);
+  const rows = readSessionTraces(root);
+  assert.equal(rows.length, 2000, "trimmed to the newest 2000 lines");
+  assert.equal(rows.at(-1).sid, "newest", "the line just written is kept");
+  assert.deepEqual(
+    readdirSync(join(root, ".forge", "trace")).filter((n) => n.endsWith(".tmp")),
+    [],
+    "no temporary file is left behind",
+  );
 });

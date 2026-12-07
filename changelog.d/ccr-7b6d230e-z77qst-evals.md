@@ -32,3 +32,9 @@
   clustered, and a matched span reads `[redacted]` in `sessions.jsonl`, `proposals.json`, the
   printed report and each accept command. Transcript reads are bounded: the 50 most recently
   written files, the last 5 MB of each, never a link.
+- The Stop hook and `forge traces analyze` no longer write through a link. A checkout could commit
+  `.forge`, `.forge/trace` or `sessions.jsonl` as a symlink, and the hook would then have appended
+  the session's command lines to any file the user can write, such as a shell startup file. Each
+  part of the path must now be a plain directory or a single-linked regular file, opened without
+  following a link; a link is refused and the summary is skipped. The folder is made `0700` and
+  the files `0600`, and `proposals.json` is written to a new file and moved into place.

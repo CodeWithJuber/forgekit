@@ -8,10 +8,8 @@
 // person to accept; the analysis never applies one.
 import { createHash, randomUUID } from "node:crypto";
 import {
-  appendFileSync,
   closeSync,
   constants,
-  existsSync,
   fstatSync,
   lstatSync,
   mkdirSync,
@@ -20,8 +18,8 @@ import {
   readFileSync,
   readSync,
   renameSync,
-  statSync,
   writeFileSync,
+  writeSync,
 } from "node:fs";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { BRAND } from "./brand.js";
@@ -202,16 +200,83 @@ export function summarizeSession(events, { sid = "default", root = "", at } = {}
   };
 }
 
+// A checkout can commit `.forge` or `.forge/trace` as a symlink, or force-add the ignored
+// sessions.jsonl as one. The Stop hook writes command lines and file names from the session
+// there, so following a link would append text the repository chose to any file the user can
+// write (a shell startup file, a Git hook). Every part of the path must be a plain directory
+// or file; nothing here follows a link, and what is made here is private to the user.
+const NOFOLLOW = constants.O_NOFOLLOW ?? 0;
+
+/**
+ * Each part of `.forge/trace` under root, checked without following a link: the path when all
+ * are plain directories, null when one is missing (and `make` is false), and an error when one
+ * is a link or not a directory.
+ * @param {string} root
+ * @param {boolean} make create the missing parts, private to the user
+ */
+function traceDir(root, make) {
+  let dir = root;
+  for (const part of [".forge", "trace"]) {
+    dir = join(dir, part);
+    const st = lstatSync(dir, { throwIfNoEntry: false });
+    if (!st) {
+      if (!make) return null;
+      mkdirSync(dir, { mode: 0o700 });
+    } else if (st.isSymbolicLink() || !st.isDirectory())
+      throw new Error(`Refusing ${relative(root, dir)}: it is a link or not a directory`);
+  }
+  return dir;
+}
+
+/** Open a trace file that is a plain, single-linked regular file (made 0600 when missing). */
+function openPlain(file, flags) {
+  const before = lstatSync(file, { throwIfNoEntry: false });
+  // O_NOFOLLOW is 0 on Windows, so the lstat is what refuses a link there.
+  if (before && (before.isSymbolicLink() || !before.isFile()))
+    throw new Error(`Refusing ${basename(file)}: it is a link or not a regular file`);
+  const fd = openSync(file, flags | NOFOLLOW, 0o600);
+  try {
+    const st = fstatSync(fd);
+    if (!st.isFile() || st.nlink !== 1)
+      throw new Error(`Refusing ${basename(file)}: not a single-linked regular file`);
+    return fd;
+  } catch (error) {
+    closeSync(fd);
+    throw error;
+  }
+}
+
+/** Write a new private file next to `file` (never through an existing path), then move it in. */
+function replacePlain(file, text) {
+  const temp = `${file}.${randomUUID()}.tmp`;
+  writeFileSync(temp, text, { flag: "wx", mode: 0o600 });
+  renameSync(temp, file);
+}
+
 /** Append one line to the kept log, trimming it to its newest lines once it grows large. */
 function appendKept(root, row) {
-  const file = sessionTracePath(root);
-  mkdirSync(join(root, ".forge", "trace"), { recursive: true });
-  appendFileSync(file, `${JSON.stringify(row)}\n`);
-  if (statSync(file).size <= LOG_BYTES) return;
-  const lines = readFileSync(file, "utf8").split("\n").filter(Boolean).slice(-LOG_KEEP);
-  const temp = `${file}.${randomUUID()}.tmp`;
-  writeFileSync(temp, `${lines.join("\n")}\n`);
-  renameSync(temp, file);
+  const file = join(traceDir(root, true), "sessions.jsonl");
+  const fd = openPlain(file, constants.O_RDWR | constants.O_APPEND | constants.O_CREAT);
+  let text = null;
+  try {
+    writeSync(fd, `${JSON.stringify(row)}\n`);
+    const { size } = fstatSync(fd);
+    if (size > LOG_BYTES) {
+      const bytes = Buffer.alloc(size);
+      let pos = 0;
+      while (pos < size) {
+        const n = readSync(fd, bytes, pos, size - pos, pos);
+        if (!n) break;
+        pos += n;
+      }
+      text = bytes.subarray(0, pos).toString("utf8");
+    }
+  } finally {
+    closeSync(fd);
+  }
+  if (text === null) return;
+  const lines = text.split("\n").filter(Boolean).slice(-LOG_KEEP);
+  replacePlain(file, `${lines.join("\n")}\n`);
 }
 
 /** Keep one Stop's summary (the Stop hook calls this before it clears the session log). */
@@ -253,10 +318,19 @@ const parseLine = (line) => orElse(() => JSON.parse(line), null);
 
 /** The kept summaries and gate lines, oldest first; a torn or foreign line is skipped. */
 export function readSessionTraces(root) {
-  const file = sessionTracePath(root);
-  if (!existsSync(file)) return [];
+  const dir = traceDir(root, false);
+  if (!dir) return [];
+  const file = join(dir, "sessions.jsonl");
+  if (!lstatSync(file, { throwIfNoEntry: false })) return [];
+  const fd = openPlain(file, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+  let text;
+  try {
+    text = readFileSync(fd, "utf8");
+  } finally {
+    closeSync(fd);
+  }
   const rows = [];
-  for (const line of readFileSync(file, "utf8").split("\n")) {
+  for (const line of text.split("\n")) {
     const row = line.trim() ? parseLine(line) : null;
     if (row?.v === VERSION && typeof row.sid === "string") rows.push(row);
   }
@@ -643,11 +717,8 @@ export async function analyzeTraces(root, opts = {}) {
     proposalsPath: proposalsPath(root),
   };
   if (save) {
-    const file = proposalsPath(root);
-    mkdirSync(join(root, ".forge", "trace"), { recursive: true });
-    const temp = `${file}.${randomUUID()}.tmp`;
-    writeFileSync(
-      temp,
+    replacePlain(
+      join(traceDir(root, true), "proposals.json"),
       `${JSON.stringify(
         {
           v: VERSION,
@@ -659,7 +730,6 @@ export async function analyzeTraces(root, opts = {}) {
         2,
       )}\n`,
     );
-    renameSync(temp, file);
   }
   return report;
 }
