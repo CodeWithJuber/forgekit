@@ -19,19 +19,21 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
+import { commandLine } from "./brand.js";
+import { withVerificationGit } from "./code_state.js";
 import { secretKind } from "./guard_api.js";
 import { harnessChildPath, installedHarnessProgram } from "./harness_python.js";
 import { createHarnessTools } from "./harness_tools.js";
 import { hasSecret, redactSecrets } from "./secrets.js";
 import { contentHash } from "./util.js";
-import { planSuites, readVerifyEvents, verifyClaim, withVerificationGit } from "./verify.js";
 
 const invoke = promisify(execFile);
+const CMD = commandLine("harness");
 const MAX_FILES = 6000,
   MAX_BYTES = 64 * 1024 * 1024,
   MAX_FILE = 4 * 1024 * 1024;
 const commandText = (argv) => argv.map((s) => JSON.stringify(s)).join(" ");
-function readBounded(path, limit) {
+export function readBounded(path, limit) {
   const fd = openSync(
     path,
     constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0),
@@ -55,53 +57,7 @@ function readBounded(path, limit) {
   }
 }
 
-function checkReceipt(root) {
-  const dir = join(root, ".forge");
-  for (const path of [dir, join(dir, "provenance.json"), join(dir, "verify-events.jsonl")])
-    if (lstatSync(path).isSymbolicLink()) throw new Error("Refusing a linked verification receipt");
-  const prov = JSON.parse(
-    readBounded(join(dir, "provenance.json"), 8 * 1024 * 1024).bytes.toString("utf8"),
-  );
-  const history = lstatSync(join(dir, "verify-events.jsonl"));
-  if (!history.isFile() || history.nlink !== 1 || history.size > 32 * 1024 * 1024)
-    throw new Error("Verifier history must be a bounded regular file");
-  const checked = verifyClaim({ provenance: prov }, { cwd: root });
-  if (
-    checked.verdict !== "CONFIRMED" ||
-    checked.signature !== "VALID" ||
-    checked.tree !== "MATCHED" ||
-    !prov.codeState?.gitAvailable ||
-    !prov.codeState?.dirtyHash ||
-    prov.tests?.status !== "PASS"
-  )
-    throw new Error(
-      `A signed PASS for this checkout's current tree is required (${checked.verdict})`,
-    );
-  const event = readVerifyEvents(root).find(
-    (e) =>
-      e.runId === prov.event?.runId &&
-      e.inCheckout &&
-      e.authScope === "event" &&
-      e.status === "PASS" &&
-      e.pre?.dirtyHash === prov.codeState.dirtyHash &&
-      e.post?.dirtyHash === e.pre.dirtyHash &&
-      e.pre.head === prov.codeState.head &&
-      e.post.head === e.pre.head,
-  );
-  if (!event?.suites?.length || event.suites.some((s) => s.status !== "PASS" || s.exitCode !== 0))
-    throw new Error("Missing authenticated, passing suite event for this checkout");
-  return {
-    ok: true,
-    scope: "project-suites",
-    command: "forge verify --claim",
-    fingerprint: prov.codeState.dirtyHash,
-    output: redactSecrets(
-      `Authenticated run ${event.runId}\n${event.suites.map((s) => `${s.cwd} ${s.label} — ${s.status}, exit ${s.exitCode}`).join("\n")}`,
-    ).slice(0, 10000),
-  };
-}
-
-function checkAssertions(spec, { root, request, runId }) {
+function checkAssertions(spec, { root, request, runId }, suites) {
   if (
     !Array.isArray(spec.acceptance) ||
     !spec.acceptance.length ||
@@ -115,7 +71,7 @@ function checkAssertions(spec, { root, request, runId }) {
     throw new Error(
       "The operator assertion contract must identify this run, task and every acceptance criterion",
     );
-  const planned = planSuites(root);
+  const planned = suites(root);
   if (planned.suites.length || planned.coverage.truncated)
     throw new Error("Project suites require a signed receipt or isolated test command");
   const read = createHarnessTools().find((t) => t.name === "read_file");
@@ -162,7 +118,7 @@ function checkAssertions(spec, { root, request, runId }) {
       return {
         ok: false,
         scope: "file-assertions",
-        command: "forge harness file assertions",
+        command: `${CMD} file assertions`,
         output: results.join("\n"),
       };
   }
@@ -172,7 +128,7 @@ function checkAssertions(spec, { root, request, runId }) {
   return {
     ok: true,
     scope: "file-assertions",
-    command: "forge harness file assertions",
+    command: `${CMD} file assertions`,
     fingerprint: contentHash(JSON.stringify([...observed])),
     output: `Only the run-bound file assertions were verified.\n${results.join("\n")}`,
   };
@@ -252,7 +208,7 @@ function snapshot(root, dest, signal) {
   return hash.digest("hex");
 }
 
-const FAIL_COMMAND = "forge harness verifier";
+const FAIL_COMMAND = `${CMD} verifier`;
 export function validateContainerVerifier(spec) {
   const { runtime, image, command } = spec;
   if (
@@ -375,21 +331,32 @@ async function runContainer(spec, { root, signal }) {
   }
 }
 
-/** Options must come from the local operator. Request-file or MCP arguments cannot authorize a verifier command. */
-export function createHarnessVerifier(options = { mode: "receipt" }) {
+/** Options must come from the local operator. Request-file or MCP arguments cannot authorize a verifier command.
+ * `receipt` is the project's verify gate, `{check, suites}` (src/harness_receipt.js holds
+ * forge's): `check(root)` accepts only a signed PASS for this checkout, `suites(root)` plans
+ * the project's test suites. Without it a receipt cannot be checked and project suites cannot
+ * be ruled out, so receipt mode and file assertions both fail closed; a pinned container
+ * check needs neither. */
+export function createHarnessVerifier(options = { mode: "receipt" }, receipt = undefined) {
   const spec = structuredClone(options);
   return async function verify(input) {
     const root = realpathSync.native(input.root);
     try {
       input.signal?.throwIfAborted();
       if (spec.mode === "receipt") {
+        if (typeof receipt?.check !== "function")
+          throw new Error("No receipt checker: a signed receipt cannot be verified here");
         const git = installedHarnessProgram(root, "git");
-        return withVerificationGit(git, harnessChildPath(root), () => checkReceipt(root));
+        return withVerificationGit(git, harnessChildPath(root), () => receipt.check(root));
       }
       if (spec.mode === "assertions") {
+        if (typeof receipt?.suites !== "function")
+          throw new Error(
+            "No suite planner: file assertions cannot rule out project suites here; use a pinned container check",
+          );
         const git = installedHarnessProgram(root, "git");
         return withVerificationGit(git, harnessChildPath(root), () =>
-          checkAssertions(spec, { ...input, root }),
+          checkAssertions(spec, { ...input, root }, receipt.suites),
         );
       }
       if (spec.mode === "container") return await runContainer(spec, { ...input, root });

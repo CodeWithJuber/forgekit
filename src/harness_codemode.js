@@ -25,7 +25,7 @@ import {
   SANDBOX_ENV_PRELUDE,
   sandboxPermissionFlag,
   spawnSandboxedNode,
-} from "./harness_skills.js";
+} from "./harness_sandbox.js";
 
 /** Budget keys for scripts: their defaults and accepted ranges. */
 export const SCRIPT_BUDGET = Object.freeze({

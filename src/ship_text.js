@@ -4,7 +4,7 @@
 import { BRAND } from "./brand.js";
 import { foldFragments, splitSections } from "./changelog_fragments.js";
 import { stripHtmlComments } from "./squeeze_filters.js";
-import { isTestFile } from "./substrate.js";
+import { isTestFile } from "./test_files.js";
 
 // ── pull request ─────────────────────────────────────────────────────────────────────
 

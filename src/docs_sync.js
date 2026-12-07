@@ -10,7 +10,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join } from "node:path";
 import { load as loadAtlas, RULES } from "./atlas.js";
 import { CALL_IGNORE, extractCalledSymbols } from "./extract.js";
-import { isTestFile } from "./substrate.js";
+import { isTestFile } from "./test_files.js";
 import { NOT_OWN_STATE } from "./util.js";
 
 function git(root, args) {

@@ -17,6 +17,7 @@ import { CERTIFY_COMMAND } from "./commands_certify.js";
 import { CHOOSE_COMMAND } from "./commands_choose.js";
 import { CRAWL_COMMAND } from "./commands_crawl.js";
 import { EXPERIMENT_COMMAND } from "./commands_experiment.js";
+import { HARNESS_COMMAND } from "./commands_harness.js";
 import { HUMANIZE_COMMAND } from "./commands_humanize.js";
 import { MAIL_AUDIT_COMMAND } from "./commands_mail_audit.js";
 import { PEER_COMMAND } from "./commands_peer.js";
@@ -321,22 +322,7 @@ export const COMMANDS = {
   stack: "detect this repo's real stack (languages, frameworks, test commands) from its manifests",
   radar:
     "dependency-currency rings — staleness/major-lag/advisories from live registry evidence, cached 24h",
-  harness: {
-    summary:
-      "run host-neutral supervised tasks with policy, budgets, verification and replayable evidence",
-    usage:
-      "forge harness init|connect|trust|supervise on|off|routes|run|resume|show|steps|replay|expect|stats|audit|drift|approvals|memory|extensions|skills|jobs|council|map|controls|pause|sample|ux|revert|plan",
-    examples: [
-      "forge harness init --hosts claude,codex,kimi,generic --supervised",
-      "forge harness supervise off",
-      'forge harness run "Fix the retry bug" --accept "Retry tests pass"',
-      "forge harness jobs tick",
-      "forge harness council generation status default",
-      "forge harness steps RUN_ID 12",
-      "forge harness expect RUN_ID expected-tools.json",
-      "forge harness plan check plan.md",
-    ],
-  },
+  harness: HARNESS_COMMAND,
   develop: {
     summary:
       "assemble a development plan, search prior solutions, assess security and select verification for the current change",

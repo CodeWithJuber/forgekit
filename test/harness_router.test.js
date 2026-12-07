@@ -6,6 +6,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import { commandLine } from "../src/brand.js";
 import {
   createHarnessModel,
   defaultHarnessRouting,
@@ -451,7 +452,7 @@ test("a failed route carries an operator hint built from its configuration, neve
     /route "local" \(model qwen2\.5-coder:7b at http:\/\/127\.0\.0\.1:11434\/v1\)/,
   );
   assert.match(err.hint, /ollama pull qwen2\.5-coder:7b/);
-  assert.match(err.hint, /forge harness supervise off/);
+  assert.ok(err.hint.includes(`${commandLine("harness")} supervise off`), err.hint);
   assert.ok(!err.hint.includes(marker), "nothing from the provider's body");
   // The paid fixture names its key variable; the hint repeats the name, never a value.
   const r = { ...paid, baseUrl: "https://gw.example.test/v1?x=1" };

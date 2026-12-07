@@ -32,7 +32,10 @@
         "src/commands_crawl.js",
         "src/commands_vault.js",
         "src/commands_peer.js",
-        "src/minhash.js"
+        "src/minhash.js",
+        "src/workspace_read.js",
+        "src/test_files.js",
+        "src/commands_harness.js"
       ]
     },
     {
