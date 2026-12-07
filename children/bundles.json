@@ -1,0 +1,7 @@
+{
+  "$comment": "Shared file sets copied into several children. A manifest names a bundle under \"use\"; a file listed by two manifests outside a bundle fails `node scripts/children.mjs check`.",
+  "brand": {
+    "description": "The brand layer: src/brand.js reads brand.json and package.json from the package root, both generated for each child.",
+    "files": ["src/brand.js"]
+  }
+}
