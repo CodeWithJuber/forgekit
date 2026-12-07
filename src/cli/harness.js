@@ -4,8 +4,6 @@ import { parseArgs } from "node:util";
 import { harnessAdvisorConfig } from "../harness_advisor.js";
 import {
   connectHarnessHosts,
-  harnessModelProfiles,
-  harnessPolicyEffort,
   initHarness,
   loadHarnessConfig,
   localVerifier,
@@ -22,6 +20,7 @@ import {
   parseHarnessHosts,
 } from "../harness_hosts.js";
 import { approvalStore } from "../harness_policy.js";
+import { harnessModelProfiles, harnessPolicyEffort } from "../harness_profiles.js";
 import { describeHarnessRoutes, harnessSpend } from "../harness_router.js";
 import {
   auditHarnessRun,

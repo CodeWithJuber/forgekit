@@ -24,7 +24,6 @@ import {
   scriptBudgetProblem,
   scriptReport,
 } from "./harness_codemode.js";
-import { harnessModelProfile, harnessPolicyEffort, harnessStepEffort } from "./harness_config.js";
 import { harnessPaused } from "./harness_controls.js";
 import { createHarnessHooks } from "./harness_hooks.js";
 import { assembleHarnessContext, harnessRepoSlices, noteLine } from "./harness_memory.js";
@@ -36,6 +35,7 @@ import {
   validateHarnessArgs,
   visibleHarnessTools,
 } from "./harness_policy.js";
+import { harnessModelProfile, harnessPolicyEffort, harnessStepEffort } from "./harness_profiles.js";
 import {
   appendHarnessEvent,
   evidenceText,

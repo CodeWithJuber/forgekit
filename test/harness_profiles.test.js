@@ -7,17 +7,16 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { initHarness, loadHarnessConfig } from "../src/harness_config.js";
+import { runHarness } from "../src/harness_loop.js";
+import { defaultHarnessPolicy } from "../src/harness_policy.js";
 import {
   HARNESS_MODEL_PROFILES,
   harnessModelProfile,
   harnessModelProfiles,
   harnessPolicyEffort,
   harnessStepEffort,
-  initHarness,
-  loadHarnessConfig,
-} from "../src/harness_config.js";
-import { runHarness } from "../src/harness_loop.js";
-import { defaultHarnessPolicy } from "../src/harness_policy.js";
+} from "../src/harness_profiles.js";
 import { createHarnessTools } from "../src/harness_tools.js";
 import { pruneHarnessRuns, replayHarnessRun } from "../src/harness_trace.js";
 
@@ -571,7 +570,7 @@ test("a model-id pattern matches in linear time, however many stars it has", () 
   // with a time limit, so a regression fails instead of hanging the suite.
   // A file:// URL, not a path: on Windows an absolute path such as D:\… is not a URL
   // import() accepts.
-  const config = new URL("../src/harness_config.js", import.meta.url).href;
+  const config = new URL("../src/harness_profiles.js", import.meta.url).href;
   const script = `
     const { harnessModelProfile } = await import(${JSON.stringify(config)});
     const policy = { modelProfiles: [{ name: "stars", match: ["${"a*".repeat(30)}b"] }] };
