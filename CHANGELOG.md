@@ -6,6 +6,349 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-07
+
+### Added
+
+- **`forge traces analyze`: learn from failures across sessions.** At every Stop the hook now
+  keeps one compact, redacted summary of the session in `.forge/trace/sessions.jsonl` after it
+  clears the raw event log. The summary holds the failed commands (a failed test run counts as a
+  verification failure), the edits per file and any correcting message. The completion gate adds
+  a line when it blocks. `forge traces analyze` reads those summaries, every harness run and
+  Claude Code's transcripts of this project. It clusters five failure signals by kind and
+  normalized key, with counts and examples: tool errors, a file edited 3 or more times in one
+  session, stop-gate blocks, failed verification and human corrections (including denied
+  approvals and `forge harness revert`). It then proposes a rule or lesson for each cluster seen
+  at least `--min` times. Proposals are printed and saved to `.forge/trace/proposals.json`, each
+  with the `forge remember` command that accepts it. Nothing is applied by the analysis.
+- **`forge harness replay --rerun RUN_ID`: rerun a recorded run against the current harness.**
+  The model's recorded turns are played back, and every tool output and verification verdict is
+  served from the trace. The current policy, gate, validators, budgets and model profile decide
+  what happens. The rerun writes no file, runs no command and calls no model, and its own record
+  stays in memory. It prints both outcomes, lists where they differ and exits 1 when they do. It
+  also lists what the trace could not supply (cut arguments, failed drafts, advisor
+  consultations, extensions). It reads `harness/` as it stands, so a harness edit can be tried on
+  old runs before `forge harness trust`.
+- **`forge eval`: rollout evals of the supervised harness.** Each task of a suite
+  (`.forge/evals/suite.json`) runs several times as harness runs. Each run is decided by the
+  harness's own verification.
+  - **Independent attempts.** Each attempt works in a fresh git worktree of `HEAD`
+    (`.forge/worktrees/evals/<uuid>`), so no repeat starts from an earlier attempt's edits. The
+    worktree and its branch are thrown away afterwards, even when the run fails.
+  - **pass@k and pass^k.** `forge eval run --repeats N --k K` reports both, per task and over the
+    suite. pass@k uses Chen et al.'s unbiased estimator 1 − C(n−c, k)/C(n, k), and pass^k is
+    C(c, k)/C(n, k).
+  - **A frozen lite set.** `forge eval freeze --ids a,b` pins a lite set in the repository
+    (`<suite>.lite.json`) by each task's SHA-256. `--lite` runs only those tasks. When a lite
+    task's content changed or left the suite, the run is refused and names the task, until
+    `--refreeze` accepts the change.
+  - **Regression tasks from failures.** `forge eval add-failure RUN_ID` turns a failed recorded
+    harness run into a regression task:
+    - every string passes the secret redactor;
+    - the run id is validated, so it cannot name a path outside the run store;
+    - a passed or unfinished run is refused.
+  - **Harness A/B.** `forge eval ab --a PROFILE --b PROFILE [--route ROUTE]` runs two harness
+    profiles on the same model route. It reports each arm's pass@k and pass^k, and grades the
+    second against the first on the equal-budget ladder.
+  - **Library.** `passAllN` (pass^k) and `LADDER_LEVELS` are exported from the ladder module.
+- **`forge harness jobs work --parallel N [--keep-failed]`** runs up to N queued jobs at once
+  (1 to 16).
+  - **Worktrees.** Each job runs in its own git worktree, `.forge/worktrees/jobs/<job-id>`, on
+    the branch `forge/jobs/<job-id>`. Lanes claim jobs through the store's lease, so no job runs
+    twice.
+  - **Cleanup.** A finished job's worktree is removed when it holds no uncommitted changes, and
+    the branch is always kept. A job that will resume keeps its worktree. `--keep-failed` keeps
+    failed ones for inspection.
+  - **Where a run works.** A harness run can take a `workdir`, an absolute path where its tools
+    and verifier work, while its record, approvals and trust stay with the project.
+  - **Receipts in a worktree.** The default `receipt` verifier checks a worktree run against the
+    project checkout's signed receipt, and passes it only while the worktree is the same commit
+    with no edits, so the receipt never vouches for a worktree's edits. Tasks that edit need a
+    `container` verifier, as in the checkout. `forge eval run` and `ab` print a caution under the
+    receipt verifier.
+  - **Programs come from outside the project too.** A worktree run's verifier resolves `git`,
+    `docker` and `podman`, and builds its child `PATH`, outside the project checkout as well as
+    outside the worktree. npm puts `<project>/node_modules/.bin` first on `PATH`, so a program of
+    that name tracked there would otherwise have run as the user before the container's limits.
+  - **Leftover branches and failed worktrees.** A job whose folder was deleted, or whose
+    worktree was removed through git, resumes on its kept branch, with its commits. A worktree
+    that cannot be prepared is reported as the job's result with its cause, not as "Runner
+    unavailable". When git creates a worktree on the wrong commit, it is removed again; the new
+    branch is deleted only if it has no commit beyond the base.
+- **Standalone npm packages can now be generated from forgekit's own tree** (ADR 0012). Three
+  pilots build and pass their own tests outside the repository in CI: `@codewithjuber/agent-drivers`,
+  `@codewithjuber/certify` (library) and `@codewithjuber/mail-audit` (library and command line).
+  None of them is published to npm yet. `docs/PACKAGES.md` has the catalogue and the release
+  runbook.
+- **A table of commands that moved to a package of their own** (`src/commands_moved.js`). It
+  prints nothing until a package is published. The release named in `removeIn` hands the child
+  over: forgekit deletes the command and `children/<name>/`, sets `removed`, and the child's own
+  repository becomes its source. A test enforces that a `MOVED` entry and a `moved` manifest go
+  together.
+- `node scripts/children.mjs check --isolated` runs each child's own tests; the offline check in
+  `npm test` does not.
+- **`forge atlas impact <file|symbol> [--json]`** prints the blast radius of a file or symbol
+  from the graph the last `forge atlas build` wrote: where the target is defined, the files that
+  use it directly, then the files that reach it through them, with the graph's completeness
+  warnings (capped graph, ambiguous references, unresolved imports). `--json` prints the whole
+  report. It exits 1 when the target is not in the graph. Unlike `forge impact`, it reads the
+  existing index as is and adds no hazard weighting, runtime map or model pass. `forge atlas
+  --help` now documents every subcommand.
+- **Child packages that are also Claude Code plugins.** `scripts/children.mjs` now builds a
+  package child with a `plugin` key as a plugin too (generated `.claude-plugin/plugin.json`, and
+  the child's own `skills/`, `agents/` and `hooks/`), builds plugin-only children (manifest kind
+  `plugin`, with skills and agents copied from forgekit and `requires: "forge"`), and has a
+  `marketplace --out <dir>` command that writes the `forge-plugins` marketplace repository from
+  `children/marketplace.json`. New manifest fields: `cli.bin`, `cli.commands`, `devUse`,
+  `plugin` (`bin`, `dependencies`, `keywords`), `skills`, `agents` and `requires`.
+- **Ten more packages and a set of plugins are built, none published:** `humanize`,
+  `agent-security` (`scan`, `release-check`, `vuln-rank`), `code-atlas` (forge's `atlas`),
+  `appstore-check`, `decide` (`choose`, `experiment`), `vector-search`, `ui-check` (forge's
+  `uicheck`), `research-kit` (`research`, `crawl`), `note-vault` (forge's `vault`) and
+  `agent-peer` (forge's `peer`, able to message it); plugins `forge-core`,
+  `forge-security`, `forge-method`, `forge-research`, `forge-design`, `forge-agent-ops`,
+  `forge-business`, `forge-crew` and `forge-guards`. `docs/PACKAGES.md` has the catalogue, the
+  plugin install commands and the runbook; ADR 0012 has a dated amendment: building is not
+  paced, publishing to npm stays at most three packages per wave.
+- **Two more packages are built, not published:** `jev-memory` (forge's `memory` as
+  `jev-memory status|replay|verify|forget`, with the Jev client and the layer decisions as a
+  library; Jev stays opt-in and needs a TypeSafe key) and `agent-harness` (the core of
+  `forge harness` as `agent-harness`, with the core runtime, config, policy, router, verifier and
+  trace modules as a library; Python 3 for YAML controls and the spend ledger). Both are Claude
+  Code plugins with one skill. New bundles in `children/bundles.json`: `minhash`, `util`,
+  `ledger`, `workspace-state`, `skillgate`, `mathcore-sequential`, `test-fixtures` and
+  `test-setup`.
+- **Coding agent workspace in `forge dash`, first part: the server side.** This release has no
+  screens yet; they come in a later release. What it adds:
+  - **Sessions.** The dashboard can start a Claude Code session in its own git worktree and branch
+    (`<cli>/ws/<id>`), send it prompts, cancel it and close it. At most 4 run at once.
+  - **Your own login.** Each session runs the unmodified `claude` binary on your own login, with
+    `--permission-prompts none`. It needs Claude Code 2.1.295 or later.
+  - **Live events.** The `/api/ws/` routes stream a session's events over server-sent events.
+    A reconnecting client resumes with `Last-Event-ID`, without gaps or repeats.
+  - **Approvals.** A `PermissionRequest` hook asks the dashboard's permission broker. The broker
+    waits `FORGE_WS_APPROVAL_SECONDS` (default 120) for your answer, then denies.
+  - **Protected paths and commands are refused before anyone is asked.** A `PreToolUse` hook calls
+    forgekit's own `protect-paths` guard first, and always protects `.git`.
+  - **Hook failures.** Both hooks set `onFailure: "block"`, so a hook that crashes or times out
+    blocks the call instead of letting it run.
+  - **Access.** Every `/api/ws/` route is loopback-only. Reads and writes need the dashboard
+    session from a launch link (cookie and token), and writes a same-origin request. The hook
+    route takes a per-session token that only reaches that session's broker.
+  - **Restarts.** A session that is not running in this dashboard (its agent was lost, or another
+    dashboard runs it) shows as not running here. Nothing is ended on its own: you close it,
+    which only marks it ended and leaves its files in place.
+  - **Busy moments.** Permission checks run in worker threads with a 2-second budget, and bursts
+    of checks wait in a short queue instead of being refused. The dashboard stays responsive
+    while a slow check runs.
+  - **The event log.** Each session's events go to a private, append-only log (folder 0700, file
+    0600).
+- **`forge dash --url [--port <n>]`** prints a new one-time link to the dashboard you already run
+  on that port (default 4242), from your private launch file, for a new browser or a lost cookie.
+  With `--json`: `{link, port, expiresAt}`. `forge dash --json` now also prints `link`.
+- **`forge certify`: answers that carry a certificate an independent checker re-checks.** A
+  proposer (a model, a person or a hint) may suggest an answer; a checker that always terminates
+  decides, and a complete search answers when the proposal fails, so the answer is right whoever
+  proposed it. The method is the owner's research kit "Exact Guarantees for Local Agents"
+  (v1.1.0) and Frontier Research v2; ADR 0011 (`docs/adr/0011-certified-answers.md`) records it.
+  - **`reach`** decides whether one vertex reaches another in a graph file or in this
+    repository's import graph (`--imports`): YES with a path, NO with a closed set that holds the
+    start, leaves out the target and has no edge leaving it. `--hint` takes a proposed
+    certificate, used only when the checker accepts it.
+  - **`fsm`** compares two state machines: YES with a relation that proves they give the same
+    output after every finite word, NO with the shortest word on which they differ.
+  - **`learn`** learns a machine from a black box (a machine file asked only through queries, or
+    a recorded table of answers) under a stated state bound, with the observation-table learner
+    or `--probing`. The certificate states the bound as an assumption and claims nothing beyond
+    it.
+  - **`clarify`** reads the job statuses of a CI run under the four meanings of "needs
+    attention": ANSWER when they agree, ASK with the shortest separating question when they do
+    not, DEFER on invalid evidence.
+  - **`ci-attention`** answers "does at least one job of this CI attempt need attention?" with
+    YES, NO, ASK (and the clarifying question), DEFER or WAIT, from the research kit's 8-state
+    machine (re-checked against the 68-state reference on load). `--snapshot` replays an
+    archived run offline. `--collect` reads the attempt and every jobs page from the GitHub API,
+    refuses an attempt that changes while it is read, and signs an Ed25519 receipt
+    (`node:crypto`); `--receipt` answers only after the receipt verifies against the operator's
+    pinned `--public-key`, the scope flags and the clock (900 s), and DEFERs otherwise;
+    `--keygen` writes the collector's key pair (private key 0600) and refuses a key folder that
+    is a symbolic link, belongs to another user, or that others can write to.
+  - **`check`** re-checks any certificate by its kind; a tampered certificate, an unknown kind,
+    a reach certificate without its graph, or a receipt answer without the operator's key and
+    scope fails closed. For a ci-attention certificate it prints whether the receipt verified
+    (`signed`).
+  - Every certificate is one JSON shape and lists its assumptions. Exit status 0 for a definite
+    answer or a passed check, 1 for a failed check or refused input, 2 for ASK, DEFER or WAIT.
+- **The research skills** `research-method` and `research-team` gain the owner's research method
+  in tradition-neutral form: the smallest preserving case, an independent first draft, fair
+  critique, stalled-work analysis, preregistration, the six roles, the blocker-as-question loop
+  that re-runs the parent test, the methods catalog and the completion rule.
+- **Statistics:** `wilsonInterval(k, n)` (the Wilson score interval; n = 0 makes no claim) and
+  `pairedBootstrap(a, b, {resamples, seed})` (a seeded, reproducible paired percentile bootstrap)
+  in `src/mathcore/stats.js`.
+- **Plan review gate.** When Claude Code leaves plan mode (`ExitPlanMode`), forgekit reviews the plan.
+  - **Review.** It parses the plan into steps. Each step gets a risk class, its consequence ×
+    reversibility cell and a Rule of Two check. Steps it cannot read or classify are never treated as
+    safe.
+  - **Card.** When a step needs approval, the hook denies once with a short review card in the chat:
+    risky steps first, then what was not checked.
+  - **Approving.** The person replies `approve`, or `approve: <notes>`, which carries the notes to the
+    agent. The approval:
+    - is bound to the plan's SHA-256 and the session;
+    - is used once and expires after `FORGE_PLAN_APPROVAL_MINUTES` (default 30);
+    - is revoked by a later reject.
+  - **Approval comes from the person.** Only a typed chat reply approves through the hook; nothing
+    the agent prints can produce one. The terminal commands refuse a detected agent session, and
+    the dashboard needs its write token. An agent with a shell running as the same OS user could
+    still get past those two and the records file; the limits are printed by `plan status`.
+  - **Policy.** `FORGE_PLAN_REVIEW` selects `risky` (default), `always`, `native` (keep Claude Code's
+    own dialog) or `off`.
+  - **Codex.** Codex gets the same card for a `<proposed_plan>` through its Stop hook.
+  - **Hook timeout.** `forge hooks on` writes a 30 s timeout for the new hook.
+- `forge harness plan check <file> [--json]`: reviews any Markdown plan. It exits 0 (nothing needs
+  approval), 2 (a step needs approval or part was not checked) or 1 (unreadable).
+- `forge harness plan status|approve|reject`: pending reviews and recent decisions. Approving or
+  rejecting from a terminal is refused inside a detected agent session (an environment check).
+- `forge dash`: a Plans panel in the Runs view lists pending reviews, with Approve and Reject behind the
+  existing write token.
+- `forge harness ux` reports plan metrics, each with its numerator and denominator:
+  - plans reviewed, plan acceptance and overrides;
+  - revisions before approval;
+  - median time to decide.
+- **Known limit:** the review is a word-list heuristic, calibrated on 24 hand-labelled plans. Its
+  records belong to the same OS user as the agent.
+- `research-method` points to the universal-frontier-research skill (canonical repo
+  CodeWithJuber/frontier-weaver) for genuinely open research questions: evidence ledger,
+  prior-art checks, kill tests.
+- forgekit's own `.claude/settings.json` offers the mizan-mind plugin at project scope.
+- Spec for the coding agent workspace in `forge dash`:
+  `intent/2026-11-30-coding-agent-workspace-in-the-dashboard/` (30 requirements across six
+  waves; design choices recorded with Jev).
+
+### Changed
+
+- `forge harness map` suggests `forge harness replay --rerun` for the replays row.
+- No forgekit command changes for users. Internally, the private-address check moved to
+  `src/private_address.js` and the `mail-audit` registry entry to `src/commands_mail_audit.js`.
+- No other command changes for users: `forge humanize`, `scan`, `release-check`, `vuln-rank`,
+  `appstore`, `choose` and `experiment` print the same bytes and exit with the same status as
+  before. Internally, each now has its handler in `src/cli/<name>.js` and its registry entry in
+  `src/commands_<name>.js`, so it can later ship as a standalone package:
+  - The model pass of the impact search moved from `src/atlas.js` to `src/atlas_llm.js`.
+    `impact()` takes a `propose` hook instead of `llm` and `run`; `llmProposer({llm, run})`
+    builds the old behaviour. `src/atlas.js` no longer loads the model client.
+  - The humanize library takes its embedding backend and the CLI handler its model client from
+    the caller, so neither is in their import closure; `forge humanize` passes both as before.
+  - `parseJsonc`, `cleanText`, `toPosix` and the CSV reader moved to the leaf modules
+    `src/jsonc.js`, `src/clean_text.js`, `src/posix_path.js` and `src/csv.js`; their old
+    modules re-export them.
+  - The atlas index and the humanize voice profile and taboo list are kept in the brand's state
+    folder (`BRAND.dir`, the last segment of the brand's home folder: `.forge` here).
+- `forge uicheck`, `research`, `crawl`, `vault` and `peer` also print the same bytes and exit
+  with the same status as before, with their handlers and registry entries in their own modules:
+  - The UI checks no longer import the ledger. Minting and loading the project design claim,
+    `interact --record` and the completion gate's stamp are in `src/ui_ledger.js`, which
+    `forge uicheck` lends the handler: import `mintProjectFingerprint`, `loadProjectFingerprint`
+    (formerly `src/uifingerprint.js`), `recordInteraction` and `verdictOutcome` (formerly
+    `src/uiinteract.js`) from there. `visualGate` takes a `projectFingerprint` loader.
+  - The MinHash helpers moved to the leaf `src/minhash.js` (`src/ledger.js` re-exports them), so
+    research no longer loads the ledger, and peer takes `cleanText` from `src/clean_text.js`
+    instead of the model loop. forge still keeps peer keys in its user state folder.
+  - research's reliability file, the vault snapshot and the uicheck journey, scroll and visual
+    evidence are kept in `BRAND.dir`. The crawler's User-Agent token drops an npm scope from the
+    package name and falls back to the npm page when the brand names no repository; forge's is
+    unchanged.
+- `src/guard_api.js` is now the one place where core code reads the `protect-paths` guard
+  (ADR 0009). Six files cross from `src/` into `global/`, down from 9.
+- No `forge harness` output changes. Internally the supervised harness now has a core that runs
+  without forge's memory store, code index, private sources, verify gate, extensions or skills,
+  which come in as adapters: `src/harness_runtime_core.js` is the only module that calls the
+  loop (a test keeps it so), and `src/cli/harness_core.js` serves `init`, `trust`, `status`,
+  `routes`, `verifier`, `run`, `resume`, `show`, `steps`, `replay`, `audit`, `recover`, `expect`,
+  `stats`, `prune` and `approvals` without the full CLI. The registry entry moved to
+  `src/commands_harness.js`, and the harness's messages name the command with `commandLine()`.
+- The harness verifier takes the verify gate as an argument. Without it, receipt mode and
+  operator file assertions fail closed (no receipt can be checked and project suites cannot be
+  ruled out); forge always passes it.
+- New leaf modules, moved verbatim: `src/workspace_read.js` (the bounded, race-checked workspace
+  read), `src/test_files.js` (`isTestFile`), `src/harness_profiles.js` (model profiles and step
+  effort), `src/harness_context.js` (the step window), `src/harness_receipt.js` (forge's receipt
+  check) and `src/harness_sandbox.js` (the permission-model process for skills and Code Mode).
+  `src/test_integrity.js` loads 5 modules instead of 72, `src/harness_verify.js` 14 instead of 79.
+- `harness replay --rerun`, parallel worktree jobs, eval attempts and worktree receipt
+  verification go through the same seams, with no output change: a rerun reaches the loop only
+  through the core's `rerunHarnessLoop`, which takes an in-memory run record and nothing else;
+  the core command line serves `replay --rerun` with the built-in tools (forge adds its approved
+  skill tools); the core passes a run's `workdir` on; and the project's receipt vouches for a
+  worktree through the receipt adapter's `check(root, project)`, so a core without one still
+  fails closed there.
+- No forgekit command changes for users: `forge memory`, `forge remember` and the
+  `forge_memory_decide` and `forge_remember` MCP tools print exactly what they printed before.
+  Internally, the Jev memory library and its `memory` command were separated from the rest of
+  forge, so they can later ship as a package of their own (no package is generated yet):
+  - Three helpers moved to leaf modules: the working-tree lookup (`src/workspace_root.js`), the
+    intent tokenizer (`src/intent_grams.js`) and the chars/3.6 token estimate
+    (`src/context_tokens.js`). `src/jev.js` now loads 8 files instead of 16.
+  - `BRAND.dir` names the state folder a command keeps inside a project (`.forge` here). The
+    repo ledger, its `.gitattributes` merge rule, the Jev journal, the learned-skill record and
+    the brain store are built from it.
+  - Storing a fact after the semantic check moved to `src/remember_verified.js`; the library
+    keeps only the fact-file path its floor reads. `src/jev_memory.js` now loads 16 files
+    instead of 30.
+  - `memoryDryRun` takes the working layer's assembler as an option. forge passes its context
+    assembler, the learned skills and its `discover setup` hint from `src/jev_memory_forge.js`;
+    without an assembler the working layer reports that it has none.
+  - The `memory` command's handler imports only the brand, the formatter and a new
+    `src/cli/heading.js` (the `--verbose` title line), and its standalone registry entry is
+    `src/commands_memory.js`. The command's import closure went from 68 files to 35.
+
+### Fixed
+
+- **The Mintlify changelog page no longer fails `forge docs check`.** The site's phantom-variable
+  check read `mintlify/changelog/` like any curated page, so the v2.6.0 release, whose notes
+  mention a `FORGE_X` placeholder, failed the quality gate. The changelog page is history rendered
+  from `CHANGELOG.md`, and like `CHANGELOG.md` it may name variables since removed. The check now
+  skips it, and still flags a variable nothing reads on every other page.
+- `forge traces analyze` no longer keeps a credential found in a failed command, a tool error or a
+  file path. Before this fix it could store such a value as a cluster key and then propose it.
+  Every key and example now passes the secret redactor where it is made and again when it is
+  clustered, and a matched span reads `[redacted]` in `sessions.jsonl`, `proposals.json`, the
+  printed report and each accept command. Transcript reads are bounded: the 50 most recently
+  written files, the last 5 MB of each, never a link.
+- The Stop hook and `forge traces analyze` no longer write through a link. A checkout could commit
+  `.forge`, `.forge/trace` or `sessions.jsonl` as a symlink, and the hook would then have appended
+  the session's command lines to any file the user can write, such as a shell startup file. Each
+  part of the path must now be a plain directory or a single-linked regular file, opened without
+  following a link; a link is refused and the summary is skipped. The folder is made `0700` and
+  the files `0600`, and `proposals.json` is written to a new file and moved into place.
+- The `mail-audit` proxy test no longer fails on a machine that already has proxy variables set.
+- The `bin.js` that `scripts/children.mjs` generates for a package prints an error's message and
+  exits 1 when a command throws, instead of printing a stack trace.
+- `scripts/children.mjs` never follows a symbolic link: `check` reports and `build` refuses a
+  committed link in a child's files, in a copied skill folder or in the child's own folder, so a
+  link to a file outside the repository cannot end up in a published package.
+- Relative Markdown links in a plugin's skills and agents are checked against the built plugin
+  (in `check`, `build` and the plugin's own validator). The ten method skills that link to one
+  another now ship together in `forge-method`.
+- A marketplace name may not equal any child's folder name, and a child's `brand.home` must be
+  `~/.` followed by a kebab name, so its state folder is always a dot folder.
+- `forge docs check` now counts an injected `env?.FORGE_X` read as a read, so a documented
+  variable read that way is no longer reported as a phantom.
+
+### Security
+
+- **`forge dash` access is bound to the user who started it.** The page no longer carries the
+  write token. `forge dash` prints a launch link (`http://127.0.0.1:<port>/#k=<code>`) whose
+  one-time code works once, within 10 minutes; the page swaps it for an HttpOnly, SameSite=Strict
+  session cookie and the write token, which it keeps in memory only. Every `/api/` read needs the
+  cookie; writes (confirm, retract, plan decisions, runs and every coding-agent workspace action)
+  and the workspace reads need both the cookie and the token. A reload keeps write access: the
+  page asks for the token again with its cookie, from its own origin only. A new browser or a
+  cleared cookie needs a new link. The agent's own permission hook keeps its per-session token
+  and needs no cookie. The newest link is kept in a 0600 file in a 0700 folder only you own
+  (`$XDG_RUNTIME_DIR/forgekit-dash` when private, else `~/.local/state/forgekit/dash`; never
+  `FORGE_HOME`); a symlink there is refused. Without a session the page shows no data.
+
 ## [2.5.0] - 2026-11-30
 
 ### Added
@@ -5285,7 +5628,8 @@ consolidate` reconciles deletions into tombstones. `putClaim` repairs corrupt/tr
   check; coverage + type-checking (`tsc --checkJs`); 2026 production-standard rules;
   OWASP-LLM / NIST SSDF / SLSA control mapping.
 
-[Unreleased]: https://github.com/CodeWithJuber/forgekit/compare/v2.5.0...HEAD
+[Unreleased]: https://github.com/CodeWithJuber/forgekit/compare/v2.6.0...HEAD
+[2.6.0]: https://github.com/CodeWithJuber/forgekit/compare/v2.5.0...v2.6.0
 [2.5.0]: https://github.com/CodeWithJuber/forgekit/compare/v2.4.0...v2.5.0
 [2.4.0]: https://github.com/CodeWithJuber/forgekit/compare/v2.3.0...v2.4.0
 [2.3.0]: https://github.com/CodeWithJuber/forgekit/compare/v2.2.0...v2.3.0
