@@ -82,7 +82,7 @@ import { releaseCheck } from "@codewithjuber/agent-security/release-check";
 import { rankScannerReports } from "@codewithjuber/agent-security/scanner-reports";
 import { hasSecret, redactSecrets } from "@codewithjuber/agent-security/secrets";
 
-redactSecrets("token=abcd1234efgh5678ijkl9012mnop3456"); // the value is masked, the key kept
+const clean = redactSecrets(agentOutput); // secret values are masked, their names kept
 hasSecret("nothing to see here"); // false
 
 const r = releaseCheck("dist");
