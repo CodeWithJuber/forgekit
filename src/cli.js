@@ -21,6 +21,7 @@ import verificationHandlers from "./cli/verification.js";
 // The command surface lives in commands.js as data — docs_check.js reconciles the
 // README/GUIDE tables against the same table this help is rendered from.
 import { COMMANDS, commandHelp, commandSummary, GROUPS, START_HERE } from "./commands.js";
+import { movedNotice, movedPointer } from "./commands_moved.js";
 import { printCommandHelp } from "./help.js";
 import { suggest } from "./math.js";
 import { hasProjectConfig } from "./repo_config.js";
@@ -169,6 +170,8 @@ async function run(argv) {
   // Dispatch table: migrated commands resolve here; run() is the thin dispatcher.
   const handler = HANDLERS[cmd];
   if (handler) {
+    const moved = movedNotice(cmd);
+    if (moved) process.stderr.write(`${moved}\n`);
     // A command with a complete help entry (`strict`) has its flags checked against that
     // entry first, so a misspelt flag is refused instead of read as text or ignored.
     if (commandHelp(cmd)?.strict) {
@@ -178,6 +181,12 @@ async function run(argv) {
     return handler(argv, cmd);
   }
   if (!(cmd in COMMANDS)) {
+    const pointer = movedPointer(cmd);
+    if (pointer) {
+      console.error(pointer);
+      process.exitCode = 1;
+      return;
+    }
     const near = suggest(cmd, Object.keys(COMMANDS));
     console.error(
       `Unknown command: ${cmd}${near ? ` — did you mean \`${BRAND.cli} ${near}\`?` : ""}\n` +

@@ -4,6 +4,7 @@
 // object entries), so a command's help can never drift from its documented existence.
 import { BRAND } from "./brand.js";
 import { COMMANDS, commandHelp } from "./commands.js";
+import { movedPointer } from "./commands_moved.js";
 import { heading, paint } from "./fmt.js";
 import { suggest } from "./math.js";
 
@@ -17,6 +18,11 @@ import { suggest } from "./math.js";
 export function printCommandHelp(name) {
   const help = commandHelp(name);
   if (!help) {
+    const pointer = movedPointer(name);
+    if (pointer) {
+      process.stderr.write(`${pointer}\n`);
+      return 1;
+    }
     const near = suggest(name, Object.keys(COMMANDS));
     process.stderr.write(
       `Unknown command: ${name}${near ? ` — did you mean \`${BRAND.cli} ${near}\`?` : ""}\n` +

@@ -10,6 +10,7 @@ import { dirname, isAbsolute, join, normalize } from "node:path";
 import { BRAND } from "./brand.js";
 import { FRAGMENT_DIR, fragmentErrors, readFragments } from "./changelog_fragments.js";
 import { COMMANDS, HIDDEN_COMMANDS } from "./commands.js";
+import { MOVED } from "./commands_moved.js";
 import { renderDocs } from "./docs_render.js";
 import { TOOLS } from "./mcp_tools.js";
 import { allPricePairs } from "./model_tiers.js";
@@ -175,7 +176,7 @@ function checkDescription(root, issues) {
 }
 
 /** Commands table vs README/GUIDE: every command documented, nothing phantom. */
-function checkCommands(docs, issues) {
+function checkCommands(docs, issues, moved = MOVED) {
   for (const target of ["README.md", "docs/GUIDE.md"]) {
     const text = docs[target];
     if (!text) continue;
@@ -194,7 +195,9 @@ function checkCommands(docs, issues) {
   for (const [file, text] of Object.entries(docs)) {
     for (const m of text.matchAll(new RegExp(`\`${BRAND.cli} ([a-z][a-z-]*)\\b`, "g"))) {
       const name = m[1];
-      if (!(name in COMMANDS) && !HIDDEN_COMMANDS.includes(name)) {
+      // A command deleted from forgekit stays nameable: its pointer and changelog mention it.
+      const removed = Object.hasOwn(moved, name) && moved[name].removed;
+      if (!(name in COMMANDS) && !HIDDEN_COMMANDS.includes(name) && !removed) {
         issues.push({
           check: "commands",
           severity: "error",
@@ -774,13 +777,13 @@ function checkMintlify(root, issues) {
 
 /**
  * Run every reconciler against the forge package tree.
- * @param {{root?: string}} [opts]
+ * @param {{root?: string, moved?: Record<string, import("./commands_moved.js").MovedEntry>}} [opts]
  * @returns {{ok: boolean, issues: {check:string, severity:string, detail:string}[], checked: string[]}}
  */
-export function docsCheck({ root = BRAND.root } = {}) {
+export function docsCheck({ root = BRAND.root, moved = MOVED } = {}) {
   const docs = Object.fromEntries(DOC_FILES.map((f) => [f, readDoc(root, f)]));
   const issues = [];
-  checkCommands(docs, issues);
+  checkCommands(docs, issues, moved);
   checkRendered(root, issues);
   checkDescription(root, issues);
   checkEnvVars(root, docs, issues);
