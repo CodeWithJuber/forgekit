@@ -83,6 +83,38 @@ test("docsCheck: a phantom env var documented but never read is flagged", () => 
   );
 });
 
+// A Mintlify site that documents every command, so only its env-var claims are under test.
+function withMintlify(f, pages) {
+  const allCommands = Object.keys(COMMANDS)
+    .map((c) => `- \`forge ${c}\``)
+    .join("\n");
+  return { ...f, "mintlify/index.mdx": `# fixture\n${allCommands}\n`, ...pages };
+}
+
+test("docsCheck: a Mintlify page naming a variable nothing reads is flagged", () => {
+  const root = fixtureRoot((f) =>
+    withMintlify(f, { "mintlify/guides/setup.mdx": "Set `FORGE_NOT_REAL=1` to turn it on.\n" }),
+  );
+  const r = docsCheck({ root });
+  assert.ok(
+    r.issues.some((i) => i.check === "mintlify" && /FORGE_NOT_REAL.*phantom/.test(i.detail)),
+  );
+});
+
+test("docsCheck: the Mintlify changelog may name removed variables and placeholders", () => {
+  const root = fixtureRoot((f) =>
+    withMintlify(f, {
+      "mintlify/changelog/overview.mdx":
+        "- `forge docs check` now counts an injected `env?.FORGE_X` read as a read.\n- Removed `FORGE_OLD_KNOB`.\n",
+    }),
+  );
+  const r = docsCheck({ root });
+  assert.deepEqual(
+    r.issues.filter((i) => i.check === "mintlify"),
+    [],
+  );
+});
+
 test("docsCheck: env vars read by shell guards count as read (no false phantom)", () => {
   const root = fixtureRoot((f) => ({
     ...f,
