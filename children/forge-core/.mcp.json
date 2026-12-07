@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "forge-cortex": {
+      "command": "${CLAUDE_PLUGIN_ROOT}/bin/forge",
+      "args": ["cortex-mcp"]
+    }
+  }
+}

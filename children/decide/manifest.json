@@ -1,0 +1,84 @@
+{
+  "name": "@codewithjuber/decide",
+  "description": "Decisions and experiments with the maths shown: choose between options from a decision file (musts, weighted scores, the weight change that flips the pick, win shares under drawn weightings), size and read an A/B test with fixed-sample and always-valid intervals, check a traffic split, read a funnel and lint UTM links. A command line and a library. Zero dependencies.",
+  "keywords": [
+    "decision-making",
+    "multi-criteria",
+    "ab-testing",
+    "experiment",
+    "statistics",
+    "sample-size",
+    "sequential-testing",
+    "funnel",
+    "utm",
+    "cli",
+    "zero-dependency"
+  ],
+  "kind": "mirror",
+  "series": "0.1",
+  "brand": {
+    "brand": "Decide",
+    "cli": "decide",
+    "pkg": "@codewithjuber/decide",
+    "home": "~/.decide"
+  },
+  "use": ["brand", "math", "cli-kit", "mathcore-stats"],
+  "devUse": ["test-prng"],
+  "files": [
+    "src/choose.js",
+    "src/experiment.js",
+    "src/csv.js",
+    "src/mathcore/sequential.js",
+    "src/commands_choose.js",
+    "src/commands_experiment.js",
+    "src/cli/choose.js",
+    "src/cli/experiment.js",
+    "data/choices/**"
+  ],
+  "devFiles": [
+    "test/choose.test.js",
+    "test/choose_catalog.test.js",
+    "test/choose_cli.test.js",
+    "test/experiment.test.js",
+    "test/experiment_cli.test.js",
+    "test/mathcore_sample.test.js",
+    "test/mathcore_sequential.test.js",
+    "test/mathcore_stats.test.js"
+  ],
+  "exports": {
+    "./choose": "./src/choose.js",
+    "./experiment": "./src/experiment.js",
+    "./stats": "./src/mathcore/stats.js",
+    "./sample": "./src/mathcore/sample.js",
+    "./sequential": "./src/mathcore/sequential.js",
+    "./package.json": "./package.json"
+  },
+  "cli": {
+    "bin": "decide",
+    "commands": [
+      {
+        "command": "choose",
+        "handler": "src/cli/choose.js#handleChoose",
+        "entry": "src/commands_choose.js#CHOOSE_COMMAND"
+      },
+      {
+        "command": "experiment",
+        "handler": "src/cli/experiment.js#handleExperiment",
+        "entry": "src/commands_experiment.js#EXPERIMENT_COMMAND"
+      }
+    ]
+  },
+  "plugin": {},
+  "leaks": [
+    {
+      "file": "test/choose_cli.test.js",
+      "hits": 2,
+      "reason": "Temporary-directory name prefixes and a header comment naming the forgekit command the test was written for; never visible to a package user."
+    },
+    {
+      "file": "test/experiment_cli.test.js",
+      "hits": 2,
+      "reason": "Temporary-directory name prefixes and a header comment naming the forgekit command the test was written for; never visible to a package user."
+    }
+  ]
+}

@@ -1,13 +1,20 @@
 #!/usr/bin/env node
 /**
- * Child packages: standalone npm packages generated from files in this repository.
+ * Child packages: standalone npm packages and Claude Code plugins generated from files in this
+ * repository.
  *
  * A child is described by a tracked manifest, `children/<short>/manifest.json`. `build`
- * assembles a complete package OUTSIDE the repository: the listed files are copied
- * byte-identical to the same relative paths (so their relative imports work unmodified), and
- * `package.json`, `brand.json`, `LICENSE`, `README.md`, `.gitignore` and the GitHub workflows
- * are generated. The repository never depends on a child, and it tracks exactly one
- * `package.json` (test/boundary.test.js), so a child's `package.json` exists only in a build.
+ * assembles a complete tree OUTSIDE the repository: the listed files are copied byte-identical
+ * to the same relative paths (so their relative imports work unmodified), and `package.json`,
+ * `brand.json`, `LICENSE`, `README.md`, `.gitignore` and the GitHub workflows are generated.
+ * The repository never depends on a child, and it tracks exactly one `package.json`
+ * (test/boundary.test.js), so a child's `package.json` exists only in a build.
+ *
+ * Kinds: "mirror" and "moved" are npm packages; a package manifest with "plugin" is also a
+ * Claude Code plugin (`.claude-plugin/plugin.json`, its own skills/agents/hooks, and `bin/` for
+ * its command line). Kind "plugin" is a plugin with no npm package: skills and agents copied
+ * from this repository, support files, and a generated layout validator. `marketplace` builds
+ * one Claude Code marketplace listing every plugin child, from `children/marketplace.json`.
  *
  * Usage:
  *   node scripts/children.mjs list [--json]
@@ -15,6 +22,7 @@
  *   node scripts/children.mjs build <short>|--all --out <dir> [--version x.y.z]
  *   node scripts/children.mjs check [--json]
  *   node scripts/children.mjs check --isolated [--out <dir>]
+ *   node scripts/children.mjs marketplace --out <dir>
  *   node scripts/children.mjs notes <short> --since <commit>
  *
  * Node built-ins only. Every exported function takes the repository root as its first
@@ -47,9 +55,16 @@ export const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 export const CHILDREN_DIR = "children";
 export const TEMPLATE_DIR = "children/_template";
 export const BUNDLES_FILE = "children/bundles.json";
-/** Workflow templates copied into every child as `.github/workflows/<name>`. */
+/** The tracked settings of the Claude Code marketplace that lists every plugin child. */
+export const MARKETPLACE_FILE = "children/marketplace.json";
+/** Workflow templates copied into every package child as `.github/workflows/<name>`. */
 export const WORKFLOWS = Object.freeze(["ci.yml", "release.yml"]);
-export const KINDS = Object.freeze(["mirror", "moved"]);
+/** The workflow template of a plugin child (kind "plugin"), copied as `.github/workflows/ci.yml`. */
+export const PLUGIN_WORKFLOW = "plugin-ci.yml";
+/** The layout validator generated into a plugin child; its CI and `check --isolated` run it. */
+export const PLUGIN_VALIDATOR = "scripts/validate-plugin.mjs";
+export const PLUGIN_MANIFEST = ".claude-plugin/plugin.json";
+export const KINDS = Object.freeze(["mirror", "moved", "plugin"]);
 export const MANIFEST_KEYS = Object.freeze([
   "$comment",
   "name",
@@ -61,18 +76,41 @@ export const MANIFEST_KEYS = Object.freeze([
   "files",
   "devFiles",
   "use",
+  "devUse",
   "exports",
   "cli",
+  "plugin",
+  "skills",
+  "agents",
+  "requires",
   "leaks",
 ]);
+/** Keys of an npm package child only; a plugin child (kind "plugin") has no npm package. */
+const PACKAGE_ONLY_KEYS = Object.freeze(["brand", "exports", "cli"]);
+/** Keys of a plugin child (kind "plugin") only. */
+const PLUGIN_KIND_KEYS = Object.freeze(["skills", "agents", "requires"]);
+const PLUGIN_KEYS = Object.freeze(["bin", "dependencies", "keywords"]);
 const BUNDLE_KEYS = Object.freeze(["description", "files", "devFiles", "leaks"]);
-const CLI_KEYS = Object.freeze(["command", "handler", "entry"]);
+const CLI_KEYS = Object.freeze(["command", "handler", "entry", "bin"]);
+const CLI_MULTI_KEYS = Object.freeze(["bin", "commands"]);
+const CLI_COMMAND_KEYS = Object.freeze(["command", "handler", "entry"]);
 /** A child's folder name: it becomes the package name and its repository's name. */
 const CHILD_NAME = /^[a-z][a-z0-9-]*$/;
+const KEBAB = /^[a-z][a-z0-9-]*$/;
+/** A package child's brand.home: a dot folder directly in the home folder (BRAND.dir is its last part). */
+const BRAND_HOME = /^~\/\.[a-z0-9][a-z0-9-]*$/;
+/** A plugin or marketplace name as Claude Code accepts it in an id `plugin@marketplace`. */
+const PLUGIN_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 /** `<file>#<export>`, as cli.handler and cli.entry are written. */
 const FILE_EXPORT = /^[^#]+\.m?js#[A-Za-z_$][\w$]*$/;
 /** Files generated for a child with a command line; a manifest or bundle never lists them. */
 export const CLI_GENERATED = Object.freeze(["bin.js", "src/commands.js"]);
+/** What a child folder may hold for a plugin, besides manifest.json and README.md. */
+const OWN_PLUGIN_DIRS = Object.freeze(["skills", "agents", "hooks"]);
+const OWN_PLUGIN_KIND_DIRS = Object.freeze(["skills", "agents", "hooks", "bin"]);
+/** What `"requires"` exempts from the leak scan, as messages say it (pluginLayout's skillSources). */
+const REQUIRES_EXEMPTS =
+  "every file of a copied skill folder (SKILL.md, references and scripts alike), every copied agent file, and every file in the child's own skills/ and agents/ (files in files, devFiles, hooks/, bin/ and .mcp.json are still scanned)";
 const CODE_EXT = /\.(?:m?js|cjs)$/;
 /** Top-level test files only: fixtures may themselves be named `*.test.js`. */
 const TEST_FILE = /^test\/[^/]+\.test\.m?js$/;
@@ -179,26 +217,101 @@ export function globRegExp(glob) {
   return new RegExp(`^${re}$`);
 }
 
-function walkFiles(root, dir, out) {
-  let entries;
-  try {
-    entries = readdirSync(join(root, dir), { withFileTypes: true });
-  } catch {
-    return;
-  }
-  for (const e of entries) {
-    const rel = dir ? `${dir}/${e.name}` : e.name;
-    if (e.isDirectory()) {
-      if (e.name !== "node_modules" && e.name !== ".git") walkFiles(root, rel, out);
-    } else if (e.isFile()) out.push(rel);
-  }
+/**
+ * Files under `dir` into `out`; symbolic links (to a file or a folder) into `links`, never
+ * followed. A walk that starts at a link, or below one, reads nothing.
+ * @param {string} root
+ * @param {string} dir
+ * @param {string[]} out
+ * @param {string[]} [links] defaults to `out`, so a link is listed where its file would be
+ */
+function walkFiles(root, dir, out, links = out) {
+  if (dir && linkAt(root, dir)) return;
+  const walk = (d) => {
+    let entries;
+    try {
+      entries = readdirSync(join(root, d), { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      const rel = d ? `${d}/${e.name}` : e.name;
+      if (e.isSymbolicLink()) links.push(rel);
+      else if (e.isDirectory()) {
+        if (e.name !== "node_modules" && e.name !== ".git") walk(rel);
+      } else if (e.isFile()) out.push(rel);
+    }
+  };
+  walk(dir);
 }
 
-/** Repo-relative files a glob names, sorted. A literal names itself when it is a file. */
+/**
+ * The first part of the repo-relative path `rel` (the path itself or a folder above it) that is
+ * a symbolic link, or null. Git tracks a link as a link, not as the file it points to, which may
+ * lie outside the repository, so a build never reads through one.
+ * @param {string} root
+ * @param {string} rel
+ */
+export function linkAt(root, rel) {
+  let at = "";
+  for (const seg of rel.split("/")) {
+    if (!seg) continue;
+    at = at ? `${at}/${seg}` : seg;
+    try {
+      if (lstatSync(join(root, at)).isSymbolicLink()) return at;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/** The problem for a source path that is, or lies under, a symbolic link. */
+function linkProblem(who, f, link) {
+  const what = link === f ? "is a symbolic link" : `lies under ${link}, a symbolic link`;
+  return `${who}: ${f} ${what}; the build never follows a link (git tracks the link, not the file it names, which may lie outside the repository). Fix: replace the link with the file, or list the target itself.`;
+}
+
+/** The repository files every build of `manifest` copies besides its own: LICENSE, workflows. */
+const repoInputs = (manifest) => [
+  "LICENSE",
+  ...(manifest.kind === "plugin" ? [PLUGIN_WORKFLOW] : WORKFLOWS).map(
+    (w) => `${TEMPLATE_DIR}/${w}`,
+  ),
+];
+
+/** Every source path of `paths` that is, or lies under, a symbolic link, as problems. */
+function linkProblems(root, who, paths) {
+  const out = [];
+  for (const f of paths) {
+    const link = linkAt(root, f);
+    if (link) out.push(linkProblem(who, f, link));
+  }
+  return out;
+}
+
+/**
+ * True when `glob` could match a path below the folder `dir`: some leading part of the glob
+ * matches `dir` itself. Used for links met while expanding a glob, which are never entered.
+ */
+function globCouldEnter(glob, dir) {
+  const segs = glob.split("/");
+  for (let k = 1; k < segs.length; k++)
+    if (globRegExp(segs.slice(0, k).join("/")).test(dir)) return true;
+  return false;
+}
+
+/**
+ * Repo-relative files a glob names, sorted. A literal names itself when it is a file. A
+ * symbolic link is never followed but is listed when the glob names it or could reach into it
+ * (a literal through a linked folder lists the literal), so `check` and `build` refuse it
+ * (linkProblems) instead of copying what it points to or silently leaving it out.
+ */
 export function expandGlob(root, glob) {
   if (!glob.includes("*")) {
+    if (linkAt(root, glob)) return [glob];
     try {
-      return statSync(join(root, glob)).isFile() ? [glob] : [];
+      return lstatSync(join(root, glob)).isFile() ? [glob] : [];
     } catch {
       return [];
     }
@@ -209,10 +322,17 @@ export function expandGlob(root, glob) {
     if (s.includes("*")) break;
     fixed.push(s);
   }
+  const base = fixed.join("/");
+  const atBase = base ? linkAt(root, base) : null;
+  if (atBase) return [atBase];
   const files = [];
-  walkFiles(root, fixed.join("/"), files);
+  const links = [];
+  walkFiles(root, base, files, links);
   const re = globRegExp(glob);
-  return sortStrings(files.filter((f) => re.test(f)));
+  return sortStrings([
+    ...files.filter((f) => re.test(f)),
+    ...links.filter((l) => re.test(l) || globCouldEnter(glob, l)),
+  ]);
 }
 
 // ---------------------------------------------------------------------------------------
@@ -308,12 +428,288 @@ export function validateBundles(bundles) {
 }
 
 /**
+ * Why Claude Code refuses `name` as a plugin name, or null. Its validator refuses a name that
+ * starts with `claude-`, `anthropic-`, `anthropics-` or `cc-plugin-`, is `claude`, `anthropic`,
+ * `claude-code` and the like, or puts `official` beside them, and warns about `claude`,
+ * `anthropic` or `anthropics` as a whole word anywhere; this refuses the warning cases too, so a
+ * published name never reads as one of Anthropic's own. Case and separators are ignored.
+ * @param {string} name
+ */
+export function pluginNameProblem(name) {
+  const words = String(name)
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+  if (words.some((w) => w === "claude" || w === "anthropic" || w === "anthropics"))
+    return `plugin name "${name}" reads as one of Anthropic's own (it has claude, anthropic or anthropics as a word), which Claude Code's plugin validator reserves`;
+  if (words.join("-").startsWith("cc-plugin-"))
+    return `plugin name "${name}" starts with cc-plugin-, which Claude Code's plugin validator reserves`;
+  return null;
+}
+
+/** Marketplace names Claude Code reserves (marketplace reference, "Reserved names"). */
+const RESERVED_MARKETPLACES = new Set([
+  "claude-code-marketplace",
+  "claude-code-plugins",
+  "claude-plugins-official",
+  "anthropic-marketplace",
+  "anthropic-plugins",
+  "agent-skills",
+  "anthropic-agent-skills",
+  "life-sciences",
+  "knowledge-work-plugins",
+  "claude-for-legal",
+  "claude-for-financial-services",
+  "financial-services-plugins",
+  "first-party-plugins",
+  "claude-tag-plugins",
+  "claude-community",
+  "claude-plugins-community",
+  "healthcare",
+  "anthropic-plugin-directory",
+  "claude-plugin-directory",
+  "inline",
+  "builtin",
+  "skills-dir",
+  "synced",
+  "claude-plugin-test",
+  "constructor",
+  // Claude Desktop rejects these three.
+  "org",
+  "org-provisioned",
+  "unknown",
+]);
+
+/**
+ * Why `name` cannot be this marketplace's name, or null. It is also the GitHub repository's
+ * name and the folder `marketplace --out` writes, so it is lower-case kebab; Claude Code's
+ * reserved names, `claudeai-` and any name with `claude` or `anthropic` as a word (which reads as
+ * an official marketplace) are refused.
+ * @param {unknown} name
+ */
+export function marketplaceNameProblem(name) {
+  if (typeof name !== "string" || !/^[a-z0-9][a-z0-9-]*$/.test(name) || name.length > 64)
+    return "must be lower-case letters, digits and hyphens, starting with a letter or digit, at most 64 characters";
+  if (RESERVED_MARKETPLACES.has(name))
+    return `"${name}" is a marketplace name Claude Code reserves`;
+  if (name.startsWith("claudeai-"))
+    return `"${name}" starts with claudeai-, which Claude Code reserves for marketplaces hosted on claude.ai`;
+  if (/(?:^|-)(?:claude|anthropic|anthropics)(?:-|$)/.test(name))
+    return `"${name}" reads as an official Anthropic or Claude marketplace, which Claude Code refuses`;
+  return null;
+}
+
+/**
+ * The dependencies a plugin manifest names, as `{name, marketplace}` (marketplace null for a
+ * bare name, which resolves in the plugin's own marketplace).
+ * @param {any} manifest
+ * @returns {{name: string, marketplace: string | null}[]}
+ */
+export function pluginDependencies(manifest) {
+  const deps = manifest?.plugin?.dependencies;
+  if (!Array.isArray(deps)) return [];
+  return deps.flatMap((d) => {
+    if (typeof d === "string") {
+      const [name, marketplace = null] = d.split("@");
+      return [{ name, marketplace }];
+    }
+    return isObj(d) && isStr(d.name) ? [{ name: d.name, marketplace: d.marketplace ?? null }] : [];
+  });
+}
+
+/** True for a manifest that builds a Claude Code plugin: kind "plugin", or a package with "plugin". */
+export const isPluginChild = (m) => isObj(m) && (m.kind === "plugin" || m.plugin !== undefined);
+
+/**
+ * The command line a manifest's `cli` describes, normalized, or null without one. One command:
+ * `{command, handler, entry, bin?}`, whose executable is `bin` (default: the command) and whose
+ * brand.json gets `"solo": command`. Several: `{bin, commands: [{command, handler, entry}, …]}`,
+ * typed `<bin> <command> …`, with no `solo`.
+ * @param {any} manifest a validated manifest
+ * @returns {{bin: string, solo: string | null, multi: boolean,
+ *   commands: {command: string, handler: string, entry: string}[]} | null}
+ */
+export function cliSpec(manifest) {
+  const cli = manifest?.cli;
+  if (!isObj(cli)) return null;
+  if (cli.commands !== undefined)
+    return { bin: cli.bin, solo: null, multi: true, commands: cli.commands };
+  const { command, handler, entry } = cli;
+  return {
+    bin: cli.bin ?? command,
+    solo: command,
+    multi: false,
+    commands: [{ command, handler, entry }],
+  };
+}
+
+/** `cli.handler`, or `cli.commands[1].handler` for the second of several commands. */
+const cliKey = (spec, i, key) => (spec.multi ? `cli.commands[${i}].${key}` : `cli.${key}`);
+
+/** Problems with one `{command, handler, entry}`, written at `at` (`cli` or `cli.commands[i]`). */
+function validateCommand(c, at, p) {
+  if (typeof c.command !== "string" || !KEBAB.test(c.command))
+    p(`${at}.command must be a lower-case kebab command name`);
+  if (typeof c.handler !== "string" || !FILE_EXPORT.test(c.handler))
+    p(`${at}.handler must be "<published file>#<export>", e.g. "src/cli/x.js#run"`);
+  if (typeof c.entry !== "string" || !FILE_EXPORT.test(c.entry))
+    p(
+      `${at}.entry must be "<published file>#<export>" naming the command's registry entry, e.g. "src/commands_x.js#X_COMMAND"`,
+    );
+}
+
+/** Problems with a manifest's `cli` (package children only). */
+function validateCli(m, p) {
+  if (!isObj(m.cli)) {
+    p(
+      "cli must be an object: {command, handler, entry, bin?} for one command, or {bin, commands: [{command, handler, entry}, …]} for several",
+    );
+    return;
+  }
+  const multi = m.cli.commands !== undefined;
+  for (const k of Object.keys(m.cli))
+    if (!(multi ? CLI_MULTI_KEYS : CLI_KEYS).includes(k))
+      p(
+        `cli has unknown key "${k}"${multi && CLI_KEYS.includes(k) ? " (with cli.commands, each command sets its own command, handler and entry)" : ""}`,
+      );
+  if (multi) {
+    if (typeof m.cli.bin !== "string" || !KEBAB.test(m.cli.bin))
+      p(
+        "cli.bin must be a lower-case kebab executable name: with cli.commands it is required, and every command is typed `<bin> <command>`",
+      );
+    if (!Array.isArray(m.cli.commands) || m.cli.commands.length < 2)
+      p(
+        "cli.commands must list at least two {command, handler, entry}; for one command write cli as {command, handler, entry, bin?}",
+      );
+    else {
+      const seen = new Set();
+      for (const [i, c] of m.cli.commands.entries()) {
+        const at = `cli.commands[${i}]`;
+        if (!isObj(c)) {
+          p(`${at} must be an object {command, handler, entry}`);
+          continue;
+        }
+        for (const k of Object.keys(c))
+          if (!CLI_COMMAND_KEYS.includes(k)) p(`${at} has unknown key "${k}"`);
+        validateCommand(c, at, p);
+        if (typeof c.command === "string") {
+          if (seen.has(c.command))
+            p(`${at}.command "${c.command}" is listed twice; each command appears once`);
+          seen.add(c.command);
+        }
+      }
+    }
+  } else {
+    validateCommand(m.cli, "cli", p);
+    if (m.cli.bin !== undefined && (typeof m.cli.bin !== "string" || !KEBAB.test(m.cli.bin)))
+      p("cli.bin must be a lower-case kebab executable name (it defaults to cli.command)");
+  }
+  const exe = multi ? m.cli.bin : (m.cli.bin ?? m.cli.command);
+  if (!isObj(m.brand))
+    p('cli needs "brand": the command line prints the package\'s own name from brand.json');
+  else if (isStr(exe) && m.brand.cli !== exe)
+    p(
+      multi || m.cli.bin !== undefined
+        ? `brand.cli must equal cli.bin ("${exe}"): the package's executable is cli.bin`
+        : `brand.cli must equal cli.command ("${exe}"): the package's executable is the command`,
+    );
+}
+
+/**
+ * Problems with a manifest's `plugin` object: `{bin?, dependencies?, keywords?}`. `bin: true`
+ * (package children with a command line only) adds `bin/<bin>`, which Claude Code puts on PATH.
+ * claude.ai and Cowork refuse to install a plugin with a top-level bin/, so it is off by default
+ * and a plugin skill runs the command line as `node "${CLAUDE_PLUGIN_ROOT}/bin.js"` instead.
+ */
+function validatePluginKey(m, short, p) {
+  if (!isObj(m.plugin)) {
+    p(
+      'plugin must be an object {dependencies?, keywords?} (it may be empty: "plugin": {} ships the child as a Claude Code plugin too)',
+    );
+    return;
+  }
+  for (const k of Object.keys(m.plugin))
+    if (!PLUGIN_KEYS.includes(k))
+      p(`plugin has unknown key "${k}" (allowed: ${PLUGIN_KEYS.join(", ")})`);
+  if (m.plugin.keywords !== undefined) {
+    if (m.kind === "plugin")
+      p(
+        'plugin.keywords is for a package child whose plugin needs other keywords than npm\'s; a plugin child (kind "plugin") uses its top-level keywords. Fix: move them to "keywords"',
+      );
+    else if (!Array.isArray(m.plugin.keywords) || !m.plugin.keywords.every(isStr))
+      p("plugin.keywords must be a list of strings");
+  }
+  if (m.plugin.bin !== undefined) {
+    if (m.kind === "plugin")
+      p(
+        'plugin.bin is for a package child with a command line; a plugin child (kind "plugin") ships its own executables in its folder\'s bin/. Fix: remove plugin.bin',
+      );
+    else if (typeof m.plugin.bin !== "boolean") p("plugin.bin must be true or false");
+    else if (m.plugin.bin && m.cli === undefined)
+      p(
+        'plugin.bin needs a command line ("cli"): it puts that command on PATH. Fix: remove plugin.bin',
+      );
+  }
+  const deps = m.plugin.dependencies;
+  if (deps === undefined) return;
+  if (!Array.isArray(deps)) {
+    p(
+      'plugin.dependencies must be a list of "name", "name@marketplace" or {name, marketplace?, version?}',
+    );
+    return;
+  }
+  const seen = new Set();
+  for (const [i, d] of deps.entries()) {
+    const at = `plugin.dependencies[${i}]`;
+    let name = null;
+    if (typeof d === "string") {
+      const parts = d.split("@");
+      if (parts.length > 2 || !parts.every((s) => PLUGIN_ID.test(s)))
+        p(
+          `${at} "${d}" must be "name" or "name@marketplace" (letters, digits, ".", "_" and "-", starting with a letter or digit)`,
+        );
+      else name = parts[0];
+    } else if (isObj(d)) {
+      for (const k of Object.keys(d))
+        if (!["name", "marketplace", "version"].includes(k)) p(`${at} has unknown key "${k}"`);
+      if (typeof d.name !== "string" || !PLUGIN_ID.test(d.name))
+        p(`${at}.name must be a plugin name`);
+      else name = d.name;
+      if (
+        d.marketplace !== undefined &&
+        (typeof d.marketplace !== "string" || !PLUGIN_ID.test(d.marketplace))
+      )
+        p(`${at}.marketplace must be a marketplace name`);
+      if (d.version !== undefined && !isStr(d.version))
+        p(`${at}.version must be a version or a range`);
+    } else p(`${at} must be "name", "name@marketplace" or {name, marketplace?, version?}`);
+    if (name === null) continue;
+    if (name === short) p(`${at} names this plugin itself`);
+    if (seen.has(name)) p(`${at} names ${name} twice`);
+    seen.add(name);
+  }
+}
+
+/** Problems with `use` or `devUse`: a list of bundle names from bundles.json. */
+function validateUse(list, key, bundles, p) {
+  if (list === undefined) return;
+  if (!Array.isArray(list) || !list.every(isStr)) {
+    p(`${key} must be a list of bundle names`);
+    return;
+  }
+  for (const u of list)
+    if (!Object.hasOwn(bundles, u) || u === "$comment")
+      p(`${key} names "${u}", which is not a bundle in ${BUNDLES_FILE}`);
+}
+
+/**
  * Problems with one manifest (shape only; file existence is checked by `checkChild`).
  * @param {any} m the parsed manifest
- * @param {{short: string, scope: string, bundles: object}} ctx
+ * @param {{short: string, scope: string, bundles: object, cli?: string}} ctx `cli` is the
+ *   source repository's CLI word, the only value `requires` takes (any word when omitted)
  * @returns {string[]}
  */
-export function validateManifest(m, { short, scope, bundles }) {
+export function validateManifest(m, { short, scope, bundles, cli }) {
   const at = `${CHILDREN_DIR}/${short}/manifest.json`;
   const problems = [];
   const p = (msg) => problems.push(`${at}: ${msg}`);
@@ -326,57 +722,81 @@ export function validateManifest(m, { short, scope, bundles }) {
   if (!isObj(m)) return [`${at}: must be a JSON object`];
   for (const k of Object.keys(m))
     if (!MANIFEST_KEYS.includes(k)) p(`unknown key "${k}" (allowed: ${MANIFEST_KEYS.join(", ")})`);
-  if (m.name !== `${scope}/${short}`) p(`name must be "${scope}/${short}" (the folder name)`);
+  const pluginKind = m.kind === "plugin";
+  if (pluginKind) {
+    if (m.name !== short)
+      p(`name must be "${short}" (the folder name; a plugin child has no npm scope)`);
+    for (const k of PACKAGE_ONLY_KEYS)
+      if (m[k] !== undefined)
+        p(
+          `${k} is for package children (kind mirror or moved); a plugin child (kind "plugin") has no npm package. Fix: remove "${k}"`,
+        );
+  } else {
+    if (m.name !== `${scope}/${short}`) p(`name must be "${scope}/${short}" (the folder name)`);
+    for (const k of PLUGIN_KIND_KEYS.filter((x) => x !== "requires"))
+      if (m[k] !== undefined)
+        p(
+          `${k} is for kind "plugin" only. A package child that is also a plugin ships its own ${k} from ${CHILDREN_DIR}/${short}/${k}/ with "plugin": {}`,
+        );
+    if (m.requires !== undefined)
+      p(
+        `requires is refused for a package child: "requires": "${cli ?? "<cli>"}" is for kind "plugin" only, where it says the plugin's skills and agents call the ${cli ?? "source"} command line and skips the leak scan for skill and agent files: ${REQUIRES_EXEMPTS}. A package must stand alone: allow-list each hit in "leaks" with a reason instead.`,
+      );
+  }
   if (!isStr(m.description)) p("description is required");
   if (!Array.isArray(m.keywords) || !m.keywords.every(isStr))
     p("keywords must be a list of strings");
   if (!KINDS.includes(m.kind)) p(`kind must be one of ${KINDS.join(", ")}`);
   if (typeof m.series !== "string" || !/^\d+\.\d+$/.test(m.series))
     p('series must be "<major>.<minor>", e.g. "0.1"');
-  validatePaths(m.files, "files", problems, { required: true });
+  validatePaths(m.files, "files", problems, { required: !pluginKind });
   validatePaths(m.devFiles, "devFiles", problems, { required: false });
-  if (m.use !== undefined) {
-    if (!Array.isArray(m.use) || !m.use.every(isStr)) p("use must be a list of bundle names");
-    else
-      for (const u of m.use)
-        if (!Object.hasOwn(bundles, u) || u === "$comment")
-          p(`use names "${u}", which is not a bundle in ${BUNDLES_FILE}`);
-  }
-  if (m.brand !== undefined) {
-    if (!isObj(m.brand)) p("brand must be an object {brand, cli, pkg, home}");
-    else
-      for (const k of ["brand", "cli", "pkg", "home"])
-        if (!isStr(m.brand[k])) p(`brand.${k} is required`);
-  }
-  if (!isObj(m.exports) || Object.keys(m.exports).length === 0)
-    p('exports must be a non-empty map such as {"./table": "./src/x.js"}');
-  else
-    for (const [k, v] of Object.entries(m.exports)) {
-      if (!(k === "." || k.startsWith("./")) || k.includes("*"))
-        p(`exports key "${k}" must be "." or start with "./" (no patterns)`);
-      if (typeof v !== "string" || !v.startsWith("./") || v.includes("*"))
-        p(`exports["${k}"] must be a "./path" string (no conditions or patterns)`);
+  validateUse(m.use, "use", bundles, p);
+  validateUse(m.devUse, "devUse", bundles, p);
+  if (Array.isArray(m.use) && Array.isArray(m.devUse))
+    for (const u of m.devUse.filter((x) => m.use.includes(x)))
+      p(
+        `bundle "${u}" is in both use and devUse. Fix: keep it in use (published) or in devUse (copied for the child's tests only), not both`,
+      );
+  if (pluginKind) {
+    validatePaths(m.skills, "skills", problems, { required: false });
+    validatePaths(m.agents, "agents", problems, { required: false });
+    if (
+      m.requires !== undefined &&
+      (typeof m.requires !== "string" || (cli ? m.requires !== cli : !KEBAB.test(m.requires)))
+    )
+      p(
+        `requires must be "${cli ?? "<the source CLI word>"}": the switch says the plugin's skills and agents call that command line, and skips the leak scan for skill and agent files: ${REQUIRES_EXEMPTS}`,
+      );
+  } else {
+    if (m.brand !== undefined) {
+      if (!isObj(m.brand)) p("brand must be an object {brand, cli, pkg, home}");
+      else {
+        for (const k of ["brand", "cli", "pkg", "home"])
+          if (!isStr(m.brand[k])) p(`brand.${k} is required`);
+        // BRAND.dir is basename(home), and it names the package's state folder in each project
+        // (atlas.json, ui/ screenshots…). The file walkers skip dot folders, so it needs the dot.
+        if (isStr(m.brand.home) && !BRAND_HOME.test(m.brand.home))
+          p(
+            `brand.home "${m.brand.home}" must be "~/." followed by a lower-case kebab name: its last part (BRAND.dir) also names the package's state folder in each project, and without the leading dot the file walkers, which skip dot folders, would scan that state as project files. Fix: set brand.home to "~/.${short}"`,
+          );
+      }
     }
-  if (m.cli !== undefined) {
-    if (!isObj(m.cli)) p("cli must be an object {command, handler, entry}");
-    else {
-      for (const k of Object.keys(m.cli))
-        if (!CLI_KEYS.includes(k)) p(`cli has unknown key "${k}"`);
-      if (typeof m.cli.command !== "string" || !/^[a-z][a-z0-9-]*$/.test(m.cli.command))
-        p("cli.command must be a lower-case kebab command name");
-      if (typeof m.cli.handler !== "string" || !FILE_EXPORT.test(m.cli.handler))
-        p('cli.handler must be "<published file>#<export>", e.g. "src/cli/x.js#run"');
-      if (typeof m.cli.entry !== "string" || !FILE_EXPORT.test(m.cli.entry))
-        p(
-          'cli.entry must be "<published file>#<export>" naming the command\'s registry entry, e.g. "src/commands_x.js#X_COMMAND"',
-        );
-      if (!isObj(m.brand))
-        p('cli needs "brand": the command line prints the package\'s own name from brand.json');
-      else if (isStr(m.cli.command) && m.brand.cli !== m.cli.command)
-        p(
-          `brand.cli must equal cli.command ("${m.cli.command}"): the package's executable is the command`,
-        );
-    }
+    if (!isObj(m.exports) || Object.keys(m.exports).length === 0)
+      p('exports must be a non-empty map such as {"./table": "./src/x.js"}');
+    else
+      for (const [k, v] of Object.entries(m.exports)) {
+        if (!(k === "." || k.startsWith("./")) || k.includes("*"))
+          p(`exports key "${k}" must be "." or start with "./" (no patterns)`);
+        if (typeof v !== "string" || !v.startsWith("./") || v.includes("*"))
+          p(`exports["${k}"] must be a "./path" string (no conditions or patterns)`);
+      }
+    if (m.cli !== undefined) validateCli(m, p);
+  }
+  if (m.plugin !== undefined) validatePluginKey(m, short, p);
+  if (pluginKind || m.plugin !== undefined) {
+    const reserved = pluginNameProblem(short);
+    if (reserved) p(`${reserved}. Fix: rename the folder`);
   }
   validateLeaks(m.leaks, "", problems);
   return problems.map((s) => (s.startsWith(at) ? s : `${at}: ${s}`));
@@ -650,7 +1070,9 @@ export function compareLeaks(hitsByFile, leaks, who) {
 // ---------------------------------------------------------------------------------------
 
 /**
- * Resolve a child's file sets: manifest entries and bundles, globs expanded.
+ * Resolve a child's file sets: manifest entries and bundles, globs expanded. A bundle named in
+ * `use` is published; one named in `devUse` is copied for the child's own tests only, its
+ * `files` and `devFiles` alike.
  * @returns {{published: string[], dev: string[], origin: Map<string, string>, leaks: object[],
  *   unmatched: string[], duplicates: string[]}}
  */
@@ -679,6 +1101,13 @@ export function childFiles(root, manifest, bundles) {
     const b = bundles[u];
     if (!isObj(b)) continue;
     add(b.files, published, `bundle ${u}`);
+    add(b.devFiles, dev, `bundle ${u}`);
+    leaks.push(...(b.leaks ?? []));
+  }
+  for (const u of manifest.devUse ?? []) {
+    const b = bundles[u];
+    if (!isObj(b) || (manifest.use ?? []).includes(u)) continue;
+    add(b.files, dev, `bundle ${u}`);
     add(b.devFiles, dev, `bundle ${u}`);
     leaks.push(...(b.leaks ?? []));
   }
@@ -711,29 +1140,38 @@ const relImport = (from, to) => {
 };
 
 /**
- * The files generated for a child whose manifest sets `cli` ({command, handler, entry}), or
- * null without one. The package's whole command line is that one command:
+ * The files generated for a child whose manifest sets `cli`, or null without one.
+ *
+ * One command (`{command, handler, entry, bin?}`): the package's whole command line is that
+ * command, run as `<bin>` (default: the command's own name):
  *   - `src/commands.js`, a registry with the one entry, in place of the full CLI's registry
  *     (src/cli/args.js and the help renderer read the entry through it);
  *   - `bin.js`, the executable: `--help`/`-h` before `--` prints the help, `--version` the
  *     version, anything else is checked against the entry's flags and passed to the handler
  *     with the command at argv[0], as the full CLI does.
- * brand.json gains `"solo": "<command>"` (planChild), so src/brand.js commandLine() prints the
- * command as `<command>` rather than `<cli> <command>`. Neither file names the source
- * repository, so both pass the leak scan like a copied file.
+ * brand.json gains `"solo": "<command>"` (planChild) and its `cli` is the executable, so
+ * src/brand.js commandLine("<command>") prints `<bin>` rather than `<cli> <command>`.
+ *
+ * Several commands (`{bin, commands: [...]}`): `src/commands.js` holds every entry, and `bin.js`
+ * dispatches `<bin> <command> …`: no argument or `--help`/`-h` lists the commands with their
+ * summaries, `--version` prints the version, `<command> --help` the command's help, an unknown
+ * command exits 1 with the list on stderr, and a known one is checked against its flags and
+ * passed to its handler with argv `[command, ...rest]`, as the full CLI does. No `solo`, so
+ * commandLine("<command>") prints `<bin> <command>`.
+ *
+ * Neither file names the source repository, so both pass the leak scan like a copied file.
  * @param {any} manifest a validated manifest
  * @returns {Map<string, Buffer> | null}
  */
 export function cliFiles(manifest) {
-  if (!manifest.cli) return null;
-  const { command } = manifest.cli;
-  const [handlerFile, handlerName] = manifest.cli.handler.split("#");
-  const [entryFile, entryName] = manifest.cli.entry.split("#");
+  const spec = cliSpec(manifest);
+  if (!spec) return null;
+  if (spec.multi) return multiCliFiles(spec);
+  const { command } = spec.commands[0];
+  const [handlerFile, handlerName] = spec.commands[0].handler.split("#");
+  const [entryFile, entryName] = spec.commands[0].entry.split("#");
   const name = JSON.stringify(command);
-  const notice = [
-    "// Generated by scripts/children.mjs in the repository this package is built from (see",
-    "// README.md). Do not edit: the next build overwrites it.",
-  ];
+  const notice = GENERATED_NOTICE;
   const commands = [
     ...notice,
     "// This package has one command, so its registry has one entry.",
@@ -764,7 +1202,108 @@ export function cliFiles(manifest) {
     'if (ours.some((a) => a === "--help" || a === "-h"))',
     "  console.log(renderCommandHelp(command, commandHelp(command)));",
     'else if (argv[1] === "--version") console.log(BRAND.version);',
-    "else if (guardArgs(command, argv)) await handler(argv);",
+    "else if (guardArgs(command, argv)) {",
+    "  try {",
+    "    await handler(argv);",
+    "  } catch (err) {",
+    "    // As the full CLI does: the message, not a stack trace.",
+    "    console.error(err instanceof Error ? err.message : String(err));",
+    "    process.exitCode = 1;",
+    "  }",
+    "}",
+    "",
+  ];
+  return new Map([
+    ["bin.js", Buffer.from(bin.join("\n"))],
+    ["src/commands.js", Buffer.from(commands.join("\n"))],
+  ]);
+}
+
+const GENERATED_NOTICE = Object.freeze([
+  "// Generated by scripts/children.mjs in the repository this package is built from (see",
+  "// README.md). Do not edit: the next build overwrites it.",
+]);
+
+/** The fixed part of a multi-command bin.js: the command list and the dispatch. */
+const MULTI_DISPATCH = `/** One line per command with its registry summary. */
+function commandList() {
+  const names = Object.keys(COMMANDS);
+  const width = Math.max(...names.map((n) => n.length));
+  return [
+    \`Usage: \${BRAND.cli} <command> [flags]\`,
+    "",
+    "Commands:",
+    ...names.map((n) => \`  \${n.padEnd(width)}  \${commandHelp(n)?.summary ?? ""}\`),
+    "",
+    \`Run \\\`\${BRAND.cli} <command> --help\\\` for a command's flags.\`,
+  ].join("\\n");
+}
+
+const [command, ...rest] = process.argv.slice(2);
+if (command === undefined || command === "--help" || command === "-h")
+  console.log(commandList());
+else if (command === "--version") console.log(BRAND.version);
+else if (!Object.hasOwn(HANDLERS, command)) {
+  process.stderr.write(\`\${BRAND.cli}: unknown command \${command}\\n\${commandList()}\\n\`);
+  process.exitCode = 1;
+} else {
+  const argv = [command, ...rest];
+  // Only flags before \`--\` are this command's own, as in the full CLI.
+  const end = argv.indexOf("--");
+  const ours = end < 0 ? argv.slice(1) : argv.slice(1, end);
+  if (ours.some((a) => a === "--help" || a === "-h"))
+    console.log(renderCommandHelp(command, commandHelp(command)));
+  else if (guardArgs(command, argv)) {
+    try {
+      await HANDLERS[command](argv);
+    } catch (err) {
+      // As the full CLI does: the message, not a stack trace.
+      console.error(err instanceof Error ? err.message : String(err));
+      process.exitCode = 1;
+    }
+  }
+}`;
+
+/** cliFiles for several commands (see there). */
+function multiCliFiles(spec) {
+  const at = (from, file) => JSON.stringify(relImport(from, file));
+  const names = spec.commands.map((c) => JSON.stringify(c.command));
+  const commands = [
+    ...GENERATED_NOTICE,
+    `// This package has ${spec.commands.length} commands, so its registry has one entry for each.`,
+    'import { helpOf } from "./command_help.js";',
+    ...spec.commands.map((c, i) => {
+      const [file, name] = c.entry.split("#");
+      return `import { ${name} as entry${i} } from ${at("src/commands.js", file)};`;
+    }),
+    "",
+    "export const COMMANDS = {",
+    ...names.map((n, i) => `  ${n}: entry${i},`),
+    "};",
+    "/** @param {string} name */",
+    "export const commandHelp = (name) =>",
+    "  Object.hasOwn(COMMANDS, name) ? helpOf(COMMANDS[name]) : null;",
+    "",
+  ];
+  const bin = [
+    "#!/usr/bin/env node",
+    ...GENERATED_NOTICE,
+    `// The ${spec.bin} command line: \`${spec.bin} <command> …\`. Handlers take argv with the`,
+    "// command at index 0, as in the full CLI.",
+    'import { BRAND } from "./src/brand.js";',
+    'import { guardArgs } from "./src/cli/args.js";',
+    'import { renderCommandHelp } from "./src/cli/help_render.js";',
+    ...spec.commands.map((c, i) => {
+      const [file, name] = c.handler.split("#");
+      return `import { ${name} as handler${i} } from ${at("bin.js", file)};`;
+    }),
+    'import { COMMANDS, commandHelp } from "./src/commands.js";',
+    "",
+    "const HANDLERS = {",
+    ...names.map((n, i) => `  ${n}: handler${i},`),
+    "};",
+    "",
+    MULTI_DISPATCH,
     "",
   ];
   return new Map([
@@ -774,7 +1313,7 @@ export function cliFiles(manifest) {
 }
 
 /**
- * Problems with a `cli` child's file sets: the handler and the entry must be published files,
+ * Problems with a `cli` child's file sets: each handler and entry must be a published file,
  * and the generated files must not also be listed.
  * @param {any} manifest
  * @param {{published: string[], dev: string[]}} sets
@@ -782,16 +1321,18 @@ export function cliFiles(manifest) {
  * @returns {string[]}
  */
 export function cliProblems(manifest, sets, who) {
-  if (!manifest.cli) return [];
+  const spec = cliSpec(manifest);
+  if (!spec) return [];
   const where = `${who}/manifest.json`;
   const problems = [];
-  for (const key of ["handler", "entry"]) {
-    const file = manifest.cli[key].split("#")[0];
-    if (!sets.published.includes(file))
-      problems.push(
-        `${who}: cli.${key} names ${file}, which is not a published file. Fix: add it to files in ${where}.`,
-      );
-  }
+  for (const [i, c] of spec.commands.entries())
+    for (const key of ["handler", "entry"]) {
+      const file = c[key].split("#")[0];
+      if (!sets.published.includes(file))
+        problems.push(
+          `${who}: ${cliKey(spec, i, key)} names ${file}, which is not a published file. Fix: add it to files in ${where}.`,
+        );
+    }
   for (const g of CLI_GENERATED)
     if (sets.published.includes(g) || sets.dev.includes(g))
       problems.push(
@@ -812,20 +1353,23 @@ export function cliProblems(manifest, sets, who) {
  */
 export function exportProblems(manifest, sets, read, who) {
   const generated = cliFiles(manifest);
-  if (!generated) return [];
+  const spec = cliSpec(manifest);
+  if (!generated || !spec) return [];
   const where = `${who}/manifest.json`;
   const problems = [];
-  for (const key of ["handler", "entry"]) {
-    const [file, name] = manifest.cli[key].split("#");
-    if (!sets.published.includes(file)) continue; // cliProblems reports it
-    const text = read(file);
-    if (text === null) continue;
-    const ex = exportedNames(text, posix.extname(file));
-    if (!ex.names.has(name) && !ex.star)
-      problems.push(
-        `${who}: cli.${key} names ${name} in ${file}, but ${file} does not export ${name}. Fix: export ${name} from ${file}, or correct cli.${key} in ${where}.`,
-      );
-  }
+  for (const [i, c] of spec.commands.entries())
+    for (const key of ["handler", "entry"]) {
+      const [file, name] = c[key].split("#");
+      if (!sets.published.includes(file)) continue; // cliProblems reports it
+      const text = read(file);
+      if (text === null) continue;
+      const ex = exportedNames(text, posix.extname(file));
+      const label = cliKey(spec, i, key);
+      if (!ex.names.has(name) && !ex.star)
+        problems.push(
+          `${who}: ${label} names ${name} in ${file}, but ${file} does not export ${name}. Fix: export ${name} from ${file}, or correct ${label} in ${where}.`,
+        );
+    }
   const offered = new Map(
     [...generated].map(([g, b]) => [g, exportedNames(b.toString(), posix.extname(g))]),
   );
@@ -864,6 +1408,556 @@ export function treeHash(files) {
   return h.digest("hex");
 }
 
+/** True when the repository file has an executable bit (a hook script, a skill's helper). */
+function isExecutable(root, rel) {
+  try {
+    return (statSync(join(root, rel)).mode & 0o111) !== 0;
+  } catch {
+    return false;
+  }
+}
+
+// ---------------------------------------------------------------------------------------
+// Claude Code plugins: a package child with "plugin", or a child of kind "plugin".
+// ---------------------------------------------------------------------------------------
+
+/**
+ * Problems with a Claude Code plugin's layout, read from its files alone:
+ *   - `.claude-plugin/plugin.json` parses, has a kebab-case `name`, string metadata, and every
+ *     component path it sets starts with `./`, stays inside the plugin and exists; nothing
+ *     else sits in `.claude-plugin/`;
+ *   - every folder in `skills/` holds a `SKILL.md` whose YAML frontmatter has `name` equal to
+ *     the folder name and a `description`;
+ *   - every file in `agents/` is a `.md` file with frontmatter and a `description`;
+ *   - `hooks/hooks.json` parses and wraps its event map in a top-level `hooks` object (and
+ *     exists when `hooks/` has files); `.mcp.json` parses and holds an `mcpServers` object;
+ *   - every `${CLAUDE_PLUGIN_ROOT}/<path>` in hooks, MCP servers, SKILL.md and agent files
+ *     stays inside the plugin and names a file or folder in it;
+ *   - every relative Markdown link (`](path)`) in a `.md` file under `skills/` or `agents/`
+ *     stays inside the plugin and names a file or folder in it, so a skill never links into a
+ *     skill that ships in another plugin;
+ *   - every file directly in `bin/` is executable.
+ * The function is self-contained (it uses no name from outside its body): the build embeds
+ * its source text in the scripts/validate-plugin.mjs of a plugin child, so the plugin's own CI
+ * runs these same rules.
+ * @param {Map<string, string>} files every file under the plugin root: POSIX path → text
+ * @param {Set<string> | null} executable the files with an executable bit, or null to skip
+ *   that check
+ * @returns {string[]} each problem starts with the path it is about
+ */
+export function pluginTreeProblems(files, executable) {
+  const problems = [];
+  const isObject = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
+  const paths = [...files.keys()].sort();
+  const has = (p) => files.has(p) || paths.some((f) => f.startsWith(`${p}/`));
+  const parse = (p) => {
+    try {
+      return { value: JSON.parse(files.get(p) ?? "") };
+    } catch (e) {
+      problems.push(`${p}: is not valid JSON (${e.message})`);
+      return null;
+    }
+  };
+  // The YAML frontmatter Claude Code reads: `---` as the first line, top-level `key: value`
+  // lines (a quoted value, or a block or folded value on the indented lines below), `---`.
+  const frontmatter = (text) => {
+    const lines = text.replace(/^﻿/, "").split(/\r?\n/);
+    if (lines[0].trimEnd() !== "---") return null;
+    const end = lines.findIndex((l, i) => i > 0 && l.trimEnd() === "---");
+    if (end < 0) return null;
+    const out = {};
+    for (let i = 1; i < end; i++) {
+      const m = /^([A-Za-z_][\w-]*):(?:[ \t]+(.*))?$/.exec(lines[i]);
+      if (!m) continue;
+      let value = (m[2] ?? "").trim();
+      if (value === "" || /^[|>][+-]?\d*$/.test(value)) {
+        const more = [];
+        while (i + 1 < end && (/^[ \t]/.test(lines[i + 1]) || !lines[i + 1].trim()))
+          more.push(lines[++i].trim());
+        value = more.filter(Boolean).join(" ");
+      } else if (/^(["']).*\1$/.test(value)) value = value.slice(1, -1);
+      out[m[1]] = value;
+    }
+    return out;
+  };
+  // Every ${CLAUDE_PLUGIN_ROOT}/<path> a component names must stay inside the plugin and exist.
+  const refs = (p, text) => {
+    for (const m of text.matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}["']?\/([^\s"'`;|&<>(){}$\\]*)/g)) {
+      const segs = m[1]
+        .replace(/[.,:;]+$/, "")
+        .split("/")
+        .filter((s) => s && s !== ".");
+      const ref = segs.join("/");
+      if (!ref) continue;
+      if (segs.includes(".."))
+        problems.push(`${p}: names \${CLAUDE_PLUGIN_ROOT}/${ref}, which leaves the plugin folder`);
+      else if (!has(ref))
+        problems.push(`${p}: names \${CLAUDE_PLUGIN_ROOT}/${ref}, which is not in the plugin`);
+    }
+  };
+  const strings = (v, out = []) => {
+    if (typeof v === "string") out.push(v);
+    else if (v && typeof v === "object") for (const x of Object.values(v)) strings(x, out);
+    return out;
+  };
+  // Every relative Markdown link `](path)` must name a file or folder in the plugin: a skill
+  // that links into another skill only works when both ship in the same plugin. URLs (any
+  // `scheme:`), `#anchor` links, absolute paths and `${…}` forms are skipped, `#fragment` and
+  // `?query` are dropped, and links inside fenced code blocks and inline code are examples.
+  const mdLinks = (p, text) => {
+    let fence = "";
+    for (const [i, line] of text.split(/\r?\n/).entries()) {
+      const f = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+      if (f) {
+        if (!fence) fence = f[1];
+        else if (f[1][0] === fence[0] && f[1].length >= fence.length) fence = "";
+        continue;
+      }
+      if (fence) continue;
+      const prose = line.replace(/(`+)[\s\S]*?\1/g, "");
+      for (const m of prose.matchAll(/\]\(\s*(<[^>\n]*>|[^\s)]+)/g)) {
+        const link = m[1].replace(/^<([\s\S]*)>$/, "$1");
+        if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(link) || /^[#/]/.test(link) || link.includes("${"))
+          continue;
+        let target = link.replace(/[#?][\s\S]*$/, "");
+        try {
+          target = decodeURIComponent(target);
+        } catch {}
+        if (!target) continue;
+        const segs = p.split("/").slice(0, -1);
+        let outside = false;
+        for (const s of target.split("/")) {
+          if (s === "" || s === ".") continue;
+          if (s !== "..") segs.push(s);
+          else if (segs.length) segs.pop();
+          else outside = true;
+        }
+        const ref = segs.join("/");
+        if (outside)
+          problems.push(
+            `${p}:${i + 1}: links to "${link}", which leaves the plugin folder. Fix: link to a file in the plugin, or remove the link.`,
+          );
+        else if (ref && !has(ref))
+          problems.push(
+            `${p}:${i + 1}: links to "${link}" (${ref}), which is not in the plugin. Fix: ship that file in this plugin (for a link into another skill, put that skill in the same plugin), or correct the link.`,
+          );
+      }
+    }
+  };
+
+  const manifestPath = ".claude-plugin/plugin.json";
+  const parsedManifest = files.has(manifestPath) ? parse(manifestPath) : null;
+  if (!files.has(manifestPath)) problems.push(`${manifestPath}: is missing`);
+  else if (parsedManifest && !isObject(parsedManifest.value))
+    problems.push(`${manifestPath}: must be a JSON object`);
+  else if (parsedManifest) {
+    const m = parsedManifest.value;
+    if (typeof m.name !== "string" || !/^[a-z0-9][a-z0-9-]*$/.test(m.name))
+      problems.push(`${manifestPath}: name must be a kebab-case plugin name`);
+    for (const k of ["version", "description", "license", "homepage", "repository"])
+      if (m[k] !== undefined && typeof m[k] !== "string")
+        problems.push(`${manifestPath}: ${k} must be a string`);
+    if (m.author !== undefined && !(isObject(m.author) && typeof m.author.name === "string"))
+      problems.push(`${manifestPath}: author must be an object with a name`);
+    for (const k of ["skills", "agents", "commands", "hooks", "mcpServers", "outputStyles"])
+      for (const v of [m[k]].flat()) {
+        if (typeof v !== "string") continue; // absent, or an inline configuration
+        if (k === "skills" && (v === "." || v === "./")) continue;
+        if (k === "mcpServers" && v.startsWith("https://")) continue;
+        const segs = v.replace(/^\.\//, "").split("/").filter(Boolean);
+        if (!v.startsWith("./"))
+          problems.push(`${manifestPath}: ${k} path "${v}" must start with "./"`);
+        else if (segs.includes(".."))
+          problems.push(`${manifestPath}: ${k} path "${v}" leaves the plugin folder`);
+        else if (!has(segs.join("/")))
+          problems.push(`${manifestPath}: ${k} path "${v}" is not in the plugin`);
+      }
+  }
+  for (const p of paths)
+    if (p.startsWith(".claude-plugin/") && p !== manifestPath)
+      problems.push(
+        `${p}: only plugin.json belongs in .claude-plugin/; the plugin's other files go at its root`,
+      );
+
+  const skillDirs = new Set();
+  for (const p of paths.filter((x) => x.startsWith("skills/"))) {
+    const parts = p.split("/");
+    if (parts.length < 3)
+      problems.push(`${p}: a skill is a folder skills/<name>/ holding SKILL.md, not a loose file`);
+    else skillDirs.add(parts[1]);
+  }
+  for (const d of skillDirs) {
+    const p = `skills/${d}/SKILL.md`;
+    if (!files.has(p)) {
+      problems.push(`${p}: is missing; every folder in skills/ is one skill with a SKILL.md`);
+      continue;
+    }
+    const text = files.get(p) ?? "";
+    const fm = frontmatter(text);
+    if (!fm)
+      problems.push(
+        `${p}: has no YAML frontmatter; the first line must be ---, then name and description, then ---`,
+      );
+    else {
+      if (!fm.name) problems.push(`${p}: frontmatter has no name; set name: ${d} (the folder)`);
+      else if (fm.name !== d)
+        problems.push(`${p}: frontmatter name is "${fm.name}", but the folder is "${d}"`);
+      if (!fm.description)
+        problems.push(
+          `${p}: frontmatter has no description, which Claude reads to decide when to use the skill`,
+        );
+    }
+    refs(p, text);
+  }
+
+  for (const p of paths.filter((x) => x.startsWith("agents/"))) {
+    if (!p.endsWith(".md")) {
+      problems.push(`${p}: is not a .md file; agents/ holds one Markdown file per agent`);
+      continue;
+    }
+    const text = files.get(p) ?? "";
+    const fm = frontmatter(text);
+    if (!fm)
+      problems.push(
+        `${p}: has no YAML frontmatter (---, name and description, ---), so the agent would load with every field ignored`,
+      );
+    else if (!fm.description)
+      problems.push(
+        `${p}: frontmatter has no description, which Claude reads to decide when to delegate`,
+      );
+    refs(p, text);
+  }
+
+  for (const p of paths) if (/^(?:skills|agents)\/.+\.md$/i.test(p)) mdLinks(p, files.get(p) ?? "");
+
+  const hooksPath = "hooks/hooks.json";
+  if (!files.has(hooksPath) && paths.some((x) => x.startsWith("hooks/")))
+    problems.push(`${hooksPath}: is missing, so nothing in hooks/ runs`);
+  const hooks = files.has(hooksPath) ? parse(hooksPath) : null;
+  if (hooks && !(isObject(hooks.value) && isObject(hooks.value.hooks)))
+    problems.push(
+      `${hooksPath}: must wrap the event map in a top-level "hooks" object ({"hooks": {"PreToolUse": [...]}}); a bare event map fails to load`,
+    );
+  else if (hooks) for (const s of strings(hooks.value)) refs(hooksPath, s);
+
+  const mcpPath = ".mcp.json";
+  const mcp = files.has(mcpPath) ? parse(mcpPath) : null;
+  if (mcp && !(isObject(mcp.value) && isObject(mcp.value.mcpServers)))
+    problems.push(`${mcpPath}: must hold a top-level "mcpServers" object`);
+  else if (mcp) for (const s of strings(mcp.value)) refs(mcpPath, s);
+
+  if (executable)
+    for (const p of paths)
+      if (/^bin\/[^/]+$/.test(p) && !executable.has(p))
+        problems.push(`${p}: is not executable; files in bin/ are run by name (chmod +x)`);
+  return [...new Set(problems)];
+}
+
+/** The part of scripts/validate-plugin.mjs that reads the plugin from disk and reports. */
+const VALIDATOR_WALK = `const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+/** @type {Map<string, string>} */
+const files = new Map();
+const executable = new Set();
+const links = [];
+/** @param {string} dir */
+function walk(dir) {
+  for (const e of readdirSync(join(root, dir), { withFileTypes: true })) {
+    const p = dir ? \`\${dir}/\${e.name}\` : e.name;
+    if (e.name === ".git" || e.name === "node_modules") continue;
+    if (e.isSymbolicLink()) links.push(p);
+    else if (e.isDirectory()) walk(p);
+    else if (e.isFile()) {
+      files.set(p, readFileSync(join(root, p), "utf8"));
+      if (statSync(join(root, p)).mode & 0o111) executable.add(p);
+    }
+  }
+}
+walk("");
+const problems = [
+  ...links.map((p) => \`\${p}: is a symbolic link; ship the file itself\`),
+  ...pluginTreeProblems(files, process.platform === "win32" ? null : executable),
+];
+if (problems.length) {
+  for (const p of problems) console.error(\`✗ \${p}\`);
+  console.error(\`\${problems.length} problem(s) in the plugin layout\`);
+  process.exitCode = 1;
+} else console.log(\`plugin layout ok (\${files.size} files)\`);`;
+
+/** The text of scripts/validate-plugin.mjs: the walker below plus pluginTreeProblems. */
+function validatorText() {
+  return [
+    "#!/usr/bin/env node",
+    ...GENERATED_NOTICE,
+    "// Checks this plugin's layout with Node built-ins only, by the rules its build checked:",
+    "// `node scripts/validate-plugin.mjs`. Exit status 1 lists every problem.",
+    'import { readdirSync, readFileSync, statSync } from "node:fs";',
+    'import { dirname, join } from "node:path";',
+    'import { fileURLToPath } from "node:url";',
+    "",
+    pluginTreeProblems.toString(),
+    "",
+    VALIDATOR_WALK,
+    "",
+  ].join("\n");
+}
+
+/** `bin/<bin>` of a package child that is also a plugin: the package's command line by name. */
+function binShim(bin) {
+  return Buffer.from(
+    [
+      "#!/usr/bin/env node",
+      ...GENERATED_NOTICE,
+      "// While the plugin is enabled, Claude Code puts bin/ on the Bash tool's PATH, so a skill",
+      `// can run \`${bin}\` by name. This runs the package's own command line, bin.js.`,
+      'import "../bin.js";',
+      "",
+    ].join("\n"),
+  );
+}
+
+/**
+ * The generated `.claude-plugin/plugin.json` (without a build stamp). `skills` and `agents` are
+ * not set, so Claude Code scans the default folders; `hooks/hooks.json` loads by itself.
+ * @param {any} manifest
+ * @param {string} short
+ * @param {{owner: string}} id
+ * @param {string} version
+ */
+function pluginManifestJson(manifest, short, id, version) {
+  const repoUrl = `https://github.com/${id.owner}/${short}`;
+  const deps = manifest.plugin?.dependencies;
+  return {
+    name: short,
+    version,
+    description: manifest.description,
+    author: { name: id.owner },
+    license: "MIT",
+    repository: repoUrl,
+    homepage: `${repoUrl}#readme`,
+    keywords: manifest.plugin?.keywords ?? manifest.keywords,
+    ...(Array.isArray(deps) && deps.length ? { dependencies: deps } : {}),
+  };
+}
+
+/**
+ * Generated code in a child's tree: the command line (cliFiles), the `bin/<bin>` of a package
+ * child that is also a plugin, and the layout validator of a plugin child.
+ * @param {any} manifest a validated manifest
+ * @returns {Map<string, Buffer>}
+ */
+function generatedCode(manifest) {
+  const out = new Map(cliFiles(manifest) ?? []);
+  const spec = cliSpec(manifest);
+  if (manifest.kind === "plugin") out.set(PLUGIN_VALIDATOR, Buffer.from(validatorText()));
+  else if (manifest.plugin?.bin === true && spec) out.set(`bin/${spec.bin}`, binShim(spec.bin));
+  return out;
+}
+
+/** Every path the build generates for a child (contents aside). */
+function generatedPaths(manifest, sets) {
+  if (manifest.kind === "plugin")
+    return new Set([
+      "README.md",
+      "LICENSE",
+      ".gitignore",
+      ".github/workflows/ci.yml",
+      PLUGIN_MANIFEST,
+      PLUGIN_VALIDATOR,
+    ]);
+  const out = new Set(["package.json", "README.md", "LICENSE", ".gitignore"]);
+  for (const w of WORKFLOWS) out.add(`.github/workflows/${w}`);
+  if (sets.published.includes("src/brand.js")) out.add("brand.json");
+  for (const p of generatedCode(manifest).keys()) out.add(p);
+  if (manifest.plugin !== undefined) out.add(PLUGIN_MANIFEST);
+  return out;
+}
+
+/**
+ * Repository folders a `skills` entry names: a literal folder that holds a SKILL.md, or every
+ * folder holding one that a glob matches (`global/tools/*`).
+ * @param {string} root
+ * @param {string} glob
+ * @returns {string[]}
+ */
+export function expandSkillDirs(root, glob) {
+  const g = glob.replace(/\/+$/, "");
+  if (!g.includes("*")) {
+    // A linked folder, or a linked SKILL.md, is named so pluginLayout reports it; never read.
+    if (linkAt(root, `${g}/SKILL.md`)) return [g];
+    try {
+      return lstatSync(join(root, g, "SKILL.md")).isFile() ? [g] : [];
+    } catch {
+      return [];
+    }
+  }
+  const fixed = [];
+  for (const s of g.split("/")) {
+    if (s.includes("*")) break;
+    fixed.push(s);
+  }
+  const base = fixed.join("/");
+  const atBase = base ? linkAt(root, base) : null;
+  if (atBase) return [atBase];
+  const files = [];
+  const links = [];
+  walkFiles(root, base, files, links);
+  const re = globRegExp(g);
+  const dirs = files.filter((f) => posix.basename(f) === "SKILL.md").map((f) => posix.dirname(f));
+  // Links are not followed: a linked SKILL.md names its folder, and a linked folder the glob
+  // matches (or could reach into) names itself, so pluginLayout reports each one.
+  for (const l of links)
+    if (posix.basename(l) === "SKILL.md" && re.test(posix.dirname(l))) dirs.push(posix.dirname(l));
+    else if (re.test(l) || globCouldEnter(g, l)) dirs.push(l);
+  return sortStrings(new Set(dirs.filter((d) => re.test(d) || linkAt(root, d))));
+}
+
+/**
+ * A child's plugin files besides its copied files, and the problems with them. A package child
+ * with "plugin" ships its own `children/<short>/{skills,agents,hooks}/**`; a plugin child (kind
+ * "plugin") also its own `bin/**` and `.mcp.json`, plus the skill folders (`skills`, landing at
+ * `skills/<folder name>/`, every file) and agent files (`agents`, landing at
+ * `agents/<file name>`) its manifest names in the repository. Any other file in the child
+ * folder besides manifest.json and README.md is a problem, so a misspelt folder is never
+ * silently left out.
+ * @param {string} root
+ * @param {string} short
+ * @param {any} manifest a validated manifest
+ * @param {{published: string[], dev: string[]}} sets
+ * @returns {{extra: Map<string, string>, skillSources: Set<string>, problems: string[]}}
+ *   `extra` maps a path in the built tree to the repository file copied there; `skillSources`
+ *   holds the repository files that land in skills/ or agents/: every file of a copied skill
+ *   folder (scripts included), every copied agent file and every file in the child's own
+ *   skills/ and agents/. "requires" exempts exactly these from the leak scan.
+ */
+export function pluginLayout(root, short, manifest, sets) {
+  const who = `${CHILDREN_DIR}/${short}`;
+  const where = `${who}/manifest.json`;
+  const pluginKind = manifest.kind === "plugin";
+  const isPlugin = isPluginChild(manifest);
+  /** @type {Map<string, string>} */
+  const extra = new Map();
+  const skillSources = new Set();
+  const problems = [];
+  const place = (dest, src) => {
+    if (extra.get(dest) === src) return;
+    if (extra.has(dest))
+      problems.push(
+        `${who}: ${dest} would be copied from both ${extra.get(dest)} and ${src}. Fix: rename one, or keep only one in ${where} and ${who}/.`,
+      );
+    else extra.set(dest, src);
+  };
+
+  const dirs = !isPlugin ? [] : pluginKind ? OWN_PLUGIN_KIND_DIRS : OWN_PLUGIN_DIRS;
+  const allowed = [
+    "manifest.json",
+    "README.md",
+    ...dirs.map((d) => `${d}/`),
+    ...(pluginKind ? [".mcp.json"] : []),
+  ].join(", ");
+  const own = [];
+  const ownLinks = [];
+  walkFiles(root, who, own, ownLinks);
+  for (const l of sortStrings(ownLinks)) problems.push(linkProblem(who, l, l));
+  for (const f of sortStrings(own)) {
+    const rel = f.slice(who.length + 1);
+    if (rel === "manifest.json" || rel === "README.md") continue;
+    const top = rel.split("/")[0];
+    if ((rel.includes("/") && dirs.includes(top)) || (pluginKind && rel === ".mcp.json")) {
+      place(rel, f);
+      if (top === "skills" || top === "agents") skillSources.add(f);
+      continue;
+    }
+    problems.push(
+      `${who}: ${rel} is not used by the build. Fix: ${
+        !isPlugin && OWN_PLUGIN_DIRS.includes(top)
+          ? `add "plugin": {} to ${where} to ship the child as a Claude Code plugin too, or remove it`
+          : `this child's folder holds only ${allowed}; move or remove it`
+      }.`,
+    );
+  }
+
+  if (pluginKind) {
+    for (const g of manifest.skills ?? []) {
+      const found = expandSkillDirs(root, g);
+      if (!found.length)
+        problems.push(
+          `${who}: skills entry "${g}" names no folder holding a SKILL.md. Fix: correct the path in ${where}, or restore the skill.`,
+        );
+      for (const d of found) {
+        const link = linkAt(root, d);
+        if (link) {
+          problems.push(linkProblem(who, d, link));
+          continue;
+        }
+        const inDir = [];
+        const inLinks = [];
+        walkFiles(root, d, inDir, inLinks);
+        for (const l of sortStrings(inLinks)) problems.push(linkProblem(who, l, l));
+        for (const f of sortStrings(inDir)) {
+          place(`skills/${posix.basename(d)}/${f.slice(d.length + 1)}`, f);
+          skillSources.add(f);
+        }
+      }
+    }
+    for (const g of manifest.agents ?? []) {
+      const found = expandGlob(root, g);
+      if (!found.length)
+        problems.push(
+          `${who}: agents entry "${g}" matches no file. Fix: correct the path in ${where}, or restore the agent.`,
+        );
+      for (const f of found) {
+        const link = linkAt(root, f);
+        if (link) {
+          problems.push(linkProblem(who, f, link));
+          continue;
+        }
+        if (!f.endsWith(".md")) {
+          problems.push(
+            `${who}: agents entry "${g}" names ${f}, which is not a .md agent file. Fix: list only agent Markdown files in ${where}.`,
+          );
+          continue;
+        }
+        place(`agents/${posix.basename(f)}`, f);
+        skillSources.add(f);
+      }
+    }
+  }
+
+  const copied = [...sets.published, ...sets.dev];
+  for (const f of copied)
+    if (extra.has(f))
+      problems.push(
+        `${who}: ${f} is a copied file and also where ${extra.get(f)} lands in the plugin. Fix: keep one of them.`,
+      );
+  const generated = generatedPaths(manifest, sets);
+  for (const f of [...copied, ...extra.keys()])
+    if (generated.has(f) && !CLI_GENERATED.includes(f))
+      problems.push(
+        `${who}: ${f} is generated for this child, so ${extra.get(f) ?? f} cannot be copied there. Fix: remove it from ${extra.has(f) ? `${who}/ or ${where}` : `files/devFiles in ${where} (or from the bundle that brings it in)`}.`,
+      );
+  if (isPlugin) {
+    const in_ = (d) => [...extra.keys()].some((p) => p === d || p.startsWith(`${d}/`));
+    const any =
+      ["skills", "agents", "hooks", "bin", ".mcp.json"].some(in_) ||
+      (!pluginKind && cliSpec(manifest) !== null);
+    if (!any)
+      problems.push(
+        pluginKind
+          ? `${who}: the plugin has no component (no skill, agent, hook, bin/ executable or MCP server). Fix: add skills or agents to ${where}, or files under ${who}/hooks, ${who}/bin or ${who}/.mcp.json.`
+          : `${who}: the plugin has no component (no skill, agent, hook or command line). Fix: add files under ${who}/skills, ${who}/agents or ${who}/hooks, or a cli; or remove "plugin" from ${where}.`,
+      );
+  }
+  if (pluginKind && copied.includes("src/brand.js"))
+    problems.push(
+      `${who}: src/brand.js reads brand.json and package.json from the package root, and a plugin child (kind "plugin") has neither. Fix: drop src/brand.js and what imports it from ${where}, or make the child a package.`,
+    );
+  return { extra, skillSources, problems };
+}
+
+// ---------------------------------------------------------------------------------------
+// planChild: every file of one child, in memory.
+// ---------------------------------------------------------------------------------------
+
 /**
  * Every file of the built child, in memory.
  * @param {string} root
@@ -871,20 +1965,33 @@ export function treeHash(files) {
  * @param {{version?: string, manifest?: object, bundles?: object, tracked?: Set<string>|null}} [opts]
  *   `tracked` defaults to the git checkout's tracked files (null outside a checkout); a copied
  *   file that is not tracked makes the plan throw.
- * @returns {{short: string, manifest: any, version: string, published: string[], dev: string[],
- *   generated: string[], executable: string[], packed: string[], files: Map<string, Buffer>, pkg: any,
- *   sets: ReturnType<typeof childFiles>}}
+ * @returns {ReturnType<typeof assembleChild>} `pkg` is null and `packed` empty for a plugin
+ *   child (kind "plugin"), which has no npm package
  */
 export function planChild(root, short, opts = {}) {
+  const plan = assembleChild(root, short, opts);
+  if (plan.pluginIssues.length) throw new Error(plan.pluginIssues.join("\n"));
+  return plan;
+}
+
+/**
+ * planChild, except that problems with the plugin layout (pluginTreeProblems) are returned in
+ * `pluginIssues` rather than thrown, so `check` can report them next to its own.
+ * @param {string} root
+ * @param {string} short
+ * @param {{version?: string, manifest?: object, bundles?: object, tracked?: Set<string>|null}} [opts]
+ */
+function assembleChild(root, short, opts = {}) {
   const id = sourceIdentity(root);
   const bundles = opts.bundles ?? loadBundles(root);
   const manifest = opts.manifest ?? loadManifest(root, short);
   const scope = `@${id.owner.toLowerCase()}`;
   const problems = [
     ...validateBundles(bundles),
-    ...validateManifest(manifest, { short, scope, bundles }),
+    ...validateManifest(manifest, { short, scope, bundles, cli: id.cli }),
   ];
   if (problems.length) throw new Error(problems.join("\n"));
+  const pluginKind = manifest.kind === "plugin";
   const version = opts.version ?? `${manifest.series}.0`;
   if (!/^\d+\.\d+\.\d+$/.test(version) || !version.startsWith(`${manifest.series}.`))
     throw new Error(
@@ -896,77 +2003,138 @@ export function planChild(root, short, opts = {}) {
   const who = `${CHILDREN_DIR}/${short}`;
   const cliIssues = cliProblems(manifest, sets, who);
   if (cliIssues.length) throw new Error(cliIssues.join("\n"));
+  const layout = pluginLayout(root, short, manifest, sets);
+  if (layout.problems.length) throw new Error(layout.problems.join("\n"));
+  const copied = [...sets.published, ...sets.dev];
+  const sources = [...new Set([...copied, ...layout.extra.values()])];
+  // Nothing is read through a symbolic link: it could name any file on the machine. LICENSE
+  // and the workflow templates are copied into the child too.
+  const linkIssues = linkProblems(root, who, [...sources, ...repoInputs(manifest)]);
+  if (linkIssues.length) throw new Error(linkIssues.join("\n"));
   // In a git checkout, only committed files may be copied: a glob must not pick up a local,
   // untracked or git-ignored file and ship it.
   const tracked = opts.tracked === undefined ? trackedFiles(root) : opts.tracked;
   if (tracked) {
-    const untracked = [...sets.published, ...sets.dev].filter((f) => !tracked.has(f));
+    const untracked = sources.filter((f) => !tracked.has(f));
     if (untracked.length)
       throw new Error(untracked.map((f) => untrackedProblem(who, f)).join("\n"));
   }
 
   const files = new Map();
-  for (const f of [...sets.published, ...sets.dev]) files.set(f, readFileSync(join(root, f)));
+  const executable = new Set();
+  for (const f of copied) {
+    files.set(f, readFileSync(join(root, f)));
+    if (isExecutable(root, f)) executable.add(f);
+  }
+  for (const [dest, src] of layout.extra) {
+    files.set(dest, readFileSync(join(root, src)));
+    // bin/ is run by name, so its files are always executable.
+    if (isExecutable(root, src) || /^bin\/[^/]+$/.test(dest)) executable.add(dest);
+  }
   const exportIssues = exportProblems(manifest, sets, (f) => files.get(f)?.toString() ?? null, who);
   if (exportIssues.length) throw new Error(exportIssues.join("\n"));
 
+  const spec = cliSpec(manifest);
   const generated = new Map();
-  const includesBrand = sets.published.includes("src/brand.js");
-  if (includesBrand) {
-    if (!manifest.brand)
-      throw new Error(`${manifest.name}: src/brand.js is included, so "brand" is required`);
-    const solo = manifest.cli ? { solo: manifest.cli.command } : {};
-    generated.set("brand.json", Buffer.from(json({ ...manifest.brand, ...solo })));
-  }
-  const cli = cliFiles(manifest);
-  if (cli) for (const [p, b] of cli) generated.set(p, b);
-  generated.set("LICENSE", readFileSync(join(root, "LICENSE")));
-  generated.set("README.md", readFileSync(join(root, CHILDREN_DIR, short, "README.md")));
-  generated.set(".gitignore", Buffer.from("node_modules/\n*.tgz\n"));
   const vars = { NAME: manifest.name, SHORT: short, OWNER: id.owner, SOURCE_REPO: id.repo };
-  for (const w of WORKFLOWS)
+  const commit = lastCommit(root, sources);
+  const pluginJson = isPluginChild(manifest)
+    ? pluginManifestJson(manifest, short, id, version)
+    : null;
+  let pkg = null;
+  let packed = [];
+  if (pluginKind) {
+    for (const [p, b] of generatedCode(manifest)) generated.set(p, b);
+    generated.set("LICENSE", readFileSync(join(root, "LICENSE")));
+    generated.set("README.md", readFileSync(join(root, CHILDREN_DIR, short, "README.md")));
+    generated.set(".gitignore", Buffer.from("node_modules/\n"));
     generated.set(
-      `.github/workflows/${w}`,
-      Buffer.from(fillTemplate(readText(root, `${TEMPLATE_DIR}/${w}`), vars)),
+      ".github/workflows/ci.yml",
+      Buffer.from(fillTemplate(readText(root, `${TEMPLATE_DIR}/${PLUGIN_WORKFLOW}`), vars)),
     );
+    // The hash covers everything but the version and the stamp itself, as for a package. A
+    // plugin has no package.json, so the stamp goes in plugin.json `metadata`, which Claude
+    // Code does not read.
+    const forHash = new Map([...files, ...generated]);
+    forHash.set(PLUGIN_MANIFEST, Buffer.from(json({ ...pluginJson, version: undefined })));
+    const stamp = { commit, treeHash: treeHash(forHash) };
+    generated.set(
+      PLUGIN_MANIFEST,
+      Buffer.from(json({ ...pluginJson, metadata: { [id.pkg]: stamp } })),
+    );
+  } else {
+    const includesBrand = sets.published.includes("src/brand.js");
+    if (includesBrand) {
+      if (!manifest.brand)
+        throw new Error(`${manifest.name}: src/brand.js is included, so "brand" is required`);
+      const solo = spec?.solo ? { solo: spec.solo } : {};
+      generated.set("brand.json", Buffer.from(json({ ...manifest.brand, ...solo })));
+    }
+    for (const [p, b] of generatedCode(manifest)) generated.set(p, b);
+    if (spec) executable.add("bin.js");
+    const shim = spec && pluginJson && manifest.plugin?.bin === true ? `bin/${spec.bin}` : null;
+    if (shim) executable.add(shim);
+    if (pluginJson) generated.set(PLUGIN_MANIFEST, Buffer.from(json(pluginJson)));
+    generated.set("LICENSE", readFileSync(join(root, "LICENSE")));
+    generated.set("README.md", readFileSync(join(root, CHILDREN_DIR, short, "README.md")));
+    generated.set(".gitignore", Buffer.from("node_modules/\n*.tgz\n"));
+    for (const w of WORKFLOWS)
+      generated.set(
+        `.github/workflows/${w}`,
+        Buffer.from(fillTemplate(readText(root, `${TEMPLATE_DIR}/${w}`), vars)),
+      );
 
-  const publishedGenerated = sortStrings(
-    [...generated.keys()].filter((p) => p === "brand.json" || CLI_GENERATED.includes(p)),
-  );
-  const pkgFiles = sortStrings([...sets.published, ...publishedGenerated]);
-  const tests = sets.dev.filter((f) => TEST_FILE.test(f));
-  const setup = sets.dev.includes(SETUP_FILE) ? ` --import ./${SETUP_FILE}` : "";
-  const repoUrl = `https://github.com/${id.owner}/${short}`;
-  const pkg = {
-    name: manifest.name,
-    version,
-    description: manifest.description,
-    keywords: manifest.keywords,
-    type: "module",
-    exports: manifest.exports,
-    ...(manifest.cli ? { bin: { [manifest.cli.command]: "bin.js" } } : {}),
-    files: pkgFiles,
-    engines: { node: ">=22" },
-    scripts: { test: tests.length ? `node --test${setup} ${tests.join(" ")}` : "node --test" },
-    author: id.owner,
-    license: "MIT",
-    repository: { type: "git", url: `git+${repoUrl}.git` },
-    bugs: { url: `${repoUrl}/issues` },
-    homepage: `${repoUrl}#readme`,
-    publishConfig: { access: "public", provenance: true },
-  };
-  // The hash covers everything but the version and the stamp itself, so an unchanged hash
-  // means "nothing to release".
-  const forHash = new Map([...files, ...generated]);
-  forHash.set("package.json", Buffer.from(json({ ...pkg, version: undefined })));
-  const stamp = {
-    commit: lastCommit(root, [...sets.published, ...sets.dev]),
-    treeHash: treeHash(forHash),
-  };
-  const fullPkg = { ...pkg, [id.pkg]: stamp };
-  generated.set("package.json", Buffer.from(json(fullPkg)));
+    const publishedGenerated = sortStrings(
+      [...generated.keys()].filter((p) => p === "brand.json" || CLI_GENERATED.includes(p)),
+    );
+    // A package that is also a plugin publishes its plugin files, so the plugin can be
+    // installed from the npm package too.
+    const pluginPublished = pluginJson
+      ? [...layout.extra.keys(), PLUGIN_MANIFEST, ...(shim ? [shim] : [])]
+      : [];
+    const pkgFiles = sortStrings([...sets.published, ...publishedGenerated, ...pluginPublished]);
+    const tests = sets.dev.filter((f) => TEST_FILE.test(f));
+    const setup = sets.dev.includes(SETUP_FILE) ? ` --import ./${SETUP_FILE}` : "";
+    const repoUrl = `https://github.com/${id.owner}/${short}`;
+    pkg = {
+      name: manifest.name,
+      version,
+      description: manifest.description,
+      keywords: manifest.keywords,
+      type: "module",
+      exports: manifest.exports,
+      ...(spec ? { bin: { [spec.bin]: "bin.js" } } : {}),
+      files: pkgFiles,
+      engines: { node: ">=22" },
+      scripts: { test: tests.length ? `node --test${setup} ${tests.join(" ")}` : "node --test" },
+      author: id.owner,
+      license: "MIT",
+      repository: { type: "git", url: `git+${repoUrl}.git` },
+      bugs: { url: `${repoUrl}/issues` },
+      homepage: `${repoUrl}#readme`,
+      publishConfig: { access: "public", provenance: true },
+    };
+    // The hash covers everything but the version and the stamp itself, so an unchanged hash
+    // means "nothing to release".
+    const forHash = new Map([...files, ...generated]);
+    forHash.set("package.json", Buffer.from(json({ ...pkg, version: undefined })));
+    if (pluginJson)
+      forHash.set(PLUGIN_MANIFEST, Buffer.from(json({ ...pluginJson, version: undefined })));
+    const stamp = { commit, treeHash: treeHash(forHash) };
+    pkg = { ...pkg, [id.pkg]: stamp };
+    generated.set("package.json", Buffer.from(json(pkg)));
+    packed = sortStrings([...pkgFiles, "package.json", "README.md", "LICENSE"]);
+  }
   for (const [p, b] of generated) files.set(p, b);
-  const packed = sortStrings([...pkgFiles, "package.json", "README.md", "LICENSE"]);
+
+  const pluginIssues = pluginJson
+    ? pluginTreeProblems(new Map([...files].map(([p, b]) => [p, b.toString()])), executable).map(
+        (s) => {
+          const src = layout.extra.get(s.split(":")[0]);
+          return `${who}: ${s}${src ? ` (copied from ${src})` : ""}`;
+        },
+      )
+    : [];
   return {
     short,
     manifest,
@@ -974,11 +2142,16 @@ export function planChild(root, short, opts = {}) {
     published: sets.published,
     dev: sets.dev,
     generated: sortStrings(generated.keys()),
-    executable: cli ? ["bin.js"] : [],
+    executable: sortStrings(executable),
     packed,
     files,
-    pkg: fullPkg,
+    pkg,
     sets,
+    /** Plugin files copied besides `published` and `dev`: tree path → repository file. */
+    extra: layout.extra,
+    /** Every repository file the build copies (for the stamp and release notes). */
+    sources,
+    pluginIssues,
   };
 }
 
@@ -997,45 +2170,74 @@ export function assertOutsideRepo(root, out) {
 }
 
 /**
- * Write a planned child to `<out>/<short>/`. An existing target is replaced only when it holds
- * an earlier build (a package.json carrying the stamp); its `.git` is kept, so the target can
- * be a checkout of the child's own repository.
- * @returns {string} the child directory
+ * `<out>/<sub>`, ready to be written: outside the repository, not a symbolic link, and empty
+ * apart from `.git` (an earlier build is cleared; anything else is refused).
+ * @param {string} root
+ * @param {string} out
+ * @param {string} sub
+ * @param {string} label what is built, for messages
+ * @param {(dir: string) => boolean} isEarlier whether `dir` holds an earlier build of it
  */
-export function writeChild(root, plan, out) {
+function prepareTarget(root, out, sub, label, isEarlier) {
   assertOutsideRepo(root, out);
-  const id = sourceIdentity(root);
-  const dir = join(resolve(out), plan.short);
-  // `out` is outside the repository, but `<out>/<short>` itself could link back into it.
+  const dir = join(resolve(out), sub);
+  // `out` is outside the repository, but `<out>/<sub>` itself could link back into it.
   let link = null;
   try {
     if (lstatSync(dir).isSymbolicLink()) link = readlinkSync(dir);
   } catch {}
   if (link !== null)
     throw new Error(
-      `Refusing to write ${plan.manifest.name} to ${dir}: it is a symbolic link (to ${link}). Fix: remove the link, or build into another --out.`,
+      `Refusing to write ${label} to ${dir}: it is a symbolic link (to ${link}). Fix: remove the link, or build into another --out.`,
     );
   assertOutsideRepo(root, dir);
   if (existsSync(dir)) {
     const entries = readdirSync(dir).filter((e) => e !== ".git");
     if (entries.length) {
-      let previous = null;
-      try {
-        previous = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-      } catch {}
-      if (!previous?.[id.pkg] || previous.name !== plan.manifest.name)
-        throw new Error(
-          `Refusing to overwrite ${dir}: it is not an earlier build of ${plan.manifest.name}`,
-        );
+      if (!isEarlier(dir))
+        throw new Error(`Refusing to overwrite ${dir}: it is not an earlier build of ${label}`);
       for (const e of entries) rmSync(join(dir, e), { recursive: true, force: true });
     }
   }
-  for (const p of sortStrings(plan.files.keys())) {
+  return dir;
+}
+
+/** Write every file of a tree under `dir`; `executable` paths get mode 0755. */
+function writeTree(dir, files, executable = []) {
+  for (const p of sortStrings(files.keys())) {
     const target = join(dir, ...p.split("/"));
     mkdirSync(dirname(target), { recursive: true });
-    writeFileSync(target, plan.files.get(p));
-    if (plan.executable?.includes(p)) chmodSync(target, 0o755);
+    writeFileSync(target, files.get(p));
+    if (executable.includes(p)) chmodSync(target, 0o755);
   }
+}
+
+/** The name an earlier build in `dir` was made for (its stamp says so), or null. */
+function earlierBuildName(dir, id) {
+  const read = (rel) => {
+    try {
+      return JSON.parse(readFileSync(join(dir, ...rel.split("/")), "utf8"));
+    } catch {
+      return null;
+    }
+  };
+  const pkg = read("package.json");
+  if (pkg?.[id.pkg]) return pkg.name;
+  const plugin = read(PLUGIN_MANIFEST);
+  return plugin?.metadata?.[id.pkg] ? plugin.name : null;
+}
+
+/**
+ * Write a planned child to `<out>/<short>/`. An existing target is replaced only when it holds
+ * an earlier build (a package.json, or for a plugin child a plugin.json, carrying the stamp);
+ * its `.git` is kept, so the target can be a checkout of the child's own repository.
+ * @returns {string} the child directory
+ */
+export function writeChild(root, plan, out) {
+  const id = sourceIdentity(root);
+  const name = plan.manifest.name;
+  const dir = prepareTarget(root, out, plan.short, name, (d) => earlierBuildName(d, id) === name);
+  writeTree(dir, plan.files, plan.executable);
   return dir;
 }
 
@@ -1071,14 +2273,15 @@ export function checkChild(root, short, opts = {}) {
     return [`${where}: cannot be read: ${e.message}`];
   }
   const scope = `@${id.owner.toLowerCase()}`;
-  const schema = validateManifest(manifest, { short, scope, bundles });
+  const schema = validateManifest(manifest, { short, scope, bundles, cli: id.cli });
   if (schema.length) return schema;
+  const pluginKind = manifest.kind === "plugin";
   const problems = [];
   if (!existsSync(join(root, who, "README.md")))
     problems.push(
-      `${who}: README.md is missing. Fix: write ${who}/README.md (it becomes the package README).`,
+      `${who}: README.md is missing. Fix: write ${who}/README.md (it becomes the ${pluginKind ? "plugin" : "package"} README).`,
     );
-  for (const w of WORKFLOWS)
+  for (const w of pluginKind ? [PLUGIN_WORKFLOW] : WORKFLOWS)
     if (!existsSync(join(root, TEMPLATE_DIR, w)))
       problems.push(`${TEMPLATE_DIR}/${w} is missing. Fix: restore the workflow template.`);
 
@@ -1091,59 +2294,71 @@ export function checkChild(root, short, opts = {}) {
     problems.push(
       `${who}: ${d} lists the same file twice. Fix: keep one entry in ${where}; a file that comes through a bundle is not listed again.`,
     );
+  const layout = pluginLayout(root, short, manifest, sets);
+  problems.push(...layout.problems);
 
   const tracked = opts.tracked === undefined ? trackedFiles(root) : opts.tracked;
   const copied = [...sets.published, ...sets.dev];
-  if (tracked) for (const f of copied) if (!tracked.has(f)) problems.push(untrackedProblem(who, f));
+  const sources = [...new Set([...copied, ...layout.extra.values()])];
+  // A source that is, or lies under, a symbolic link is reported and never read below.
+  const linked = new Set(sources.filter((f) => linkAt(root, f)));
+  problems.push(...linkProblems(root, who, [...linked, ...repoInputs(manifest)]));
+  if (tracked)
+    for (const f of sources) if (!tracked.has(f)) problems.push(untrackedProblem(who, f));
 
-  if (sets.published.includes("src/brand.js") && !manifest.brand)
+  if (!pluginKind && sets.published.includes("src/brand.js") && !manifest.brand)
     problems.push(
       `${who}: src/brand.js is included, so "brand" is required (it becomes brand.json). Fix: add brand {brand, cli, pkg, home} to ${where}.`,
     );
 
-  // What exists in the built child: copied files plus generated ones.
-  const generated = new Set(["package.json", "README.md", "LICENSE", ".gitignore"]);
-  if (sets.published.includes("src/brand.js")) generated.add("brand.json");
-  const cliGenerated = cliFiles(manifest) ?? new Map();
-  for (const g of cliGenerated.keys()) generated.add(g);
+  // What exists in the built child: copied files, plugin files and generated ones.
+  const generated = generatedPaths(manifest, sets);
+  const genCode = generatedCode(manifest);
   const publishedSet = new Set([
     ...sets.published,
-    ...[...generated].filter((g) => g !== ".gitignore"),
+    ...layout.extra.keys(),
+    ...[...generated].filter((g) => g !== ".gitignore" && !g.startsWith(".github/")),
   ]);
-  const all = new Set([...copied, ...generated]);
+  const all = new Set([...copied, ...layout.extra.keys(), ...generated]);
   const devSet = new Set(sets.dev);
 
-  // Copied code is read from the repository; generated code (bin.js, src/commands.js of a
-  // child with a command line) is checked the same way, from the generator's own output.
-  /** @type {[string, string | null][]} */
+  // Copied code is read from the repository, at the path it lands on in the child (a skill's
+  // script moves to skills/<name>/); generated code (bin.js, src/commands.js, bin/<bin>, the
+  // plugin validator) is checked the same way, from the generator's own output.
+  /** @type {[string, string | null, string | null][]} */
   const code = [
-    ...copied.map((f) => /** @type {[string, null]} */ ([f, null])),
-    ...[...cliGenerated].map(([f, b]) => /** @type {[string, string]} */ ([f, b.toString()])),
+    ...copied.map((f) => /** @type {[string, string, null]} */ ([f, f, null])),
+    ...[...layout.extra].map(([t, s]) => /** @type {[string, string, null]} */ ([t, s, null])),
+    ...[...genCode].map(
+      ([f, b]) => /** @type {[string, null, string]} */ ([f, null, b.toString()]),
+    ),
   ];
-  for (const [f, own] of code) {
+  for (const [f, src, own] of code) {
     if (!CODE_EXT.test(f)) continue;
     let text = own;
     if (text === null)
       try {
-        text = readText(root, f);
+        if (src === null || linked.has(src)) continue; // a link is reported above, never read
+        text = readText(root, src);
       } catch {
         continue; // reported above as unmatched
       }
+    const loc = (line) => (src && src !== f ? `${src}:${line} (copied to ${f})` : `${f}:${line}`);
     const isPublished = !devSet.has(f);
     for (const { spec, line } of scanImports(text, posix.extname(f))) {
       if (isRelative(spec)) {
         const t = resolveRel(f, spec);
         if (t.startsWith("../") || !all.has(t))
           problems.push(
-            `${who}: ${f}:${line} imports "${spec}" (${t}), which is not in the child. Fix: add ${t} to ${isPublished ? "files" : "devFiles"} in ${where}, or remove the import.`,
+            `${who}: ${loc(line)} imports "${spec}" (${t}), which is not in the child. Fix: add ${t} to ${isPublished ? "files" : "devFiles"} in ${where}, or remove the import.`,
           );
         else if (isPublished && devSet.has(t))
           problems.push(
-            `${who}: ${f}:${line} is published but imports the dev file ${t}. Fix: move ${t} to files in ${where}, or remove the import.`,
+            `${who}: ${loc(line)} is published but imports the dev file ${t}. Fix: move ${t} to files in ${where}, or remove the import.`,
           );
       } else if (!spec.startsWith("node:") || !isBuiltin(spec))
         problems.push(
-          `${who}: ${f}:${line} imports "${spec}", which is not a node: built-in. Fix: children have no dependencies; use a node: built-in (with the "node:" prefix) or remove the import.`,
+          `${who}: ${loc(line)} imports "${spec}", which is not a node: built-in. Fix: children have no dependencies; use a node: built-in (with the "node:" prefix) or remove the import.`,
         );
     }
     for (const { spec, line, prefix } of scanAssetRefs(text, posix.extname(f))) {
@@ -1154,12 +2369,12 @@ export function checkChild(root, short, opts = {}) {
         : all.has(t) || [...all].some((p) => p.startsWith(`${t}/`));
       if (!found)
         problems.push(
-          `${who}: ${f}:${line} reads "${spec}" (${t}) next to itself, which is not in the child. Fix: add it to ${isPublished ? "files" : "devFiles"} in ${where}, or remove the reference.`,
+          `${who}: ${loc(line)} reads "${spec}" (${t}) next to itself, which is not in the child. Fix: add it to ${isPublished ? "files" : "devFiles"} in ${where}, or remove the reference.`,
         );
     }
     // Package-root reads of published copied code only: tests run in the repository too (a
     // test helper may name a file that exists only there), and the isolated run covers them.
-    if (own === null && isPublished)
+    if (own === null && src === f && isPublished)
       for (const { path, line } of scanRootReads(text, posix.extname(f)))
         if (!publishedSet.has(path) && ![...publishedSet].some((p) => p.startsWith(`${path}/`)))
           problems.push(
@@ -1171,6 +2386,7 @@ export function checkChild(root, short, opts = {}) {
       manifest,
       sets,
       (f) => {
+        if (linked.has(f)) return null;
         try {
           return readText(root, f);
         } catch {
@@ -1181,18 +2397,25 @@ export function checkChild(root, short, opts = {}) {
     ),
   );
 
-  for (const [k, v] of Object.entries(manifest.exports)) {
-    const t = v.replace(/^\.\//, "");
-    if (!publishedSet.has(t))
-      problems.push(
-        `${who}: exports["${k}"] points at ${t}, which is not a published file. Fix: add ${t} to files in ${where}, or correct the export.`,
-      );
-  }
+  if (!pluginKind)
+    for (const [k, v] of Object.entries(manifest.exports)) {
+      const t = v.replace(/^\.\//, "");
+      if (!publishedSet.has(t))
+        problems.push(
+          `${who}: exports["${k}"] points at ${t}, which is not a published file. Fix: add ${t} to files in ${where}, or correct the export.`,
+        );
+    }
 
   problems.push(...cliProblems(manifest, sets, who));
 
+  // "requires" (kind plugin only) exempts every file that lands in skills/ or agents/
+  // (REQUIRES_EXEMPTS): theme plugins built on the source CLI name its commands there on
+  // purpose. A copied skill folder is exempt whole, its scripts included; files in files and
+  // devFiles, hooks/, bin/ and .mcp.json are still scanned.
+  const exempt = pluginKind && manifest.requires !== undefined ? layout.skillSources : new Set();
   const hitsByFile = new Map();
-  for (const f of copied) {
+  for (const f of sources) {
+    if (exempt.has(f) || linked.has(f)) continue;
     let text;
     try {
       text = readText(root, f);
@@ -1201,21 +2424,51 @@ export function checkChild(root, short, opts = {}) {
     }
     hitsByFile.set(f, leakHits(text, id));
   }
-  problems.push(...compareLeaks(hitsByFile, sets.leaks, who));
+  const leaks = sets.leaks.filter((l) => {
+    if (!exempt.has(l.file)) return true;
+    problems.push(
+      `${who}: leaks lists ${l.file}, a skill or agent file, but "requires": "${manifest.requires}" skips the leak scan for ${REQUIRES_EXEMPTS}. Fix: remove the entry from ${where}.`,
+    );
+    return false;
+  });
+  problems.push(...compareLeaks(hitsByFile, leaks, who));
   // Generated files cannot be allow-listed: a hit there is the generator's to fix.
-  for (const [f, b] of cliGenerated)
+  for (const [f, b] of genCode)
     for (const h of leakHits(b.toString(), id))
       problems.push(
-        `${who}: generated ${f}:${h.line}: "${h.text}" is source-repository naming. Fix: the template in scripts/children.mjs cliFiles.`,
+        `${who}: generated ${f}:${h.line}: "${h.text}" is source-repository naming. Fix: the template in scripts/children.mjs ${CLI_GENERATED.includes(f) ? "cliFiles" : "generatedCode"}.`,
       );
+
+  // The plugin layout (SKILL.md frontmatter, hooks.json, ${CLAUDE_PLUGIN_ROOT} paths…), read
+  // from the planned tree. Planning refuses what the checks above report, so it runs only
+  // when they found nothing that stops it.
+  if (isPluginChild(manifest))
+    try {
+      problems.push(
+        ...assembleChild(root, short, { manifest, bundles, tracked: null }).pluginIssues,
+      );
+    } catch (e) {
+      if (!problems.length) problems.push(`${who}: ${e?.message ?? e}`);
+    }
   return problems;
 }
 
-/** Problems across all children: each child, the bundles, and files shared outside a bundle. */
+/**
+ * Problems across all children: each child, the bundles, files shared outside a bundle, and
+ * the marketplace when children/marketplace.json exists.
+ */
 export function checkAll(root, { tracked } = /** @type {any} */ ({})) {
   const bundles = loadBundles(root);
   const problems = validateBundles(bundles);
   const t = tracked === undefined ? trackedFiles(root) : tracked;
+  // childNames lists real folders only; a linked child folder is reported, not followed.
+  try {
+    for (const e of readdirSync(join(root, CHILDREN_DIR), { withFileTypes: true }))
+      if (e.isSymbolicLink())
+        problems.push(
+          `${CHILDREN_DIR}/${e.name} is a symbolic link, which check and build never follow. Fix: replace the link with the folder itself.`,
+        );
+  } catch {}
   const owners = new Map();
   for (const short of childNames(root)) {
     problems.push(...checkChild(root, short, { tracked: t, bundles }));
@@ -1237,7 +2490,7 @@ export function checkAll(root, { tracked } = /** @type {any} */ ({})) {
   for (const [f, names] of owners)
     if (names.length > 1)
       problems.push(
-        `${f} is listed by ${names.map((n) => `${CHILDREN_DIR}/${n}`).join(" and ")}. Fix: a file shared by children goes in a bundle in ${BUNDLES_FILE}, which each manifest names under "use".`,
+        `${f} is listed by ${names.map((n) => `${CHILDREN_DIR}/${n}`).join(" and ")}. Fix: a file shared by children goes in a bundle in ${BUNDLES_FILE}, which each manifest names under "use" (or "devUse" for a child that only tests with it).`,
       );
   for (const [name, b] of Object.entries(bundles)) {
     if (!isObj(b)) continue;
@@ -1248,7 +2501,298 @@ export function checkAll(root, { tracked } = /** @type {any} */ ({})) {
             `${CHILDREN_DIR}/${short}: ${f} belongs to bundle "${name}". Fix: remove it from files/devFiles in ${CHILDREN_DIR}/${short}/manifest.json and add "${name}" to "use".`,
           );
   }
+  if (existsSync(join(root, MARKETPLACE_FILE))) {
+    if (t && !t.has(MARKETPLACE_FILE))
+      problems.push(
+        `${MARKETPLACE_FILE} is not tracked by git, so a build from a clean checkout would not have it. Fix: commit it.`,
+      );
+    try {
+      problems.push(...planMarketplace(root, { tracked: t, bundles }).problems);
+    } catch (e) {
+      problems.push(`${MARKETPLACE_FILE}: ${e?.message ?? e}`);
+    }
+  }
   return problems;
+}
+
+// ---------------------------------------------------------------------------------------
+// marketplace: one Claude Code marketplace listing every plugin child.
+// ---------------------------------------------------------------------------------------
+
+const MARKETPLACE_KEYS = Object.freeze([
+  "$comment",
+  "name",
+  "description",
+  "owner",
+  "extra",
+  "allowCrossMarketplaceDependenciesOn",
+]);
+/** Plugin sources an `extra` entry may use, with their keys (marketplace reference). */
+const EXTRA_SOURCES = Object.freeze({
+  github: ["source", "repo", "ref", "sha"],
+  url: ["source", "url", "ref", "sha"],
+  "git-subdir": ["source", "url", "path", "ref", "sha"],
+  npm: ["source", "package", "version", "registry"],
+});
+const SOURCE_REQUIRED = Object.freeze({
+  github: "repo",
+  url: "url",
+  "git-subdir": "url",
+  npm: "package",
+});
+
+/** children/marketplace.json, or null when there is none. */
+export function loadMarketplaceSettings(root) {
+  return existsSync(join(root, MARKETPLACE_FILE)) ? readJson(root, MARKETPLACE_FILE) : null;
+}
+
+/**
+ * Problems with children/marketplace.json: `name` (also the repository's name), `description`,
+ * `owner` ({name, email?, url?}), `extra` (entries for plugins that are not children, each
+ * {name, source, description} with an object source) and `allowCrossMarketplaceDependenciesOn`.
+ * @param {any} s
+ * @returns {string[]}
+ */
+export function validateMarketplaceSettings(s) {
+  const at = MARKETPLACE_FILE;
+  const problems = [];
+  const p = (msg) => problems.push(`${at}: ${msg}`);
+  if (!isObj(s)) return [`${at}: must be a JSON object {name, description, owner, extra?}`];
+  for (const k of Object.keys(s))
+    if (!MARKETPLACE_KEYS.includes(k))
+      p(`unknown key "${k}" (allowed: ${MARKETPLACE_KEYS.join(", ")})`);
+  const bad = marketplaceNameProblem(s.name);
+  if (bad) p(`name ${bad}. Fix: choose another name (users type it after @ to install)`);
+  if (!isStr(s.description))
+    p("description is required (users see it when they add the marketplace)");
+  if (!isObj(s.owner) || !isStr(s.owner.name)) p("owner must be an object with a name");
+  else
+    for (const [k, v] of Object.entries(s.owner))
+      if (!["name", "email", "url"].includes(k)) p(`owner has unknown key "${k}"`);
+      else if (!isStr(v)) p(`owner.${k} must be a string`);
+  if (s.extra !== undefined && !Array.isArray(s.extra))
+    p("extra must be a list of {name, source, description}");
+  for (const [i, e] of (Array.isArray(s.extra) ? s.extra : []).entries()) {
+    const ea = `extra[${i}]`;
+    if (!isObj(e)) {
+      p(`${ea} must be an object {name, source, description}`);
+      continue;
+    }
+    for (const k of Object.keys(e))
+      if (!["name", "source", "description"].includes(k)) p(`${ea} has unknown key "${k}"`);
+    if (typeof e.name !== "string" || !PLUGIN_ID.test(e.name))
+      p(`${ea}.name must be a plugin name (letters, digits, ".", "_" and "-")`);
+    else {
+      const reserved = pluginNameProblem(e.name);
+      if (reserved) p(`${ea}: ${reserved}`);
+    }
+    if (!isStr(e.description)) p(`${ea}.description is required`);
+    const src = e.source;
+    if (!isObj(src))
+      p(
+        `${ea}.source must be an object such as {"source": "github", "repo": "owner/repo"}: a relative path needs the plugin inside the marketplace, which this build does not put there`,
+      );
+    else if (!Object.hasOwn(EXTRA_SOURCES, src.source))
+      p(`${ea}.source.source must be one of ${Object.keys(EXTRA_SOURCES).join(", ")}`);
+    else {
+      for (const k of Object.keys(src))
+        if (!EXTRA_SOURCES[src.source].includes(k)) p(`${ea}.source has unknown key "${k}"`);
+        else if (!isStr(src[k])) p(`${ea}.source.${k} must be a string`);
+      if (!isStr(src[SOURCE_REQUIRED[src.source]]))
+        p(`${ea}.source needs ${SOURCE_REQUIRED[src.source]}`);
+      if (src.source === "github" && isStr(src.repo) && !/^[\w.-]+\/[\w.-]+$/.test(src.repo))
+        p(`${ea}.source.repo must be "owner/repo"`);
+      if (src.sha !== undefined && !/^[0-9a-f]{40}$/.test(String(src.sha)))
+        p(`${ea}.source.sha must be a full 40-character lower-case commit SHA`);
+    }
+  }
+  const cross = s.allowCrossMarketplaceDependenciesOn;
+  if (
+    cross !== undefined &&
+    (!Array.isArray(cross) || !cross.every((x) => typeof x === "string" && PLUGIN_ID.test(x)))
+  )
+    p("allowCrossMarketplaceDependenciesOn must be a list of marketplace names");
+  return problems;
+}
+
+/**
+ * The marketplace, in memory: `.claude-plugin/marketplace.json` with one entry per `extra`
+ * entry and per plugin child (kind "plugin", or a package child with "plugin"), each fetched
+ * from the child's own GitHub repository, plus README.md, LICENSE and .gitignore. `problems`
+ * holds what is wrong with the marketplace itself: settings, duplicate names, an entry whose
+ * name differs from the plugin's own plugin.json name, a dependency the marketplace does not
+ * list; `childErrors` holds plugin children that could not be planned (check reports those
+ * per child).
+ * @param {string} root
+ * @param {{settings?: any, bundles?: object, tracked?: Set<string>|null}} [opts]
+ */
+export function planMarketplace(root, opts = {}) {
+  const id = sourceIdentity(root);
+  const settings = opts.settings ?? loadMarketplaceSettings(root);
+  if (settings === null)
+    throw new Error(
+      `${MARKETPLACE_FILE} is missing. Fix: write it ({name, description, owner, extra?}) to build the marketplace.`,
+    );
+  const problems = validateMarketplaceSettings(settings);
+  /** @type {string[]} */
+  const childErrors = [];
+  /** @type {{name: string, source: any, description: string}[]} */
+  const entries = [];
+  const files = new Map();
+  if (problems.length)
+    return { name: settings?.name, settings, entries, files, problems, childErrors };
+  const at = MARKETPLACE_FILE;
+  const bundles = opts.bundles ?? loadBundles(root);
+  const tracked = opts.tracked === undefined ? trackedFiles(root) : opts.tracked;
+  const children = [];
+  for (const short of childNames(root)) {
+    let manifest;
+    try {
+      manifest = loadManifest(root, short);
+    } catch {
+      continue; // check reports it per child
+    }
+    if (!isPluginChild(manifest)) continue;
+    let pluginName = null;
+    try {
+      const plan = planChild(root, short, { manifest, bundles, tracked });
+      pluginName = JSON.parse(plan.files.get(PLUGIN_MANIFEST).toString()).name;
+    } catch (e) {
+      childErrors.push(`${CHILDREN_DIR}/${short}: ${e?.message ?? e}`);
+    }
+    children.push({ short, manifest, pluginName });
+  }
+  // Every child, plugin or package alike, is built as <out>/<folder name>.
+  if (childNames(root).includes(settings.name))
+    problems.push(
+      `${at}: name "${settings.name}" is also a child's folder name (${CHILDREN_DIR}/${settings.name}), and both would be built as <out>/${settings.name}. Fix: choose another marketplace name.`,
+    );
+  for (const e of settings.extra ?? [])
+    entries.push({ name: e.name, source: e.source, description: e.description });
+  for (const c of children)
+    entries.push({
+      name: c.short,
+      source: { source: "github", repo: `${id.owner}/${c.short}` },
+      description: c.manifest.description,
+    });
+  if (!entries.length)
+    problems.push(
+      `${at}: the marketplace lists no plugin. Fix: add a plugin child or an extra entry.`,
+    );
+  const seen = new Set();
+  for (const e of entries) {
+    if (seen.has(e.name))
+      problems.push(
+        `${at}: the plugin name "${e.name}" appears twice (a child and an extra entry, or two extra entries). Fix: keep one; users install a plugin by its name.`,
+      );
+    seen.add(e.name);
+  }
+  // Users install by the entry name, and the plugin's skills are named by its own manifest
+  // name; Claude Code expects the two to be the same.
+  for (const c of children)
+    if (c.pluginName !== null && c.pluginName !== c.short)
+      problems.push(
+        `${CHILDREN_DIR}/${c.short}: its plugin.json name is "${c.pluginName}", but its marketplace entry is "${c.short}". Fix: they must be the same.`,
+      );
+  const cross = settings.allowCrossMarketplaceDependenciesOn ?? [];
+  for (const c of children)
+    for (const d of pluginDependencies(c.manifest)) {
+      const market = d.marketplace ?? settings.name;
+      if (market === settings.name) {
+        if (!seen.has(d.name))
+          problems.push(
+            `${CHILDREN_DIR}/${c.short}: plugin.dependencies names ${d.name}, which is not in the marketplace ${settings.name}. Fix: add it as a plugin child or an extra entry in ${at}, or name its own marketplace (${d.name}@<marketplace>).`,
+          );
+      } else if (!cross.includes(market))
+        problems.push(
+          `${CHILDREN_DIR}/${c.short}: plugin.dependencies names ${d.name}@${market}, from another marketplace that ${at} does not allow. Fix: add "${market}" to allowCrossMarketplaceDependenciesOn in ${at}, or depend on a plugin this marketplace lists.`,
+        );
+    }
+  if (problems.length)
+    return { name: settings.name, settings, entries, files, problems, childErrors };
+
+  const market = {
+    name: settings.name,
+    description: settings.description,
+    owner: settings.owner,
+    ...(cross.length ? { allowCrossMarketplaceDependenciesOn: cross } : {}),
+    plugins: entries,
+  };
+  files.set(".claude-plugin/marketplace.json", Buffer.from(json(market)));
+  files.set("README.md", Buffer.from(marketplaceReadme(settings, entries, id)));
+  files.set("LICENSE", readFileSync(join(root, "LICENSE")));
+  files.set(".gitignore", Buffer.from("node_modules/\n"));
+  return { name: settings.name, settings, entries, files, problems, childErrors };
+}
+
+/**
+ * The marketplace README: what it is, how to add it and install a plugin (the commands as
+ * Claude Code's "Create a marketplace" page gives them), and one line per plugin.
+ */
+function marketplaceReadme(settings, entries, id) {
+  const name = settings.name;
+  const repo = `${id.owner}/${name}`;
+  const link = (e) =>
+    e.source?.source === "github" ? `[${e.name}](https://github.com/${e.source.repo})` : e.name;
+  const first = entries[0]?.name ?? "<plugin>";
+  return [
+    `# ${name}`,
+    "",
+    settings.description,
+    "",
+    "A Claude Code plugin marketplace. Add it once, then install any plugin below by name.",
+    "",
+    "## Install",
+    "",
+    "In a Claude Code session:",
+    "",
+    "```text",
+    `/plugin marketplace add ${repo}`,
+    `/plugin install ${first}@${name}`,
+    "```",
+    "",
+    `From your shell, the same two steps are \`claude plugin marketplace add ${repo}\` and \`claude plugin install ${first}@${name}\`.`,
+    "",
+    "## Plugins",
+    "",
+    ...entries.map(
+      (e) => `- **${link(e)}**: ${e.description} Install: \`/plugin install ${e.name}@${name}\``,
+    ),
+    "",
+    "## Where this comes from",
+    "",
+    `This README and \`.claude-plugin/marketplace.json\` are generated from ${id.repo} (\`${MARKETPLACE_FILE}\` and the manifests of its plugin children) by \`scripts/children.mjs marketplace\`. Change them there; a rebuild overwrites this repository.`,
+    "",
+  ].join("\n");
+}
+
+/**
+ * Write a planned marketplace to `<out>/<name>/`. An existing target is replaced only when it
+ * holds an earlier build of the same marketplace; its `.git` is kept.
+ * @returns {string} the marketplace directory
+ */
+export function writeMarketplace(root, plan, out) {
+  const isEarlier = (d) => {
+    try {
+      const m = JSON.parse(readFileSync(join(d, ".claude-plugin", "marketplace.json"), "utf8"));
+      return m?.name === plan.name;
+    } catch {
+      return false;
+    }
+  };
+  const dir = prepareTarget(root, out, plan.name, `the marketplace ${plan.name}`, isEarlier);
+  writeTree(dir, plan.files);
+  return dir;
+}
+
+/** Plan and write the marketplace; throws on any problem. */
+export function buildMarketplace(root, { out } = /** @type {any} */ ({})) {
+  if (!out) throw new Error("marketplace needs --out <dir> (outside the repository)");
+  assertOutsideRepo(root, out);
+  const plan = planMarketplace(root);
+  const problems = [...plan.problems, ...plan.childErrors];
+  if (problems.length) throw new Error(problems.join("\n"));
+  return { plan, dir: writeMarketplace(root, plan, out) };
 }
 
 // ---------------------------------------------------------------------------------------
@@ -1293,7 +2837,8 @@ function npmJson(stdout) {
 
 /**
  * Build one child in `out`, run its own tests, compare the packed file list, install the
- * tarball into a scratch project and import every export.
+ * tarball into a scratch project and import every export. A plugin child (kind "plugin") has
+ * no npm package: it is built and its generated layout validator is run there, nothing else.
  * @param {string} root
  * @param {string} short
  * @param {string} out
@@ -1305,6 +2850,13 @@ export function isolatedChild(root, short, out, log = () => {}) {
   const { plan, dir } = buildChild(root, short, { out });
   log(`${short}: built in ${dir}`);
   const tail = (r) => `${r.stdout}\n${r.stderr}`.trim().split("\n").slice(-30).join("\n");
+
+  if (plan.manifest.kind === "plugin") {
+    const v = run(process.execPath, [PLUGIN_VALIDATOR], dir);
+    if (!v.ok) return [`${who}: ${PLUGIN_VALIDATOR} failed in ${dir}:\n${tail(v)}`];
+    log(`${short}: ${PLUGIN_VALIDATOR}: ${v.stdout.trim()}`);
+    return [];
+  }
 
   const test = run(NPM, ["test"], dir);
   if (!test.ok) return [`${who}: npm test failed in ${dir}:\n${tail(test)}`];
@@ -1367,80 +2919,126 @@ export function isolatedChild(root, short, out, log = () => {}) {
   if (!imp.ok) return [`${who}: importing the installed exports failed:\n${tail(imp)}`];
   log(imp.stdout.trim().replace(/^/gm, `${short}: `));
   log(`${short}: installed from ${basename(tgz)} offline and imported every export`);
-  if (!plan.manifest.cli) return [];
+  if (!cliSpec(plan.manifest)) return [];
   const problems = binProbes(plan, scratch, sourceIdentity(root), log);
   return problems.map((p) => `${who}: ${p}`);
 }
 
 /**
  * Run the installed executable of a child with a command line, offline: each probe is input
- * the command answers or refuses before any network use. Returns problems.
+ * the command answers or refuses before any network use. One command: `--help`, `--version`,
+ * an unknown flag and no arguments. Several: `--help`, `--version`, an unknown command and each
+ * command's `--help`. A package that is also a plugin: its installed `bin/<bin>` as well.
+ * Returns problems.
  * @param {ReturnType<typeof planChild>} plan
  * @param {string} scratch the project the tarball was installed into
  * @param {{cli: string}} source the source repository's identity
  * @param {(line: string) => void} log
  */
 function binProbes(plan, scratch, source, log) {
-  const { command } = plan.manifest.cli;
-  const exe = join(
-    scratch,
-    "node_modules",
-    ".bin",
-    process.platform === "win32" ? `${command}.cmd` : command,
-  );
+  const spec = cliSpec(plan.manifest);
+  const { bin } = spec;
+  const win = process.platform === "win32";
+  const exe = join(scratch, "node_modules", ".bin", win ? `${bin}.cmd` : bin);
   /** @type {Record<string, string | undefined>} */
   const env = { ...process.env, NO_COLOR: "1" };
   delete env.FORCE_COLOR;
-  const call = (args) => {
-    const r = spawnSync(...shellSafe(exe, args), {
+  const call = (file, args) => {
+    const r = spawnSync(...shellSafe(file, args), {
       cwd: scratch,
       encoding: "utf8",
       env,
-      shell: process.platform === "win32",
+      shell: win,
       timeout: 30_000,
     });
     return { status: r.status, stdout: r.stdout ?? "", stderr: r.stderr ?? "", error: r.error };
   };
-  const theirs = `${source.cli} ${command}`;
+  // The source repository's form of each command (`forge <command>`) must never be printed.
+  const theirs = spec.commands.map((c) => `${source.cli} ${c.command}`);
   const problems = [];
-  const probe = (label, args, judge) => {
-    const r = call(args);
+  const probe = (label, args, judge, file = exe, shown = bin) => {
+    const r = call(file, args);
+    const leaked = theirs.find((t) => `${r.stdout}${r.stderr}`.includes(t));
     const why = r.error
       ? `could not run: ${r.error.message}`
-      : `${r.stdout}${r.stderr}`.includes(theirs)
-        ? `prints "${theirs}", the source repository's command line`
+      : leaked
+        ? `prints "${leaked}", the source repository's command line`
         : judge(r);
     if (why)
       problems.push(
-        `\`${command} ${args.join(" ")}\` ${why} (exit ${r.status}; stdout: ${JSON.stringify(r.stdout.slice(0, 300))}; stderr: ${JSON.stringify(r.stderr.slice(0, 300))})`,
+        `\`${shown} ${args.join(" ")}\` ${why} (exit ${r.status}; stdout: ${JSON.stringify(r.stdout.slice(0, 300))}; stderr: ${JSON.stringify(r.stderr.slice(0, 300))})`,
       );
     else log(`${plan.short}: ok ${label}${r.stderr ? ` (${r.stderr.split("\n")[0]})` : ""}`);
   };
-  probe(
-    `\`${command} --help\` exits 0 and prints the usage line \`${command} …\``,
-    ["--help"],
-    (r) =>
-      r.status !== 0
-        ? "did not exit 0"
-        : !r.stdout.split("\n").some((l) => l.trim().startsWith(`${command} `))
-          ? `printed no usage line starting with "${command} "`
-          : null,
-  );
-  probe(`\`${command} --version\` prints ${plan.version}`, ["--version"], (r) =>
+  const usage = (start) => (r) =>
+    r.status !== 0
+      ? "did not exit 0"
+      : !r.stdout.split("\n").some((l) => l.trim().startsWith(start))
+        ? `printed no usage line starting with "${start}"`
+        : null;
+  const version = (r) =>
     r.status !== 0 || r.stdout !== `${plan.version}\n`
       ? `did not print exactly ${plan.version}`
-      : null,
-  );
-  probe(`an unknown flag exits 1 with "unknown flag"`, ["--no-such-flag"], (r) =>
-    r.status !== 1 || !r.stderr.startsWith(`${command}: unknown flag`)
-      ? `did not exit 1 with "${command}: unknown flag"`
-      : null,
-  );
-  probe(`no arguments exits 1 with a message prefixed "${command}:"`, [], (r) =>
-    r.status !== 1 || !r.stderr.startsWith(`${command}: `)
-      ? `did not exit 1 with a message starting "${command}: "`
-      : null,
-  );
+      : null;
+  if (!spec.multi) {
+    probe(
+      `\`${bin} --help\` exits 0 and prints the usage line \`${bin} …\``,
+      ["--help"],
+      usage(`${bin} `),
+    );
+    probe(`\`${bin} --version\` prints ${plan.version}`, ["--version"], version);
+    // The wording of a refusal is the command's own (a strict command says "unknown flag",
+    // one with subcommands may say "unknown subcommand", and some indent their messages), so
+    // the probe checks only what every refusal shares: exit 1, the command's own name first,
+    // and the refused word named.
+    const refusal = (r) => r.stderr.trimStart().startsWith(`${bin}: `);
+    probe(`an unknown flag exits 1, naming it, prefixed "${bin}:"`, ["--no-such-flag"], (r) =>
+      r.status !== 1 || !refusal(r) || !r.stderr.includes("--no-such-flag")
+        ? `did not exit 1 with a message starting "${bin}: " that names --no-such-flag`
+        : null,
+    );
+    // No arguments either runs a default (atlas builds its index) or refuses; never a crash.
+    probe(`no arguments exits 0, or exits 1 with a message prefixed "${bin}:"`, [], (r) =>
+      r.status === 0 || (r.status === 1 && refusal(r))
+        ? /\n\s+at /.test(r.stderr)
+          ? "printed a stack trace"
+          : null
+        : `exited ${r.status}, or 1 without a message starting "${bin}: "`,
+    );
+  } else {
+    const names = spec.commands.map((c) => c.command);
+    probe(`\`${bin} --help\` exits 0 and lists every command`, ["--help"], (r) =>
+      r.status !== 0
+        ? "did not exit 0"
+        : names.filter((n) => !r.stdout.split("\n").some((l) => l.trim().startsWith(`${n} `)))
+              .length
+          ? "did not list every command with its summary"
+          : null,
+    );
+    probe(`\`${bin} --version\` prints ${plan.version}`, ["--version"], version);
+    probe(`an unknown command exits 1 with "unknown command"`, ["no-such-command"], (r) =>
+      r.status !== 1 || !r.stderr.startsWith(`${bin}: unknown command no-such-command`)
+        ? `did not exit 1 with "${bin}: unknown command no-such-command"`
+        : null,
+    );
+    for (const n of names)
+      probe(
+        `\`${bin} ${n} --help\` exits 0 and prints the usage line \`${bin} ${n} …\``,
+        [n, "--help"],
+        usage(`${bin} ${n}`),
+      );
+  }
+  if (plan.manifest.plugin?.bin === true) {
+    // The plugin's bin/<bin>, as the npm package installed it (Claude Code puts bin/ on PATH).
+    const shim = join(scratch, "node_modules", ...plan.manifest.name.split("/"), "bin", bin);
+    probe(
+      `the plugin's bin/${bin} --version prints ${plan.version}`,
+      win ? [shim, "--version"] : ["--version"],
+      version,
+      win ? process.execPath : shim,
+      `bin/${bin}`,
+    );
+  }
   return problems;
 }
 
@@ -1464,8 +3062,7 @@ export function notes(root, short, since) {
       `notes --since ${JSON.stringify(since)} does not name a commit in ${root}. Fix: pass a commit hash or tag that exists (git log --oneline lists them).`,
     );
   const plan = planChild(root, short);
-  const files = [...plan.published, ...plan.dev];
-  const out = git(root, ["log", "--format=%s", `${base}..HEAD`, "--", ...files]);
+  const out = git(root, ["log", "--format=%s", `${base}..HEAD`, "--", ...plan.sources]);
   return out
     .split("\n")
     .filter(Boolean)
@@ -1481,7 +3078,8 @@ export function notes(root, short, since) {
  * Problems between a moved-commands table (`{ [command]: {pkg, bin, removed, …} }`, as
  * src/commands_moved.js MOVED; passed in, never imported) and the parsed manifests. While
  * `removed` is null the command's code is still here, so a manifest of kind "moved" named `pkg`
- * must exist with cli.command equal to `bin`. Once `removed` is set, forgekit has deleted the
+ * must exist whose executable (cli.bin, else cli.command) is `bin` and whose commands include
+ * the MOVED key. Once `removed` is set, forgekit has deleted the
  * command and the child's folder (the child's own repository is the source from then on), so a
  * manifest named `pkg` must be gone; the entry stays for the pointer. Every manifest of kind
  * "moved" needs an entry.
@@ -1506,10 +3104,19 @@ export function movedProblems(table, manifests) {
       problems.push(
         `MOVED["${cmd}"] names ${e.pkg}, which has no manifest of kind "moved" while the command is still here (removed is null). Fix: add ${CHILDREN_DIR}/<name>/manifest.json for ${e.pkg} with kind "moved", or remove the entry.`,
       );
-    else if (m.cli?.command !== e.bin)
-      problems.push(
-        `MOVED["${cmd}"].bin is "${e.bin}", but ${at(m)} has cli.command ${JSON.stringify(m.cli?.command ?? null)}. Fix: make them the same command name.`,
-      );
+    else {
+      // The executable is cli.bin when set (a renamed command, or several), else cli.command.
+      const spec = cliSpec(m);
+      const key = m.cli?.bin !== undefined ? "cli.bin" : "cli.command";
+      if (spec?.bin !== e.bin)
+        problems.push(
+          `MOVED["${cmd}"].bin is "${e.bin}", but ${at(m)} has ${key} ${JSON.stringify(spec?.bin ?? null)}. Fix: make them the same ${key === "cli.bin" ? "executable" : "command"} name.`,
+        );
+      else if (!spec.commands.some((c) => c.command === cmd))
+        problems.push(
+          `MOVED["${cmd}"] is not a command of ${at(m)} (its commands: ${spec.commands.map((c) => c.command).join(", ")}). Fix: the MOVED key is the command's name in the source CLI, which the child's cli must keep.`,
+        );
+    }
   }
   for (const m of manifests)
     if (m?.kind === "moved" && !Object.values(table).some((e) => e.pkg === m.name))
@@ -1548,12 +3155,14 @@ export function runCheck(root, opts, io = {}) {
     return 1;
   }
   const names = childNames(root);
+  const settings = loadMarketplaceSettings(root);
+  const okLine = `children check: ${names.length} child(ren) ok${settings ? `, marketplace ${settings.name} ok` : ""}`;
   if (!isolated) {
     if (asJson) emit({ ok: true, problems });
-    else print(`children check: ${names.length} child(ren) ok`);
+    else print(okLine);
     return 0;
   }
-  if (!asJson) print(`children check: ${names.length} child(ren) ok`);
+  if (!asJson) print(okLine);
   const out = opts.out ?? mkdtempSync(join(tmpdir(), "children-"));
   assertOutsideRepo(root, out);
   mkdirSync(out, { recursive: true });
@@ -1567,10 +3176,26 @@ export function runCheck(root, opts, io = {}) {
     } catch (e) {
       failures.push(`${CHILDREN_DIR}/${short}: ${e?.message ?? e}`);
     }
+  // The marketplace needs no npm: it is built into the same folder, next to the children.
+  if (settings)
+    try {
+      const { plan, dir } = buildMarketplace(root, { out });
+      say(`marketplace ${plan.name}: built in ${dir} with ${plan.entries.length} plugin(s)`);
+    } catch (e) {
+      failures.push(`${MARKETPLACE_FILE}: ${e?.message ?? e}`);
+    }
+  const market = settings ? { marketplace: settings.name } : {};
   if (asJson)
-    emit({ ok: !failures.length, problems, isolated: { out, children: names, failures, log } });
+    emit({
+      ok: !failures.length,
+      problems,
+      isolated: { out, children: names, failures, log, ...market },
+    });
   else if (failures.length) for (const p of failures) warn(`✗ ${p}`);
-  else print(`children check --isolated: ${names.length} child(ren) ok (in ${out})`);
+  else
+    print(
+      `children check --isolated: ${names.length} child(ren) ok${settings ? `, marketplace ${settings.name} built` : ""} (in ${out})`,
+    );
   return failures.length ? 1 : 0;
 }
 
@@ -1579,6 +3204,7 @@ const USAGE = `Usage:
   node scripts/children.mjs closure <repo-file> [--json]
   node scripts/children.mjs build <name>|--all --out <dir> [--version x.y.z]
   node scripts/children.mjs check [--isolated] [--out <dir>] [--json]
+  node scripts/children.mjs marketplace --out <dir>
   node scripts/children.mjs notes <name> --since <commit>`;
 
 function main(argv) {
@@ -1638,7 +3264,7 @@ function main(argv) {
         throw new Error(`No child "${short}". Known: ${childNames(root).join(", ")}`);
       const { plan, dir } = buildChild(root, short, { out: values.out, version: values.version });
       print(
-        `${plan.manifest.name}@${plan.version} -> ${dir} (${plan.files.size} files, ${plan.packed.length} packed)`,
+        `${plan.manifest.name}@${plan.version} -> ${dir} (${plan.files.size} files, ${plan.pkg ? `${plan.packed.length} packed` : "a plugin, no npm package"})`,
       );
     }
     return 0;
@@ -1646,6 +3272,13 @@ function main(argv) {
 
   if (cmd === "check")
     return runCheck(root, { isolated: values.isolated, out: values.out, json: values.json });
+
+  if (cmd === "marketplace") {
+    if (!values.out) throw new Error("marketplace needs --out <dir> (outside the repository)");
+    const { plan, dir } = buildMarketplace(root, { out: values.out });
+    print(`${plan.name} -> ${dir} (${plan.entries.length} plugin(s))`);
+    return 0;
+  }
 
   if (cmd === "notes") {
     if (!arg || !values.since) throw new Error(`notes needs <name> --since <commit>\n${USAGE}`);

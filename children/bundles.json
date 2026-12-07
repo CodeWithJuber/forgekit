@@ -1,17 +1,54 @@
 {
-  "$comment": "Shared file sets copied into several children. A manifest names a bundle under \"use\"; a file listed by two manifests outside a bundle fails `node scripts/children.mjs check`.",
+  "$comment": "Shared file sets copied into several children. A manifest names a bundle under \"use\" (published) or \"devUse\" (copied for its own tests only); a file listed by two manifests outside a bundle fails `node scripts/children.mjs check`.",
   "brand": {
     "description": "The brand layer: src/brand.js reads brand.json and package.json from the package root, both generated for each child.",
     "files": ["src/brand.js"]
   },
+  "math": {
+    "description": "The numeric helpers (src/math.js, node built-ins only). The formatter and the flag checker of cli-kit and the secret detector use them, so a child that uses cli-kit or guard-scanners uses this bundle too.",
+    "files": ["src/math.js"]
+  },
   "cli-kit": {
-    "description": "What a child with a command line needs to print help and check flags like the full CLI: the formatter, the numeric helpers it and the flag checker use, the flag checker, the registry-entry normaliser and the help renderer. Use it with \"brand\"; the one-entry src/commands.js and bin.js are generated.",
-    "files": [
-      "src/fmt.js",
-      "src/math.js",
-      "src/cli/args.js",
-      "src/command_help.js",
-      "src/cli/help_render.js"
-    ]
+    "description": "What a child with a command line needs to print help and check flags like the full CLI: the formatter, the flag checker, the registry-entry normaliser and the help renderer, plus the test helper that starts a command through the package's own executable. Use it with \"brand\" and \"math\"; the registry src/commands.js and bin.js are generated.",
+    "files": ["src/fmt.js", "src/cli/args.js", "src/command_help.js", "src/cli/help_render.js"],
+    "devFiles": ["test/_cli.js"]
+  },
+  "posix-path": {
+    "description": "src/posix_path.js: forward-slash paths on every OS, for the commands that report repository paths.",
+    "files": ["src/posix_path.js"]
+  },
+  "jsonc": {
+    "description": "src/jsonc.js: a JSON-with-comments reader, for tsconfig/jsconfig files and agent settings.",
+    "files": ["src/jsonc.js"]
+  },
+  "clean-text": {
+    "description": "src/clean_text.js: strips terminal control sequences and invisible characters from untrusted text before it is printed.",
+    "files": ["src/clean_text.js"]
+  },
+  "guard-scanners": {
+    "description": "The secret detector and redactor (src/secrets.js) and the prompt-injection detector (src/injection.js): the scan command uses both, and so do the secret-redact and injection-watch guards. ui-check uses only the redactor (journey receipts) and research-kit only the injection detector (crawled pages); each ships the other file unused rather than split a bundle other children name. Needs \"math\".",
+    "files": ["src/secrets.js", "src/injection.js"]
+  },
+  "private-paths": {
+    "description": "src/private_paths.js: real-path containment checks (whether a path is outside the workspace once links and aliases are resolved) and a bounded read of a regular file. agent-security, ui-check (the CHROME_BIN browser and journey evidence) and agent-peer (where the keys are kept) use it.",
+    "files": ["src/private_paths.js"]
+  },
+  "pinned-fetch": {
+    "description": "The address-pinned fetch (src/pinned_fetch.js) and the private-address test it uses (src/private_address.js), with their tests: a request to a host that comes from input connects only to the public addresses it checked. mail-audit fetches an MTA-STS policy with it; research-kit's crawler fetches every page with it.",
+    "files": ["src/pinned_fetch.js", "src/private_address.js"],
+    "devFiles": ["test/pinned_fetch.test.js", "test/private_address.test.js"]
+  },
+  "retrieval": {
+    "description": "src/retrieval.js, the ranking kit (BM25, cosine, reciprocal rank fusion, MMR, a chunker), with its tests. vector-search publishes it as a library; research-kit's crawler scores its frontier with its BM25. Its test needs \"test-prng\" under devUse.",
+    "files": ["src/retrieval.js"],
+    "devFiles": ["test/retrieval.test.js"]
+  },
+  "mathcore-stats": {
+    "description": "Exact statistics and seeded sampling: src/mathcore/stats.js and src/mathcore/sample.js. decide publishes them; certify copies them for its tests only.",
+    "files": ["src/mathcore/stats.js", "src/mathcore/sample.js"]
+  },
+  "test-prng": {
+    "description": "test/_prng.js, the deterministic PRNG (mulberry32) the statistical and index tests share. Children name it under devUse.",
+    "files": ["test/_prng.js"]
   }
 }

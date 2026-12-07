@@ -1,0 +1,2 @@
+#!/bin/sh
+exec npx --yes @codewithjuber/forgekit@2 "$@"

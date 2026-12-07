@@ -1,0 +1,16 @@
+{
+  "name": "forge-security",
+  "description": "Security skills for AI-assisted work: fixing a vulnerability without breaking legitimate users, rules for an agent people can trust and human-in-the-loop controls. The hook guards are in forge-guards; the change-safety and ai-limits method packs are in forge-method.",
+  "keywords": ["forgekit", "security", "secrets", "prompt-injection", "claude-code", "skills"],
+  "kind": "plugin",
+  "series": "0.1",
+  "skills": [
+    "global/tools/secure-fix",
+    "global/tools/trust-principles",
+    "global/tools/agent-controls"
+  ],
+  "requires": "forge",
+  "plugin": {
+    "dependencies": ["forge-core"]
+  }
+}

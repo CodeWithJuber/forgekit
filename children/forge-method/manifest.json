@@ -1,0 +1,53 @@
+{
+  "name": "forge-method",
+  "description": "Method skills: spec-first building, debugging, review and test discipline, reuse, code-graph lookup and shipping a green PR, plus forgekit's ten linked method packs (work, tests, safe changes, AI limits, sources, writing, records, founders, signals and persuasion).",
+  "keywords": [
+    "forgekit",
+    "development-method",
+    "spec-driven",
+    "debugging",
+    "code-review",
+    "testing",
+    "methods",
+    "writing",
+    "claude-code",
+    "skills"
+  ],
+  "kind": "plugin",
+  "series": "0.1",
+  "skills": [
+    "global/tools/ai-native-sdlc",
+    "global/tools/build-method",
+    "global/tools/debug-method",
+    "global/tools/explore-plan-code",
+    "global/tools/lean",
+    "global/tools/parallel-build",
+    "global/tools/reuse-first",
+    "global/tools/spec-clarify",
+    "global/tools/spec-driven",
+    "global/tools/sync-docs",
+    "global/tools/test-and-review",
+    "global/tools/tech-selector",
+    "global/tools/work-method",
+    "global/tools/problem-solver",
+    "global/tools/issue-review",
+    "global/tools/forge-ship",
+    "global/tools/code-modernization",
+    "global/tools/markdown-files",
+    "global/tools/atlas",
+    "skills/forge-impact",
+    "skills/forge-verify",
+    "global/tools/writing-voice",
+    "global/tools/change-safety",
+    "global/tools/ai-limits",
+    "global/tools/founder-methods",
+    "global/tools/source-knowledge",
+    "global/tools/records-and-numbers",
+    "global/tools/signals-and-story",
+    "global/tools/persuasion-design"
+  ],
+  "requires": "forge",
+  "plugin": {
+    "dependencies": ["forge-core"]
+  }
+}

@@ -1,0 +1,176 @@
+{
+  "name": "@codewithjuber/agent-security",
+  "description": "Security checks for AI coding agents: vet a skill or MCP config before installing it, audit the agent configuration you already run with, check a build or publish folder for leaked source and secrets before release, and rank SARIF or JSON findings. A command line and a library. Zero dependencies.",
+  "keywords": [
+    "security",
+    "mcp",
+    "skills",
+    "claude-code",
+    "prompt-injection",
+    "secrets",
+    "sarif",
+    "release",
+    "source-maps",
+    "cli",
+    "zero-dependency"
+  ],
+  "kind": "mirror",
+  "series": "0.1",
+  "brand": {
+    "brand": "Agent Security",
+    "cli": "agent-security",
+    "pkg": "@codewithjuber/agent-security",
+    "home": "~/.agent-security"
+  },
+  "use": [
+    "brand",
+    "math",
+    "cli-kit",
+    "posix-path",
+    "jsonc",
+    "clean-text",
+    "guard-scanners",
+    "private-paths"
+  ],
+  "files": [
+    "src/skillgate.js",
+    "src/scanners.js",
+    "src/config_audit.js",
+    "src/release_check.js",
+    "src/scanner_reports.js",
+    "src/mathcore/vulnrank.js",
+    "src/commands_scan.js",
+    "src/commands_release_check.js",
+    "src/commands_vuln_rank.js",
+    "src/cli/scan.js",
+    "src/cli/config_audit.js",
+    "src/cli/release_check.js",
+    "src/cli/vuln_rank.js"
+  ],
+  "devFiles": [
+    "test/security_cli.test.js",
+    "test/skillgate.test.js",
+    "test/secrets.test.js",
+    "test/config_audit.test.js",
+    "test/release_check.test.js",
+    "test/config_audit_instructions.test.js",
+    "test/_fixtures.js"
+  ],
+  "exports": {
+    "./skillgate": "./src/skillgate.js",
+    "./config-audit": "./src/config_audit.js",
+    "./release-check": "./src/release_check.js",
+    "./scanner-reports": "./src/scanner_reports.js",
+    "./secrets": "./src/secrets.js",
+    "./package.json": "./package.json"
+  },
+  "cli": {
+    "bin": "agent-security",
+    "commands": [
+      {
+        "command": "scan",
+        "handler": "src/cli/scan.js#handleScan",
+        "entry": "src/commands_scan.js#SCAN_COMMAND"
+      },
+      {
+        "command": "release-check",
+        "handler": "src/cli/release_check.js#handleReleaseCheck",
+        "entry": "src/commands_release_check.js#RELEASE_CHECK_COMMAND"
+      },
+      {
+        "command": "vuln-rank",
+        "handler": "src/cli/vuln_rank.js#handleVulnRank",
+        "entry": "src/commands_vuln_rank.js#VULN_RANK_COMMAND"
+      }
+    ]
+  },
+  "plugin": {},
+  "leaks": [
+    {
+      "file": "src/commands_scan.js",
+      "pattern": "FORGE_SKILLGATE_NOEXTERNAL",
+      "hits": 1,
+      "reason": "The scan help lists the environment variable that turns the external scanner off under the name the code reads; it keeps forgekit's FORGE_ prefix, and a package-specific prefix is future work."
+    },
+    {
+      "file": "src/skillgate.js",
+      "pattern": "FORGE_SKILLGATE_NOEXTERNAL",
+      "hits": 2,
+      "reason": "The environment variable that turns the external scanners off keeps forgekit's FORGE_ prefix; a package-specific prefix is future work. The README lists it under this name."
+    },
+    {
+      "file": "src/skillgate.js",
+      "pattern": "FORGE_DEBUG",
+      "hits": 1,
+      "reason": "The debug switch keeps forgekit's FORGE_ prefix; a package-specific prefix is future work. The README lists it under this name."
+    },
+    {
+      "file": "src/skillgate.js",
+      "pattern": "forge",
+      "hits": 1,
+      "reason": "The prefix of a debug line printed only with FORGE_DEBUG=1 names forgekit's command; not yet taken from the brand layer."
+    },
+    {
+      "file": "src/skillgate.js",
+      "pattern": "forgekit",
+      "hits": 1,
+      "reason": "The reason given when SkillSpector's install cannot be located names forgekit; the message is not yet taken from the brand layer."
+    },
+    {
+      "file": "src/scanners.js",
+      "hits": 2,
+      "reason": "The warning shown when SkillSpector's install cannot be located names forgekit and its scan command; the message is not yet taken from the brand layer."
+    },
+    {
+      "file": "src/config_audit.js",
+      "pattern": "forge",
+      "hits": 1,
+      "reason": "The default tool name of toSarif() names forgekit's command. This package's command line always passes its own name; only a library caller that omits the argument gets the default."
+    },
+    {
+      "file": "src/scanner_reports.js",
+      "pattern": "forgekit",
+      "hits": 2,
+      "reason": "A normalized report keeps its extra fields under the SARIF result property bag key properties.forgekit. It is part of the input format the importer reads, so renaming it would break reports written for forgekit."
+    },
+    {
+      "file": "test/config_audit.test.js",
+      "hits": 5,
+      "reason": "Temporary-directory name prefixes, a fixture hook path (/tmp/forge-audit-hook.sh) and a comment naming the forgekit command the test was written for; never visible to a package user."
+    },
+    {
+      "file": "test/config_audit_instructions.test.js",
+      "hits": 3,
+      "reason": "Temporary-directory name prefixes and a header comment naming the forgekit command the test was written for; never visible to a package user."
+    },
+    {
+      "file": "test/release_check.test.js",
+      "hits": 3,
+      "reason": "Temporary-directory name prefixes and a header comment naming the forgekit command the test was written for; never visible to a package user."
+    },
+    {
+      "file": "test/security_cli.test.js",
+      "pattern": "FORGE_SKILLGATE_NOEXTERNAL",
+      "hits": 3,
+      "reason": "The test sets the variable that turns the external scanner off, under the name the code reads, so it stays offline."
+    },
+    {
+      "file": "test/skillgate.test.js",
+      "pattern": "FORGE_SKILLGATE_NOEXTERNAL",
+      "hits": 5,
+      "reason": "The test sets and restores the variable that turns the external scanner off, under the name the code reads, so it stays offline."
+    },
+    {
+      "file": "test/skillgate.test.js",
+      "pattern": "forge",
+      "hits": 5,
+      "reason": "Temporary-directory name prefixes in a test; never visible to a package user."
+    },
+    {
+      "file": "children/agent-security/skills/agent-security/SKILL.md",
+      "pattern": "FORGE_SKILLGATE_NOEXTERNAL",
+      "hits": 1,
+      "reason": "The skill tells Claude how to keep a scan offline, so it names the variable the code reads; the variable keeps forgekit's FORGE_ prefix."
+    }
+  ]
+}

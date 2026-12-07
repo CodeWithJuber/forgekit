@@ -1,0 +1,19 @@
+{
+  "name": "forge-design",
+  "description": "Design and UX skills: pick one visual direction, keep DESIGN.md, build UI that looks intentional, scroll stories, agent UX and media generation. The persuasion-design method pack is in forge-method.",
+  "keywords": ["forgekit", "design", "ui", "ux", "design-system", "claude-code", "skills"],
+  "kind": "plugin",
+  "series": "0.1",
+  "skills": [
+    "global/tools/taste",
+    "global/tools/design-md",
+    "global/tools/ui-workflow",
+    "global/tools/scroll-story",
+    "global/tools/agentic-ux",
+    "global/tools/gemini-media"
+  ],
+  "requires": "forge",
+  "plugin": {
+    "dependencies": ["forge-core"]
+  }
+}

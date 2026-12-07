@@ -22,21 +22,9 @@
     "pkg": "@codewithjuber/mail-audit",
     "home": "~/.mail-audit"
   },
-  "use": ["brand", "cli-kit"],
-  "files": [
-    "src/mail_audit.js",
-    "src/pinned_fetch.js",
-    "src/private_address.js",
-    "src/commands_mail_audit.js",
-    "src/cli/mail_audit.js"
-  ],
-  "devFiles": [
-    "test/mail_audit.test.js",
-    "test/pinned_fetch.test.js",
-    "test/mail_audit_cli.test.js",
-    "test/private_address.test.js",
-    "test/_cli.js"
-  ],
+  "use": ["brand", "math", "cli-kit", "pinned-fetch"],
+  "files": ["src/mail_audit.js", "src/commands_mail_audit.js", "src/cli/mail_audit.js"],
+  "devFiles": ["test/mail_audit.test.js", "test/mail_audit_cli.test.js"],
   "exports": {
     ".": "./src/mail_audit.js",
     "./package.json": "./package.json"

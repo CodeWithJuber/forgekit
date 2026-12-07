@@ -1,0 +1,58 @@
+{
+  "name": "@codewithjuber/research-kit",
+  "description": "Research with the evidence shown. research: what happened on a topic recently, with copies collapsed into independent provenance chains, support by noisy-OR corroboration and reliability earned from recorded outcomes. crawl: a polite best-first crawler that honours robots.txt, never requests a private address from a public start, and returns each page's main content as Markdown with provenance. A command line and a library. Zero dependencies.",
+  "keywords": [
+    "research",
+    "crawler",
+    "web-crawler",
+    "robots-txt",
+    "provenance",
+    "corroboration",
+    "hacker-news",
+    "markdown",
+    "bm25",
+    "cli",
+    "zero-dependency"
+  ],
+  "kind": "mirror",
+  "series": "0.1",
+  "brand": {
+    "brand": "Research Kit",
+    "cli": "research-kit",
+    "pkg": "@codewithjuber/research-kit",
+    "home": "~/.research-kit"
+  },
+  "use": ["brand", "math", "cli-kit", "guard-scanners", "pinned-fetch", "retrieval"],
+  "devUse": ["test-prng"],
+  "files": [
+    "src/recent_research.js",
+    "src/minhash.js",
+    "src/crawl.js",
+    "src/commands_research.js",
+    "src/commands_crawl.js",
+    "src/cli/research.js",
+    "src/cli/crawl.js"
+  ],
+  "devFiles": ["test/recent_research.test.js", "test/crawl.test.js"],
+  "exports": {
+    "./research": "./src/recent_research.js",
+    "./crawl": "./src/crawl.js",
+    "./package.json": "./package.json"
+  },
+  "cli": {
+    "bin": "research-kit",
+    "commands": [
+      {
+        "command": "research",
+        "handler": "src/cli/research.js#handleResearch",
+        "entry": "src/commands_research.js#RESEARCH_COMMAND"
+      },
+      {
+        "command": "crawl",
+        "handler": "src/cli/crawl.js#handleCrawl",
+        "entry": "src/commands_crawl.js#CRAWL_COMMAND"
+      }
+    ]
+  },
+  "plugin": {}
+}

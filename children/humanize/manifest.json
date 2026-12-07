@@ -1,0 +1,50 @@
+{
+  "name": "@codewithjuber/humanize",
+  "description": "Check a draft for decoration, idle sentences, unbacked claims, reader fit and drift from the author's own voice; audit its claims against a facts file and gate a rewrite on facts kept. A command line and a library. Zero dependencies.",
+  "keywords": [
+    "writing",
+    "editing",
+    "style",
+    "readability",
+    "fact-check",
+    "claims",
+    "ai-writing",
+    "cli",
+    "zero-dependency"
+  ],
+  "kind": "mirror",
+  "series": "0.1",
+  "brand": {
+    "brand": "Humanize",
+    "cli": "humanize",
+    "pkg": "@codewithjuber/humanize",
+    "home": "~/.humanize"
+  },
+  "use": ["brand", "math", "cli-kit"],
+  "files": [
+    "src/humanize.js",
+    "src/humanize_lexicon.js",
+    "src/commands_humanize.js",
+    "src/cli/humanize.js"
+  ],
+  "devFiles": ["test/humanize.test.js", "test/humanize_cli.test.js"],
+  "exports": {
+    ".": "./src/humanize.js",
+    "./lexicon": "./src/humanize_lexicon.js",
+    "./package.json": "./package.json"
+  },
+  "cli": {
+    "command": "humanize",
+    "handler": "src/cli/humanize.js#handleHumanize",
+    "entry": "src/commands_humanize.js#HUMANIZE_COMMAND"
+  },
+  "plugin": {},
+  "leaks": [
+    {
+      "file": "test/humanize.test.js",
+      "pattern": "forge",
+      "hits": 4,
+      "reason": "Temporary-directory name prefixes in a test (forge-humanize-…); never visible to a package user."
+    }
+  ]
+}

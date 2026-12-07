@@ -1,0 +1,90 @@
+{
+  "name": "@codewithjuber/code-atlas",
+  "description": "A code graph built with regular expressions, no parser and no dependencies: where a symbol is defined and used, and the blast radius of a file or symbol (which files and symbols depend on it, hop by hop) before you edit it. A command line and a library.",
+  "keywords": [
+    "code-graph",
+    "call-graph",
+    "impact-analysis",
+    "blast-radius",
+    "symbols",
+    "static-analysis",
+    "refactoring",
+    "cli",
+    "zero-dependency"
+  ],
+  "kind": "mirror",
+  "series": "0.1",
+  "brand": {
+    "brand": "Code Atlas",
+    "cli": "code-atlas",
+    "pkg": "@codewithjuber/code-atlas",
+    "home": "~/.code-atlas"
+  },
+  "use": ["brand", "math", "cli-kit", "posix-path", "jsonc"],
+  "files": [
+    "src/atlas.js",
+    "src/extract.js",
+    "src/scope.js",
+    "src/util.js",
+    "src/commands_atlas.js",
+    "src/cli/atlas.js"
+  ],
+  "devFiles": [
+    "test/atlas_cli.test.js",
+    "test/atlas_relations.test.js",
+    "test/atlas_stat_cache.test.js",
+    "test/scope.test.js",
+    "test/util.test.js",
+    "test/fixtures/impact_repos.mjs"
+  ],
+  "exports": {
+    ".": "./src/atlas.js",
+    "./package.json": "./package.json"
+  },
+  "cli": {
+    "command": "atlas",
+    "bin": "code-atlas",
+    "handler": "src/cli/atlas.js#handleAtlas",
+    "entry": "src/commands_atlas.js#ATLAS_COMMAND"
+  },
+  "plugin": {},
+  "leaks": [
+    {
+      "file": "src/atlas.js",
+      "pattern": "FORGE_DEBUG",
+      "hits": 1,
+      "reason": "The debug switch keeps forgekit's FORGE_ prefix; a package-specific prefix is future work. The README lists it under this name."
+    },
+    {
+      "file": "src/atlas.js",
+      "pattern": "forge",
+      "hits": 1,
+      "reason": "The prefix of a debug line printed only with FORGE_DEBUG=1 names forgekit's command; not yet taken from the brand layer."
+    },
+    {
+      "file": "src/util.js",
+      "hits": 22,
+      "reason": "util.js is copied unchanged (its contentHash is a benchmark target in forgekit). The atlas code uses only contentHash, IGNORE_DIRS, SRC_EXT and toPosix from it; the hits are in helpers it never calls (forgekit's state folder, FORGE_HOME, FORGE_AUTHOR, FORGE_LEDGER_ONLY, FORGE_DEBUG) and the .forge entry of IGNORE_DIRS, a folder name that is skipped."
+    },
+    {
+      "file": "test/atlas_relations.test.js",
+      "hits": 3,
+      "reason": "Comments that describe measurements taken on the forgekit repository and name its impact command; never visible to a package user."
+    },
+    {
+      "file": "test/atlas_stat_cache.test.js",
+      "hits": 2,
+      "reason": "Temporary-directory name prefixes in a test; never visible to a package user."
+    },
+    {
+      "file": "test/scope.test.js",
+      "hits": 2,
+      "reason": "Temporary-directory name prefixes in a test; never visible to a package user."
+    },
+    {
+      "file": "test/fixtures/impact_repos.mjs",
+      "hits": 1,
+      "reason": "The default temporary-directory name prefix of a test fixture; never visible to a package user."
+    }
+  ]
+}

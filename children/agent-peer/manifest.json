@@ -1,0 +1,73 @@
+{
+  "name": "@codewithjuber/agent-peer",
+  "description": "Ask a teammate's coding agent a question, with a person approving every message that leaves: X25519, HKDF and AES-256-GCM sealing per recipient, an Ed25519 signature on every envelope, replay protection, and a safety number to compare by voice. Envelopes travel through a shared folder or a small mailbox server that stores ciphertext only. A command line and a library. Zero dependencies.",
+  "keywords": [
+    "agents",
+    "messaging",
+    "end-to-end-encryption",
+    "x25519",
+    "ed25519",
+    "aes-gcm",
+    "human-in-the-loop",
+    "claude-code",
+    "cli",
+    "zero-dependency"
+  ],
+  "kind": "mirror",
+  "series": "0.1",
+  "brand": {
+    "brand": "Agent Peer",
+    "cli": "agent-peer",
+    "pkg": "@codewithjuber/agent-peer",
+    "home": "~/.agent-peer"
+  },
+  "use": ["brand", "math", "cli-kit", "clean-text", "private-paths"],
+  "files": ["src/peer.js", "src/commands_peer.js", "src/cli/peer.js"],
+  "devFiles": ["test/peer.test.js"],
+  "exports": {
+    ".": "./src/peer.js",
+    "./package.json": "./package.json"
+  },
+  "cli": {
+    "command": "peer",
+    "bin": "agent-peer",
+    "handler": "src/cli/peer.js#handlePeer",
+    "entry": "src/commands_peer.js#PEER_COMMAND"
+  },
+  "plugin": {},
+  "leaks": [
+    {
+      "file": "src/peer.js",
+      "pattern": "forge",
+      "hits": 1,
+      "reason": "The HKDF info label forge-peer/<version> is part of the wire format, the same in forgekit and in every package that ships this module, so their envelopes open on either side; renaming it would break that."
+    },
+    {
+      "file": "src/peer.js",
+      "hits": 8,
+      "reason": "Mailbox tokens are read only from FORGE_PEER_* variables (FORGE_PEER_TOKEN by default, or one named with --token-env such as FORGE_PEER_TOKEN_WORK), so a peer entry cannot name another secret. The names are the same in every package that ships this module, by design; the README lists them."
+    },
+    {
+      "file": "src/cli/peer.js",
+      "pattern": "FORGE_PEER_TOKEN",
+      "hits": 1,
+      "reason": "serve --add-token tells the teammate to set the token as FORGE_PEER_TOKEN, the variable the code reads."
+    },
+    {
+      "file": "src/commands_peer.js",
+      "hits": 4,
+      "reason": "The help names the mailbox-token variables under the names the code reads (FORGE_PEER_TOKEN, FORGE_PEER_*), and the header comment says why they are written out: they are the same in every package."
+    },
+    {
+      "file": "test/peer.test.js",
+      "pattern": "FORGE_HOME",
+      "hits": 4,
+      "reason": "The command-line tests set forgekit's state-folder variable as well as HOME, so the same file runs against forgekit's CLI (keys under FORGE_HOME) and this package (keys under HOME, which is all it reads); a comment says so."
+    },
+    {
+      "file": "test/peer.test.js",
+      "hits": 20,
+      "reason": "The tests set, read and refuse mailbox-token variables under the FORGE_PEER_* names the code accepts (FORGE_PEER_TEST_A, FORGE_PEER_TOKEN_WORK and the pattern itself)."
+    }
+  ]
+}

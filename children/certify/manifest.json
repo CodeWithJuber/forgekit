@@ -19,6 +19,7 @@
     "home": "~/.certify"
   },
   "use": ["brand"],
+  "devUse": ["mathcore-stats", "test-prng"],
   "files": [
     "src/certify/ci_attention.js",
     "src/certify/clarify.js",
@@ -37,10 +38,7 @@
     "test/certify_index.test.js",
     "test/certify_reach.test.js",
     "test/certify_receipts.test.js",
-    "test/_prng.js",
-    "test/fixtures/exact_guarantees/**",
-    "src/mathcore/stats.js",
-    "src/mathcore/sample.js"
+    "test/fixtures/exact_guarantees/**"
   ],
   "exports": {
     ".": "./src/certify/index.js",

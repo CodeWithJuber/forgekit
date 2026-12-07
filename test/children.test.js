@@ -6,12 +6,14 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
+  chmodSync,
   copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -23,6 +25,7 @@ import {
   assertOutsideRepo,
   BUNDLES_FILE,
   buildChild,
+  buildMarketplace,
   CLI_GENERATED,
   checkAll,
   checkChild,
@@ -37,9 +40,14 @@ import {
   leakHits,
   loadBundles,
   loadManifest,
+  MARKETPLACE_FILE,
   movedProblems,
   notes,
+  PLUGIN_VALIDATOR,
+  PLUGIN_WORKFLOW,
   planChild,
+  pluginLayout,
+  pluginTreeProblems,
   runCheck,
   scanImports,
   scanRootReads,
@@ -73,10 +81,12 @@ test("bundles.json and every manifest pass the schema", () => {
 
 test("every listed file and glob names at least one existing file, once", () => {
   for (const short of NAMES) {
-    const sets = childFiles(ROOT, loadManifest(ROOT, short), BUNDLES);
+    const m = loadManifest(ROOT, short);
+    const sets = childFiles(ROOT, m, BUNDLES);
     assert.deepEqual(sets.unmatched, [], short);
     assert.deepEqual(sets.duplicates, [], short);
-    assert.ok(sets.published.length > 0, short);
+    // A plugin child (kind "plugin") may consist of skills and agents alone.
+    if (m.kind !== "plugin") assert.ok(sets.published.length > 0, short);
   }
 });
 
@@ -107,12 +117,18 @@ test("every bare import in a child's code (published, generated and tests) is a 
 
 test("leak counts match each child's allow-list exactly", () => {
   for (const short of NAMES) {
-    const sets = childFiles(ROOT, loadManifest(ROOT, short), BUNDLES);
+    const m = loadManifest(ROOT, short);
+    const sets = childFiles(ROOT, m, BUNDLES);
+    // Plugin files are scanned too (the child's own skills, hooks, bin/ and .mcp.json, and the
+    // skill and agent folders a plugin child copies), except the skill and agent files that
+    // "requires" exempts.
+    const layout = pluginLayout(ROOT, short, m, sets);
+    const exempt = m.kind === "plugin" && m.requires !== undefined ? layout.skillSources : null;
+    const scanned = [...new Set([...sets.published, ...sets.dev, ...layout.extra.values()])];
     const hits = new Map(
-      [...sets.published, ...sets.dev].map((f) => [
-        f,
-        leakHits(readFileSync(join(ROOT, f), "utf8"), ID),
-      ]),
+      scanned
+        .filter((f) => !exempt?.has(f))
+        .map((f) => [f, leakHits(readFileSync(join(ROOT, f), "utf8"), ID)]),
     );
     assert.deepEqual(compareLeaks(hits, sets.leaks, `children/${short}`), []);
     // Generated code cannot be allow-listed, so it must have no hit at all.
@@ -152,7 +168,8 @@ test("the scanner sees static, re-export, bare, dynamic imports and ignores comm
 });
 
 test("the generated package.json has no dependencies, an explicit files list and the child's repo", () => {
-  for (const short of NAMES) {
+  // A plugin child (kind "plugin") has no npm package, so no package.json.
+  for (const short of NAMES.filter((n) => loadManifest(ROOT, n).kind !== "plugin")) {
     const plan = planChild(ROOT, short);
     const pkg = plan.pkg;
     assert.equal(pkg.name, `${SCOPE}/${short}`);
@@ -215,7 +232,9 @@ test("two builds of the same tree are byte-identical", () => {
     const two = snapshot(buildChild(ROOT, short, { out: tmp("b") }).dir);
     assert.deepEqual([...one.keys()].sort(), [...two.keys()].sort());
     for (const [p, bytes] of one) assert.ok(bytes.equals(two.get(p)), p);
-    assert.ok(one.has("package.json"));
+    // The stamped manifest: package.json, or plugin.json for a plugin child (kind "plugin").
+    const plugin = loadManifest(ROOT, short).kind === "plugin";
+    assert.ok(one.has(plugin ? ".claude-plugin/plugin.json" : "package.json"), short);
   }
 });
 
@@ -251,7 +270,8 @@ function fixtureTree({ a, manifest = {}, extra = {} }) {
     mkdirSync(dirname(join(root, rel)), { recursive: true });
     writeFileSync(join(root, rel), text);
   };
-  for (const f of ["brand.json", "LICENSE", ...WORKFLOWS.map((w) => `children/_template/${w}`)]) {
+  const templates = [...WORKFLOWS, PLUGIN_WORKFLOW].map((w) => `children/_template/${w}`);
+  for (const f of ["brand.json", "LICENSE", ...templates]) {
     mkdirSync(dirname(join(root, f)), { recursive: true });
     copyFileSync(join(ROOT, f), join(root, f));
   }
@@ -823,4 +843,689 @@ test("Windows shell quoting wraps only what holds whitespace; elsewhere nothing 
     '"C:\\Program Files\\nodejs\\npm.cmd"',
     ["pack", "--pack-destination", '"C:\\a b\\c"'],
   ]);
+});
+
+// ---------------------------------------------------------------------------------------
+// Command-line forms (cli.bin, cli.commands), Claude Code plugins (a package with "plugin",
+// kind "plugin"), the marketplace and devUse. Fixtures as above; nothing here runs npm.
+// ---------------------------------------------------------------------------------------
+
+/** `${CLAUDE_PLUGIN_ROOT}`, as hook and MCP configurations write it. */
+const PLUGIN_ROOT = `\${CLAUDE_PLUGIN_ROOT}`;
+const CLI_KIT = [
+  "src/fmt.js",
+  "src/math.js",
+  "src/cli/args.js",
+  "src/command_help.js",
+  "src/cli/help_render.js",
+];
+/** The brand layer's contract (BRAND, commandLine), small, so the fixture is stable. */
+const FIXTURE_BRAND = `import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const read = (rel) => JSON.parse(readFileSync(join(root, rel), "utf8"));
+const brand = read("brand.json");
+export const BRAND = Object.freeze({ ...brand, version: read("package.json").version, root });
+export const commandLine = (name) => (brand.solo === name ? brand.cli : \`\${brand.cli} \${name}\`);
+`;
+const ENTRIES = `import { commandLine } from "../brand.js";
+export const SCAN_COMMAND = {
+  summary: "scan a folder for problems",
+  usage: \`\${commandLine("scan")} <dir> [--json]\`,
+  strict: true,
+  flags: [{ flag: "--json", desc: "machine-readable output" }],
+  examples: [\`\${commandLine("scan")} .\`],
+};
+export const FIX_COMMAND = "fix what scan found";
+`;
+const HANDLERS = `export async function handleScan(argv) {
+  console.log(\`scan ran: \${JSON.stringify(argv)}\`);
+}
+export function handleFix(argv) {
+  console.log(\`fix ran: \${JSON.stringify(argv)}\`);
+}
+`;
+const SCAN = {
+  command: "scan",
+  handler: "src/demo/cli.js#handleScan",
+  entry: "src/demo/entries.js#SCAN_COMMAND",
+};
+const FIX = {
+  command: "fix",
+  handler: "src/demo/cli.js#handleFix",
+  entry: "src/demo/entries.js#FIX_COMMAND",
+};
+const MULTI = { bin: "agent-security", commands: [SCAN, FIX] };
+
+/** A fixture whose child "demo" has a command line: the real cli-kit and a small brand.js. */
+function cliFixture({ cli, bin, manifest = {}, extra = {} }) {
+  return fixtureTree({
+    manifest: {
+      use: ["brand", "cli-kit"],
+      brand: { brand: "Demo", cli: bin, pkg: `${SCOPE}/demo`, home: `~/.${bin}` },
+      files: ["src/demo/a.js", "src/demo/b.js", "src/demo/cli.js", "src/demo/entries.js"],
+      cli,
+      ...manifest,
+    },
+    extra: {
+      [BUNDLES_FILE]: JSON.stringify({
+        brand: { description: "x", files: ["src/brand.js"] },
+        "cli-kit": { description: "x", files: CLI_KIT },
+      }),
+      "src/brand.js": FIXTURE_BRAND,
+      ...Object.fromEntries(CLI_KIT.map((f) => [f, readFileSync(join(ROOT, f), "utf8")])),
+      "src/demo/entries.js": ENTRIES,
+      "src/demo/cli.js": HANDLERS,
+      ...extra,
+    },
+  });
+}
+
+/** Run a built child's bin.js (or another file) with node, colours off. */
+function runBin(file, ...args) {
+  /** @type {Record<string, string | undefined>} */
+  const env = { ...process.env, NO_COLOR: "1" };
+  delete env.FORCE_COLOR;
+  return spawnSync(process.execPath, [file, ...args], {
+    cwd: tmpdir(),
+    encoding: "utf8",
+    env,
+    timeout: 20_000,
+  });
+}
+
+test("a renamed command: cli.bin is the executable, brand.json keeps solo, commandLine prints the bin", () => {
+  const cli = { ...SCAN, bin: "code-scan" };
+  const root = cliFixture({ cli, bin: "code-scan" });
+  assert.deepEqual(check(root), []);
+  const { plan, dir } = buildChild(root, "demo", { out: tmp("renamed") });
+  assert.deepEqual(plan.pkg.bin, { "code-scan": "bin.js" });
+  const brand = JSON.parse(plan.files.get("brand.json").toString());
+  assert.equal(brand.solo, "scan");
+  assert.equal(brand.cli, "code-scan");
+  // The repository's own src/brand.js, run against the generated brand.json and package.json.
+  writeFileSync(join(dir, "src", "brand.js"), readFileSync(join(ROOT, "src", "brand.js")));
+  const line = spawnSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      'import { commandLine } from "./src/brand.js"; console.log(commandLine("scan"));',
+    ],
+    { cwd: dir, encoding: "utf8" },
+  );
+  assert.equal(line.stdout, "code-scan\n", line.stderr);
+  const help = runBin(join(dir, "bin.js"), "--help");
+  assert.equal(help.status, 0, help.stderr);
+  assert.match(help.stdout, /^ {2}code-scan <dir> \[--json\]$/m);
+  // brand.cli is the executable; the MOVED table names the executable and keeps the command.
+  const at = { short: "demo", scope: SCOPE, bundles: {} };
+  const m = loadManifest(root, "demo");
+  assert.match(
+    validateManifest(
+      { ...m, brand: { ...m.brand, cli: "scan" } },
+      { ...at, bundles: BUNDLES },
+    ).join("\n"),
+    /brand\.cli must equal cli\.bin \("code-scan"\)/,
+  );
+  assert.match(
+    validateManifest({ ...m, cli: { ...cli, bin: "Code Scan" } }, at).join("\n"),
+    /cli\.bin must be a lower-case kebab executable name/,
+  );
+  const moved = { name: m.name, kind: "moved", cli };
+  const entry = { pkg: m.name, bin: "code-scan", published: null, removeIn: null, removed: null };
+  assert.deepEqual(movedProblems({ scan: entry }, [moved]), []);
+  assert.match(
+    movedProblems({ scan: { ...entry, bin: "scan" } }, [moved]).join("\n"),
+    /MOVED\["scan"\]\.bin is "scan", but children\/demo\/manifest\.json has cli\.bin "code-scan"/,
+  );
+  assert.match(
+    movedProblems({ other: entry }, [moved]).join("\n"),
+    /MOVED\["other"\] is not a command of children\/demo\/manifest\.json \(its commands: scan\)/,
+  );
+});
+
+test("several commands: bin.js lists them, prints the version, refuses an unknown one and runs each", () => {
+  const root = cliFixture({ cli: MULTI, bin: "agent-security" });
+  assert.deepEqual(check(root), []);
+  const { plan, dir } = buildChild(root, "demo", { out: tmp("multi") });
+  assert.deepEqual(plan.pkg.bin, { "agent-security": "bin.js" });
+  assert.deepEqual(plan.executable, ["bin.js"]);
+  assert.equal("solo" in JSON.parse(plan.files.get("brand.json").toString()), false);
+  assert.deepEqual([...exportedNames(plan.files.get("src/commands.js").toString()).names].sort(), [
+    "COMMANDS",
+    "commandHelp",
+  ]);
+  const bin = join(dir, "bin.js");
+  for (const args of [[], ["--help"], ["-h"]]) {
+    const r = runBin(bin, ...args);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /^Usage: agent-security <command> \[flags\]$/m);
+    assert.match(r.stdout, /^ {2}scan {2}scan a folder for problems$/m);
+    assert.match(r.stdout, /^ {2}fix {3}fix what scan found$/m);
+  }
+  assert.equal(runBin(bin, "--version").stdout, "0.1.0\n");
+  const unknown = runBin(bin, "nope");
+  assert.equal(unknown.status, 1);
+  assert.match(unknown.stderr, /^agent-security: unknown command nope\n/);
+  assert.match(unknown.stderr, /^ {2}scan {2}/m);
+  const help = runBin(bin, "scan", "--help");
+  assert.equal(help.status, 0, help.stderr);
+  assert.match(help.stdout, /^ {2}agent-security scan <dir> \[--json\]$/m);
+  assert.ok(!help.stdout.includes(`${ID.cli} scan`), help.stdout);
+  assert.equal(runBin(bin, "scan", "x", "--json").stdout, 'scan ran: ["scan","x","--json"]\n');
+  const flag = runBin(bin, "scan", "--jsn");
+  assert.equal(flag.status, 1);
+  assert.match(flag.stderr, /^agent-security scan: unknown flag --jsn/);
+  assert.equal(runBin(bin, "fix", "a").stdout, 'fix ran: ["fix","a"]\n');
+
+  // The schema: at least two commands, each once, a bin, and brand.cli equal to it.
+  const m = loadManifest(root, "demo");
+  const at = { short: "demo", scope: SCOPE, bundles: BUNDLES };
+  const text = (cli, brand = m.brand) => validateManifest({ ...m, cli, brand }, at).join("\n");
+  assert.equal(text(MULTI), "");
+  assert.match(text({ ...MULTI, commands: [SCAN] }), /cli\.commands must list at least two/);
+  assert.match(
+    text({ ...MULTI, commands: [SCAN, { ...FIX, command: "scan" }] }),
+    /cli\.commands\[1\]\.command "scan" is listed twice/,
+  );
+  assert.match(text({ commands: MULTI.commands }), /cli\.bin must be a lower-case kebab/);
+  assert.match(
+    text({ ...MULTI, commands: [SCAN, { ...FIX, handler: "src/demo/cli.js" }] }),
+    /cli\.commands\[1\]\.handler must be "<published file>#<export>"/,
+  );
+  assert.match(
+    text({ ...MULTI, handler: SCAN.handler }),
+    /cli has unknown key "handler" \(with cli\.commands/,
+  );
+  assert.match(
+    text(MULTI, { ...m.brand, cli: "scan" }),
+    /brand\.cli must equal cli\.bin \("agent-security"\)/,
+  );
+  // A handler that is not published, or not exported, is named by its place in the list.
+  const unpublished = cliFixture({
+    cli: MULTI,
+    bin: "agent-security",
+    manifest: { files: ["src/demo/a.js", "src/demo/b.js", "src/demo/entries.js"] },
+  });
+  assert.match(
+    check(unpublished).join("\n"),
+    /cli\.commands\[0\]\.handler names src\/demo\/cli\.js, which is not a published file/,
+  );
+  const missing = cliFixture({
+    cli: { ...MULTI, commands: [SCAN, { ...FIX, handler: "src/demo/cli.js#handleNone" }] },
+    bin: "agent-security",
+  });
+  assert.match(
+    check(missing).join("\n"),
+    /cli\.commands\[1\]\.handler names handleNone in src\/demo\/cli\.js, but src\/demo\/cli\.js does not export handleNone/,
+  );
+});
+
+test("a package child that is also a plugin: plugin.json, its own skills, agents and hooks, bin/<bin>, all published", () => {
+  const own = {
+    "children/demo/skills/scan-help/SKILL.md":
+      "---\nname: scan-help\ndescription: How to run agent-security scan.\n---\n\nRun `agent-security scan .`.\n",
+    "children/demo/agents/scanner.md":
+      "---\nname: scanner\ndescription: Runs scans.\n---\n\nYou run scans.\n",
+    "children/demo/hooks/hooks.json": JSON.stringify({
+      hooks: {
+        SessionStart: [
+          {
+            hooks: [{ type: "command", command: `"${PLUGIN_ROOT}/bin/agent-security" --version` }],
+          },
+        ],
+      },
+    }),
+  };
+  const root = cliFixture({
+    cli: MULTI,
+    bin: "agent-security",
+    manifest: { plugin: { bin: true, dependencies: ["helper-plugin"], keywords: ["security"] } },
+    extra: own,
+  });
+  assert.deepEqual(check(root), []);
+  const { plan, dir } = buildChild(root, "demo", { out: tmp("pkg-plugin") });
+  const repo = `https://github.com/${ID.owner}/demo`;
+  assert.deepEqual(JSON.parse(plan.files.get(".claude-plugin/plugin.json").toString()), {
+    name: "demo",
+    version: "0.1.0",
+    description: "demo",
+    author: { name: ID.owner },
+    license: "MIT",
+    repository: repo,
+    homepage: `${repo}#readme`,
+    keywords: ["security"],
+    dependencies: ["helper-plugin"],
+  });
+  for (const f of [
+    ".claude-plugin/plugin.json",
+    "agents/scanner.md",
+    "bin/agent-security",
+    "hooks/hooks.json",
+    "skills/scan-help/SKILL.md",
+  ]) {
+    assert.ok(plan.pkg.files.includes(f), `package.json files lists ${f}`);
+    assert.ok(plan.packed.includes(f), `npm pack is expected to include ${f}`);
+  }
+  assert.deepEqual(plan.executable, ["bin.js", "bin/agent-security"]);
+  assert.match(
+    plan.files.get("bin/agent-security").toString(),
+    /^#!\/usr\/bin\/env node\n[\s\S]*^import "\.\.\/bin\.js";$/m,
+  );
+  if (process.platform !== "win32") {
+    assert.equal(statSync(join(dir, "bin", "agent-security")).mode & 0o777, 0o755);
+    const r = spawnSync(join(dir, "bin", "agent-security"), ["--version"], { encoding: "utf8" });
+    assert.equal(r.stdout, "0.1.0\n", r.stderr);
+  }
+  // The content hash ignores plugin.json's version, as it does package.json's.
+  assert.equal(
+    planChild(root, "demo", { version: "0.1.4" }).pkg[ID.pkg].treeHash,
+    plan.pkg[ID.pkg].treeHash,
+  );
+  // Without "plugin", the child folder's plugin files are not used, and check says so.
+  const noPlugin = cliFixture({ cli: MULTI, bin: "agent-security", extra: own });
+  assert.match(
+    check(noPlugin).join("\n"),
+    /children\/demo: skills\/scan-help\/SKILL\.md is not used by the build\. Fix: add "plugin": \{\}/,
+  );
+  // A plugin key with no component at all is refused.
+  const empty = fixtureTree({ manifest: { plugin: {} } });
+  assert.match(check(empty).join("\n"), /the plugin has no component/);
+});
+
+test("plugin.bin is opt-in: without it a package plugin has no top-level bin/ (claude.ai and Cowork refuse one)", () => {
+  const own = {
+    "children/demo/skills/scan-help/SKILL.md": `---\nname: scan-help\ndescription: Run the scanner.\n---\nRun \`node "${PLUGIN_ROOT}/bin.js" scan\`.\n`,
+  };
+  const root = cliFixture({
+    cli: MULTI,
+    bin: "agent-security",
+    manifest: { plugin: {} },
+    extra: own,
+  });
+  assert.deepEqual(check(root), []);
+  const plan = planChild(root, "demo");
+  assert.ok(![...plan.files.keys()].some((p) => p.startsWith("bin/")), "no bin/ folder");
+  assert.deepEqual(plan.executable, ["bin.js"]);
+  assert.ok(plan.pkg.files.includes("skills/scan-help/SKILL.md"));
+  const refused = (plugin, extra = {}) =>
+    check(
+      cliFixture({ cli: MULTI, bin: "agent-security", manifest: { plugin, ...extra }, extra: own }),
+    ).join("\n");
+  assert.match(refused({ bin: "yes" }), /plugin\.bin must be true or false/);
+  const library = fixtureTree({ manifest: { plugin: { bin: true } }, extra: own });
+  assert.match(check(library).join("\n"), /plugin\.bin needs a command line/);
+});
+
+test("plugin layout: SKILL.md frontmatter, agent files, hooks.json and plugin-root paths are checked", () => {
+  const root = fixtureTree({
+    manifest: { plugin: {} },
+    extra: {
+      "children/demo/skills/no-front/SKILL.md": "Just text.\n",
+      "children/demo/skills/wrong-name/SKILL.md": "---\nname: other\ndescription: x\n---\n",
+      "children/demo/skills/no-desc/SKILL.md": "---\nname: no-desc\n---\n",
+      "children/demo/skills/empty/notes.md": "no SKILL.md here\n",
+      "children/demo/agents/helper.txt": "not markdown\n",
+      "children/demo/hooks/hooks.json": JSON.stringify({ PreToolUse: [] }),
+    },
+  });
+  const text = check(root).join("\n");
+  assert.match(text, /skills\/no-front\/SKILL\.md: has no YAML frontmatter/);
+  assert.match(
+    text,
+    /skills\/wrong-name\/SKILL\.md: frontmatter name is "other", but the folder is "wrong-name" \(copied from children\/demo\/skills\/wrong-name\/SKILL\.md\)/,
+  );
+  assert.match(text, /skills\/no-desc\/SKILL\.md: frontmatter has no description/);
+  assert.match(text, /skills\/empty\/SKILL\.md: is missing/);
+  assert.match(text, /agents\/helper\.txt: is not a \.md file/);
+  assert.match(text, /hooks\/hooks\.json: must wrap the event map in a top-level "hooks" object/);
+  assert.throws(() => planChild(root, "demo"), /frontmatter name is "other"/);
+  const command = (c) => ({ type: "command", command: c });
+  const refs = fixtureTree({
+    manifest: { plugin: {} },
+    extra: {
+      "children/demo/hooks/hooks.json": JSON.stringify({
+        hooks: {
+          Stop: [
+            {
+              hooks: [
+                command(`${PLUGIN_ROOT}/scripts/missing.sh`),
+                command(`${PLUGIN_ROOT}/../outside.sh`),
+                command(`"${PLUGIN_ROOT}"/hooks/hooks.json`),
+              ],
+            },
+          ],
+        },
+      }),
+    },
+  });
+  const r = check(refs);
+  assert.match(
+    r.join("\n"),
+    /hooks\/hooks\.json: names \$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/missing\.sh, which is not in the plugin/,
+  );
+  assert.match(r.join("\n"), /names \$\{CLAUDE_PLUGIN_ROOT\}\/\.\.\/outside\.sh, which leaves/);
+  assert.equal(r.length, 2, r.join("\n"));
+  // Quoted and folded frontmatter values are read as YAML gives them.
+  const tree = new Map([
+    [".claude-plugin/plugin.json", '{"name": "x", "skills": "./extra/"}'],
+    ["skills/a/SKILL.md", '---\nname: "a"\ndescription: >\n  folded\n  text\n---\nbody\n'],
+    ["extra/b/SKILL.md", "---\nname: b\ndescription: b\n---\n"],
+    ["bin/tool", "#!/bin/sh\n"],
+  ]);
+  assert.deepEqual(pluginTreeProblems(tree, new Set(["bin/tool"])), []);
+  assert.deepEqual(pluginTreeProblems(tree, new Set()), [
+    "bin/tool: is not executable; files in bin/ are run by name (chmod +x)",
+  ]);
+});
+
+/** A fixture with a plugin child "demo-plugin" (kind "plugin") beside the package "demo". */
+function pluginFixture({ manifest = {}, extra = {} } = {}) {
+  const word = ID.cli;
+  return fixtureTree({
+    extra: {
+      "global/tools/demo-skill/SKILL.md": `---\nname: demo-skill\ndescription: Runs \`${word} verify\` before a change is called done.\n---\n\nRun \`${word} verify\`.\n`,
+      "global/tools/demo-skill/notes.md": "Supporting notes.\n",
+      "global/crew/demo-agent.md":
+        "---\nname: demo-agent\ndescription: Reviews a diff.\n---\n\nYou review diffs.\n",
+      "global/guards/demo-hook.sh": "#!/bin/sh\necho hook\n",
+      "children/demo-plugin/README.md": "# demo-plugin\n",
+      "children/demo-plugin/hooks/hooks.json": JSON.stringify({
+        hooks: {
+          PostToolUse: [
+            {
+              matcher: "Write",
+              hooks: [
+                {
+                  type: "command",
+                  command: "sh",
+                  args: [`${PLUGIN_ROOT}/global/guards/demo-hook.sh`],
+                },
+              ],
+            },
+          ],
+        },
+      }),
+      "children/demo-plugin/bin/demo-tool": "#!/bin/sh\necho tool\n",
+      "children/demo-plugin/.mcp.json": JSON.stringify({
+        mcpServers: {
+          demo: { command: "sh", args: [`${PLUGIN_ROOT}/global/guards/demo-hook.sh`] },
+        },
+      }),
+      "children/demo-plugin/manifest.json": JSON.stringify({
+        name: "demo-plugin",
+        description: "A demo plugin.",
+        keywords: ["demo"],
+        kind: "plugin",
+        series: "0.1",
+        skills: ["global/tools/demo-skill"],
+        agents: ["global/crew/demo-agent.md"],
+        files: ["global/guards/demo-hook.sh"],
+        requires: word,
+        ...manifest,
+      }),
+      ...extra,
+    },
+  });
+}
+
+test("kind plugin: repository skills, agents and support files, its own hooks, bin and .mcp.json, and a validator", () => {
+  const root = pluginFixture();
+  const posixFs = process.platform !== "win32";
+  if (posixFs) chmodSync(join(root, "global", "guards", "demo-hook.sh"), 0o755);
+  assert.deepEqual(check(root), []);
+  const out = tmp("plugin-out");
+  const { plan, dir } = buildChild(root, "demo-plugin", { out });
+  assert.equal(plan.pkg, null);
+  assert.deepEqual(plan.packed, []);
+  assert.deepEqual([...plan.files.keys()].sort(), [
+    ".claude-plugin/plugin.json",
+    ".github/workflows/ci.yml",
+    ".gitignore",
+    ".mcp.json",
+    "LICENSE",
+    "README.md",
+    "agents/demo-agent.md",
+    "bin/demo-tool",
+    "global/guards/demo-hook.sh",
+    "hooks/hooks.json",
+    PLUGIN_VALIDATOR,
+    "skills/demo-skill/SKILL.md",
+    "skills/demo-skill/notes.md",
+  ]);
+  assert.equal(existsSync(join(dir, "package.json")), false);
+  const { metadata, ...pj } = JSON.parse(plan.files.get(".claude-plugin/plugin.json").toString());
+  const repo = `https://github.com/${ID.owner}/demo-plugin`;
+  assert.deepEqual(pj, {
+    name: "demo-plugin",
+    version: "0.1.0",
+    description: "A demo plugin.",
+    author: { name: ID.owner },
+    license: "MIT",
+    repository: repo,
+    homepage: `${repo}#readme`,
+    keywords: ["demo"],
+  });
+  assert.match(metadata[ID.pkg].treeHash, /^[0-9a-f]{64}$/);
+  assert.ok(plan.executable.includes("bin/demo-tool"));
+  if (posixFs) assert.ok(plan.executable.includes("global/guards/demo-hook.sh"));
+  assert.match(
+    plan.files.get(".github/workflows/ci.yml").toString(),
+    /run: node scripts\/validate-plugin\.mjs/,
+  );
+  const ok = runBin(join(dir, PLUGIN_VALIDATOR));
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.match(ok.stdout, /^plugin layout ok \(13 files\)$/m);
+  // A rebuild replaces the earlier build (its stamp is in plugin.json).
+  assert.doesNotThrow(() => buildChild(root, "demo-plugin", { out }));
+  // The generated validator catches what the build would have refused.
+  writeFileSync(join(dir, "skills", "demo-skill", "SKILL.md"), "---\nname: demo-skill\n---\n");
+  const bad = runBin(join(dir, PLUGIN_VALIDATOR));
+  assert.equal(bad.status, 1);
+  assert.match(bad.stderr, /skills\/demo-skill\/SKILL\.md: frontmatter has no description/);
+  // A skills entry must name a folder with a SKILL.md; agents must be Markdown.
+  const wrong = pluginFixture({
+    manifest: { skills: ["global/tools/none"], agents: ["global/guards/demo-hook.sh"] },
+  });
+  const text = check(wrong).join("\n");
+  assert.match(text, /skills entry "global\/tools\/none" names no folder holding a SKILL\.md/);
+  assert.match(text, /agents entry "global\/guards\/demo-hook\.sh" names .*not a \.md agent file/);
+});
+
+test("requires: kind plugin only, and it skips the leak scan for skill and agent files only", () => {
+  const word = ID.cli;
+  const without = pluginFixture({ manifest: { requires: undefined } });
+  assert.match(
+    check(without).join("\n"),
+    new RegExp(`global/tools/demo-skill/SKILL\\.md:3: "${word}" is source-repository naming`),
+  );
+  const hook = pluginFixture({
+    extra: { "global/guards/demo-hook.sh": `#!/bin/sh\n${word} verify\n` },
+  });
+  assert.match(
+    check(hook).join("\n"),
+    new RegExp(`global/guards/demo-hook\\.sh:2: "${word}" is source-repository naming`),
+  );
+  const listed = pluginFixture({
+    manifest: { leaks: [{ file: "global/tools/demo-skill/SKILL.md", hits: 2, reason: "x" }] },
+  });
+  assert.match(
+    check(listed).join("\n"),
+    /leaks lists global\/tools\/demo-skill\/SKILL\.md, a skill or agent file, but "requires"/,
+  );
+  const plugin = loadManifest(pluginFixture(), "demo-plugin");
+  const pat = { short: "demo-plugin", scope: SCOPE, bundles: {}, cli: word };
+  assert.deepEqual(validateManifest(plugin, pat), []);
+  assert.match(
+    validateManifest({ ...plugin, requires: "other" }, pat).join("\n"),
+    new RegExp(`requires must be "${word}"`),
+  );
+  assert.match(
+    validateManifest({ ...plugin, exports: { ".": "./x.js" } }, pat).join("\n"),
+    /exports is for package children/,
+  );
+  assert.match(
+    validateManifest({ ...plugin, name: `${SCOPE}/demo-plugin` }, pat).join("\n"),
+    /name must be "demo-plugin" \(the folder name; a plugin child has no npm scope\)/,
+  );
+  assert.match(
+    validateManifest({ ...plugin }, { ...pat, short: "claude-helper" }).join("\n"),
+    /reads as one of Anthropic's own/,
+  );
+  const pkg = loadManifest(fixtureTree({}), "demo");
+  const at = { short: "demo", scope: SCOPE, bundles: {}, cli: word };
+  assert.match(
+    validateManifest({ ...pkg, requires: word }, at).join("\n"),
+    /requires is refused for a package child: .*kind "plugin" only.*skips the leak scan for skill and agent files/,
+  );
+  assert.match(
+    validateManifest({ ...pkg, skills: ["global/tools/x"] }, at).join("\n"),
+    /skills is for kind "plugin" only/,
+  );
+});
+
+test("marketplace: an entry per plugin child and extra entry, a README with the install commands, and its checks", () => {
+  const settings = {
+    name: "demo-market",
+    description: "Demo plugins.",
+    owner: { name: "Demo Owner" },
+    extra: [
+      { name: "core", source: { source: "github", repo: "Demo/core" }, description: "The core." },
+    ],
+  };
+  const tree = (s, manifest) =>
+    pluginFixture({ manifest, extra: { [MARKETPLACE_FILE]: JSON.stringify(s) } });
+  const root = tree(settings, { plugin: { dependencies: ["core"] } });
+  assert.deepEqual(check(root), []);
+  const out = tmp("market");
+  const { dir } = buildMarketplace(root, { out });
+  assert.equal(dir, join(out, "demo-market"));
+  assert.deepEqual(
+    JSON.parse(readFileSync(join(dir, ".claude-plugin", "marketplace.json"), "utf8")),
+    {
+      name: "demo-market",
+      description: "Demo plugins.",
+      owner: { name: "Demo Owner" },
+      plugins: [
+        settings.extra[0],
+        {
+          name: "demo-plugin",
+          source: { source: "github", repo: `${ID.owner}/demo-plugin` },
+          description: "A demo plugin.",
+        },
+      ],
+    },
+  );
+  const readme = readFileSync(join(dir, "README.md"), "utf8");
+  assert.match(readme, new RegExp(`^/plugin marketplace add ${ID.owner}/demo-market$`, "m"));
+  assert.match(readme, /^\/plugin install core@demo-market$/m);
+  assert.match(readme, /`\/plugin install demo-plugin@demo-market`/);
+  assert.ok(existsSync(join(dir, "LICENSE")) && existsSync(join(dir, ".gitignore")));
+  assert.doesNotThrow(() => buildMarketplace(root, { out }), "a rebuild replaces it");
+
+  const problems = (s, manifest) => check(tree(s, manifest)).join("\n");
+  assert.match(
+    problems({ ...settings, name: "claude-plugins-official" }),
+    /name "claude-plugins-official" is a marketplace name Claude Code reserves/,
+  );
+  assert.match(
+    problems({ ...settings, extra: [{ ...settings.extra[0], name: "demo-plugin" }] }),
+    /the plugin name "demo-plugin" appears twice/,
+  );
+  assert.match(
+    problems({ ...settings, extra: [{ ...settings.extra[0], name: "claude-helper" }] }),
+    /extra\[0\]: plugin name "claude-helper" reads as one of Anthropic's own/,
+  );
+  assert.match(problems({ ...settings, owner: {} }), /owner must be an object with a name/);
+  assert.match(
+    problems({ ...settings, extra: [{ ...settings.extra[0], source: "./core" }] }),
+    /extra\[0\]\.source must be an object/,
+  );
+  assert.match(
+    problems({ ...settings, extra: [] }, { plugin: { dependencies: ["core"] } }),
+    /plugin\.dependencies names core, which is not in the marketplace demo-market/,
+  );
+  assert.match(
+    problems(settings, { plugin: { dependencies: ["x@elsewhere"] } }),
+    /names x@elsewhere, from another marketplace/,
+  );
+  assert.deepEqual(
+    check(
+      tree(
+        { ...settings, allowCrossMarketplaceDependenciesOn: ["elsewhere"] },
+        {
+          plugin: { dependencies: ["x@elsewhere"] },
+        },
+      ),
+    ),
+    [],
+  );
+  // check --isolated builds it into the same folder; it needs no npm.
+  const lines = [];
+  const say = (s) => lines.push(s);
+  const status = runCheck(
+    root,
+    { isolated: true, out: tmp("iso-market") },
+    { print: say, warn: say, runChild: () => [] },
+  );
+  assert.equal(status, 0, lines.join("\n"));
+  assert.match(lines.join("\n"), /marketplace demo-market: built in .* with 2 plugin\(s\)/);
+});
+
+test("devUse copies a bundle's files as dev files; published code may not import them; not with use", () => {
+  const stats = JSON.stringify({
+    stats: { description: "x", files: ["src/stats/s.js"], devFiles: ["test/stats_helper.js"] },
+  });
+  const files = {
+    [BUNDLES_FILE]: stats,
+    "src/stats/s.js": "export const s = 1;\n",
+    "test/stats_helper.js": 'export { s } from "../src/stats/s.js";\n',
+    "test/demo.test.js":
+      'import "node:test";\nimport "../src/demo/a.js";\nimport "./stats_helper.js";\n',
+  };
+  const root = fixtureTree({ manifest: { devUse: ["stats"] }, extra: files });
+  assert.deepEqual(check(root), []);
+  const { plan } = buildChild(root, "demo", { out: tmp("devuse") });
+  assert.deepEqual(plan.dev, ["src/stats/s.js", "test/demo.test.js", "test/stats_helper.js"]);
+  assert.ok(!plan.pkg.files.includes("src/stats/s.js"));
+  const imports = fixtureTree({
+    a: 'import { s } from "../stats/s.js";\nexport const a = s;\n',
+    manifest: { devUse: ["stats"], files: ["src/demo/a.js"] },
+    extra: files,
+  });
+  assert.match(
+    check(imports).join("\n"),
+    /src\/demo\/a\.js:1 is published but imports the dev file src\/stats\/s\.js/,
+  );
+  // Another child may publish the same bundle through use: no "listed by two children".
+  const other = JSON.stringify({
+    name: `${SCOPE}/other`,
+    description: "other",
+    keywords: [],
+    kind: "mirror",
+    series: "0.1",
+    use: ["stats"],
+    files: [],
+    exports: { ".": "./src/stats/s.js" },
+  });
+  const both = fixtureTree({
+    manifest: { devUse: ["stats"] },
+    extra: { ...files, "children/other/manifest.json": other, "children/other/README.md": "# o\n" },
+  });
+  assert.ok(
+    !check(both).some((p) => /listed by|belongs to bundle/.test(p)),
+    check(both).join("\n"),
+  );
+  const m = loadManifest(root, "demo");
+  const at = { short: "demo", scope: SCOPE, bundles: JSON.parse(stats) };
+  assert.match(
+    validateManifest({ ...m, use: ["stats"] }, at).join("\n"),
+    /bundle "stats" is in both use and devUse/,
+  );
+  assert.match(
+    validateManifest({ ...m, devUse: ["nope"] }, at).join("\n"),
+    /devUse names "nope", which is not a bundle/,
+  );
 });

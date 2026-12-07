@@ -1,0 +1,121 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/global/guards/run.mjs",
+              "--event",
+              "SessionStart",
+              "${CLAUDE_PLUGIN_ROOT}/global/guards/recall-load.sh"
+            ]
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/global/guards/run.mjs",
+              "--event",
+              "PreToolUse",
+              "${CLAUDE_PLUGIN_ROOT}/global/guards/cost-budget.sh"
+            ]
+          },
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/global/guards/run.mjs",
+              "--event",
+              "PreToolUse",
+              "${CLAUDE_PLUGIN_ROOT}/global/guards/doom-loop.sh"
+            ]
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/global/guards/run.mjs",
+              "--event",
+              "PostToolUse",
+              "${CLAUDE_PLUGIN_ROOT}/global/guards/format-on-edit.sh"
+            ]
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|Read|Grep|WebFetch|NotebookEdit|REPL|mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/global/guards/run.mjs",
+              "--event",
+              "PostToolUse",
+              "${CLAUDE_PLUGIN_ROOT}/global/guards/secret-redact.sh"
+            ]
+          }
+        ]
+      },
+      {
+        "matcher": "Read|WebFetch|mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/global/guards/run.mjs",
+              "--event",
+              "PostToolUse",
+              "${CLAUDE_PLUGIN_ROOT}/global/guards/injection-watch.sh"
+            ]
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/global/guards/run.mjs",
+              "--event",
+              "Stop",
+              "${CLAUDE_PLUGIN_ROOT}/global/guards/lean-guard.sh"
+            ]
+          },
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/global/guards/run.mjs",
+              "--event",
+              "Stop",
+              "${CLAUDE_PLUGIN_ROOT}/global/guards/session-learner.sh"
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}
