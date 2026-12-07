@@ -216,11 +216,21 @@ export async function harnessCoreCommand(root, op, args, ext = {}) {
  * `harness <subcommand> …` with only the core: prints the result as JSON. Like every handler,
  * it takes argv with the command at index 0. `root` is the workspace: by default the git
  * checkout that holds the current directory (as forge's own handler uses), else the current
- * directory itself.
+ * directory itself. forge's dispatcher calls harnessCoreCommand, not this: this is the whole
+ * command line of a package that ships only the core, so a refusal or a failure is one line on
+ * stderr that starts with the command as it is typed, and exit status 1.
  * @param {string[]} argv
  * @param {string} [root]
  */
 export async function handleHarnessCore(argv, root = sourceWorkspaceRoot(process.cwd())) {
-  const out = await harnessCoreCommand(root, argv[1] ?? "status", argv.slice(2));
-  console.log(JSON.stringify(out, null, 2));
+  const op = argv[1] ?? "status";
+  try {
+    if (op.startsWith("-"))
+      throw new Error(`unknown flag ${op}: a subcommand comes first (run \`${CMD} --help\`)`);
+    const out = await harnessCoreCommand(root, op, argv.slice(2));
+    console.log(JSON.stringify(out, null, 2));
+  } catch (err) {
+    console.error(`${CMD}: ${err instanceof Error ? err.message : String(err)}`);
+    process.exitCode = 1;
+  }
 }

@@ -23,6 +23,14 @@
   `forge-business`, `forge-crew` and `forge-guards`. `docs/PACKAGES.md` has the catalogue, the
   plugin install commands and the runbook; ADR 0012 has a dated amendment: building is not
   paced, publishing to npm stays at most three packages per wave.
+- **Two more packages are built, not published:** `jev-memory` (forge's `memory` as
+  `jev-memory status|replay|verify|forget`, with the Jev client and the layer decisions as a
+  library; Jev stays opt-in and needs a TypeSafe key) and `agent-harness` (the core of
+  `forge harness` as `agent-harness`, with the core runtime, config, policy, router, verifier and
+  trace modules as a library; Python 3 for YAML controls and the spend ledger). Both are Claude
+  Code plugins with one skill. New bundles in `children/bundles.json`: `minhash`, `util`,
+  `ledger`, `workspace-state`, `skillgate`, `mathcore-sequential`, `test-fixtures` and
+  `test-setup`.
 
 ### Changed
 

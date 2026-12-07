@@ -22,13 +22,12 @@
     "pkg": "@codewithjuber/decide",
     "home": "~/.decide"
   },
-  "use": ["brand", "math", "cli-kit", "mathcore-stats"],
+  "use": ["brand", "math", "cli-kit", "mathcore-stats", "mathcore-sequential"],
   "devUse": ["test-prng"],
   "files": [
     "src/choose.js",
     "src/experiment.js",
     "src/csv.js",
-    "src/mathcore/sequential.js",
     "src/commands_choose.js",
     "src/commands_experiment.js",
     "src/cli/choose.js",

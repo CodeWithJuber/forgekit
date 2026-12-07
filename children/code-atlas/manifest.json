@@ -20,12 +20,11 @@
     "pkg": "@codewithjuber/code-atlas",
     "home": "~/.code-atlas"
   },
-  "use": ["brand", "math", "cli-kit", "posix-path", "jsonc"],
+  "use": ["brand", "math", "cli-kit", "posix-path", "jsonc", "util"],
   "files": [
     "src/atlas.js",
     "src/extract.js",
     "src/scope.js",
-    "src/util.js",
     "src/commands_atlas.js",
     "src/cli/atlas.js"
   ],
@@ -60,11 +59,6 @@
       "pattern": "forge",
       "hits": 1,
       "reason": "The prefix of a debug line printed only with FORGE_DEBUG=1 names forgekit's command; not yet taken from the brand layer."
-    },
-    {
-      "file": "src/util.js",
-      "hits": 22,
-      "reason": "util.js is copied unchanged (its contentHash is a benchmark target in forgekit). The atlas code uses only contentHash, IGNORE_DIRS, SRC_EXT and toPosix from it; the hits are in helpers it never calls (forgekit's state folder, FORGE_HOME, FORGE_AUTHOR, FORGE_LEDGER_ONLY, FORGE_DEBUG) and the .forge entry of IGNORE_DIRS, a folder name that is skipped."
     },
     {
       "file": "test/atlas_relations.test.js",

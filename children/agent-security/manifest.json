@@ -30,11 +30,11 @@
     "jsonc",
     "clean-text",
     "guard-scanners",
-    "private-paths"
+    "private-paths",
+    "skillgate"
   ],
+  "devUse": ["test-fixtures"],
   "files": [
-    "src/skillgate.js",
-    "src/scanners.js",
     "src/config_audit.js",
     "src/release_check.js",
     "src/scanner_reports.js",
@@ -53,8 +53,7 @@
     "test/secrets.test.js",
     "test/config_audit.test.js",
     "test/release_check.test.js",
-    "test/config_audit_instructions.test.js",
-    "test/_fixtures.js"
+    "test/config_audit_instructions.test.js"
   ],
   "exports": {
     "./skillgate": "./src/skillgate.js",
@@ -91,35 +90,6 @@
       "pattern": "FORGE_SKILLGATE_NOEXTERNAL",
       "hits": 1,
       "reason": "The scan help lists the environment variable that turns the external scanner off under the name the code reads; it keeps forgekit's FORGE_ prefix, and a package-specific prefix is future work."
-    },
-    {
-      "file": "src/skillgate.js",
-      "pattern": "FORGE_SKILLGATE_NOEXTERNAL",
-      "hits": 2,
-      "reason": "The environment variable that turns the external scanners off keeps forgekit's FORGE_ prefix; a package-specific prefix is future work. The README lists it under this name."
-    },
-    {
-      "file": "src/skillgate.js",
-      "pattern": "FORGE_DEBUG",
-      "hits": 1,
-      "reason": "The debug switch keeps forgekit's FORGE_ prefix; a package-specific prefix is future work. The README lists it under this name."
-    },
-    {
-      "file": "src/skillgate.js",
-      "pattern": "forge",
-      "hits": 1,
-      "reason": "The prefix of a debug line printed only with FORGE_DEBUG=1 names forgekit's command; not yet taken from the brand layer."
-    },
-    {
-      "file": "src/skillgate.js",
-      "pattern": "forgekit",
-      "hits": 1,
-      "reason": "The reason given when SkillSpector's install cannot be located names forgekit; the message is not yet taken from the brand layer."
-    },
-    {
-      "file": "src/scanners.js",
-      "hits": 2,
-      "reason": "The warning shown when SkillSpector's install cannot be located names forgekit and its scan command; the message is not yet taken from the brand layer."
     },
     {
       "file": "src/config_audit.js",

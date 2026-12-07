@@ -22,11 +22,10 @@
     "pkg": "@codewithjuber/research-kit",
     "home": "~/.research-kit"
   },
-  "use": ["brand", "math", "cli-kit", "guard-scanners", "pinned-fetch", "retrieval"],
+  "use": ["brand", "math", "cli-kit", "guard-scanners", "pinned-fetch", "retrieval", "minhash"],
   "devUse": ["test-prng"],
   "files": [
     "src/recent_research.js",
-    "src/minhash.js",
     "src/crawl.js",
     "src/commands_research.js",
     "src/commands_crawl.js",

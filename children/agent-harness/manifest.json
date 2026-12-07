@@ -1,0 +1,257 @@
+{
+  "name": "@codewithjuber/agent-harness",
+  "description": "Run a coding task through a model under a reviewed policy: a trust digest binds the policy, remote model routes need a pinned fingerprint, risky tool calls wait for a person's approval, one spend ledger enforces daily and project ceilings across processes, tools stay inside the workspace, and every step is recorded in a hash-chained trace you can replay and audit. A command line and a library. Zero dependencies.",
+  "keywords": [
+    "agents",
+    "agent-harness",
+    "coding-agents",
+    "llm",
+    "tool-calling",
+    "policy",
+    "approvals",
+    "budget",
+    "sandbox",
+    "audit",
+    "cli",
+    "zero-dependency"
+  ],
+  "kind": "mirror",
+  "series": "0.1",
+  "brand": {
+    "brand": "Agent Harness",
+    "cli": "agent-harness",
+    "pkg": "@codewithjuber/agent-harness",
+    "home": "~/.agent-harness"
+  },
+  "use": [
+    "brand",
+    "math",
+    "cli-kit",
+    "posix-path",
+    "guard-scanners",
+    "private-paths",
+    "retrieval",
+    "minhash",
+    "util",
+    "ledger",
+    "workspace-state"
+  ],
+  "devUse": ["test-prng", "test-setup"],
+  "files": [
+    "src/harness_runtime_core.js",
+    "src/harness_loop.js",
+    "src/harness_config.js",
+    "src/harness_config_data.js",
+    "src/harness_config_data.py",
+    "src/harness_policy.js",
+    "src/harness_router.js",
+    "src/harness_spend.js",
+    "src/harness_spend.py",
+    "src/harness_tools.js",
+    "src/harness_verify.js",
+    "src/harness_trace.js",
+    "src/harness_native_audit.py",
+    "src/harness_rerun.js",
+    "src/harness_advisor.js",
+    "src/harness_codemode.js",
+    "src/harness_sandbox.js",
+    "src/harness_context.js",
+    "src/harness_controls.js",
+    "src/harness_gateway.js",
+    "src/harness_hooks.js",
+    "src/harness_hosts.js",
+    "src/harness_profiles.js",
+    "src/harness_python.js",
+    "src/trajectory.js",
+    "src/workspace_read.js",
+    "src/guard_api.js",
+    "global/guards/protect-paths.mjs",
+    "src/code_state.js",
+    "src/repo_config.js",
+    "src/gitignore.js",
+    "src/stack.js",
+    "src/json_repair.js",
+    "src/commands_harness.js",
+    "src/cli/harness_core.js"
+  ],
+  "devFiles": [
+    "test/harness_core_cli.test.js",
+    "test/harness_runtime_core.test.js",
+    "test/harness_loop.test.js",
+    "test/harness_verify.test.js",
+    "test/harness_policy.test.js",
+    "test/harness_router.test.js",
+    "test/harness_config_data.test.js",
+    "test/harness_program_path.test.js",
+    "test/harness_codemode.test.js",
+    "test/harness_advisor.test.js",
+    "test/harness_profiles.test.js",
+    "test/harness_context.test.js",
+    "test/harness_controls.test.js",
+    "test/harness_gateway.test.js",
+    "test/harness_fenced_envelope.test.js",
+    "test/fixtures/harness/fenced-envelope-reply.txt",
+    "test/trajectory.test.js",
+    "test/workspace_read.test.js",
+    "test/protect_paths.test.js"
+  ],
+  "exports": {
+    ".": "./src/harness_runtime_core.js",
+    "./config": "./src/harness_config.js",
+    "./policy": "./src/harness_policy.js",
+    "./router": "./src/harness_router.js",
+    "./verify": "./src/harness_verify.js",
+    "./trace": "./src/harness_trace.js",
+    "./package.json": "./package.json"
+  },
+  "cli": {
+    "command": "harness",
+    "bin": "agent-harness",
+    "handler": "src/cli/harness_core.js#handleHarnessCore",
+    "entry": "src/commands_harness.js#HARNESS_CORE_COMMAND"
+  },
+  "plugin": {},
+  "leaks": [
+    {
+      "file": "src/harness_router.js",
+      "pattern": "FORGE_HARNESS_TRUSTED_ROUTES",
+      "hits": 1,
+      "reason": "The variable that holds the reviewed fingerprints of remote model routes keeps forgekit's name, so one setting pins a route for forge harness and this package alike; the README lists it."
+    },
+    {
+      "file": "src/harness_tools.js",
+      "hits": 3,
+      "reason": "write_file serialises writers with a lock file and writes through a temporary file next to the target, both named .forge-write-…, and removes them when done; a comment names ForgeKit. The README says so."
+    },
+    {
+      "file": "src/harness_verify.js",
+      "hits": 5,
+      "reason": "The container check names its temporary folder (forge-harness-check-…), its container (forge-harness-<uuid>) and the shell's $0 (forge-check) after forgekit, and leaves any .forge folder out of the snapshot it copies in; a comment names forge's receipt check. The README says so."
+    },
+    {
+      "file": "src/harness_config.js",
+      "hits": 2,
+      "reason": "Temporary-file prefixes (.forge-mode-, .forge-hosts-) in setHarnessNativeMode and connectHarnessHosts, which wire forge's coding hosts; the command line never calls them, and a library caller who does gets a short-lived file in harness/ renamed into place."
+    },
+    {
+      "file": "src/harness_controls.js",
+      "hits": 15,
+      "reason": "Only harnessPaused() is reached (the loop checks the pause switch); the hits are in forge's controls report, whose advice names forge harness subcommands and .forge/controls.json, which neither the command line nor the exports call."
+    },
+    {
+      "file": "src/harness_hosts.js",
+      "hits": 2,
+      "reason": "genericHarnessServer() describes forge's MCP server (the forge command and FORGE_ROOT) for host wiring; the core only validates host names with this module and never calls it."
+    },
+    {
+      "file": "src/code_state.js",
+      "hits": 9,
+      "reason": "The core uses only withVerificationGit() from this module. The hits are in the checkout fingerprint that forge's receipt check reads (its .forge/forge.config.json verify settings, the .forge state folder it leaves out, a FORGE_DEBUG line prefixed forge verify git:), which a package without a receipt checker never runs."
+    },
+    {
+      "file": "src/repo_config.js",
+      "hits": 39,
+      "reason": "forgekit's per-project and per-user config (.forge/forge.config.json), imported only through src/code_state.js for the verify settings forge's receipt check reads; the core never calls it."
+    },
+    {
+      "file": "src/gitignore.js",
+      "hits": 15,
+      "reason": "forgekit's .forge/.gitignore helper (FORGE_PRIVATE_DIRS), imported only through src/repo_config.js; the core never calls it."
+    },
+    {
+      "file": "src/stack.js",
+      "hits": 7,
+      "reason": "Comments, and the .forge entry of the folders a stack scan never descends into; the core uses only matchesWorkspaceGlob() through src/code_state.js."
+    },
+    {
+      "file": "global/guards/protect-paths.mjs",
+      "hits": 1,
+      "reason": "A comment naming forgekit's doctor command; the guard's path rules are what this package uses."
+    },
+    {
+      "file": "src/cli/harness_core.js",
+      "hits": 3,
+      "reason": "Comments that say which subcommands forge's own handler adds and that forge's dispatcher does not call the package handler."
+    },
+    {
+      "file": "src/harness_rerun.js",
+      "hits": 3,
+      "reason": "Comments naming forge's rerun adapters (FORGE_HARNESS_ADAPTERS in a file this package does not ship)."
+    },
+    {
+      "file": "src/json_repair.js",
+      "hits": 1,
+      "reason": "The module's header comment."
+    },
+    {
+      "file": "test/harness_core_cli.test.js",
+      "hits": 9,
+      "reason": "Comments contrasting the core with forge's handler, and the test points FORGE_HOME, the state-folder variable the code reads, at a temporary folder."
+    },
+    {
+      "file": "test/harness_runtime_core.test.js",
+      "hits": 10,
+      "reason": "Comments, a temporary-directory prefix, and the variables the test sets for its run: FORGE_HOME (the state folder), FORGE_HARNESS_TRUSTED_ROUTES (the route pin) and three forgekit switches the core ignores."
+    },
+    {
+      "file": "test/harness_router.test.js",
+      "hits": 7,
+      "reason": "A temporary-directory prefix, a comment naming forge harness routes, and the test points FORGE_HOME at a temporary folder and pins a route with FORGE_HARNESS_TRUSTED_ROUTES, the variables the code reads."
+    },
+    {
+      "file": "test/harness_advisor.test.js",
+      "hits": 3,
+      "reason": "Temporary-directory prefixes, and the route pin set in FORGE_HARNESS_TRUSTED_ROUTES, the variable the code reads."
+    },
+    {
+      "file": "test/harness_controls.test.js",
+      "hits": 3,
+      "reason": "Header comments naming forge harness and its command-line test, and a temporary-directory prefix; never visible to a package user."
+    },
+    {
+      "file": "test/harness_config_data.test.js",
+      "hits": 3,
+      "reason": "Temporary-directory name prefixes in a test; never visible to a package user."
+    },
+    {
+      "file": "test/harness_codemode.test.js",
+      "hits": 2,
+      "reason": "Temporary-directory name prefixes in a test; never visible to a package user."
+    },
+    {
+      "file": "test/harness_profiles.test.js",
+      "hits": 2,
+      "reason": "Temporary-directory name prefixes in a test; never visible to a package user."
+    },
+    {
+      "file": "test/harness_verify.test.js",
+      "hits": 2,
+      "reason": "A header comment naming forge's verify gate and a temporary-directory prefix; never visible to a package user."
+    },
+    {
+      "file": "test/protect_paths.test.js",
+      "hits": 3,
+      "reason": "Temporary-directory name prefixes in a test; never visible to a package user."
+    },
+    {
+      "file": "test/harness_loop.test.js",
+      "hits": 1,
+      "reason": "A temporary-directory name prefix in a test; never visible to a package user."
+    },
+    {
+      "file": "test/harness_program_path.test.js",
+      "hits": 1,
+      "reason": "A temporary-directory name prefix in a test; never visible to a package user."
+    },
+    {
+      "file": "test/trajectory.test.js",
+      "hits": 1,
+      "reason": "A temporary-directory name prefix in a test; never visible to a package user."
+    },
+    {
+      "file": "test/workspace_read.test.js",
+      "hits": 1,
+      "reason": "A temporary-directory name prefix in a test; never visible to a package user."
+    }
+  ]
+}

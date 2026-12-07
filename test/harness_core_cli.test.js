@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { commandLine } from "../src/brand.js";
-import { harnessCoreCommand } from "../src/cli/harness_core.js";
+import { handleHarnessCore, harnessCoreCommand } from "../src/cli/harness_core.js";
 import { HARNESS_CORE_COMMAND } from "../src/commands_harness.js";
 
 const CMD = commandLine("harness");
@@ -81,4 +81,36 @@ test("core subcommands run on a fresh project without forge's extensions", async
   await assert.rejects(run("status", "--nope"), /Unknown option '--nope'/);
   for (const op of ["frobnicate", "connect", "supervise", "jobs", "skills", "map", "ux"])
     await assert.rejects(run(op), { message: `Run ${CMD} --help for supported commands` }, op);
+});
+
+test("the package handler: a refusal or a failure is one line that starts with the command", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "harness-core-handler-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  /** Run the handler in `root`; returns what it printed and its exit status. */
+  async function handle(...args) {
+    const out = [];
+    const err = [];
+    const { log, error } = console;
+    const before = process.exitCode;
+    process.exitCode = 0;
+    console.log = (...a) => out.push(a.join(" "));
+    console.error = (...a) => err.push(a.join(" "));
+    try {
+      await handleHarnessCore(["harness", ...args], root);
+      return { out: out.join("\n"), err: err.join("\n"), status: process.exitCode };
+    } finally {
+      console.log = log;
+      console.error = error;
+      process.exitCode = before;
+    }
+  }
+  const flag = await handle("--no-such-flag");
+  assert.equal(flag.status, 1);
+  assert.equal(flag.out, "");
+  assert.ok(flag.err.startsWith(`${CMD}: unknown flag --no-such-flag`), flag.err);
+  // No harness/ folder: `status` (the default) fails, and says so on one prefixed line.
+  const bare = await handle();
+  assert.equal(bare.status, 1);
+  assert.match(bare.err, new RegExp(`^${CMD}: Missing, unsafe or oversized harness config`));
+  assert.equal(bare.err.split("\n").length, 1);
 });

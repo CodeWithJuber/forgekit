@@ -26,11 +26,11 @@
     "files": ["src/clean_text.js"]
   },
   "guard-scanners": {
-    "description": "The secret detector and redactor (src/secrets.js) and the prompt-injection detector (src/injection.js): the scan command uses both, and so do the secret-redact and injection-watch guards. ui-check uses only the redactor (journey receipts) and research-kit only the injection detector (crawled pages); each ships the other file unused rather than split a bundle other children name. Needs \"math\".",
+    "description": "The secret detector and redactor (src/secrets.js) and the prompt-injection detector (src/injection.js): the scan command uses both, and so do the secret-redact and injection-watch guards. ui-check, jev-memory and agent-harness use only the redactor (journey receipts, text sent to Jev, run evidence) and research-kit only the injection detector (crawled pages); each ships the other file unused rather than split a bundle other children name. Needs \"math\".",
     "files": ["src/secrets.js", "src/injection.js"]
   },
   "private-paths": {
-    "description": "src/private_paths.js: real-path containment checks (whether a path is outside the workspace once links and aliases are resolved) and a bounded read of a regular file. agent-security, ui-check (the CHROME_BIN browser and journey evidence) and agent-peer (where the keys are kept) use it.",
+    "description": "src/private_paths.js: real-path containment checks (whether a path is outside the workspace once links and aliases are resolved) and a bounded read of a regular file. agent-security, ui-check (the CHROME_BIN browser and journey evidence), agent-peer (where the keys are kept), and jev-memory and agent-harness (the user state folder must be outside the project) use it.",
     "files": ["src/private_paths.js"]
   },
   "pinned-fetch": {
@@ -39,7 +39,7 @@
     "devFiles": ["test/pinned_fetch.test.js", "test/private_address.test.js"]
   },
   "retrieval": {
-    "description": "src/retrieval.js, the ranking kit (BM25, cosine, reciprocal rank fusion, MMR, a chunker), with its tests. vector-search publishes it as a library; research-kit's crawler scores its frontier with its BM25. Its test needs \"test-prng\" under devUse.",
+    "description": "src/retrieval.js, the ranking kit (BM25, cosine, reciprocal rank fusion, MMR, a chunker), with its tests. vector-search publishes it as a library; research-kit's crawler scores its frontier with its BM25; jev-memory and agent-harness get it through the ledger (bundle \"ledger\"). Its test needs \"test-prng\" under devUse.",
     "files": ["src/retrieval.js"],
     "devFiles": ["test/retrieval.test.js"]
   },
@@ -50,5 +50,97 @@
   "test-prng": {
     "description": "test/_prng.js, the deterministic PRNG (mulberry32) the statistical and index tests share. Children name it under devUse.",
     "files": ["test/_prng.js"]
+  },
+  "minhash": {
+    "description": "src/minhash.js, the MinHash sketch and Jaccard helpers (no imports). research-kit dedupes crawled pages with it; the ledger (bundle \"ledger\") matches near-duplicate claims with it.",
+    "files": ["src/minhash.js"]
+  },
+  "util": {
+    "description": "src/util.js, forgekit's shared micro-utilities (slug, contentHash, epochDay, the user state folder). code-atlas uses its hashing and path helpers; jev-memory and agent-harness also read the user state folder from it. Needs \"math\" and \"posix-path\".",
+    "files": ["src/util.js"],
+    "leaks": [
+      {
+        "file": "src/util.js",
+        "hits": 22,
+        "reason": "util.js is copied unchanged (its contentHash is a benchmark target in forgekit). userStateDir() keeps forgekit's user state folder on purpose (FORGE_HOME, else $XDG_STATE_HOME/forgekit or ~/.local/state/forgekit): jev-memory reads the decisions preference forgekit saves there, and agent-harness keeps its spend ledger, approvals and traces there, so one daily ceiling covers both; their READMEs say so, and code-atlas never calls it. The other hits are FORGE_AUTHOR and FORGE_LEDGER_ONLY in helpers no package's command or exports reach, comments (one names FORGE_DEBUG), and the .forge entries of IGNORE_DIRS and NOT_OWN_STATE, folder names that are skipped."
+      }
+    ]
+  },
+  "ledger": {
+    "description": "src/ledger.js, the evidence-carrying claim model (claim ids, canonical JSON, validity, retrieval scoring). jev-memory decides over its claims; agent-harness uses its canonical JSON for approval and trace digests. Needs \"minhash\", \"retrieval\", \"guard-scanners\" and \"util\".",
+    "files": ["src/ledger.js"],
+    "leaks": [
+      {
+        "file": "src/ledger.js",
+        "hits": 6,
+        "reason": "Comments only: the module header and notes on which evidence forgekit's own observers resolve. Nothing a package prints or writes."
+      }
+    ]
+  },
+  "workspace-state": {
+    "description": "The workspace root lookup (src/workspace_root.js) and the private per-workspace file in the user state folder (src/workspace_preference.js). jev-memory reads the personal decisions preference through them; agent-harness keeps approvals, run traces and the native audit there. Needs \"private-paths\" and \"util\".",
+    "files": ["src/workspace_root.js", "src/workspace_preference.js"],
+    "leaks": [
+      {
+        "file": "src/workspace_preference.js",
+        "pattern": "FORGE_HOME",
+        "hits": 1,
+        "reason": "The error raised when the user state folder would sit inside the project names FORGE_HOME, the variable that moves it (src/util.js userStateDir); each README that ships this file lists it."
+      }
+    ]
+  },
+  "skillgate": {
+    "description": "The skill and MCP-config vetting (src/skillgate.js) and the external scanner lookup it uses (src/scanners.js). agent-security's scan runs it; jev-memory's procedural layer uses only its heuristic scan, and its command line never reaches that layer. Needs \"math\".",
+    "files": ["src/skillgate.js", "src/scanners.js"],
+    "leaks": [
+      {
+        "file": "src/skillgate.js",
+        "pattern": "FORGE_SKILLGATE_NOEXTERNAL",
+        "hits": 2,
+        "reason": "The environment variable that turns the external scanners off keeps forgekit's FORGE_ prefix; a package-specific prefix is future work. agent-security's README lists it under this name; jev-memory never runs the external scan that reads it."
+      },
+      {
+        "file": "src/skillgate.js",
+        "pattern": "FORGE_DEBUG",
+        "hits": 1,
+        "reason": "The debug switch keeps forgekit's FORGE_ prefix; a package-specific prefix is future work. Each README that ships this file lists it under this name."
+      },
+      {
+        "file": "src/skillgate.js",
+        "pattern": "forge",
+        "hits": 1,
+        "reason": "The prefix of a debug line printed only with FORGE_DEBUG=1 names forgekit's command; not yet taken from the brand layer."
+      },
+      {
+        "file": "src/skillgate.js",
+        "pattern": "forgekit",
+        "hits": 1,
+        "reason": "The reason given when SkillSpector's install cannot be located names forgekit; the message is not yet taken from the brand layer."
+      },
+      {
+        "file": "src/scanners.js",
+        "hits": 2,
+        "reason": "The warning shown when SkillSpector's install cannot be located names forgekit and its scan command; the message is not yet taken from the brand layer."
+      }
+    ]
+  },
+  "mathcore-sequential": {
+    "description": "src/mathcore/sequential.js, anytime-valid confidence sequences (no imports). decide publishes it; jev-memory's procedural layer gates a skill promotion on it (src/mathcore/promotion.js).",
+    "files": ["src/mathcore/sequential.js"]
+  },
+  "test-fixtures": {
+    "description": "test/_fixtures.js, fake secret-format strings assembled at run time so no literal trips a push-protection scanner. Children name it under devUse.",
+    "files": ["test/_fixtures.js"]
+  },
+  "test-setup": {
+    "description": "test/_setup.js, the hermetic test boundary: an empty temporary HOME, the source CLI's and providers' environment variables scrubbed, unsigned fixture commits. A child whose tests write to the user state folder names it under devUse, so its npm test preloads it and never touches the real home folder.",
+    "files": ["test/_setup.js"],
+    "leaks": [
+      {
+        "file": "test/_setup.js",
+        "hits": 17,
+        "reason": "The setup scrubs the source CLI's own variables by prefix (keeping FORGE_NET_TESTS, the opt-in for network tests) and sets FORGE_LLM_HTTP and FORGE_NO_CATALOG_FETCH so no test reaches a model or the network; its comments name forgekit's files, and the sandbox home has a forge-test-home- prefix. Test-only, never visible to a package user."
+      }
+    ]
   }
 }

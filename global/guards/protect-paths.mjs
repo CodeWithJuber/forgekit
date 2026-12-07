@@ -1591,8 +1591,10 @@ async function main() {
   }
   // install.sh symlinks these guards into the installed package. A historic loose
   // standalone copy has no package modules and retains its own path checks. Resolve
-  // only relative to this module, never from PATH, the workspace or the payload.
-  const nativeBridge = new URL("../../src/harness_native.js", import.meta.url);
+  // only relative to this module, never from PATH, the workspace or the payload. The bridge
+  // is optional (a package that ships this guard for its path rules has none), so it is
+  // resolved as a module specifier and imported only when the file is there.
+  const nativeBridge = new URL(import.meta.resolve("../../src/harness_native.js"));
   if (existsSync(nativeBridge)) {
     const { nativeHarnessDenial } = await import(nativeBridge.href);
     const reason = nativeHarnessDenial({ host: "claude", event: "PreToolUse", payload: data });
