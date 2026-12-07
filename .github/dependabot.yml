@@ -21,3 +21,9 @@ updates:
     labels: ["dependencies", "github-actions"]
     commit-message:
       prefix: "chore(ci)"
+    # CodeQL refuses to run when its steps in one workflow are on different versions
+    # (init and analyze bumped in separate PRs failed "Analyze" on both), so every
+    # github/codeql-action/* step moves in a single pull request.
+    groups:
+      codeql-action:
+        patterns: ["github/codeql-action*"]
