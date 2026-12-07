@@ -5,7 +5,7 @@
 // Imported directly, not through ./shared.js: this module is also meant to be the whole command
 // line of a package that ships only the harness core, and shared.js reads a variable only the
 // full CLI has. Messages name the command with commandLine(), as it is typed in that package.
-import { readFileSync, realpathSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { commandLine } from "../brand.js";
@@ -26,6 +26,7 @@ import {
   readHarnessStep,
   replayHarnessRun,
 } from "../harness_trace.js";
+import { sourceWorkspaceRoot } from "../workspace_root.js";
 
 const CMD = commandLine("harness");
 
@@ -199,12 +200,13 @@ export async function harnessCoreCommand(root, op, args, ext = {}) {
 
 /**
  * `harness <subcommand> …` with only the core: prints the result as JSON. Like every handler,
- * it takes argv with the command at index 0. `root` is the workspace: forge's own handler
- * passes the checkout root of the current directory; without one it is the current directory.
+ * it takes argv with the command at index 0. `root` is the workspace: by default the git
+ * checkout that holds the current directory (as forge's own handler uses), else the current
+ * directory itself.
  * @param {string[]} argv
  * @param {string} [root]
  */
-export async function handleHarnessCore(argv, root = realpathSync(process.cwd())) {
+export async function handleHarnessCore(argv, root = sourceWorkspaceRoot(process.cwd())) {
   const out = await harnessCoreCommand(root, argv[1] ?? "status", argv.slice(2));
   console.log(JSON.stringify(out, null, 2));
 }

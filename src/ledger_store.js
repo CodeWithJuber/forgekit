@@ -20,6 +20,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
+import { BRAND } from "./brand.js";
 import {
   authorTrust,
   canonicalize,
@@ -45,14 +46,14 @@ import { redactSecrets } from "./secrets.js";
 import { contentHash, epochDay, readJsonSafe } from "./util.js";
 
 /** The canonical repo ledger. (recall's global store keeps its own sibling ledger.) */
-export const repoLedger = (root = process.cwd()) => join(root, ".forge", "ledger");
+export const repoLedger = (root = process.cwd()) => join(root, BRAND.dir, "ledger");
 
 /** The union-merge rule consumer repos need for conflict-free ledger merges —
  *  emitted into .gitattributes by `forge init` (see init.js). NOTE: .gitattributes
  *  supports full-line comments only, so the rule ships with a comment line above it. */
 export const GITATTRIBUTES_RULE = [
-  "# PCM ledger logs are hash-deduped append-only sets - union merge is conflict-free (forge)",
-  ".forge/ledger/*/*.log merge=union",
+  `# PCM ledger logs are hash-deduped append-only sets - union merge is conflict-free (${BRAND.cli})`,
+  `${BRAND.dir}/ledger/*/*.log merge=union`,
 ].join("\n");
 
 // A ledger lives at <root>/.forge/ledger, so the repo root is two levels up — the cwd a

@@ -20,6 +20,7 @@ import { EXPERIMENT_COMMAND } from "./commands_experiment.js";
 import { HARNESS_COMMAND } from "./commands_harness.js";
 import { HUMANIZE_COMMAND } from "./commands_humanize.js";
 import { MAIL_AUDIT_COMMAND } from "./commands_mail_audit.js";
+import { MEMORY_COMMAND, MEMORY_COMMON_FLAGS } from "./commands_memory.js";
 import { PEER_COMMAND } from "./commands_peer.js";
 import { RELEASE_CHECK_COMMAND } from "./commands_release_check.js";
 import { RESEARCH_COMMAND } from "./commands_research.js";
@@ -784,6 +785,9 @@ export const COMMANDS = {
       "forge guides judge round.json",
     ],
   },
+  // The standalone entry (src/commands_memory.js) plus the two layers that need the rest of
+  // forge: admit (the context assembler) and skills (learned-skill installs). The flags every
+  // form takes and the environment are the standalone entry's.
   memory: {
     summary:
       "Jev agent memory — the decision in each memory layer (working, episodic, semantic, procedural, forgetting) asked of Jev with a probability and reconciled with the rubric: status, measured token savings, dry runs",
@@ -814,21 +818,9 @@ export const COMMANDS = {
         for: ["skills"],
         desc: "remove a learned skill this command installed (hand-written skills are never touched)",
       },
-      {
-        flag: "--llm",
-        desc: "ask Jev for this run even when the saved decisions preference is off (still needs TYPESAFE_API_KEY)",
-      },
-      {
-        flag: "--timeout <ms>",
-        int: { min: 500, max: 120000 },
-        desc: "how long each Jev request may take (default 15000; hooks keep their own 800). A request that runs out leaves the rubric's answer, and the result says it timed out",
-      },
-      { flag: "--json", desc: "machine-readable result" },
+      ...MEMORY_COMMON_FLAGS,
     ],
-    env: [
-      "TYPESAFE_API_KEY   the Jev (TypeSafe System One) key; unset, every layer uses its deterministic rubric",
-      "FORGE_JEV_MEMORY   which layers Jev decides: unset = working,episodic,semantic; all = all five (adds the autonomous procedural and forgetting); 0 = none; or a list",
-    ],
+    env: MEMORY_COMMAND.env,
     exit: [
       "0  the report printed, or the skill/archive change was made",
       '1  a usage error, a missing "<task>"/"<fact>", or --remove named no learned skill',

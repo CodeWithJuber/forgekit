@@ -111,7 +111,11 @@ const HANDLERS = {
   relay: async (argv) => (await import("./cli/cloud.js")).cloudHandlers.relay(argv),
   cloud: async (argv) => (await import("./cli/cloud.js")).cloudHandlers.cloud(argv),
   harness: async (argv) => (await import("./cli/harness.js")).handleHarness(argv),
-  memory: async (argv) => (await import("./cli/jev_memory.js")).handleMemory(argv),
+  memory: async (argv) =>
+    (await import("./cli/jev_memory.js")).handleMemory(
+      argv,
+      (await import("./jev_memory_forge.js")).FORGE_MEMORY_OPTIONS,
+    ),
   sprint: async (argv) => (await import("./cli/sprint.js")).handleSprint(argv),
   guides: async (argv) => (await import("./cli/guides.js")).handleGuides(argv),
   // research and crawl print their title line only with --verbose (./cli/shared.js), so the full
@@ -847,7 +851,7 @@ HANDLERS.integrations = async (argv) => {
     const presets = Object.entries(ENDPOINTS).map(([id, p]) => ({ id, description: p.purpose }));
     return handleChoices(argv, presets, handleRemoteIntegration);
   }
-  const { sourceWorkspaceRoot } = await import("./sources.js");
+  const { sourceWorkspaceRoot } = await import("./workspace_root.js");
   const root = sourceWorkspaceRoot(process.cwd());
   if (["find", "install", "run", "auto"].includes(argv[1])) {
     const { handleAdoption } = await import("./cli/evidence.js");
@@ -1318,7 +1322,7 @@ HANDLERS.hooks = async (argv) => {
 };
 HANDLERS.remember = async (argv) => {
   const b = await import("./brain.js");
-  const { rememberVerified } = await import("./jev_memory.js");
+  const { rememberVerified } = await import("./remember_verified.js");
   const force = argv.includes("--force");
   const args = argv.filter((a) => a !== "--force");
   const name = args[1];
@@ -2354,7 +2358,7 @@ HANDLERS.dash = async (argv) => {
     if (json) return console.log(JSON.stringify({ link, port, expiresAt }));
     return console.log(link);
   }
-  const { sourceWorkspaceRoot } = await import("./sources.js");
+  const { sourceWorkspaceRoot } = await import("./workspace_root.js");
   const root = sourceWorkspaceRoot(process.cwd());
   const server = serve(root, { port });
   server.on("listening", () => {

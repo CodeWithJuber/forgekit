@@ -12,18 +12,13 @@
 import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { has as atlasHas, query as atlasQuery, impact, indexedText } from "./atlas.js";
+import { TOKEN_ESTIMATE, tokensOf } from "./context_tokens.js";
 import { admitWorking, JEV_BATCH, jevMemoryOn, MEMORY_KINDS, memoryText } from "./jev_memory.js";
 import { claimText, isDormant, jaccard, retrieve, sketch, val } from "./ledger.js";
 import { loadClaims, repoLedger } from "./ledger_store.js";
 import { dropRivals } from "./mathcore/rivals.js";
 import { referencedEntities } from "./preflight.js";
 
-/** chars → tokens ESTIMATE (chars/3.6, consistent with the reuse estimator). It is not a
- *  model tokenizer: a hard window limit needs the target model's own tokenizer, so treat
- *  every budget here as an estimate with that stated basis. */
-export const tokensOf = (text) => Math.ceil(String(text).length / 3.6);
-/** How `tokens` is measured — reported with every assembly so nobody mistakes it for exact. */
-export const TOKEN_ESTIMATE = "chars/3.6 estimate of the rendered block";
 /** Items are joined with this separator; its cost is budgeted like any other text. */
 const SEP = "\n\n";
 /** Direct dependents listed by name before the rest are summarized as omitted. */

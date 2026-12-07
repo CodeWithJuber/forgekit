@@ -13,7 +13,7 @@ import {
   genericHarnessServer,
   parseHarnessHosts,
 } from "../harness_hosts.js";
-import { sourceWorkspaceRoot } from "../sources.js";
+import { sourceWorkspaceRoot } from "../workspace_root.js";
 import { harnessCoreCommand } from "./harness_core.js";
 import { BRAND, paint } from "./shared.js";
 

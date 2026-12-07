@@ -35,7 +35,8 @@
         "src/minhash.js",
         "src/workspace_read.js",
         "src/test_files.js",
-        "src/commands_harness.js"
+        "src/commands_harness.js",
+        "src/commands_memory.js"
       ]
     },
     {

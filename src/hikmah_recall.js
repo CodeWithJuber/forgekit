@@ -17,8 +17,8 @@ import {
 import { dirname, isAbsolute, relative, sep } from "node:path";
 import { promisify } from "node:util";
 import { redactSecrets } from "./secrets.js";
-import { sourceWorkspaceRoot } from "./sources.js";
 import { privateWorkspaceFile } from "./workspace_preference.js";
+import { sourceWorkspaceRoot } from "./workspace_root.js";
 
 const invoke = promisify(execFile);
 const inside = (base, p) => {

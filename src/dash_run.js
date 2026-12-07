@@ -5,7 +5,7 @@ import { createHarnessIntake } from "./harness_gateway.js";
 import { runProjectHarness } from "./harness_runtime.js";
 
 import { harnessDigest } from "./harness_trace.js";
-import { sourceWorkspaceRoot } from "./sources.js";
+import { sourceWorkspaceRoot } from "./workspace_root.js";
 
 const uuid = /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i;
 

@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { outsideWorkspace } from "./private_paths.js";
-import { sourceWorkspaceRoot } from "./sources.js";
 import { userStateDir } from "./util.js";
+import { sourceWorkspaceRoot } from "./workspace_root.js";
 export function privateWorkspaceFile(root, category) {
   const workspace = realpathSync.native(sourceWorkspaceRoot(root));
   const parent = outsideWorkspace(

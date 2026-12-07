@@ -1,7 +1,7 @@
 import { parseArgs } from "node:util";
 import { discoverTools } from "../discovery.js";
 import { configureAdvisor, discoveryStatus } from "../discovery_config.js";
-import { sourceWorkspaceRoot } from "../sources.js";
+import { sourceWorkspaceRoot } from "../workspace_root.js";
 
 export async function discover(argv) {
   const { positionals, values } = parseArgs({

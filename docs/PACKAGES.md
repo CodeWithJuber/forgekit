@@ -120,7 +120,8 @@ command an import closure of its own.
 
 | Package | Blocker to remove first |
 | --- | --- |
-| `ledger` (evidence-carrying memory in Git) | 44 modules import it; `.forge/ledger` is a literal path |
+| `ledger` (evidence-carrying memory in Git) | 44 modules import it (its path and merge rule now follow `BRAND.dir`) |
+| `jev-memory` (Jev's decision in each memory layer: library and `memory` command) | Seams cut: the library loads 16 files and the command 35 in this tree; forge's own pieces arrive as options (`src/jev_memory_forge.js`). Left: the manifest and its naming allow-list (the closure reads `FORGE_JEV_MEMORY`, `FORGE_LLM`, `FORGE_HOME`, `_FORGE_JEV_KEY`, and also `FORGE_DEBUG`, `FORGE_DEJA`, `FORGE_VERBOSE` and others through shared helpers), and the learned-skill code (`jev_skills.js`, `skillgate.js`) still comes in through `deja.js` |
 | `mcp-kit` (zero-dependency MCP server) | protocol code is fused with the 39-tool registry in `cortex_mcp.js` |
 | `depgate` (pre-install vetting for agents) | 19-file closure through `repo_config`, `radar`, `brand` |
 | `gantt` | pulls in `batch` and `sdlc`: 78 files today, so it cannot move out yet |
