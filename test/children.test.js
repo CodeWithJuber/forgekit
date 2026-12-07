@@ -526,10 +526,24 @@ test("the MOVED table and the manifests of kind moved agree both ways", () => {
     );
 });
 
-test("ADR 0012 has the line `- Status: accepted`", () => {
-  const adr = readFileSync(
-    join(ROOT, "docs/adr/0012-child-packages-generated-from-one-tree.md"),
-    "utf8",
+test("ADR 0012 is accepted, ADR 0009 stays accepted and names it, and the catalogue lists every child", () => {
+  const read = (rel) => readFileSync(join(ROOT, rel), "utf8");
+  assert.match(
+    read("docs/adr/0012-child-packages-generated-from-one-tree.md"),
+    /^- Status: accepted$/m,
   );
-  assert.match(adr, /^- Status: accepted$/m);
+  const adr9 = read("docs/adr/0009-one-repo-many-plugins.md");
+  assert.match(adr9, /^- Status: accepted$/m);
+  assert.match(adr9, /^- Amended by: .*\(0012-child-packages-generated-from-one-tree\.md\)/m);
+  const catalogue = read("docs/PACKAGES.md");
+  for (const short of NAMES)
+    assert.ok(
+      catalogue.includes(`\`${loadManifest(ROOT, short).name}\``),
+      `docs/PACKAGES.md does not list the ${short} child`,
+    );
+});
+
+test("the quality gate builds every child outside the repository and runs its tests", () => {
+  const gate = readFileSync(join(ROOT, ".github/workflows/reusable-quality-gate.yml"), "utf8");
+  assert.match(gate, /^\s+run: node scripts\/children\.mjs check --isolated\b/m);
 });

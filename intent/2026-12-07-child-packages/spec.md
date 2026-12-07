@@ -14,14 +14,16 @@
 
 **Mirror children.** `children/<name>/manifest.json` names the files, the tests, the npm metadata
 and the version series (for example `0.1`). `scripts/children.mjs` (Node built-ins only) has the
-commands `list`, `closure <entry>`, `build <name>|--all --out <dir>`, `check [--isolated]`,
-`verify <dir>` and `notes <name> --since <commit>`. `build` copies the listed files byte for byte
-and generates `package.json`, `brand.json`, a LICENSE and a release workflow. `children/` is not
+commands `list`, `closure <file>`, `build <name>|--all --out <dir> [--version x.y.z]`,
+`check [--isolated]` and `notes <name> --since <commit>`. `build` copies the listed files byte for
+byte and generates `package.json`, `brand.json`, a LICENSE and the CI and release workflows; for a
+child with a command line it also generates `bin.js` and a one-entry `src/commands.js`. `children/` is not
 shipped in forgekit's npm package: the `files` allow-list in `package.json` does not name it.
 
-**Shared files.** `brand`, `fmt`, `util`, `math`, `help`, `cli/args` and `cli/shared` are copied
-into a child through a named bundle in `children/bundles.json`. A file listed in two manifests
-outside a bundle fails the check.
+**Shared files.** Files that several children need are copied through a named bundle in
+`children/bundles.json`: `brand` (`src/brand.js`) and `cli-kit` (`src/fmt.js`, `src/math.js`,
+`src/cli/args.js`, `src/command_help.js`, `src/cli/help_render.js`). A file listed in two
+manifests outside a bundle fails the check.
 
 **Moved children.** `mail-audit` is built the same way. `src/commands_moved.js` lists each moved
 command with its pointer and its `published` field. `src/cli.js` prints the one-line notice on
@@ -29,14 +31,18 @@ stderr before the handler when `published` is set, and prints the pointer in the
 branch once the code is gone. `src/help.js` and `src/docs_check.js` accept the moved names.
 
 **Versions.** A release takes the next patch number in the series and records the forgekit commit
-and a content hash in the child's `package.json`. An unchanged hash means no release. CI commits
-nothing back.
+and a hash of the tree in the child's `package.json`. An unchanged hash means no release. CI
+commits nothing back. In this change the maintainer passes the version with `--version`; choosing
+the next patch number and comparing hashes belong to the release job that follows.
 
 **Source changes for the pilots.** `src/private_address.js` is extracted from `discover_audit.js`
 and re-exported there. `src/commands_mail_audit.js` is split out of `commands.js`. `src/brand.js`
-gains `commandLine(name)`, used by `src/cli/args.js`, `src/help.js` and `src/cli/mail_audit.js`, so
-a child CLI prints `mail-audit …` and forgekit still prints `forge mail-audit …`. `test/_cli.js`
-is a shared test helper. The two forgekit-only assertions in the `certify` tests move out of the
+gains `commandLine(name)`, used by `src/cli/args.js`, `src/cli/help_render.js`,
+`src/cli/mail_audit.js` and `src/commands_mail_audit.js`, so a child CLI prints `mail-audit …` and
+forgekit still prints `forge mail-audit …`. The entry normaliser moves to `src/command_help.js`
+and the help text to `src/cli/help_render.js`, so a one-command package uses the same code as the
+full CLI; `clamp01` moves to `src/math.js` so the formatter no longer needs `src/util.js`.
+`test/_cli.js` is a shared test helper. The two forgekit-only assertions in the `certify` tests move out of the
 copied files.
 
 **CI.** After `npm pack --dry-run` in `.github/workflows/reusable-quality-gate.yml`, the gate runs
