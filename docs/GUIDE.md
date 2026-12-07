@@ -30,7 +30,7 @@ Every command is real and wired. Grouped by what it does:
 | **Quality**             | `forge scan` · `forge vuln-rank` · `forge vet` · `forge skill-audit` · `forge skills` · `forge spec` · `forge harden` · `forge radar` · `forge hooks` · `forge uicheck` · `forge rank` · `forge mail-audit`                                                                                                                                                                                                                                                                                                                                                        |
 | **Config**              | `forge prompts` · `forge discover` · `forge brand` · `forge atlas` · `forge stack` · `forge integrations` · `forge cost` · `forge cache` · `forge budget` · `forge models` · `forge taste`                                                                                                                                                                                                                                                                                                                                                                         |
 | **Sync**                | `forge cloud` · `forge relay`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| **Labs (experimental)** | `forge codemode` · `forge sheet` · `forge data` · `forge board` · `forge meeting` · `forge humanize` · `forge batch` · `forge loop` · `forge appstore` · `forge method` · `forge sdlc` · `forge aios` · `forge vault` · `forge standup` · `forge brief` · `forge gantt` · `forge discover-audit` · `forge peer` · `forge release-check` · `forge skill` · `forge gemini` · `forge quota` · `forge md`                                                                                                                                                              |
+| **Labs (experimental)** | `forge codemode` · `forge sheet` · `forge data` · `forge board` · `forge meeting` · `forge humanize` · `forge batch` · `forge loop` · `forge appstore` · `forge method` · `forge sdlc` · `forge aios` · `forge vault` · `forge standup` · `forge brief` · `forge gantt` · `forge discover-audit` · `forge peer` · `forge release-check` · `forge skill` · `forge gemini` · `forge quota` · `forge md` · `forge traces`                                                                                                                                             |
 <!-- forge:render:command-groups:end -->
 
 The fourteen commands that were once in **Labs** (`taste`, `uicheck`, `imagine`, `lean`,
@@ -280,6 +280,7 @@ budgets, jobs and an extension lockfile. Select only the hosts you use. The `gen
 | `forge harness run "<task>" --accept "<criterion>"` | Execute through the project policy. Supply a verifier appropriate for the task. |
 | `forge harness show RUN_ID` | Inspect status, reason, evidence and billed or estimated usage. |
 | `forge harness replay RUN_ID` | Reconstruct the recorded trace without executing tools. |
+| `forge harness replay --rerun RUN_ID` | Run a recorded run again against the harness as it stands now (policy, gate, budgets, model profiles), with every tool output and verification verdict served from the trace and the model's recorded turns played back. It writes no file, runs no command and calls no model. It prints both outcomes and where they differ, and exits 1 when they differ. Try a harness edit on old runs before `forge harness trust`. Limits in [HARNESS.md](HARNESS.md#rerun-a-recorded-run-against-the-current-harness). |
 | `forge harness expect RUN_ID expected.json` | Check that the run called the tools it was expected to, in `exact`, `in-order` or `any-order` mode, with optional steps and argument matchers. Exits 1 when it does not pass. Format in [HARNESS.md](HARNESS.md#expected-tool-calls). |
 | `forge harness map` | The coding-agent harness diagram as a coverage report: interactive (steering queue, priority gate, streamed events), headless core (compaction, agent loop, providers, memory, skills, sandbox, permissions, MCP and LSP), remote (runtime and CLI, cron and webhook triggers, parallel runs) and evals (benchmarks, regressions, replays, telemetry), each set, host-provided or missing with evidence and what to add first. Read-only. The `agent-harness` skill explains the parts and the order to fill them. |
 | `forge harness approvals list` | Inspect actions awaiting an operator decision. |
@@ -2937,6 +2938,45 @@ for that task (a proposer voted for a higher band and was, correctly, not obeyed
 the only place that target is ever consumed: three recurrences of one failure signature is
 an external check failing, which is the only thing that may buy a bigger model (§5.1). With
 no `--task`, or no routing record for it, the wording is unchanged.
+
+### `forge traces analyze` — learn from failures across sessions
+
+At every Stop the hook keeps one compact summary of the session in `.forge/trace/sessions.jsonl`,
+after it clears the session's raw event log. The summary holds the failed commands (a failed test
+run counts as a verification failure), the edits per file and any correcting message ("undo",
+"that's wrong"). The completion gate adds a line when it blocks. Both are local and gitignored,
+and the file keeps its newest 2000 lines once it passes 1 MB.
+
+Nothing credential-shaped is kept, printed or proposed. Every cluster key and example passes the
+secret redactor where it is made and again when it is clustered. A matched span becomes
+`[redacted]` and the rest of the key keeps its shape, so a failed `npm run <token>` clusters as
+`npm run [redacted]`.
+
+`forge traces analyze` reads those summaries, every `forge harness` run and Claude Code's own
+transcripts of this project. It reads only the 50 most recently written transcript files, the
+last 5 MB of each, and never a link. A transcript holds the whole session, so it stands in for
+that session's summary. The command clusters five failure signals by kind and normalized key: tool
+errors, a file edited 3 or more times in one session, stop-gate blocks, failed verification and
+human corrections (a correcting message, a denied harness approval, a `forge harness revert`).
+The same traces always give the same clusters in the same order.
+
+```console
+$ forge traces analyze
+  count  sessions  kind                   key
+      4         2  tool error             git push
+                   e.g. s1 (hooks): git push origin main
+      2         2  stop-gate block        code-without-docs
+
+  proposals, saved to .forge/trace/proposals.json. Nothing is applied: accept one by running it.
+  trc-da9b380561  [lesson] "git push" failed 4 times across 2 sessions (e.g. git push origin main). …
+      accept: forge remember 'trace-tool-error-git-push' '…'
+```
+
+A cluster seen at least `--min` times (default 2) gets a proposed rule or lesson. Proposals are
+printed and saved for a person to read. Nothing is applied until someone runs the `accept`
+command, which saves the proposal as a `forge remember` fact for `forge sync` to deliver.
+`--no-transcripts` reads only the summaries and harness runs, and `--json` prints
+`{sources, clusters, proposals}`.
 
 ### `forge imagine "<task>"` — consequence simulation
 

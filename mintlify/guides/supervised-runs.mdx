@@ -69,6 +69,14 @@ forge eval run --lite --repeats 5 --k 3
 forge eval ab --a coder --b careful-coder --route default
 ```
 
+## Trying a harness change on old runs
+
+`forge harness replay --rerun RUN_ID` runs a recorded run again through the harness as it stands now: the current policy, gate, budgets and model profile. The model's recorded turns are played back, and every tool output and verification verdict is served from the trace. Nothing runs and nothing is written. It prints both outcomes and where they differ, and exits 1 when they differ. It reads `harness/` before you trust an edit, so you can see what the edit does first. See [rerun a recorded run](https://github.com/CodeWithJuber/forgekit/blob/master/docs/HARNESS.md#rerun-a-recorded-run-against-the-current-harness).
+
+```sh
+forge harness replay --rerun RUN_ID
+```
+
 ## Reviewing a plan before it runs
 
 When Claude Code leaves plan mode (`ExitPlanMode`), forgekit reviews the plan first. Each step gets a risk class, its cell in the consequence × reversibility matrix, and a Rule of Two check. When a step needs approval, the agent shows a short review card in the chat: risky steps first, then what was not checked. Reply `approve`, or `approve: <notes>` to send notes to the agent, or describe the change you want. The approval is bound to that exact plan (its SHA-256) and session, is used once, and expires after `FORGE_PLAN_APPROVAL_MINUTES` (30 by default). Only your typed reply approves through the chat; nothing the agent prints can produce one. The terminal and dashboard paths are guarded against accidental agent use, not against an agent with a shell running as your OS user (`forge harness plan status` lists these limits). `FORGE_PLAN_REVIEW` chooses `risky` (the default), `always`, `native` (keep Claude Code's own dialog) or `off`. Codex shows the same card for a `<proposed_plan>` through its Stop hook. Any Markdown plan can be checked from a terminal, and `forge harness ux` reports plan acceptance, revisions before approval and time to decide.

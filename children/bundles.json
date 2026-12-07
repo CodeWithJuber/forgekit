@@ -1,0 +1,17 @@
+{
+  "$comment": "Shared file sets copied into several children. A manifest names a bundle under \"use\"; a file listed by two manifests outside a bundle fails `node scripts/children.mjs check`.",
+  "brand": {
+    "description": "The brand layer: src/brand.js reads brand.json and package.json from the package root, both generated for each child.",
+    "files": ["src/brand.js"]
+  },
+  "cli-kit": {
+    "description": "What a child with a command line needs to print help and check flags like the full CLI: the formatter, the numeric helpers it and the flag checker use, the flag checker, the registry-entry normaliser and the help renderer. Use it with \"brand\"; the one-entry src/commands.js and bin.js are generated.",
+    "files": [
+      "src/fmt.js",
+      "src/math.js",
+      "src/cli/args.js",
+      "src/command_help.js",
+      "src/cli/help_render.js"
+    ]
+  }
+}

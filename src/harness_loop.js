@@ -100,7 +100,7 @@ function toolNote(call, failed, output) {
 }
 
 /** The run's own step files, offered to the model once there are steps to page back in. */
-function readStepTool(record) {
+export function readStepTool(record) {
   return {
     name: "read_step",
     description:
@@ -269,7 +269,8 @@ export async function runHarness(options) {
     throw new Error("A run's workdir must be an absolute path");
   const id =
     (typeof options.resume === "string" && options.resume) || options.request?.id || randomUUID();
-  const record = openHarnessRun(root, id);
+  // A caller may supply the record (a rerun passes one that lives only in memory).
+  const record = options.record ?? openHarnessRun(root, id);
   let state = record.state;
   try {
     // Dashboard retries bind the full original form, including acceptance criteria.

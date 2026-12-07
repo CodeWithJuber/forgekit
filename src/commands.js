@@ -1,18 +1,19 @@
 // forge commands — the CLI's command surface as DATA. cli.js renders --help from this table
 // and docs_check.js reconciles README/GUIDE against it, so a command cannot ship (or vanish)
-// unnoticed. Large entries live in their own modules (commands_certify.js, commands_eval.js).
+// unnoticed. Large entries live in their own modules (commands_certify.js, commands_eval.js,
+// commands_harness.js, commands_mail_audit.js; the help normaliser is command_help.js).
 // An entry is EITHER a one-line summary string OR a rich object `{summary, usage?, flags?,
 // examples?, env?, exit?, strict?, subcommands?, defaultSub?}`; both coexist. A flag may carry
 // `for` (its subcommands), `values` (an enumeration), `int` ({min, max}), `multiple` and
 // `requires` (a flag it needs); src/cli/args.js enforces them for strict entries. Read entries
 // via commandSummary(name) and commandHelp(name). docs_check reads only Object.keys(COMMANDS),
 // so a string → object migration never affects the docs reconciler.
+import { helpOf } from "./command_help.js";
 import { CERTIFY_COMMAND } from "./commands_certify.js";
 import { EVAL_COMMAND } from "./commands_eval.js";
-/**
- * @typedef {{flag: string, desc: string, for?: string[], values?: string[],
- *   int?: {min?: number, max?: number}, multiple?: boolean, requires?: string}} FlagEntry
- */
+import { HARNESS_COMMAND, TRACES_COMMAND } from "./commands_harness.js";
+import { MAIL_AUDIT_COMMAND } from "./commands_mail_audit.js";
+/** @typedef {import("./command_help.js").FlagEntry} FlagEntry */
 
 export const COMMANDS = {
   relay: {
@@ -307,22 +308,8 @@ export const COMMANDS = {
   stack: "detect this repo's real stack (languages, frameworks, test commands) from its manifests",
   radar:
     "dependency-currency rings — staleness/major-lag/advisories from live registry evidence, cached 24h",
-  harness: {
-    summary:
-      "run host-neutral supervised tasks with policy, budgets, verification and replayable evidence",
-    usage:
-      "forge harness init|connect|trust|supervise on|off|routes|run|resume|show|steps|replay|expect|stats|audit|drift|approvals|memory|extensions|skills|jobs|council|map|controls|pause|sample|ux|revert|plan",
-    examples: [
-      "forge harness init --hosts claude,codex,kimi,generic --supervised",
-      "forge harness supervise off",
-      'forge harness run "Fix the retry bug" --accept "Retry tests pass"',
-      "forge harness jobs tick",
-      "forge harness council generation status default",
-      "forge harness steps RUN_ID 12",
-      "forge harness expect RUN_ID expected-tools.json",
-      "forge harness plan check plan.md",
-    ],
-  },
+  harness: HARNESS_COMMAND,
+  traces: TRACES_COMMAND,
   develop: {
     summary:
       "assemble a development plan, search prior solutions, assess security and select verification for the current change",
@@ -1773,26 +1760,7 @@ export const COMMANDS = {
       'forge sdlc bug check intent/bugs/2026-11-29-pager-skips-page-2/bug.md --run "node --test test/orders.test.js"',
     ],
   },
-  "mail-audit": {
-    summary:
-      "can a domain's mail be delivered and trusted, from its DNS: MX and null MX, SPF (one record, the 10-lookup and 2-void-lookup limits counted through every include and redirect, risky terms), DKIM keys at the selectors you name (revoked, RSA size, Ed25519), DMARC (policy, reports, pct, testing, alignment), Google's and Yahoo's sender rules, MTA-STS (the record and the policy file, its mx lines against the real MX hosts), TLS-RPT and BIMI; each finding cites its RFC or the vendor's page. It makes live DNS queries and at most one HTTPS GET, of the MTA-STS policy",
-    usage: "forge mail-audit <domain> [--selector <s>]… [--json]",
-    strict: true,
-    flags: [
-      {
-        flag: "--selector <s>",
-        multiple: true,
-        desc: "a DKIM selector to check, such as google or s1 (repeat for more, at most 10); without one DKIM is not checked",
-      },
-      { flag: "--json", desc: "machine-readable result: findings and a summary" },
-    ],
-    exit: ["0  no error-level finding", "1  an error-level finding, or bad input"],
-    examples: [
-      "forge mail-audit example.com",
-      "forge mail-audit example.com --selector google --selector s1",
-      "forge mail-audit example.com --json",
-    ],
-  },
+  "mail-audit": MAIL_AUDIT_COMMAND,
   appstore: {
     summary:
       "pre-submission checks for the App Store and Google Play: purpose strings, the privacy manifest and required-reason APIs (ITMS-91053), tracking, account deletion, login options, a restore path for In-App Purchase, Play's target API level and restricted permissions, cleartext and debuggable builds; each finding cites Apple's or Google's own page; reads files only, and a clean scan is not an approval",
@@ -2645,6 +2613,7 @@ export const GROUPS = {
     "gemini",
     "quota",
     "md",
+    "traces",
   ],
 };
 
@@ -2685,39 +2654,11 @@ export function commandSummary(name) {
 
 /**
  * Normalized per-command help — always the full shape regardless of how the entry was
- * authored. A string entry yields its summary with empty usage/flags/examples/env.
+ * authored (src/command_help.js helpOf). A string entry yields its summary with empty
+ * usage/flags/examples/env.
  * @param {string} name
- * @returns {{summary:string, usage:string, flags:FlagEntry[], examples:string[], env:string[],
- *   exit:string[], strict:boolean, subcommands:string[], defaultSub:string|null}|null}
- *   null for an unknown command
+ * @returns {import("./command_help.js").CommandHelp|null} null for an unknown command
  */
 export function commandHelp(name) {
-  const e = COMMANDS[name];
-  if (!e) return null;
-  if (typeof e === "string")
-    return {
-      summary: e,
-      usage: "",
-      flags: [],
-      examples: [],
-      env: [],
-      exit: [],
-      strict: false,
-      subcommands: [],
-      defaultSub: null,
-    };
-  return {
-    summary: e.summary ?? "",
-    usage: e.usage ?? "",
-    flags: Array.isArray(e.flags) ? e.flags : [],
-    examples: Array.isArray(e.examples) ? e.examples : [],
-    env: Array.isArray(e.env) ? e.env : [],
-    // A strict command has every flag it reads listed above, so src/cli/args.js refuses any
-    // other; `exit` documents its exit statuses; `subcommands` and `defaultSub` let a flag
-    // name the forms it applies to (`for`).
-    exit: Array.isArray(e.exit) ? e.exit : [],
-    strict: e.strict === true,
-    subcommands: Array.isArray(e.subcommands) ? e.subcommands : [],
-    defaultSub: e.defaultSub ?? null,
-  };
+  return helpOf(COMMANDS[name]);
 }

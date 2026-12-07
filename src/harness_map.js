@@ -220,7 +220,7 @@ export function harnessMap(root, o = {}) {
     "replays",
     runs ? "set" : "missing",
     runs ? `${runs} recorded harness run(s)` : "no recorded harness runs",
-    "forge harness run; then forge harness replay <id>",
+    "forge harness run; after a harness change, forge harness replay --rerun <id>",
   );
   const otel = Boolean(
     env.CLAUDE_CODE_ENABLE_TELEMETRY ||

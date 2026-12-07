@@ -684,7 +684,12 @@ forgekit/
   .claude-plugin/ .codex-plugin/  # plugin manifests → point at global/ + skills/ (no dup beyond the codex skill mirror)
   install.sh              # hardened: idempotent, symlink, backup, no curl|sh
   landing/                # hand-authored public landing page; design tokens shared with `forge dash`
+  children/               # manifests of the standalone npm packages generated from this tree (ADR 0012, docs/PACKAGES.md); not shipped in the npm tarball
+    <name>/manifest.json  # the files, tests, npm metadata and version series of one child; README.md beside it becomes the package README
+    bundles.json          # file sets shared by several children (brand layer, command-line kit)
+    _template/            # the CI and release workflows written into each generated package
   scripts/
+    children.mjs          # builds each child outside the repository with a generated package.json; `check --isolated` runs its own tests there and installs its tarball
     build-pages.mjs       # generates public/index.html, the live status page, from real repo data
     claude-init.sh claude-taste.sh learn-consolidate.sh  # legacy helpers (not on PATH; no root bin/ — claude.ai org sync refuses plugins that have one)
 ```
@@ -737,7 +742,7 @@ from the tree it describes.
 ```mermaid
 %%{init: {'theme':'base','themeVariables':{'primaryColor':'#201a15','primaryTextColor':'#f2ede7','primaryBorderColor':'#372c22','lineColor':'#f26430','secondaryColor':'#272019','tertiaryColor':'#171310','edgeLabelBackground':'#201a15','clusterBkg':'#171310','clusterBorder':'#4a3b2e','fontFamily':'ui-sans-serif, system-ui, sans-serif','fontSize':'14px'},'flowchart':{'curve':'basis','padding':10,'nodeSpacing':36,'rankSpacing':44}}}%%
 flowchart LR
-  src["src<br/>400+ files"]
+  src["src<br/>410+ files"]
   test["test<br/>380+ files"]
   landing["landing<br/>60+ files"]
   research["research<br/>30+ files"]
@@ -746,12 +751,12 @@ flowchart LR
   global["global<br/>9 files"]
   docs["docs<br/>1 file"]
   examples["examples<br/>1 file"]
-  test -- 870+ --> src
+  test -- 900+ --> src
   bench -- 20+ --> src
   scripts -- 20+ --> src
   test -- 13 --> global
+  test -- 11 --> scripts
   test -- 10 --> bench
-  test -- 10 --> scripts
   src -- 6 --> global
   scripts -- 5 --> test
   examples -- 4 --> src

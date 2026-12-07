@@ -1,6 +1,6 @@
 ---
 title: "Labs commands"
-description: "Experimental commands for Anthropic's November 2026 Claude features: codemode, sheet, data, board, meeting, humanize, batch, loop, appstore, method, sdlc, aios, vault, standup, brief, gantt, discover-audit, peer, release-check, skill, gemini, quota, md."
+description: "Experimental commands for Anthropic's November 2026 Claude features: codemode, sheet, data, board, meeting, humanize, batch, loop, appstore, method, sdlc, aios, vault, standup, brief, gantt, discover-audit, peer, release-check, skill, gemini, quota, md, traces."
 ---
 
 The Labs group brings the November 2026 Claude upgrades into forgekit where a CLI can do
@@ -428,3 +428,27 @@ The Markdown files an agent works from, as one chain:
 - `spec.md`, `plan.md` and `tasks.md` for each change in flight.
 
 Each is marked needed or optional for this repository.
+
+## `forge traces`
+
+```bash
+forge traces analyze
+forge traces analyze --min 3 --json
+```
+
+What went wrong in past work, clustered so a pattern stands out. At every Stop the hook keeps a
+short summary of the session: failed commands, failed test runs, edits per file and correcting
+messages, plus a line when the completion gate blocks. The analysis reads those summaries, every
+`forge harness` run and Claude Code's transcripts of this project. It groups five signals by kind
+and key:
+- tool errors;
+- a file edited 3 or more times in one session;
+- stop-gate blocks;
+- failed verification;
+- human corrections.
+
+A cluster seen at least `--min` times (default 2) gets a proposed rule or lesson, saved to
+`.forge/trace/proposals.json` with the `forge remember` command that accepts it. Nothing is
+applied until a person runs that command. Credential-shaped text in a key or example is replaced
+by `[redacted]` before it is kept or shown. Only the 50 newest transcripts are read, and only the
+last 5 MB of each.
