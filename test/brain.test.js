@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -29,6 +29,36 @@ test("brain is inlined into AGENTS.md by sync (so every tool shares it)", () => 
   const agents = readFileSync(join(root, "AGENTS.md"), "utf8");
   assert.match(agents, /Project memory \(Forge brain\)/);
   assert.match(agents, /deploy-note/);
+});
+
+test("a fresh clone keeps its brain in AGENTS.md: sync rebuilds the uncommitted index", () => {
+  // A repository commits .forge/brain/facts/*.md and ignores the generated AGENTS.brain.md,
+  // so a clone has the facts and no index. sync must still inline them, not drop the block.
+  const root = fixture();
+  remember(brainStore(root), "deploy note", "run migrations before deploy, always");
+  rmSync(join(brainStore(root), "AGENTS.brain.md"));
+  assert.match(brainBlock(root), /deploy-note/, "the block is rebuilt from the committed facts");
+  sync({ targetRoot: root });
+  const agents = readFileSync(join(root, "AGENTS.md"), "utf8");
+  assert.match(agents, /Project memory \(Forge brain\)/);
+  assert.match(agents, /deploy-note/);
+});
+
+test("an index left by an older run is not served: an edited fact reaches AGENTS.md", () => {
+  // A committed fact file (portable memory), edited by hand after its index was built.
+  const root = fixture();
+  const facts = join(brainStore(root), "facts");
+  mkdirSync(facts, { recursive: true });
+  writeFileSync(join(facts, "deploy-note.md"), "# deploy note\n\nrun migrations before deploy\n");
+  assert.match(brainBlock(root), /before deploy/);
+  writeFileSync(join(facts, "deploy-note.md"), "# deploy note\n\nrun migrations after deploy\n");
+  assert.match(brainBlock(root), /after deploy/, "the block reads the facts as they are now");
+});
+
+test("no brain: no block, and nothing is written", () => {
+  const root = fixture();
+  assert.equal(brainBlock(root), "");
+  assert.equal(existsSync(brainStore(root)), false, "reading an empty brain creates no folder");
 });
 
 test("buildIndex caps items and reports overflow (cliff-safe)", () => {

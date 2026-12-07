@@ -104,8 +104,21 @@ export function buildIndex(store, { capItems = 120, nowDay = epochDay() } = {}) 
   return { indexed, overflow, hidden };
 }
 
-/** The brain block to inline into AGENTS.md (empty string when there's no brain). */
+/** Whether the repository holds a brain fact: a fact file, or a fact claim in the repo ledger
+ *  (a ledger-only brain, or a teammate's fact that arrived by `ledger merge`). */
+function hasFacts(store) {
+  const dir = join(store, "facts");
+  if (existsSync(dir) && readdirSync(dir).some((f) => f.endsWith(".md"))) return true;
+  return existsSync(brainLedger(store)) && ledgerFacts(brainLedger(store)).length > 0;
+}
+
+/** The brain block to inline into AGENTS.md (empty string when there's no brain).
+ *  The index file is generated, and repositories ignore it while committing the facts, so a
+ *  fresh clone has facts and no index, and a fact edited by hand is newer than the index. The
+ *  block is therefore rebuilt from the facts on every read; nothing is written without one. */
 export function brainBlock(targetRoot = process.cwd()) {
-  const path = join(brainStore(targetRoot), "AGENTS.brain.md");
-  return existsSync(path) ? readFileSync(path, "utf8") : "";
+  const store = brainStore(targetRoot);
+  if (!hasFacts(store)) return "";
+  buildIndex(store);
+  return readFileSync(join(store, "AGENTS.brain.md"), "utf8");
 }
