@@ -7,6 +7,7 @@ import { normalizeHarnessRequest } from "./harness_gateway.js";
 import { createHarnessHooks } from "./harness_hooks.js";
 import { runHarness } from "./harness_loop.js";
 import { createHarnessMemory, harnessRepoSlices } from "./harness_memory.js";
+import { harnessReceipt } from "./harness_receipt.js";
 import { createHarnessModel } from "./harness_router.js";
 import { approvedSkillTools, proposeHarnessSkills } from "./harness_skills.js";
 import { createHarnessTools } from "./harness_tools.js";
@@ -88,7 +89,10 @@ export async function runProjectHarness(root, raw, options = {}) {
       budget,
       model,
       modelId,
-      verify: createHarnessVerifier(options.verifier ?? (await localVerifier(root))),
+      verify: createHarnessVerifier(
+        options.verifier ?? (await localVerifier(root)),
+        harnessReceipt,
+      ),
       memory: createHarnessMemory(root, {
         team: config.policy.memory?.team,
         personal: config.policy.memory?.personal === true,

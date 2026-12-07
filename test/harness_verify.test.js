@@ -4,6 +4,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
+import { harnessReceipt } from "../src/harness_receipt.js";
 import { createHarnessVerifier } from "../src/harness_verify.js";
 import { verify } from "../src/verify.js";
 
@@ -30,7 +31,7 @@ test("operator-bound acceptance assertions verify exact bytes and cannot replace
     ],
   };
   const input = { runId: spec.runId, root, request };
-  const verify = createHarnessVerifier(spec),
+  const verify = createHarnessVerifier(spec, harnessReceipt),
     pass = await verify(input);
   assert.equal(pass.ok, true, pass.output);
   assert.equal(pass.scope, "file-assertions");
@@ -38,10 +39,13 @@ test("operator-bound acceptance assertions verify exact bytes and cannot replace
   assert.equal((await verify({ ...input, request: { ...request, task: "unrelated" } })).ok, false);
   assert.equal(
     (
-      await createHarnessVerifier({
-        ...spec,
-        assertions: [spec.assertions[0], spec.assertions[0]],
-      })(input)
+      await createHarnessVerifier(
+        {
+          ...spec,
+          assertions: [spec.assertions[0], spec.assertions[0]],
+        },
+        harnessReceipt,
+      )(input)
     ).ok,
     false,
   );
@@ -62,7 +66,7 @@ test("the verifier requires authenticated same-checkout evidence, with no execut
     "The existing npm suite verifier requires a POSIX process entrypoint",
 }, async () => {
   const root = repo(),
-    run = createHarnessVerifier();
+    run = createHarnessVerifier(undefined, harnessReceipt);
   writeFileSync(
     join(root, "package.json"),
     JSON.stringify({ name: "fixture", scripts: { test: "node --test result.test.js" } }),
@@ -106,6 +110,31 @@ test("the verifier requires authenticated same-checkout evidence, with no execut
   writeFileSync(join(root, "poisonous.js"), 'require("node:fs").writeFileSync("PWNED","yes")\n');
   assert.equal((await run({ root })).ok, false);
   assert.equal(existsSync(join(root, "PWNED")), false);
+});
+test("without a receipt adapter, receipt mode and file assertions fail closed", async () => {
+  const root = repo();
+  writeFileSync(join(root, "issue.json"), '{"status":"closed"}\n');
+  const request = { task: "Set status to closed", acceptance: ["status equals closed"] };
+  const spec = {
+    mode: "assertions",
+    runId: "fixture-02",
+    ...request,
+    assertions: [{ criterion: 0, path: "issue.json", jsonPath: ["status"], equals: "closed" }],
+  };
+  const input = { runId: spec.runId, root, request };
+  // The same contract passes with forge's gate: the refusals below come from its absence.
+  assert.equal((await createHarnessVerifier(spec, harnessReceipt)(input)).ok, true);
+  for (const adapter of [undefined, {}, { check: () => ({ ok: true }) }]) {
+    const r = await createHarnessVerifier(spec, adapter)(input);
+    assert.equal(r.ok, false);
+    assert.match(r.output, /No suite planner/);
+  }
+  for (const adapter of [undefined, {}, { suites: () => ({ suites: [], coverage: {} }) }]) {
+    const r = await createHarnessVerifier(undefined, adapter)({ root });
+    assert.equal(r.ok, false);
+    assert.equal(r.scope, undefined, "no verification scope is claimed");
+    assert.match(r.output, /No receipt checker/);
+  }
 });
 test("container checks reject mutable tags, unknown runtime names and absent runtimes", async () => {
   const root = repo();
