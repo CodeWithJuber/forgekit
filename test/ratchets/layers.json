@@ -37,7 +37,8 @@
         "src/workspace_read.js",
         "src/test_files.js",
         "src/commands_harness.js",
-        "src/commands_memory.js"
+        "src/commands_memory.js",
+        "src/commands_squeeze.js"
       ]
     },
     {
@@ -55,7 +56,13 @@
     },
     {
       "layer": "host",
-      "globs": ["src/emit/**", "src/hosts.js", "src/harness_hosts.js", "src/sync.js"]
+      "globs": [
+        "src/emit/**",
+        "src/hosts.js",
+        "src/harness_hosts.js",
+        "src/sync.js",
+        "src/squeeze_hook.js"
+      ]
     },
     {
       "layer": "cli",

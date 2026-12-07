@@ -44,6 +44,7 @@ below is a package and a Claude Code plugin.
 | `@codewithjuber/note-vault` | `note-vault` | A folder of Markdown notes set up, checked, searched and diffed, from forge's `vault`. | Builds; not yet published. |
 | `@codewithjuber/agent-peer` | `agent-peer` | Encrypted questions to a teammate's agent, each approved by a person, from forge's `peer`; it can message `forge peer`. | Builds; not yet published. |
 | `@codewithjuber/jev-memory` | `jev-memory` | forge's `memory`: Jev (TypeSafe's typed-answer service, opt-in, needs a key) decides replay, fact checks and archiving, reconciled with a rubric that decides alone without a key. `status`, `replay`, `verify` and `forget`; no `admit` or fact store. | Builds; not yet published. |
+| `@codewithjuber/squeeze` | `squeeze` | forge's `squeeze`: a command's output compressed for an agent (a filter per command, the generic rules, never longer than the raw output, the exit status passed through), with `recall`, `gain`, `rewrite` and `discover`. The agent hook (`FORGE_SQUEEZE_HOOK`) stays in forgekit; the plugin's skill tells the agent when to run `squeeze -- <command>`. | Builds; not yet published. |
 | `@codewithjuber/agent-harness` | `agent-harness` | The core of forge's `harness`: supervised model runs under a trusted policy, with route pins, approvals, one spend ledger and replayable traces. Only a pinned container check can pass a run here (forge's verify gate is not in it). | Builds; not yet published. |
 
 The plugin-only children (`forge-core`, the theme plugins and `forge-guards`) are listed under
@@ -99,15 +100,16 @@ and how popular other projects are was not verified. File counts are measured im
 
 Pace rule (ADR 0012, amended 2026-12-07): building is not paced. Publishing to npm is at most
 three packages per wave, and a wave starts when the previous one is published and green.
-Fifteen packages are built, so at most three of them go to npm in the first wave.
+Sixteen packages are built, so at most three of them go to npm in the first wave.
 
 ### Built
 
-Listed under [Status](#status): the three pilots and the twelve tools of wave 2. Wave 2 packages
+Listed under [Status](#status): the three pilots and the thirteen tools of wave 2. Wave 2 packages
 were chosen by measuring import closures. `appstore-check`, `decide` and `vector-search` were
 added to the owner's first three (`humanize`, the security kit, atlas) for that reason, and
 `ui-check`, `research-kit`, `note-vault`, `agent-peer`, `jev-memory` and `agent-harness` once the
-seam work had given each command an import closure of its own.
+seam work had given each command an import closure of its own. `squeeze` was added on the
+owner's request; its field is crowded, so it waits its turn for npm like the rest.
 
 ### Candidates for a later round
 
@@ -129,13 +131,14 @@ seam work had given each command an import closure of its own.
 | `test-select` | `test_select.js` reaches into `substrate` |
 
 The seam work for atlas (its model pass in `src/atlas_llm.js`, the state folder from
-`BRAND.dir`) and for the twelve tools of wave 2 is done. `jev-memory` still ships the
-learned-skill code (`jev_skills.js`, `skillgate.js`), which `deja.js` imports although its
+`BRAND.dir`) and for the thirteen tools of wave 2 is done (for squeeze: the agent hook in
+`src/squeeze_hook.js`, the registry entry in `src/commands_squeeze.js`). `jev-memory` still
+ships the learned-skill code (`jev_skills.js`, `skillgate.js`), which `deja.js` imports although its
 command line never reaches it.
 
 ### Not published
 
-- **Crowded, little to add:** `json_repair`, `squeeze` (publish only on request), cost and cache
+- **Crowded, little to add:** `json_repair`, cost and cache
   reports, the rules compiler, the skill and MCP scanners.
 - **This is forgekit itself:** the verify gate, hooks runtime, cortex, substrate, the harness
   beyond its core (host wiring, jobs, council, extensions, skills; the core is `agent-harness`),
@@ -217,7 +220,7 @@ fails the check. The bundles today:
 | `posix-path` | `src/posix_path.js` | path normalisation |
 | `jsonc` | `src/jsonc.js` | JSON with comments |
 | `clean-text` | `src/clean_text.js` | removing control characters from untrusted text |
-| `guard-scanners` | `src/secrets.js`, `src/injection.js` | secret and prompt-injection detection, shared by agent-security and forge-guards; ui-check, jev-memory and agent-harness use the redactor and research-kit the injection detector, each shipping the other file unused |
+| `guard-scanners` | `src/secrets.js`, `src/injection.js` | secret and prompt-injection detection, shared by agent-security and forge-guards; ui-check, jev-memory, agent-harness and squeeze use the redactor and research-kit the injection detector, each shipping the other file unused |
 | `private-paths` | `src/private_paths.js` | real-path containment checks, shared by agent-security, ui-check, agent-peer, jev-memory and agent-harness |
 | `pinned-fetch` | `src/pinned_fetch.js`, `src/private_address.js`; dev: their tests | the address-pinned fetch, shared by mail-audit and research-kit |
 | `retrieval` | `src/retrieval.js`; dev: `test/retrieval.test.js` | BM25 and rank fusion, published by vector-search and research-kit, and by jev-memory and agent-harness through the ledger |
@@ -230,7 +233,7 @@ fails the check. The bundles today:
 | `skillgate` | `src/skillgate.js`, `src/scanners.js` | skill and MCP-config vetting, published by agent-security and jev-memory |
 | `test-prng` | `test/_prng.js` | a seeded random generator for tests |
 | `test-fixtures` | `test/_fixtures.js` | fake secret-format strings for tests (`devUse`: agent-security, jev-memory) |
-| `test-setup` | `test/_setup.js` | the hermetic test boundary (empty `HOME`, scrubbed variables), preloaded by the child's `npm test` (`devUse`: jev-memory, agent-harness) |
+| `test-setup` | `test/_setup.js` | the hermetic test boundary (empty `HOME`, scrubbed variables), preloaded by the child's `npm test` (`devUse`: jev-memory, agent-harness, squeeze) |
 
 **Brand.** `src/brand.js` reads `brand.json` and `package.json` from the package root. A child
 that includes it must declare `brand`, so its messages say `Certify` or `certify`, not `Forge`
@@ -295,7 +298,7 @@ overview (`plugins`). Claude Code changes these rules. Re-check the pages before
 
 | Plugin | Kind | What it holds |
 | --- | --- | --- |
-| `humanize`, `agent-security`, `code-atlas`, `appstore-check`, `decide`, `ui-check`, `research-kit`, `note-vault`, `agent-peer`, `jev-memory`, `agent-harness` | package plugin | The tool's own `skills/`, `agents/` and `hooks/` from its `children/<name>/` folder. A skill runs the tool as `node "${CLAUDE_PLUGIN_ROOT}/bin.js"`. |
+| `humanize`, `agent-security`, `code-atlas`, `appstore-check`, `decide`, `ui-check`, `research-kit`, `note-vault`, `agent-peer`, `jev-memory`, `agent-harness`, `squeeze` | package plugin | The tool's own `skills/`, `agents/` and `hooks/` from its `children/<name>/` folder. A skill runs the tool as `node "${CLAUDE_PLUGIN_ROOT}/bin.js"`. |
 | `forge-core` | plugin kind | Puts `forge` on `PATH` through a `bin/` executable that runs `npx --yes @codewithjuber/forgekit@2`, and runs the forge-cortex MCP server (`.mcp.json`). |
 | `forge-security`, `forge-method`, `forge-research`, `forge-design`, `forge-agent-ops`, `forge-business`, `forge-crew` | theme plugin (plugin kind) | forgekit's skills and agents for one theme, copied from this repository. They call `forge`, so they set `"requires": "forge"` and need `forge-core` or an installed `forge`. |
 | `forge-guards` | plugin kind | The hooks. |
@@ -312,8 +315,8 @@ processes, so the dependency would not help its one hook that runs `forge` (`cos
 which then needs `forge` installed on the machine). Whether its hooks load on claude.ai and in
 Cowork was not verified.
 The package plugins (humanize, agent-security, code-atlas, appstore-check, decide, ui-check,
-research-kit, note-vault, agent-peer, jev-memory, agent-harness) have no `bin/` and no dependency
-on it.
+research-kit, note-vault, agent-peer, jev-memory, agent-harness, squeeze) have no `bin/` and no
+dependency on it.
 
 Install either the full `forgekit` plugin (ADR 0009) or `forge-core` plus the themes you want, not
 both: the themes are slices of the same skills, agents and hooks.

@@ -1,4 +1,4 @@
-// forge squeeze — per-command filters for package managers, containers and clusters, files,
+// squeeze — per-command filters for package managers, containers and clusters, files,
 // and network tools, plus the small helpers every filter shares (table columns, path grouping,
 // caps). src/squeeze_filters.js holds the detection table and the developer-tool filters, and
 // decides whether a filter's result is kept. A filter here is pure: clean lines in, the

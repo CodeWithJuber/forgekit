@@ -1,0 +1,68 @@
+{
+  "name": "@codewithjuber/squeeze",
+  "description": "Compress a command's output before a coding agent reads it: a filter per command (git, gh, cargo, jest/vitest, pytest, go, tsc, eslint, docker, kubectl, terraform, package installs, ls/grep, curl, psql …) and generic rules that keep errors and failing tests, fold repeats and strip ANSI. Never longer than the raw output, the exit status passes through, the full output recallable with secrets redacted, savings logged. A command line and a library. Zero dependencies.",
+  "keywords": [
+    "agent",
+    "coding-agents",
+    "claude-code",
+    "context-window",
+    "tokens",
+    "output-compression",
+    "cli",
+    "zero-dependency"
+  ],
+  "kind": "mirror",
+  "series": "0.1",
+  "brand": {
+    "brand": "Squeeze",
+    "cli": "squeeze",
+    "pkg": "@codewithjuber/squeeze",
+    "home": "~/.squeeze"
+  },
+  "use": ["brand", "math", "cli-kit", "jsonc", "guard-scanners"],
+  "devUse": ["test-setup"],
+  "files": [
+    "src/squeeze.js",
+    "src/squeeze_filters.js",
+    "src/squeeze_filters_ops.js",
+    "src/squeeze_store.js",
+    "src/squeeze_rewrite.js",
+    "src/transcripts.js",
+    "src/commands_squeeze.js",
+    "src/cli/squeeze.js"
+  ],
+  "devFiles": [
+    "test/_squeeze_fixtures.js",
+    "test/squeeze.test.js",
+    "test/squeeze_filters.test.js",
+    "test/squeeze_store.test.js",
+    "test/squeeze_rewrite.test.js"
+  ],
+  "exports": {
+    ".": "./src/squeeze.js",
+    "./filters": "./src/squeeze_filters.js",
+    "./rewrite": "./src/squeeze_rewrite.js",
+    "./store": "./src/squeeze_store.js",
+    "./package.json": "./package.json"
+  },
+  "cli": {
+    "command": "squeeze",
+    "handler": "src/cli/squeeze.js#handleSqueeze",
+    "entry": "src/commands_squeeze.js#SQUEEZE_COMMAND"
+  },
+  "plugin": {},
+  "leaks": [
+    {
+      "file": "src/squeeze_rewrite.js",
+      "pattern": "FORGE_SQUEEZE_HOOK",
+      "hits": 1,
+      "reason": "The closing line of discover's report in forgekit, which says how to turn its agent hook on. This package's command line passes hook: false (its registry entry lists no variable), so it prints `Run them as `squeeze -- <command>`` instead and never this line."
+    },
+    {
+      "file": "test/squeeze_rewrite.test.js",
+      "pattern": "FORGE_SQUEEZE_HOOK",
+      "hits": 2,
+      "reason": "The test checks both forms of discover's closing line: forgekit's names its hook variable, this package's does not."
+    }
+  ]
+}

@@ -124,7 +124,7 @@ async function main() {
     else if (decision.decision !== "allow") rewritable = false;
   }
   if (rewritable) {
-    const { claudeRewriteReply } = await import("../../src/squeeze_rewrite.js");
+    const { claudeRewriteReply } = await import("../../src/squeeze_hook.js");
     const reply = await claudeRewriteReply(data);
     if (reply) {
       if (note) reply.hookSpecificOutput.additionalContext = note;

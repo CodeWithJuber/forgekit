@@ -1,4 +1,4 @@
-// forge squeeze: the per-command filters (src/squeeze_filters.js, src/squeeze_filters_ops.js)
+// squeeze: the per-command filters (src/squeeze_filters.js, src/squeeze_filters_ops.js)
 // and the guarantees squeezeCommand gives every caller. Every family is checked on realistic
 // output (test/_squeeze_fixtures.js): the facts an agent needs survive, the noise is gone, and
 // the cut is real. Then the guarantees: never worse, never blocks, earns its keep, exit status
@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { commandLine } from "../src/brand.js";
 import { squeeze } from "../src/squeeze.js";
 import {
   acceptable,
@@ -223,8 +224,8 @@ function cli(args, cwd) {
   });
 }
 
-test("forge squeeze passes the exit status through, squeezed or not", (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "forge-sqf-"));
+test("squeeze passes the exit status through, squeezed or not", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "squeeze-sqf-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const big = cli(
     [
@@ -236,7 +237,10 @@ test("forge squeeze passes the exit status through, squeezed or not", (t) => {
     dir,
   );
   assert.equal(big.status, 7, big.stderr);
-  assert.match(big.stdout, /\[full output: forge squeeze recall [0-9a-f]{12}\]/);
+  assert.match(
+    big.stdout,
+    new RegExp(`\\[full output: ${commandLine("squeeze")} recall [0-9a-f]{12}\\]`),
+  );
   assert.match(big.stdout, /squeeze\] exit 7 · /);
   const small = cli(
     ["--", process.execPath, "-e", "process.stdout.write('one line\\n'); process.exitCode = 4"],
@@ -250,8 +254,8 @@ test("forge squeeze passes the exit status through, squeezed or not", (t) => {
   );
 });
 
-test("what forge squeeze prints is never longer than what the command printed", (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "forge-sqf-"));
+test("what squeeze prints is never longer than what the command printed", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "squeeze-sqf-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   for (const f of FIXTURES.filter((x) =>
     ["git log", "tsc", "npm install", "kubectl get pods", "pip install (failed)"].includes(x.name),
@@ -276,7 +280,7 @@ test("mutation: without the never-worse line, the guarantee test catches the reg
   // A Windows checkout may have CRLF line endings (core.autocrlf); the guard is matched on LF.
   const src = readFileSync(join(ROOT, "src", "squeeze_filters.js"), "utf8").replace(/\r\n/g, "\n");
   assert.ok(src.includes(GUARD), "the guard line the mutation removes is in the source");
-  const dir = mkdtempSync(join(tmpdir(), "forge-mutant-"));
+  const dir = mkdtempSync(join(tmpdir(), "squeeze-mutant-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const abs = (rel) => pathToFileURL(join(ROOT, "src", rel)).href;
   const mutant = src

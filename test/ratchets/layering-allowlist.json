@@ -33,7 +33,6 @@
   "src/router/index.js -> src/verify.js",
   "src/router/registry.js -> src/schema.js",
   "src/speclock.js -> src/emit/_shared.js",
-  "src/squeeze_rewrite.js -> src/hosts.js",
   "src/taste.js -> src/emit/_shared.js",
   "src/test_select.js -> src/cli/shared.js"
 ]
