@@ -52,6 +52,23 @@ forge harness ux
 forge harness revert RUN_ID --reason "edited the wrong config file"
 ```
 
+## Running queued jobs in parallel
+
+`forge harness jobs work` runs the next queued job in this checkout. With `--parallel N` (1 to 16) it runs up to N jobs at once. Each job gets its own git worktree, `.forge/worktrees/jobs/<job-id>`, on its own branch, `forge/jobs/<job-id>`, so the jobs never edit the same files. Lanes claim jobs through the queue's lease, so no job runs twice. When a job finishes, its worktree is removed if it holds no uncommitted changes. The branch is always kept, and a worktree with changes is kept and named. A job parked for an approval keeps its worktree and resumes there, and a job whose folder was deleted resumes on its branch. `--keep-failed` also keeps the worktrees of failed jobs for inspection. Verification runs in the worktree: the default receipt verifier passes only a job that changed nothing, so jobs that edit need a container verifier (`forge harness verifier set`).
+
+```sh
+forge harness jobs work --parallel 4 --keep-failed
+```
+
+## Measuring a harness change
+
+`forge eval` runs each task of a suite several times as harness runs and reports pass@k (at least one of k passes) and pass^k (all k pass). A lite set pinned by SHA-256 keeps scores comparable: a changed task is refused until `--refreeze`. `forge eval add-failure RUN_ID` turns a failed run into a regression task. `forge eval ab` compares two harness profiles on one model at an equal budget. Under the default receipt verifier an attempt that edits files cannot pass, and the result says so; bind a container verifier to evaluate such tasks. See [forge eval](/cli/substrate#forge-eval).
+
+```sh
+forge eval run --lite --repeats 5 --k 3
+forge eval ab --a coder --b careful-coder --route default
+```
+
 ## Trying a harness change on old runs
 
 `forge harness replay --rerun RUN_ID` runs a recorded run again through the harness as it stands now: the current policy, gate, budgets and model profile. The model's recorded turns are played back, and every tool output and verification verdict is served from the trace. Nothing runs and nothing is written. It prints both outcomes and where they differ, and exits 1 when they differ. It reads `harness/` before you trust an edit, so you can see what the edit does first. See [rerun a recorded run](https://github.com/CodeWithJuber/forgekit/blob/master/docs/HARNESS.md#rerun-a-recorded-run-against-the-current-harness).

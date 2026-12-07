@@ -131,7 +131,7 @@ Read `status`, `reason`, `evidence` and `usage` together. For a dedicated regist
 
 | Verifier | Evidence and usage |
 | --- | --- |
-| Default `receipt` | Run `forge verify` on a checkout whose tests you trust. The harness accepts an authenticated passing suite receipt for the current checkout and code state. A subsequent edit invalidates that proof. The receipt identifies the suites and their exit results. |
+| Default `receipt` | Run `forge verify` on a checkout whose tests you trust. The harness accepts an authenticated passing suite receipt for the current checkout and code state. A subsequent edit invalidates that proof. The receipt identifies the suites and their exit results. A run in a worktree (a parallel job or an eval attempt) has no receipt of its own. It is verified by the project checkout's receipt only while the worktree is the same commit with no edits, so the receipt never vouches for a worktree's edits. A task that edits files needs the `container` verifier, in a worktree as in the checkout. |
 | `assertions` | The operator supplies the task, run ID, ordered acceptance list and exactly one assertion per criterion. Supported checks compare exact UTF-8 bytes, SHA-256 or a JSON path and value. Declared project suites require the receipt or isolated executable verifier. |
 | `container` | Supply a pinned OCI image and explicit command, for example `{"mode":"container","runtime":"docker","image":"registry.example.org/team/review@sha256:<64-hex-digest>","command":["/bin/sh","check.sh"],"timeoutMs":30000}`. Substitute an actual preloaded image digest and a check present in the checkout. The verifier runs a temporary copy under a non-root identity with resource limits and network disabled. The image must already contain the dependencies its check needs. A missing runtime, changed input, timeout or failing exit is a failed verification. |
 
@@ -420,7 +420,7 @@ forge harness skills remove add-numbers      # drop an approved skill
 
 ## Jobs and multi-agent decisions
 
-One worker dispatches one eligible item via `jobs work`. A system timer or CI scheduler must actually call `jobs tick` and `jobs work` with the correct project, account and model access. Example manual enqueue:
+One worker dispatches one eligible item via `jobs work` (up to N at once with `--parallel N`, below). A system timer or CI scheduler must actually call `jobs tick` and `jobs work` with the correct project, account and model access. Example manual enqueue:
 
 ```json
 {
@@ -432,6 +432,19 @@ One worker dispatches one eligible item via `jobs work`. A system timer or CI sc
 
 Save that file as `job.json`, then use `forge harness jobs enqueue job.json`, `forge harness jobs work` and `forge harness jobs list`. For a scheduled review set `jobs.yaml` to `{"jobs":[{"name":"nightly-review","cron":"0 3 * * *","missed_runs":"run_once","task":"Inspect retry behavior","owner":"platform","profile":"reviewer"}],"triggers":[]}`, review and trust it, then schedule the tick and worker commands. Cron is evaluated in UTC. Conditional and signed webhook intake enqueue named work with delivery deduplication. An approval-required background call parks the job. Grant the exact approval, release the job with `forge harness jobs release JOB_ID`, then run the worker. Leases and effect checkpoints bound retries.
 
+`forge harness jobs work --parallel N` runs up to N queued jobs at once (N from 1 to 16). Each job runs in its own git worktree, `.forge/worktrees/jobs/<job-id>` on the branch `forge/jobs/<job-id>`, branched from the checkout's `HEAD`. Its tools, gate, repository slices and verifier work there; its run record, approvals and trust stay with the project.
+- Lanes claim jobs through the store's own lease, one transaction each, so two lanes never take the same job.
+- The job id is the store's UUID, so a worktree path or branch can never hold `..`, a path separator or a leading `-`.
+- A finished job's worktree is removed when it holds no uncommitted changes; the branch is always kept. A worktree with changes is kept, and the result names the files.
+- A job that will run again (parked for an approval, paused for budget, still leased) keeps its worktree and resumes there.
+- `--keep-failed` also keeps the worktree of a job that did not end `done`, for inspection.
+- Removal never forces, so no change is lost.
+- When a job's folder was deleted by hand or its worktree removed through git, the job's branch is left. The next run of that job checks the branch out again, with its commits, and never deletes or recreates it.
+- A worktree that cannot be prepared does not run the job. The job's result names the cause (for example `the job's worktree could not be prepared: a folder already exists at …`), and the job is retried with backoff like any dispatch error.
+- When git creates a worktree but leaves it on another commit (a `post-checkout` hook, say), the folder is removed again. The new branch is deleted only if it has no commit beyond the base; otherwise the error names the kept branch.
+- Verification runs in the worktree. The default `receipt` verifier passes only a job that left the tree exactly as `forge verify` verified it in the project; jobs that edit need a bound `container` verifier (`forge harness verifier set`).
+- The checkout needs at least one commit. `--parallel` runs up to N jobs once; it does not drain the queue.
+
 Use one agent until a task class warrants more. A worker contract specifies scope, evidence, result format, escalation path and budget. Workers receive an evidence brief, have zero application tools and return their report to the integrator. Shapes include author–reviewer, parallel, map–reduce and council. Council rounds record proposals, challenges, rebuttals and evidence-backed dissent. Weighted synthesis can leave a decision unresolved.
 
 ```sh
@@ -440,6 +453,8 @@ forge harness council plan workers.json
 forge harness council trial parallel frozen.json observed.json retry
 forge harness council run workers.json
 ```
+
+To measure a harness change before trusting it, `forge eval` runs each task of a suite several times as harness runs, each attempt in a fresh worktree of `HEAD` that is thrown away after it, and reports pass@k and pass^k. Under the default `receipt` verifier only an attempt that edits nothing can pass, and the result says so; bind a `container` verifier to evaluate tasks that edit. It keeps a lite set of tasks pinned by SHA-256 (a changed task is refused until `--refreeze`) and turns a failed run into a redacted regression task (`forge eval add-failure RUN_ID`). `forge eval ab --a PROFILE --b PROFILE --route ROUTE` compares two harness profiles on one model at an equal budget on the ladder. See [rollout evals](GUIDE.md#forge-eval--rollout-evals-of-the-harness-passk-passk-and-a-frozen-lite-set).
 
 Create the frozen suite and observation worksheet with `forge team evaluate`, as described in the [paired pilot](V2-IMPLEMENTATION.md). Only measured, paired observations can enable a shape for routine use in that class. `trial:true` explicitly allows an experimental run before adoption. See the [council fixtures](../test/harness_council.test.js) for complete worker contracts, trial data and the dissent record. Local fixtures exercise all branches. They do not establish a team’s productivity improvement.
 
@@ -465,12 +480,13 @@ Run `node --test --import ./test/_setup.js test/harness*.test.js` from a ForgeKi
 | Denied means denied | A stage-two profile attempts shell, deploy and an outside path. Calls produce denials and no tool effect. [Loop](../test/harness_loop.test.js) |
 | Approval means approval | No response before expiry abandons an exact action. A grant for different arguments or policy cannot authorize it. [Policy](../test/harness_policy.test.js) |
 | Budget means stop | Repeated calls and exhausted tokens stop with named reasons. Cumulative spend caps also apply across parallel processes. [Loop](../test/harness_loop.test.js) · [Router](../test/harness_router.test.js) |
-| Done means verified | A failing verifier consumes its allowed repair attempts. A stale or foreign signed receipt fails verification. [Loop](../test/harness_loop.test.js) · [Verifier](../test/harness_verify.test.js) |
+| Done means verified | A failing verifier consumes its allowed repair attempts. A stale or foreign signed receipt fails verification. In a worktree the project's receipt passes only the unedited tree: a tracked edit, an untracked file or a receipt for uncommitted project changes fails. [Loop](../test/harness_loop.test.js) · [Verifier](../test/harness_verify.test.js) |
 | Memory means proven | Tests exercise evidence level, secret rejection, recorded contradiction, demotion and scope isolation. [Memory](../test/harness_memory.test.js) |
 | Compaction preserves pins | A forced reduction retains exact task text, acceptance criteria and last verified result, or reports that the pins cannot fit. [Memory](../test/harness_memory.test.js) |
 | Injection remains data | An embedded instruction appears as tool evidence, with an injection signal in the trace. The gate still checks final tool arguments. Pattern detection does not guarantee recognition of every attack. [Loop](../test/harness_loop.test.js) |
 | Plugin can be removed | Load, exercise and unload a real declarative fixture. Existing tool handles become unusable, subscriptions disappear and repeated faults quarantine across runs. [Extensions](../test/harness_extensions.test.js) |
 | Schedule uses the same rules | A background job parks on approval and resumes through the ordinary loop. An idempotent replay cannot repeat the action. [Jobs](../test/harness_jobs.test.js) |
+| Parallel jobs stay apart | Two lanes take two of three queued jobs, both inside a run at the same moment, each in its own worktree on its own branch, and no job twice. A finished job's worktree is removed and its branch kept. A worktree with uncommitted files, a failed job's with `--keep-failed` and a parked job's are kept, and the resumed job reuses its worktree. A count outside 1–16 or a folder that is not a repository is refused before any job is claimed. A job whose folder was deleted, or whose worktree was removed, resumes on its branch with its commit; a worktree that cannot be made is the job's named result. [Parallel jobs](../test/harness_jobs_parallel.test.js) · [Worktrees](../test/workspace_worktrees.test.js) |
 | Multi-agent adoption is measured | Observed trial records select keep or revert. A missing trial defaults to one worker and simulated measurements cannot unlock a shape. A live team rollout requires its own observed data. [Council](../test/harness_council.test.js) |
 | A script is gated call by call | A denied write inside a script rejects there, and the script carries on. Step files carry `via`. The call cap, the `toolCalls` budget, the time limit, the 4-call concurrency cap, the output cap and refused writes, processes and network are each checked. [Code Mode](../test/harness_codemode.test.js) |
 | Budget notes, effort and profiles | Notes fire once each at 50%, 75% and 90% of each budget the run was given (steps, time, tokens, tool calls and cost), budgets crossing together share one note, and a budget not given stays silent. Planning, checkpoint and verify steps run one level above the base. Each route is sent the field and the clamped level its model takes, or nothing. Profiles match by model id, and a bad override refuses to load. [Profiles](../test/harness_profiles.test.js) · [Router](../test/harness_router.test.js) |

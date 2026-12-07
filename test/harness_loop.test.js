@@ -462,3 +462,39 @@ test("recovery after actual writer death reacquires the lease safely and never r
     assert.equal(invoked, inFlight ? 0 : 1);
   }
 });
+
+test("a run given a workdir edits and verifies there; its trace and approvals stay with the project", async (t) => {
+  const o = fixture(t);
+  const workdir = join(o.root, "..", "job-worktree");
+  mkdirSync(workdir);
+  writeFileSync(join(workdir, "seen.txt"), "only in the worktree\n");
+  o.policy.profiles.coder.tools.write_file = "allowed";
+  let verifiedIn = null;
+  let verifiedFor = null;
+  const r = await runHarness({
+    ...o,
+    workdir,
+    verify: async ({ root, project }) => {
+      verifiedIn = root;
+      verifiedFor = project;
+      return { ok: true, command: "test fixture", output: "fixture passed" };
+    },
+    model: steps(
+      batch(
+        call("read_file", { path: "seen.txt" }),
+        call("write_file", { path: "out.txt", content: "job output", expectedSha256: null }),
+      ),
+      final(),
+    ),
+  });
+  assert.equal(r.status, "done", r.reason);
+  assert.equal(readFileSync(join(workdir, "out.txt"), "utf8"), "job output");
+  assert.throws(() => readFileSync(join(o.root, "out.txt")), /ENOENT/);
+  assert.equal(r.events.filter((e) => e.type === "tool.executed").length, 2);
+  assert.equal(verifiedIn, workdir);
+  // The verifier also learns the project, whose signed receipt may vouch for an unedited tree.
+  assert.equal(verifiedFor, o.root);
+  // The record is the project's: `harness show` from the main checkout finds it.
+  assert.equal(readHarnessRun(o.root, r.id).status, "done");
+  assert.throws(() => readHarnessRun(workdir, r.id), /ENOENT/);
+});
