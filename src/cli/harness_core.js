@@ -36,15 +36,21 @@ async function runCore(root, request, options) {
   return runHarnessCore(root, request, options);
 }
 
+/** The core's rerun (`replay --rerun`): the built-in tools only, no approved skills. */
+async function rerunCore(root, id) {
+  const { rerunProjectHarness } = await import("../harness_rerun.js");
+  return rerunProjectHarness(root, id);
+}
+
 /**
  * One core subcommand; returns the value printed as JSON. `ext` lets the full CLI add to it:
  * `schemas` (parseArgs options per subcommand, replacing the core's), `ops` (subcommands it
  * handles once the flags are parsed: `(positionals, values) => result`), `run` (the runtime,
- * `(root, request, options)`, instead of the core's) and `tripwires` (`(records) => report`,
- * added to `stats`).
+ * `(root, request, options)`, instead of the core's), `rerun` (`replay --rerun`, `(root, id)`,
+ * instead of the core's) and `tripwires` (`(records) => report`, added to `stats`).
  * @param {string} root @param {string} op @param {string[]} args
  * @param {{schemas?: Record<string, any>, ops?: Record<string, Function>, run?: Function,
- *   tripwires?: Function}} [ext]
+ *   rerun?: Function, tripwires?: Function}} [ext]
  */
 export async function harnessCoreCommand(root, op, args, ext = {}) {
   if (op === "verifier") {
@@ -77,6 +83,7 @@ export async function harnessCoreCommand(root, op, args, ext = {}) {
       verifier: { type: "string" },
     },
     resume: { verifier: { type: "string" } },
+    replay: { rerun: { type: "boolean" } },
     ...ext.schemas,
   };
   const { positionals: p, values } = parseArgs({
@@ -164,6 +171,13 @@ export async function harnessCoreCommand(root, op, args, ext = {}) {
       return (await import("../harness_trace.js")).recoverHarnessRun(root, p[0]);
     if (op === "show") return readHarnessRun(root, p[0]);
     if (op === "steps") return listHarnessSteps(root, p[0]);
+    if (op === "replay" && v.rerun) {
+      // Re-run the recorded run against the harness as it stands now, every tool output
+      // served from the trace; exit 1 when the outcome differs from the recording.
+      const r = await (ext.rerun ?? rerunCore)(root, p[0]);
+      if (!r.same) process.exitCode = 1;
+      return r;
+    }
     if (op === "replay") return replayHarnessRun(root, p[0]);
     if (op === "audit") {
       const r = auditHarnessRun(root, p[0]);

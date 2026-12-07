@@ -78,6 +78,30 @@ forge harness council generation status|propose <class>
 forge harness council generation release <class> <frozen.json> <observations.json>
 ```
 
+## `forge eval`
+
+Rollout evals of the supervised harness. A single run of a task says little, so each task of
+`.forge/evals/suite.json` runs several times as harness runs. Each attempt starts from `HEAD`
+in a fresh git worktree, which is thrown away afterwards. The harness's own verification
+decides each run. The report gives:
+- **pass@k:** at least one of k runs passes (Chen et al.'s unbiased estimator).
+- **pass^k:** all k runs pass.
+
+A small **lite set** is pinned in the repository by each task's SHA-256. A run refuses a lite
+task whose content changed, and names it, until `--refreeze` accepts the change.
+`add-failure` turns a failed recorded run into a regression task, with every string redacted.
+`ab` runs two harness profiles on one model route. It grades the second against the first on the
+equal-budget ladder above.
+
+```bash
+forge eval freeze --ids retry-bug,empty-config        # pin the lite set (<suite>.lite.json)
+forge eval run --lite --repeats 5 --k 3                # pass@3 and pass^3 per task and overall
+forge eval add-failure RUN_ID                           # a failed harness run becomes a task
+forge eval ab --a coder --b careful-coder --route default
+```
+
+Each run calls the route's model and spends its budget.
+
 ## `forge sprint`
 
 A three-agent app harness. The app-planner writes a product spec in sprints. The app-generator

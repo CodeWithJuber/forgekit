@@ -125,6 +125,7 @@ const HANDLERS = {
   choose: async (argv) =>
     (await import("./cli/choose.js")).handleChoose(argv, { recordWith: `${BRAND.cli} decide` }),
   certify: async (argv) => (await import("./cli/certify.js")).handleCertify(argv),
+  eval: async (argv) => (await import("./cli/eval.js")).handleEval(argv),
   atlas: async (argv) => (await import("./cli/atlas.js")).handleAtlas(argv),
   // forgekit's optional embedding provider and its model client reach humanize from here, so
   // neither is in the import closure of the humanize command or library.
@@ -169,6 +170,7 @@ const HANDLERS = {
   recap: async (argv) => (await import("./cli/recap.js")).handleRecap(argv),
   ship: async (argv) => (await import("./cli/ship.js")).handleShip(argv),
   cache: async (argv) => (await import("./cli/cache.js")).handleCache(argv),
+  traces: async (argv) => (await import("./cli/traces.js")).handleTraces(argv),
   ...evidenceHandlers,
   ...memoryHandlers,
   ...claimHandlers,

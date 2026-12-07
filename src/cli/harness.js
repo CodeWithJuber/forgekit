@@ -157,6 +157,12 @@ async function command(root, op, args) {
     },
     run: async (r, request, options) =>
       (await import("../harness_runtime.js")).runProjectHarness(r, request, options),
+    // `replay --rerun` with forge's approved skill tools beside the built-in ones.
+    rerun: async (r, id) => {
+      const { rerunProjectHarness } = await import("../harness_rerun.js");
+      const { FORGE_HARNESS_ADAPTERS } = await import("../harness_runtime.js");
+      return rerunProjectHarness(r, id, FORGE_HARNESS_ADAPTERS);
+    },
     tripwires: async (records) => (await import("../tripwires.js")).tripWires(records),
   });
 }

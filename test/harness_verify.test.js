@@ -93,6 +93,10 @@ test("without a receipt adapter, receipt mode and file assertions fail closed", 
     assert.equal(r.ok, false);
     assert.equal(r.scope, undefined, "no verification scope is claimed");
     assert.match(r.output, /No receipt checker/);
+    // A worktree run names its project too; without a checker that fails closed the same way.
+    const inWorktree = await createHarnessVerifier(undefined, adapter)({ root, project: repo() });
+    assert.equal(inWorktree.ok, false);
+    assert.match(inWorktree.output, /No receipt checker/);
   }
 });
 test("container checks reject mutable tags, unknown runtime names and absent runtimes", async () => {

@@ -2,6 +2,8 @@
 // normalizes the request, builds the router, budget, hooks, tools and verifier, and hands the
 // run to the loop. Callers choose a transport and pass adapters, never a second executor that
 // can bypass the run policy. test/harness_runtime_core.test.js keeps it the only importer.
+// A rerun of a recorded run (`replay --rerun`, src/harness_rerun.js) comes in through
+// rerunHarnessLoop: the same loop, fed only inert, recorded pieces.
 //
 // Adapters are optional; each one only adds to a run, none can loosen the policy:
 // - `memory(root, policy)`: the run's memory store (recall, observe, finish), or none;
@@ -15,11 +17,29 @@ import { harnessAdvisorConfig } from "./harness_advisor.js";
 import { harnessBudget, loadHarnessConfig, localVerifier } from "./harness_config.js";
 import { normalizeHarnessRequest } from "./harness_gateway.js";
 import { createHarnessHooks } from "./harness_hooks.js";
-import { runHarness } from "./harness_loop.js";
+import { readStepTool, runHarness } from "./harness_loop.js";
 import { createHarnessModel } from "./harness_router.js";
 import { createHarnessTools } from "./harness_tools.js";
 import { readHarnessRun } from "./harness_trace.js";
 import { createHarnessVerifier } from "./harness_verify.js";
+
+/** The loop's own `read_step` tool, which a rerun serves from the trace like any other. */
+export { readStepTool };
+
+/**
+ * A recorded run played back through the loop, for `replay --rerun` (src/harness_rerun.js).
+ * Every live run comes in through runHarnessCore; a rerun brings its own pieces, all inert: a
+ * run record that lives only in memory (memoryHarnessRun, so nothing is written), the model's
+ * recorded turns, tools whose executors serve the recorded outputs, and the recorded verdicts.
+ * The policy, gate, validators and budgets it is given decide what happens to them, as the
+ * trusted ones do in a live run.
+ * @param {any} options runHarness's options; `record` must be an in-memory record
+ */
+export function rerunHarnessLoop(options) {
+  if (options?.record?.inMemory !== true)
+    throw new Error("A rerun plays a recorded run back into an in-memory record only");
+  return runHarness(options);
+}
 
 /** No extension adapter: nothing loaded, nothing to unload. */
 const NO_EXTENSIONS = Object.freeze({
@@ -141,6 +161,9 @@ export async function runHarnessCore(root, raw, options = {}, adapters = {}) {
           : []),
       ],
       resume: resumed?.id,
+      // A parallel job's own worktree (src/harness_jobs.js dispatchParallel) or an eval
+      // attempt's (src/cli/eval.js); else the project.
+      workdir: options.workdir,
       signal: options.signal,
       onCheckpoint: options.onCheckpoint,
       inputDigest: options.inputDigest,

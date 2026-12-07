@@ -1,8 +1,16 @@
 // Offline, paired release decision. A frozen plan pins task definitions, controls
 // and both configurations. Neither a template nor a simulation is a measured run.
+//
+// Below it, the rollout eval runner (`forge eval`): every task runs n times, because one run
+// per task cannot tell a flaky harness from a reliable one. pass@k is the chance that at
+// least one of k runs passes, pass^k the chance that all k do; a frozen lite set pins a small
+// suite by each task's SHA-256 so scores stay comparable over time; a failed recorded run
+// becomes a regression task; and two harness profiles are compared at an equal budget on the
+// ladder (src/ladder.js).
 import { createHash } from "node:crypto";
 import { closeSync, fstatSync, openSync, readFileSync, writeFileSync } from "node:fs";
-import { hasSecret } from "./secrets.js";
+import { gradeLadder, LADDER_ALPHA, LADDER_LEVELS, passAllN, passAtN } from "./ladder.js";
+import { hasSecret, redactSecrets } from "./secrets.js";
 
 const VERSION = 1;
 const MIN_TASKS = 20;
@@ -228,4 +236,316 @@ export function rolloutCommand(args) {
   throw new Error(
     "Use forge team evaluate init <suite>, freeze <suite> <frozen>, template <frozen> <runs>, or compare <frozen> <runs>",
   );
+}
+
+// ------------------------------------------------------------------ the eval runner
+
+const EVAL_VERSION = 1;
+/** A task id is also a file-safe, argument-safe name: no leading "-", no "/", no "..". */
+const TASK_ID = /^[a-zA-Z0-9][a-zA-Z0-9_:-]{0,79}$/;
+/** Harness profile and route ids, as the job queue accepts them (src/harness_jobs.js). */
+const NAME = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/;
+const SHA256 = /^[a-f0-9]{64}$/;
+export const MAX_REPEATS = 100;
+const MAX_TASKS = 1000;
+
+function checkCounts(n, c, k) {
+  if (
+    !Number.isSafeInteger(n) ||
+    !Number.isSafeInteger(c) ||
+    !Number.isSafeInteger(k) ||
+    n < 1 ||
+    c < 0 ||
+    c > n ||
+    k < 1 ||
+    k > n
+  )
+    throw new Error(
+      `Need whole numbers with 0 ≤ passes ≤ runs and 1 ≤ k ≤ runs (got ${n} runs, ${c} passes, k = ${k})`,
+    );
+}
+/** pass@k, unbiased (Chen et al. 2021): 1 − C(n−c,k)/C(n,k) from n runs with c passes. */
+export function passAtK(n, c, k) {
+  checkCounts(n, c, k);
+  return passAtN(n, c, k);
+}
+/** pass^k: C(c,k)/C(n,k), the chance that k runs drawn from the n all pass. */
+export function passHatK(n, c, k) {
+  checkCounts(n, c, k);
+  return passAllN(n, c, k);
+}
+
+function text(s, name, max) {
+  // NUL and ESC would corrupt a terminal or a file name; newlines and tabs are fine in a task.
+  if (
+    typeof s !== "string" ||
+    !s.trim() ||
+    s.length > max ||
+    s.includes("\0") ||
+    s.includes("\u001b")
+  )
+    throw new Error(`Expected a ${name} of 1–${max} characters`);
+  if (hasSecret(s)) throw new Error(`The ${name} contains secret-shaped material`);
+  return s;
+}
+function taskId(id) {
+  if (typeof id !== "string" || !TASK_ID.test(id))
+    throw new Error(
+      `Invalid task id ${JSON.stringify(String(id).slice(0, 90))}: use letters, digits, _ : - (at most 80, not starting with - )`,
+    );
+  return id;
+}
+/** @typedef {{id: string, task: string, acceptance: string[], profile?: string,
+ *   source?: {run: string, status: string, reason?: string}}} EvalTask */
+/** @returns {EvalTask} */
+function checkTask(t) {
+  if (!t || typeof t !== "object" || Array.isArray(t)) throw new Error("Each task is an object");
+  const acceptance = t.acceptance ?? [];
+  if (!Array.isArray(acceptance) || acceptance.length > 32)
+    throw new Error("acceptance is a list of at most 32 criteria");
+  if (t.profile !== undefined && (typeof t.profile !== "string" || !NAME.test(t.profile)))
+    throw new Error("Invalid harness profile name");
+  /** @type {EvalTask} */
+  const out = {
+    id: taskId(t.id),
+    task: text(t.task, "task", 16384),
+    acceptance: acceptance.map((a) => text(a, "acceptance criterion", 2048)),
+    ...(t.profile === undefined ? {} : { profile: t.profile }),
+  };
+  if (t.source !== undefined) {
+    const src = t.source;
+    if (!src || typeof src !== "object" || Array.isArray(src))
+      throw new Error("source is an object");
+    out.source = {
+      run: text(src.run, "source run id", 120),
+      status: text(src.status, "source status", 80),
+      ...(src.reason === undefined ? {} : { reason: text(src.reason, "source reason", 500) }),
+    };
+  }
+  return out;
+}
+
+/** A validated eval suite: {version: 1, tasks: [{id, task, acceptance, profile?, source?}]}. */
+export function checkEvalSuite(raw) {
+  if (raw?.version !== EVAL_VERSION) throw new Error("An eval suite has version 1");
+  if (!Array.isArray(raw.tasks) || raw.tasks.length < 1 || raw.tasks.length > MAX_TASKS)
+    throw new Error(`An eval suite has 1–${MAX_TASKS} tasks`);
+  const ids = new Set();
+  const tasks = raw.tasks.map((t) => {
+    const task = checkTask(t);
+    if (ids.has(task.id)) throw new Error(`Duplicate task id ${task.id}`);
+    ids.add(task.id);
+    return task;
+  });
+  return { version: EVAL_VERSION, tasks };
+}
+
+/** SHA-256 of a task's content, rebuilt in a fixed key order (JSON key order is immaterial). */
+export function taskDigest(task) {
+  const t = checkTask(task);
+  const canonical = {
+    id: t.id,
+    task: t.task,
+    acceptance: t.acceptance,
+    profile: t.profile ?? null,
+    source: t.source
+      ? { run: t.source.run, status: t.source.status, reason: t.source.reason ?? null }
+      : null,
+  };
+  return createHash("sha256").update(JSON.stringify(canonical)).digest("hex");
+}
+
+/** Freeze a lite set: the named tasks (default all) with each one's SHA-256. */
+export function freezeLite(suite, ids = suite.tasks.map((t) => t.id)) {
+  const byId = new Map(suite.tasks.map((t) => [t.id, t]));
+  if (!Array.isArray(ids) || !ids.length)
+    throw new Error("Name at least one task for the lite set");
+  if (new Set(ids).size !== ids.length) throw new Error("A lite set names each task once");
+  return {
+    version: EVAL_VERSION,
+    tasks: ids.map((id) => {
+      const task = byId.get(taskId(id));
+      if (!task) throw new Error(`Task ${id} is not in the suite`);
+      return { id, sha256: taskDigest(task) };
+    }),
+  };
+}
+
+function checkLite(raw) {
+  if (raw?.version !== EVAL_VERSION || !Array.isArray(raw.tasks) || !raw.tasks.length)
+    throw new Error("A lite set has version 1 and at least one task");
+  if (raw.tasks.length > MAX_TASKS) throw new Error(`A lite set has at most ${MAX_TASKS} tasks`);
+  const ids = new Set();
+  return raw.tasks.map((t) => {
+    if (typeof t?.sha256 !== "string" || !SHA256.test(t.sha256))
+      throw new Error("Each lite task carries a lowercase hex SHA-256");
+    if (ids.has(taskId(t.id))) throw new Error(`The lite set names ${t.id} twice`);
+    ids.add(t.id);
+    return { id: t.id, sha256: t.sha256 };
+  });
+}
+
+/**
+ * The lite tasks of a suite. Every frozen task must still be in the suite with the content it
+ * had when frozen; otherwise this refuses, naming the task, unless `refreeze` accepts the new
+ * content (and drops tasks that left the suite). Returns the tasks, the lite set to keep and
+ * the ids whose hash changed or that were dropped.
+ */
+export function liteTasks(suite, lite, { refreeze = false } = {}) {
+  const frozen = checkLite(lite);
+  const byId = new Map(suite.tasks.map((t) => [t.id, t]));
+  const tasks = [];
+  const kept = [];
+  const changed = [];
+  for (const { id, sha256 } of frozen) {
+    const task = byId.get(id);
+    if (!task) {
+      if (!refreeze)
+        throw new Error(
+          `The frozen lite task "${id}" is no longer in the suite. Restore it, or pass --refreeze to drop it from the lite set.`,
+        );
+      changed.push(id);
+      continue;
+    }
+    const now = taskDigest(task);
+    if (now !== sha256) {
+      if (!refreeze)
+        throw new Error(
+          `The frozen lite task "${id}" changed since it was frozen (SHA-256 ${sha256.slice(0, 12)}…, now ${now.slice(0, 12)}…). Scores before and after would not be comparable. Restore the task, or pass --refreeze to accept its new content.`,
+        );
+      changed.push(id);
+    }
+    tasks.push(task);
+    kept.push({ id, sha256: now });
+  }
+  if (!tasks.length) throw new Error("No lite task is left in the suite; freeze a new lite set");
+  return { tasks, lite: { version: EVAL_VERSION, tasks: kept }, changed };
+}
+
+/**
+ * Run every task `repeats` times, one after another. `run(task, {attempt, arm})` resolves to
+ * {passed, tokens, costUsd?, runId?}; a thrown error stops the eval (an infrastructure
+ * failure is not a task failure).
+ */
+export async function runRepeats({ tasks, repeats, run, arm = "default" }) {
+  if (!Number.isSafeInteger(repeats) || repeats < 1 || repeats > MAX_REPEATS)
+    throw new Error(`repeats must be a whole number from 1 to ${MAX_REPEATS}`);
+  const records = [];
+  for (const task of tasks)
+    for (let attempt = 1; attempt <= repeats; attempt++) {
+      const r = await run(task, { attempt, arm });
+      if (typeof r?.passed !== "boolean")
+        throw new Error(`The runner must report passed: true/false (task ${task.id})`);
+      if (!(typeof r.tokens === "number" && Number.isFinite(r.tokens) && r.tokens >= 0))
+        throw new Error(`The runner must report non-negative tokens (task ${task.id})`);
+      const costUsd = Number.isFinite(r.costUsd) && r.costUsd >= 0 ? r.costUsd : 0;
+      records.push({
+        id: task.id,
+        attempt,
+        passed: r.passed,
+        tokens: r.tokens,
+        costUsd,
+        ...(typeof r.runId === "string" ? { runId: r.runId } : {}),
+      });
+    }
+  return records;
+}
+
+/** pass@k and pass^k per task and their means over tasks, from repeat records. */
+export function summarizeRepeats(records, k) {
+  /** @type {Map<string, {n: number, c: number, tokens: number}>} */
+  const byId = new Map();
+  for (const r of records) {
+    const t = byId.get(r.id) ?? { n: 0, c: 0, tokens: 0 };
+    t.n++;
+    t.c += Number(r.passed);
+    t.tokens += r.tokens;
+    byId.set(r.id, t);
+  }
+  if (!byId.size) throw new Error("No runs to summarize");
+  const tasks = [...byId].map(([id, t]) => ({
+    id,
+    n: t.n,
+    c: t.c,
+    passAtK: passAtK(t.n, t.c, k),
+    passHatK: passHatK(t.n, t.c, k),
+    tokens: t.tokens,
+  }));
+  const mean = (f) => tasks.reduce((s, t) => s + t[f], 0) / tasks.length;
+  return {
+    k,
+    runs: records.length,
+    tokens: records.reduce((s, r) => s + r.tokens, 0),
+    costUsd: records.reduce((s, r) => s + (r.costUsd ?? 0), 0),
+    passAtK: mean("passAtK"),
+    passHatK: mean("passHatK"),
+    tasks,
+  };
+}
+
+/**
+ * Harness A/B: the same tasks, `repeats` runs each, under arm a (the baseline) and arm b (the
+ * candidate), each arm a profile of one harness. The ladder grades b's runs against a's as
+ * independent runs at an equal token budget; b wins only on a level the ladder clears.
+ */
+export async function compareArms({ tasks, repeats, k, a, b, alpha = LADDER_ALPHA }) {
+  if (!a?.name || !b?.name || a.name === b.name)
+    throw new Error("The two arms must name different harness profiles");
+  const ra = await runRepeats({ tasks, repeats, run: a.run, arm: a.name });
+  const rb = await runRepeats({ tasks, repeats, run: b.run, arm: b.name });
+  const rows = (records) => records.map((r) => ({ id: r.id, correct: r.passed, tokens: r.tokens }));
+  const ladder = gradeLadder({ group: rows(rb), pool: rows(ra), alpha });
+  const winner = ladder.level >= 1 ? b.name : null;
+  return {
+    k,
+    repeats,
+    tasks: tasks.length,
+    a: { name: a.name, ...summarizeRepeats(ra, k) },
+    b: { name: b.name, ...summarizeRepeats(rb, k) },
+    ladder,
+    winner,
+    verdict: winner
+      ? `${b.name} beats ${a.name} at an equal budget (ladder level ${ladder.level}: ${LADDER_LEVELS[ladder.level]})`
+      : `no evidence that ${b.name} beats ${a.name} at an equal budget (ladder level 0)`,
+  };
+}
+
+const UNFINISHED = new Set(["running", "pending", "approval_pending"]);
+/**
+ * A regression task from a failed recorded harness run (src/harness_trace.js readHarnessRun).
+ * Every string it writes is redacted. The default id is derived from a digest of the run id,
+ * so a run id never has to be a safe file or task name itself.
+ */
+export function failureTask(record, { id = undefined } = {}) {
+  if (!record || typeof record !== "object" || typeof record.id !== "string")
+    throw new Error("Expected a recorded harness run");
+  if (record.status === "done" && record.evidence?.ok === true)
+    throw new Error(
+      `Run ${redactSecrets(record.id)} passed; only a failed run becomes a regression task`,
+    );
+  if (UNFINISHED.has(record.status))
+    throw new Error(`Run ${redactSecrets(record.id)} has not finished (${record.status})`);
+  const request = record.request ?? {};
+  const clean = (s, max) => redactSecrets(String(s ?? "")).slice(0, max);
+  const task = {
+    id:
+      id === undefined
+        ? `regression-${createHash("sha256").update(record.id).digest("hex").slice(0, 12)}`
+        : taskId(id),
+    task: clean(request.task, 16384),
+    acceptance: (Array.isArray(request.acceptance) ? request.acceptance : [])
+      .slice(0, 32)
+      .map((a) => clean(a, 2048))
+      .filter((a) => a.trim()),
+    ...(typeof request.profile === "string" && NAME.test(request.profile)
+      ? { profile: redactSecrets(request.profile) }
+      : {}),
+    source: {
+      run: clean(record.id, 120),
+      status: clean(record.status ?? "unknown", 80) || "unknown",
+      ...(record.reason ? { reason: clean(record.reason, 500) } : {}),
+    },
+  };
+  if (!task.task.trim()) throw new Error("The run recorded no task text");
+  return checkTask(task);
 }
