@@ -12,7 +12,10 @@ import { board, claudeState, codexState, history, parseSince } from "../src/stan
 import { dashSession } from "./_dash_session.js";
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "cli.js");
-const NOW = Date.parse("2026-11-29T12:00:00Z");
+// The fixture is dated from the real clock: the CLI test runs `standup` in a child process that
+// reads Date.now(), so a pinned date fell outside its `--since 7d` window once it was a week old.
+// Every other assertion here is relative to NOW, so the tests stay deterministic.
+const NOW = Date.now();
 const MIN = 60000;
 const iso = (agoMin) => new Date(NOW - agoMin * MIN).toISOString();
 const jsonl = (rows) => `${rows.map((r) => JSON.stringify(r)).join("\n")}\n`;
