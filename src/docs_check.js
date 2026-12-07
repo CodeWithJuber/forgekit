@@ -735,19 +735,24 @@ function checkCrosswalk(root, issues) {
  * check — the site is a curated quickstart; the exhaustive env surface is GUIDE's job
  * (checkEnvVars already reconciles it). No-ops when `mintlify/` is absent; translated
  * locales aren't scanned (identifiers are literal, so English coverage is the real guard).
+ * The changelog page is history rendered from CHANGELOG.md, so (b) skips it as it skips
+ * CHANGELOG.md: it rightly names variables since removed, and placeholders like FORGE_X.
  */
 function checkMintlify(root, issues) {
   const base = join(root, "mintlify");
   if (!existsSync(base)) return;
   const dirs = ["", "cli", "concepts", "guides", "changelog"];
   let text = "";
+  let current = "";
   for (const d of dirs) {
     const dir = d ? join(base, d) : base;
     if (!existsSync(dir)) continue;
     for (const f of readdirSync(dir)) {
       if (!f.endsWith(".mdx") && !f.endsWith(".md")) continue;
       try {
-        text += `${readFileSync(join(dir, f), "utf8")}\n`;
+        const page = `${readFileSync(join(dir, f), "utf8")}\n`;
+        text += page;
+        if (d !== "changelog") current += page;
       } catch {}
     }
   }
@@ -764,7 +769,7 @@ function checkMintlify(root, issues) {
   }
   const read = envVarsRead(root);
   const named = new Set();
-  for (const m of text.matchAll(ENV_PREFIX_RE)) named.add(m[1]);
+  for (const m of current.matchAll(ENV_PREFIX_RE)) named.add(m[1]);
   for (const v of named) {
     if (INTERNAL_ENV.has(v) || read.has(v)) continue;
     issues.push({
