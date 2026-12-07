@@ -1,11 +1,14 @@
-// forge CLI — `forge mail-audit <domain>`: the email deliverability audit in src/mail_audit.js.
+// The `mail-audit <domain>` command: the email deliverability audit in src/mail_audit.js.
 // It makes real network calls: DNS queries through Node's resolver (node:dns/promises, the
 // system's configured DNS servers) and, only when the domain publishes an MTA-STS record and the
 // policy host resolves to public addresses, one HTTPS GET of the MTA-STS policy file. Nothing
 // else is contacted, and no credential is read.
-import { BRAND, paint } from "./shared.js";
+// Imported directly, not through ./shared.js: this module is also published on its own as the
+// whole command line of a standalone package, and shared.js reads a variable only the full CLI has.
+import { commandLine } from "../brand.js";
+import { paint } from "../fmt.js";
 
-const USAGE = `${BRAND.cli} mail-audit <domain> [--selector <s>]… [--json]`;
+const USAGE = `${commandLine("mail-audit")} <domain> [--selector <s>]… [--json]`;
 /** DNS and policy text is already cut and cleaned by the module; this guards the rest. */
 const safe = (s) => String(s).replace(/[\p{Cc}\p{Cf}]/gu, "?");
 
@@ -66,7 +69,7 @@ function render(r) {
 }
 
 /**
- * `forge mail-audit <domain> [--selector <s>]… [--json]`. `deps` lets a test pass a resolver,
+ * `mail-audit <domain> [--selector <s>]… [--json]`. `deps` lets a test pass a resolver,
  * fetch and clock to the audit; the CLI passes none, so the real DNS and fetch are used.
  * @param {string[]} argv
  * @param {{resolver?: object, fetch?: Function, now?: () => Date}} [deps]
@@ -78,7 +81,7 @@ export async function handleMailAudit(argv, deps = {}) {
   const pos = parsed?.positionals ?? [];
   if (pos.length !== 1) {
     process.stderr.write(
-      `${BRAND.cli} mail-audit: ${pos.length ? "takes one domain" : "needs a domain, such as example.com"}\nusage: ${USAGE}\n`,
+      `${commandLine("mail-audit")}: ${pos.length ? "takes one domain" : "needs a domain, such as example.com"}\nusage: ${USAGE}\n`,
     );
     process.exitCode = 1;
     return;
@@ -92,7 +95,7 @@ export async function handleMailAudit(argv, deps = {}) {
   } catch (err) {
     // mailAudit throws only for input it refuses, before any DNS query or fetch.
     process.stderr.write(
-      `${BRAND.cli} mail-audit: ${/** @type {Error} */ (err).message}\nusage: ${USAGE}\n`,
+      `${commandLine("mail-audit")}: ${/** @type {Error} */ (err).message}\nusage: ${USAGE}\n`,
     );
     process.exitCode = 1;
     return;

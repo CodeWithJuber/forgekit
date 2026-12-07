@@ -8,6 +8,7 @@
       "test/**",
       "scripts/**",
       "bench/**",
+      "children/**",
       "global/guards/run.mjs",
       "global/guards/hookfield.mjs",
       "global/guards/protect-paths.mjs"

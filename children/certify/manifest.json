@@ -1,0 +1,123 @@
+{
+  "name": "@codewithjuber/certify",
+  "description": "Yes/no answers that ship with a certificate an independent checker re-verifies: graph reachability, finite-state-machine equivalence, a clarify-first rule and signed CI receipts. Zero dependencies.",
+  "keywords": [
+    "certificate",
+    "verification",
+    "reachability",
+    "finite-state-machine",
+    "equivalence-checking",
+    "proof-carrying",
+    "zero-dependency"
+  ],
+  "kind": "mirror",
+  "series": "0.1",
+  "brand": {
+    "brand": "Certify",
+    "cli": "certify",
+    "pkg": "@codewithjuber/certify",
+    "home": "~/.certify"
+  },
+  "use": ["brand"],
+  "files": [
+    "src/certify/ci_attention.js",
+    "src/certify/clarify.js",
+    "src/certify/core.js",
+    "src/certify/fsm.js",
+    "src/certify/index.js",
+    "src/certify/reach.js",
+    "src/certify/receipts.js",
+    "data/ci_attention.json"
+  ],
+  "devFiles": [
+    "test/certify_ci_attention.test.js",
+    "test/certify_clarify.test.js",
+    "test/certify_core.test.js",
+    "test/certify_fsm.test.js",
+    "test/certify_index.test.js",
+    "test/certify_reach.test.js",
+    "test/certify_receipts.test.js",
+    "test/_prng.js",
+    "test/fixtures/exact_guarantees/**",
+    "src/mathcore/stats.js",
+    "src/mathcore/sample.js"
+  ],
+  "exports": {
+    ".": "./src/certify/index.js",
+    "./core": "./src/certify/core.js",
+    "./reach": "./src/certify/reach.js",
+    "./fsm": "./src/certify/fsm.js",
+    "./clarify": "./src/certify/clarify.js",
+    "./receipts": "./src/certify/receipts.js",
+    "./ci-attention": "./src/certify/ci_attention.js",
+    "./package.json": "./package.json"
+  },
+  "leaks": [
+    {
+      "file": "test/certify_ci_attention.test.js",
+      "pattern": "forgekit",
+      "hits": 18,
+      "reason": "The test reads recorded forgekit CI fixtures, so it names the repository (owner/forgekit) the evidence was taken from. Not visible to a package user."
+    },
+    {
+      "file": "test/certify_clarify.test.js",
+      "pattern": "forgekit",
+      "hits": 4,
+      "reason": "The tests name the forgekit repository in clarify-first examples (a CI scope string). Not visible to a package user."
+    },
+    {
+      "file": "test/certify_receipts.test.js",
+      "pattern": "forgekit",
+      "hits": 4,
+      "reason": "The test reads recorded forgekit CI fixtures, so it names the repository (owner/forgekit) the evidence was taken from. Not visible to a package user."
+    },
+    {
+      "file": "test/fixtures/exact_guarantees/README.md",
+      "pattern": "ForgeKit",
+      "hits": 1,
+      "reason": "Fixture README describing where the recorded forgekit CI evidence came from; test-only documentation."
+    },
+    {
+      "file": "test/fixtures/exact_guarantees/README.md",
+      "pattern": "forgekit",
+      "hits": 9,
+      "reason": "Fixture README describing where the recorded forgekit CI evidence came from; test-only documentation."
+    },
+    {
+      "file": "test/fixtures/exact_guarantees/forgekit_ci.json",
+      "pattern": "forgekit",
+      "hits": 65,
+      "reason": "Recorded CI evidence of the forgekit repository (repository name, run URLs, signed data): a test input that must stay byte-identical, and the tests assert on it. Not visible to a package user."
+    },
+    {
+      "file": "test/fixtures/exact_guarantees/forgekit_failed.json",
+      "pattern": "forgekit",
+      "hits": 25,
+      "reason": "Recorded CI evidence of the forgekit repository (repository name, run URLs, signed data): a test input that must stay byte-identical, and the tests assert on it. Not visible to a package user."
+    },
+    {
+      "file": "test/fixtures/exact_guarantees/live_github_reads.json",
+      "pattern": "forgekit",
+      "hits": 264,
+      "reason": "Recorded CI evidence of the forgekit repository (repository name, run URLs, signed data): a test input that must stay byte-identical, and the tests assert on it. Not visible to a package user."
+    },
+    {
+      "file": "test/fixtures/exact_guarantees/live_receipts.json",
+      "pattern": "forgekit",
+      "hits": 41,
+      "reason": "Recorded CI evidence of the forgekit repository (repository name, run URLs, signed data): a test input that must stay byte-identical, and the tests assert on it. Not visible to a package user."
+    },
+    {
+      "file": "test/fixtures/exact_guarantees/results_evidence.json",
+      "pattern": "forgekit",
+      "hits": 2,
+      "reason": "Recorded CI evidence of the forgekit repository (repository name, run URLs, signed data): a test input that must stay byte-identical, and the tests assert on it. Not visible to a package user."
+    },
+    {
+      "file": "test/fixtures/exact_guarantees/results_live_replay.json",
+      "pattern": "forgekit",
+      "hits": 46,
+      "reason": "Recorded CI evidence of the forgekit repository (repository name, run URLs, signed data): a test input that must stay byte-identical, and the tests assert on it. Not visible to a package user."
+    }
+  ]
+}

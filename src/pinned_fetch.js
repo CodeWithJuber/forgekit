@@ -17,7 +17,7 @@ import { request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
 import { pipeline, Readable } from "node:stream";
 import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
-import { isPrivateAddress } from "./discover_audit.js";
+import { isPrivateAddress } from "./private_address.js";
 
 /**
  * Redirects followed in "follow" mode. Fetch Standard §4.5 HTTP-redirect fetch, step 7: "If

@@ -1009,9 +1009,24 @@ test("review: the default policy fetch connects only to the addresses it checked
 });
 
 test("review: with a proxy configured the policy is not fetched, and the finding says why", async (t) => {
+  // Hermetic: the machine's own proxy settings (any spelling) are saved, cleared for this test
+  // and put back after it. A lower-case no_proxy, for one, would outrank the NO_PROXY set below.
+  const PROXY_VARS = [
+    "HTTPS_PROXY",
+    "https_proxy",
+    "HTTP_PROXY",
+    "http_proxy",
+    "ALL_PROXY",
+    "all_proxy",
+    "NO_PROXY",
+    "no_proxy",
+  ];
+  const saved = new Map(PROXY_VARS.map((k) => [k, process.env[k]]));
+  for (const k of PROXY_VARS) delete process.env[k];
   t.after(() => {
-    delete process.env.HTTPS_PROXY;
-    delete process.env.NO_PROXY;
+    for (const [k, v] of saved)
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
   });
   process.env.HTTPS_PROXY = "http://user:s3cret@proxy.corp.example:3128";
   const seen = [];
