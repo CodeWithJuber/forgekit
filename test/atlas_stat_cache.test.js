@@ -19,6 +19,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { test } from "node:test";
 import { build, indexedText, isStale, load } from "../src/atlas.js";
+import { BRAND } from "../src/brand.js";
 
 // Whole seconds, three days back: far outside the 2 s window, and the same timestamp every time
 // it is set again (a fractional value could round differently on the way to the file system).
@@ -58,8 +59,8 @@ function counter(root) {
   return { read, paths };
 }
 
-const atlasBytes = (root) => readFileSync(join(root, ".forge", "atlas.json"));
-const cacheFile = (root) => join(root, ".forge", "atlas.cache.json");
+const atlasBytes = (root) => readFileSync(join(root, BRAND.dir, "atlas.json"));
+const cacheFile = (root) => join(root, BRAND.dir, "atlas.cache.json");
 
 test("FR-003: an unchanged rebuild and isStale() read no file; after one edit only that file is read", () => {
   const root = fixture();
@@ -211,7 +212,7 @@ test("FR-002: atlas.json from a rebuild is byte-identical to a cold build of the
   utimesSync(b, OLD + 60, OLD + 60);
   build({ root });
   const incremental = atlasBytes(root);
-  rmSync(join(root, ".forge"), { recursive: true, force: true });
+  rmSync(join(root, BRAND.dir), { recursive: true, force: true });
   build({ root });
   assert.ok(
     atlasBytes(root).equals(incremental),
@@ -276,7 +277,7 @@ test("FR-005: a cache from before the stat table is accepted, re-hashed once, th
   assert.deepEqual(settled.paths, [], "and the next build records them");
 
   // Without the marker the output is the same as before the cache was rewritten.
-  rmSync(join(root, ".forge"), { recursive: true, force: true });
+  rmSync(join(root, BRAND.dir), { recursive: true, force: true });
   build({ root });
   assert.ok(atlasBytes(root).equals(before));
 });

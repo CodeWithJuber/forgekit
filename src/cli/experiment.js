@@ -1,11 +1,16 @@
-// forge CLI — `forge experiment`: plan and read an A/B test and a funnel with the maths in
+// The `experiment` command: plan and read an A/B test and a funnel with the maths in
 // src/experiment.js (visitors per arm, a sample-ratio-mismatch check, two arms compared with a
 // fixed-sample interval and an anytime-valid one, funnel conversion with exact intervals, and a
 // UTM link linter). The handler only parses the arguments and prints; it reads the files it is
-// given and nothing else, and calls no network or model.
+// given and nothing else, and calls no network or model. Imported directly, not through
+// ./shared.js: this module is also published on its own in a standalone package, and shared.js
+// reads a variable only the full CLI has.
 import { readFileSync, statSync } from "node:fs";
+import { commandLine } from "../brand.js";
 import * as E from "../experiment.js";
-import { BRAND, paint } from "./shared.js";
+import { paint } from "../fmt.js";
+
+const CMD = commandLine("experiment");
 
 const out = (x) => console.log(JSON.stringify(x, null, 2));
 
@@ -121,7 +126,7 @@ function funnelFromJson(text, file) {
 
 /** A CSV of name,count rows; a first row whose count is not a number is a header. */
 async function funnelFromCsv(text, file) {
-  const { parseCsv } = await import("../discover_metrics.js");
+  const { parseCsv } = await import("../csv.js");
   let rows;
   try {
     rows = parseCsv(text);
@@ -377,10 +382,10 @@ export async function handleExperiment(argv) {
   const pos = parsed?.positionals ?? [];
   if (!sub || !Object.hasOwn(USAGE, sub)) {
     process.stderr.write(
-      `${BRAND.cli} experiment: ${pos[0] ? `unknown form ${JSON.stringify(safe(pos[0]))}` : "say what to work out"}; one of:\n${Object.values(
+      `${CMD}: ${pos[0] ? `unknown form ${JSON.stringify(safe(pos[0]))}` : "say what to work out"}; one of:\n${Object.values(
         USAGE,
       )
-        .map((u) => `  ${BRAND.cli} experiment ${u} [--json]\n`)
+        .map((u) => `  ${CMD} ${u} [--json]\n`)
         .join("")}`,
     );
     process.exitCode = 1;
@@ -392,7 +397,7 @@ export async function handleExperiment(argv) {
     // Input the maths refuses (a TypeError or RangeError naming the field) and unreadable
     // files are usage errors: print them with the form's usage and exit 1.
     process.stderr.write(
-      `${BRAND.cli} experiment ${sub}: ${/** @type {Error} */ (err).message}\nusage: ${BRAND.cli} experiment ${USAGE[sub]} [--json]\n`,
+      `${CMD} ${sub}: ${/** @type {Error} */ (err).message}\nusage: ${CMD} ${USAGE[sub]} [--json]\n`,
     );
     process.exitCode = 1;
   }

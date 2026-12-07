@@ -6,12 +6,11 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
 import { justify, loadCatalog } from "../src/cli/choose.js";
+import { cliArgv } from "./_cli.js";
 
-const CLI = fileURLToPath(new URL("../src/cli.js", import.meta.url));
 const run = (...args) =>
-  spawnSync(process.execPath, [CLI, "choose", ...args], { encoding: "utf8" });
+  spawnSync(process.execPath, [...cliArgv("choose"), ...args], { encoding: "utf8" });
 const json = (...args) => {
   const r = run(...args, "--json");
   assert.equal(r.status, 0, r.stderr);
@@ -75,7 +74,8 @@ test("an invoicing app: money and a licence must remove MongoDB and Redis, with 
   assert.equal(text.status, 0, text.stderr);
   assert.match(text.stdout, /Which database\?/);
   assert.match(text.stdout, /removed by a must/);
-  assert.match(text.stdout, /forge decide|decide "/);
+  // The "record it" hint names the full CLI's own decide command, so it is asserted in
+  // test/standalone_handlers.test.js, which packages do not copy, rather than in this file.
 });
 
 test("no database server: only the embedded option survives, and an unknown fact on a must removes", () => {

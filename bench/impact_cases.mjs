@@ -90,7 +90,7 @@
 //   - src/ledger.js       imports it (:18) and calls it (:136, :141, :947, :962, :963)
 //   - src/ledger_store.js imports it (:43) and calls it (:414, :598)
 //   - src/reuse.js        imports it (:15) and calls it (:94, :116, :400)
-//   - src/uiinteract.js   imports it (:19) and calls it (:46)
+//   - src/ui_ledger.js    imports it (:12) and calls it (:82)
 //   - src/auto_adoption.js hashes the approved catalog binding and workspace
 //   - src/public_lookup.js hashes public research cache keys (extracted from evidence.js)
 //   - src/discovery.js hashes public candidate identities
@@ -168,7 +168,7 @@ export const IMPACT_CASES = [
       "src/ledger.js",
       "src/ledger_store.js",
       "src/reuse.js",
-      "src/uiinteract.js",
+      "src/ui_ledger.js",
       "src/auto_adoption.js",
       "src/public_lookup.js",
       "src/discovery.js",

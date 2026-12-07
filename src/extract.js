@@ -1,4 +1,4 @@
-// forge extract — the ONE call-site extractor, shared so atlas.js and verify.js can't drift.
+// extract — the ONE call-site extractor, shared so atlas.js and verify.js can't drift.
 // `CALL_RE` matches a called identifier while skipping `.method(` member calls; `CALL_IGNORE` is
 // the language/runtime builtins that are never project symbols. Kept dependency-free and pure.
 

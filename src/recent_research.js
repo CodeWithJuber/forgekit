@@ -1,4 +1,4 @@
-// forge research recent — what happened on a topic in the last N days, with every claim weighed
+// research recent — what happened on a topic in the last N days, with every claim weighed
 // by evidence rather than by noise. Popular "last 30 days" skills rank by hand-tuned engagement
 // and keep undated items; this one treats each item as a REPORT and asks how well-supported the
 // story behind it is. The rules, each a formula below:
@@ -18,10 +18,12 @@
 //      reports before it; the brief says so.
 //   8. A fair hearing — a story whose reports disagree is shown as contested with both sides,
 //      and no single origin may dominate the brief (MMR diversity, per-origin cap).
-// Pure apart from the reliability file and the optional keyless Hacker News fetch.
+// Pure apart from the reliability file (in the project's state folder, BRAND.dir) and the optional
+// keyless Hacker News fetch.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { jaccard, sketch } from "./ledger.js";
+import { BRAND } from "./brand.js";
+import { jaccard, sketch } from "./minhash.js";
 
 export const RESEARCH_DEFAULTS = Object.freeze({
   days: 30,
@@ -64,7 +66,7 @@ const tokens = (s) =>
 
 // ── reliability (rule 4) ──────────────────────────────────────────────────────────────
 
-const relFile = (root) => join(root, ".forge", "research", "reliability.json");
+const relFile = (root) => join(root, BRAND.dir, "research", "reliability.json");
 export function readReliability(root) {
   return root && existsSync(relFile(root)) ? JSON.parse(readFileSync(relFile(root), "utf8")) : {};
 }

@@ -1,7 +1,7 @@
 ---
 name: atlas
-description: "build / query the code-graph (where-is-Y, has-symbol)"
-argument-hint: "[args]"
+description: "build / query the code-graph (where-is-Y, has-symbol, the blast radius of a file or symbol)"
+argument-hint: "build|query|has|impact"
 disable-model-invocation: true
 ---
 
@@ -14,3 +14,23 @@ Run `forge atlas $ARGUMENTS` once with the Bash tool.
 - If the arguments are empty or unclear, run `forge atlas --help` instead, show the user what it prints, and ask what they want to run.
 - Report the command's output. Take no follow-up action unless the user asks for it.
 - If `forge` is not on PATH, run nothing else and tell the user to install it: `npm install -g @codewithjuber/forgekit`.
+
+## Usage
+
+```
+forge atlas [build] | query <term> | has <symbol> | impact <file|symbol> [--json]
+```
+
+## Subcommands
+
+`build`, `query`, `has`, `impact`
+
+## Examples
+
+```
+forge atlas build
+forge atlas query computeTax
+forge atlas has computeTax
+forge atlas impact src/atlas.js
+forge atlas impact computeTax --json
+```

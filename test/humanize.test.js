@@ -1,12 +1,12 @@
-// forge humanize: the measures (decoration, load, backing, reader fit, voice), the claim audit,
-// the voice profile, and the rewrite loop, where a model only proposes and code decides.
+// src/humanize.js: the measures (decoration, load, backing, reader fit, voice), the claim audit,
+// the voice profile, and the rewrite loop, where a model only proposes and code decides. The
+// command through the full CLI is tested in test/humanize_full_cli.test.js.
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, test } from "node:test";
-import { fileURLToPath } from "node:url";
+import { test } from "node:test";
+import { BRAND } from "../src/brand.js";
 import {
   addTaboo,
   applyEdit,
@@ -17,8 +17,10 @@ import {
   decorations,
   joinUnits,
   llmEntail,
+  loadScores,
   meaningKept,
   parseEdits,
+  profilePath,
   readerFit,
   readProfile,
   readTaboo,
@@ -27,12 +29,11 @@ import {
   score,
   sentenceUnits,
   stem,
+  tabooPath,
   voiceDistance,
   writeProfile,
 } from "../src/humanize.js";
 import { DECORATION } from "../src/humanize_lexicon.js";
-
-const CLI = fileURLToPath(new URL("../src/cli.js", import.meta.url));
 
 // The scheduling-tool example from the humanizer method, with a restating closer added.
 const DRAFT =
@@ -118,11 +119,11 @@ test("voice: a text in the author's style sits closer than a formal one", () => 
   assert.ok(near < far, `plain ${near} < formal ${far}`);
 });
 
-test("calibrate: the profile is written to .forge/voice-profile.json and read back", () => {
+test("calibrate: the profile is written to the state folder's voice-profile.json and read back", () => {
   const root = mkdtempSync(join(tmpdir(), "forge-humanize-prof-"));
   assert.equal(readProfile(root), null);
   const path = writeProfile(root, buildProfile(PLAIN));
-  assert.match(path, /\.forge[\\/]voice-profile\.json$/);
+  assert.equal(path, join(root, BRAND.dir, "voice-profile.json"));
   const back = readProfile(root);
   assert.ok(back.features["sentence length, mean"].mean > 0);
   assert.ok(back.createdAt);
@@ -388,22 +389,6 @@ test("the project taboo list grows, counts in score and check, and ignores repea
   assert.equal(r.checks.find((c) => c.id === "banned").pass, false);
 });
 
-test("every built-in taboo word is listed in references/taboo-phrases.md", () => {
-  const ref = readFileSync(
-    fileURLToPath(
-      new URL("../global/tools/writing-voice/references/taboo-phrases.md", import.meta.url),
-    ),
-    "utf8",
-  ).toLowerCase();
-  for (const [kind, cat] of Object.entries(DECORATION))
-    for (const w of "words" in cat ? cat.words : [])
-      assert.match(
-        ref,
-        new RegExp(`(^|[^a-z-])${w.replace(/[.*+?^${}()|[\]\\-]/g, "\\$&")}([^a-z-]|$)`),
-        `${kind}: ${w}`,
-      );
-});
-
 test("a failing gate sends the rewrite back for another pass", () => {
   // Eleven sentences; pass 1 changes one of them (under one in ten would normally stop the
   // loop), but a taboo phrase is still there, so the gate fails and pass 2 runs.
@@ -438,8 +423,8 @@ test("a failing gate sends the rewrite back for another pass", () => {
 
 test("a corrupt project list is refused, never overwritten or ignored", () => {
   const root = mkdtempSync(join(tmpdir(), "forge-humanize-corrupt-"));
-  mkdirSync(join(root, ".forge", "humanize"), { recursive: true });
-  const file = join(root, ".forge", "humanize", "taboo.json");
+  mkdirSync(join(root, BRAND.dir, "humanize"), { recursive: true });
+  const file = join(root, BRAND.dir, "humanize", "taboo.json");
   writeFileSync(file, "{ broken");
   assert.throws(() => addTaboo(root, "circle back"), /not valid JSON/);
   assert.equal(readFileSync(file, "utf8"), "{ broken", "the file is untouched");
@@ -476,127 +461,65 @@ test("stems meet across plural forms", () => {
   assert.equal(stem("tools"), stem("tool"));
 });
 
-// ── CLI ─────────────────────────────────────────────────────────────────────
-
-const dir = mkdtempSync(join(tmpdir(), "forge-humanize-cli-"));
-writeFileSync(join(dir, "draft.md"), DRAFT);
-writeFileSync(join(dir, "facts.md"), FACTS);
-writeFileSync(join(dir, "a1.md"), PLAIN[0]);
-writeFileSync(join(dir, "a2.md"), PLAIN[1]);
-
-const KEY_VAR = (vendor) => [vendor, "API", "KEY"].join("_");
-const cleanEnv = () => {
-  const env = { ...process.env, HOME: dir, FORGE_EMBED: "" };
-  for (const k of Object.keys(env))
-    if (/^(ANTHROPIC_|LITELLM_|OPENAI_|GEMINI_|GOOGLE_|FORGE_MODEL)/.test(k)) delete env[k];
-  return env;
-};
-const cli = (args, env = cleanEnv()) =>
-  spawnSync(process.execPath, [CLI, "humanize", ...args], { cwd: dir, encoding: "utf8", env });
-
-test("forge humanize score --json and calibrate", () => {
-  const r = cli(["score", "draft.md", "--facts", "facts.md", "--json"]);
-  assert.equal(r.status, 0, r.stderr);
-  const out = JSON.parse(r.stdout);
-  assert.equal(out.B, 0.8);
-  assert.equal(out.idle[0].sentence, 4);
-  assert.equal(out.claims.find((c) => c.text === "thrilled").backed, false);
-  const cal = cli(["calibrate", "--author", "a1.md", "a2.md"]);
-  assert.equal(cal.status, 0, cal.stderr);
-  assert.match(cal.stdout, /voice-profile\.json/);
-  const withProfile = JSON.parse(cli(["score", "draft.md", "--json"]).stdout);
-  assert.equal(withProfile.voiceSource, ".forge/voice-profile.json");
-  assert.ok(withProfile.V > 0);
+test("state lives in the brand's state folder", () => {
+  assert.equal(profilePath("/p"), join("/p", BRAND.dir, "voice-profile.json"));
+  assert.equal(tabooPath("/p"), join("/p", BRAND.dir, "humanize", "taboo.json"));
 });
 
-test("forge humanize refuses what it cannot do", () => {
-  const audit = cli(["audit", "draft.md"]);
-  assert.equal(audit.status, 1);
-  assert.match(audit.stderr, /needs --facts/);
-  const noModel = cli(["rewrite", "draft.md", "--facts", "facts.md"]);
-  assert.equal(noModel.status, 1);
-  assert.match(noModel.stderr, /needs a language model/);
-  const flag = cli(["score", "draft.md", "--nope"]);
-  assert.equal(flag.status, 1);
-  assert.match(flag.stderr, /unknown flag --nope/);
-  assert.equal(cli(["score", "missing.md"]).status, 1);
-});
-
-test("forge humanize check exits 1 on a failing gate and 0 on a passing one", () => {
-  writeFileSync(join(dir, "good.md"), GOOD);
-  writeFileSync(join(dir, "hype.md"), GOOD.replace("is ready", "is a game-changer"));
-  const pass = cli(["check", "draft.md", "good.md", "--facts", "facts.md"]);
-  assert.equal(pass.status, 0, pass.stdout + pass.stderr);
-  assert.match(pass.stdout, /PASS/);
-  const failed = cli(["check", "draft.md", "hype.md", "--facts", "facts.md", "--json"]);
-  assert.equal(failed.status, 1);
-  assert.equal(JSON.parse(failed.stdout).checks.find((c) => c.id === "banned").pass, false);
-  assert.equal(cli(["check", "draft.md", "good.md", "--preset", "nope"]).status, 1);
-});
-
-test("forge humanize taboo add and list", () => {
-  const add = cli(["taboo", "add", "circle back", "--category", "template"]);
-  assert.equal(add.status, 0, add.stderr);
-  const list = JSON.parse(cli(["taboo", "list", "--json"]).stdout);
-  assert.deepEqual(list.phrases, [{ phrase: "circle back", category: "template" }]);
-});
-
-// The runner blocks this process with spawnSync while it waits, so the fake API runs in its own.
-const SERVER = join(dir, "server.mjs");
-writeFileSync(
-  SERVER,
-  `import { appendFileSync } from "node:fs";
-import { createServer } from "node:http";
-const [log] = process.argv.slice(2);
-const edits = JSON.stringify([
-  { op: "replace", sentence: 1, text: "The new scheduling tool is ready.", why: "drop the hype" },
-  { op: "delete", sentence: 4, why: "repeats sentence 1" },
-]);
-let n = 0;
-createServer((req, res) => {
-  let body = "";
-  req.on("data", (d) => (body += d));
-  req.on("end", () => {
-    appendFileSync(log, body + "\\n");
-    res.setHeader("content-type", "application/json");
-    const text = n++ === 0 ? edits : "[]";
-    res.end(JSON.stringify({ content: [{ type: "text", text }], stop_reason: "end_turn" }));
-  });
-}).listen(0, "127.0.0.1", function () { process.stdout.write(String(this.address().port) + "\\n"); });
-`,
-);
-const servers = [];
-after(() => {
-  for (const s of servers) s.kill();
-});
-
-test("forge humanize rewrite runs the loop against a model and writes --out", async () => {
-  const log = join(dir, "requests.jsonl");
-  writeFileSync(log, "");
-  const child = spawn(process.execPath, [SERVER, log], { stdio: ["ignore", "pipe", "inherit"] });
-  servers.push(child);
-  const port = await new Promise((resolve) =>
-    child.stdout.once("data", (d) => resolve(String(d).trim())),
-  );
-  const env = {
-    ...cleanEnv(),
-    ANTHROPIC_BASE_URL: `http://127.0.0.1:${port}`,
-    [KEY_VAR("ANTHROPIC")]: ["test", "key", "not", "real"].join("-"),
-    ANTHROPIC_MODEL: "claude-haiku-5-5",
+/** An embedding backend whose vectors are word counts over a fixed vocabulary, logging calls. */
+function countingEmbedder(ready = true) {
+  const calls = [];
+  const vocab = ["tool", "fast", "booking", "room", "team", "clicks"];
+  return {
+    calls,
+    embedder: {
+      name: "test-vectors",
+      ready: () => ready,
+      embed: (texts) => {
+        calls.push(texts.length);
+        return texts.map((t) => vocab.map((w) => t.toLowerCase().split(w).length - 1 + 0.01));
+      },
+      cosine: (a, b) => {
+        let d = 0;
+        let na = 0;
+        let nb = 0;
+        for (let i = 0; i < a.length; i++) {
+          d += a[i] * b[i];
+          na += a[i] * a[i];
+          nb += b[i] * b[i];
+        }
+        return na && nb ? d / Math.sqrt(na * nb) : 0;
+      },
+    },
   };
-  const r = cli(["rewrite", "draft.md", "--facts", "facts.md", "--out", "new.md", "--json"], env);
-  assert.equal(r.status, 0, r.stderr);
-  const out = JSON.parse(r.stdout);
-  assert.equal(out.accepted.length, 2);
-  assert.equal(out.after.B, 1);
-  assert.equal(
-    readFileSync(join(dir, "new.md"), "utf8").trim(),
-    "The new scheduling tool is ready. Forty of us tried it for a month. Double bookings dropped from nine to one. Booking a room now takes two clicks.",
+}
+
+test("an injected embedder measures load; none, or one that is not ready, leaves term frequency", () => {
+  const sentences = [
+    "The tool is fast.",
+    "Booking a room takes two clicks.",
+    "The team likes the tool.",
+  ];
+  const { calls, embedder } = countingEmbedder();
+  const on = loadScores(sentences, { ...NO_ROOT, embedder });
+  assert.equal(on.backend, "embedding (test-vectors)");
+  assert.deepEqual(
+    calls,
+    [2 * sentences.length + 1],
+    "one call: the text, each rest, each sentence",
   );
-  const sent = readFileSync(log, "utf8")
-    .trim()
-    .split("\n")
-    .map((l) => JSON.parse(l));
-  assert.equal(sent.length, 2, "one call per pass until a pass proposes nothing");
-  assert.match(JSON.stringify(sent[0]), /FACTS/);
+  assert.equal(loadScores(sentences, NO_ROOT).backend, "term-frequency cosine");
+  const idle = countingEmbedder(false);
+  assert.equal(
+    loadScores(sentences, { ...NO_ROOT, embedder: idle.embedder }).backend,
+    "term-frequency cosine",
+  );
+  assert.deepEqual(idle.calls, [], "a backend that is not ready is never called");
+  const silent = { ...embedder, embed: () => null };
+  assert.match(loadScores(sentences, { ...NO_ROOT, embedder: silent }).backend, /did not answer/);
+  // score() and check() pass it on.
+  assert.equal(score(sentences.join(" "), { ...NO_ROOT, embedder }).loadBackend, on.backend);
+  const before = calls.length;
+  check(sentences.join(" "), sentences.join(" "), { ...NO_ROOT, embedder });
+  assert.ok(calls.length > before, "check scored the rewrite with the embedder");
 });

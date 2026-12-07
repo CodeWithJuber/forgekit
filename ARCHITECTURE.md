@@ -533,6 +533,10 @@ as native skills through the plugin's `skills` directory.
   instead of reading five files.
 - `forge atlas has <symbol>` is the hallucinated-symbol check: if the model calls a
   symbol that is not in the graph, the gate flags it.
+- `forge atlas impact <file|symbol>` prints the blast radius from the same artifact: the
+  direct references first, then the files that reach the target through them (reverse walk
+  only). `forge impact` adds hazard weighting, the runtime map and the optional model pass;
+  that pass lives in `src/atlas_llm.js`, so `src/atlas.js` loads no model client.
 - **Cross-tool by design:** Codex / Cursor / Gemini / Aider read `.forge/atlas.json`
   via the CLI or plain `jq` — **no MCP dependency to consume.** The MCP server is
   optional and lazy-started; `forge sync` registers it for every tool with a project-level MCP
@@ -650,6 +654,7 @@ forgekit/
     ledger_bridge.js      # legacy-store bridge, dormant by default (ledger-only); `FORGE_LEDGER_ONLY=0` re-enables cortex/recall/brain shadow-writes + idempotent `ledger import`
     ledger_read.js        # ledger-only read path by default (`FORGE_LEDGER_ONLY=0` merges legacy∪ledger instead): cortex lesson/fact injection, `recall list`, brain's AGENTS.md index all see teammate knowledge from `ledger merge`
     learn_consolidate.js  # scripts/learn-consolidate.sh: deterministic consolidation of ~/.claude/skills/learned — merge exact duplicates, propose near-duplicates, drop only lessons whose exact ledger claim is refuted (dormant/retracted/attic); no model call
+    minhash.js            # MinHash sketch + Jaccard estimate, a leaf: the ledger's `rel` term (re-exported by ledger.js) and research's copy detection
     reuse.js              # proof-carrying artifact cache: fingerprint (MinHash+LSH), exact→near→adapt→miss ladder, atlas revalidation
     replay/               # replay engine (library, not wired into a command): request + trace generalization, provenance closure, prefix tree, evidence gate (docs/MATH-CORE.md)
     mathcore/             # decision mathematics (library, not wired): exact and anytime-valid evidence bounds, change detector, canary test, merge batching, flaky-test inference, evidence packing, rival-statement removal, vulnerability order under unknown reachability, clickable area
@@ -665,6 +670,7 @@ forgekit/
     steer.js              # `forge steer`: a per-project queue in the per-user state dir (never the project tree), screened for secrets and injection on write and read, delivered once by the next tool event, labelled as the person's
     imagine.js            # consequence simulation (Eq. 4): predicted breaks + minimal dry-run suite via greedy set cover
     uifingerprint.js      # deterministic design fingerprint + slop-distance / conformance gate (no LLM, no screenshots)
+    ui_ledger.js          # the UI checks' ledger side: the project design claim (`uicheck fingerprint --mint`), interact --record evidence, the completion gate's stamp; cli.js lends it to `uicheck`, so the checks run without the ledger
     taste.js              # taste-profile system: applies design-taste profiles (brutalist, corporate, editorial, minimalist, playful; JSON in global/taste/) to parameterize `uicheck design` gate thresholds via --taste
     dash.js               # local dashboard for run outcomes, host setup, project knowledge, metrics and impact
     metrics.js            # stage-tagged .forge/metrics.jsonl — the measured events every cost figure is computed from
@@ -742,8 +748,8 @@ from the tree it describes.
 ```mermaid
 %%{init: {'theme':'base','themeVariables':{'primaryColor':'#201a15','primaryTextColor':'#f2ede7','primaryBorderColor':'#372c22','lineColor':'#f26430','secondaryColor':'#272019','tertiaryColor':'#171310','edgeLabelBackground':'#201a15','clusterBkg':'#171310','clusterBorder':'#4a3b2e','fontFamily':'ui-sans-serif, system-ui, sans-serif','fontSize':'14px'},'flowchart':{'curve':'basis','padding':10,'nodeSpacing':36,'rankSpacing':44}}}%%
 flowchart LR
-  src["src<br/>400+ files"]
-  test["test<br/>380+ files"]
+  src["src<br/>430+ files"]
+  test["test<br/>390+ files"]
   landing["landing<br/>60+ files"]
   research["research<br/>30+ files"]
   scripts["scripts<br/>20+ files"]
@@ -751,12 +757,12 @@ flowchart LR
   global["global<br/>9 files"]
   docs["docs<br/>1 file"]
   examples["examples<br/>1 file"]
-  test -- 880+ --> src
+  test -- 910+ --> src
   bench -- 20+ --> src
   scripts -- 20+ --> src
   test -- 13 --> global
-  test -- 11 --> scripts
-  test -- 10 --> bench
+  test -- 12 --> scripts
+  test -- 9 --> bench
   src -- 6 --> global
   scripts -- 5 --> test
   examples -- 4 --> src

@@ -10,18 +10,18 @@ import { promisify } from "node:util";
 import { observeWebMCP } from "../src/ui_webmcp.js";
 import { runJourney } from "../src/uijourney.js";
 import { launchChromium, resolvePlaywright } from "../src/uivisual.js";
+import { cliArgv } from "./_cli.js";
 import { serveFixture } from "./_ui_server.js";
 
 const demo = fileURLToPath(new URL("../examples/webmcp/index.html", import.meta.url));
 const specPath = join(dirname(demo), "journey.json");
 const spec = JSON.parse(readFileSync(specPath, "utf8"));
-const cli = fileURLToPath(new URL("../src/cli.js", import.meta.url));
 /** @typedef {import("../src/ui_webmcp.js").PreviewDocument} PreviewDocument */
 
 test("real Chromium on loopback exercises discovery and the keyboard fallback", async (t) => {
   const pw = await resolvePlaywright();
   if (!pw) return t.skip("Optional Playwright runtime unavailable");
-  const root = mkdtempSync(join(tmpdir(), "forge-webmcp-"));
+  const root = mkdtempSync(join(tmpdir(), "webmcp-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const target = await serveFixture(t, demo);
 
@@ -44,7 +44,7 @@ test("real Chromium on loopback exercises discovery and the keyboard fallback", 
 
       // Exercise the public CLI against the same fixture. The browser creates
       // every registry entry itself. No modelContext shim is installed.
-      const args = [cli, "uicheck", "journey", target, "--spec", specPath, "--json"];
+      const args = [...cliArgv("uicheck"), "journey", target, "--spec", specPath, "--json"];
       if (preview) args.push("--webmcp-preview");
       const { stdout } = await promisify(execFile)(process.execPath, args, { cwd: root });
       const report = JSON.parse(stdout);
@@ -126,7 +126,7 @@ test("real Chromium on loopback exercises discovery and the keyboard fallback", 
           assert.equal(report.status, "pass", report.detail);
           assert.equal(report.steps[0].webmcp.status, "timeout");
           // A browser may itself hold getTools until its UA timeout. In that
-          // case ForgeKit's shorter host deadline precedes the first snapshot.
+          // case the journey's shorter host deadline precedes the first snapshot.
           assert.ok(report.steps[0].webmcp.observed.every((n) => n === "pending_summary"));
           const wrong = await runJourney(
             target,

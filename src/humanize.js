@@ -1,14 +1,16 @@
-// forge humanize — the humanizer method as measures and a constrained rewrite. It scores a
+// humanize — the humanizer method as measures and a constrained rewrite. It scores a
 // draft on decoration (D), idle sentences (U), claim backing (B), reader fit (R) and distance
 // from the author's own voice (V), audits each claim against a facts file, stores an author's
 // voice profile, and runs a rewrite loop in which a language model only PROPOSES edits: code
 // measures each one and accepts it only if nothing that mattered is lost (M ≥ θ), nothing is
 // invented (N = 0), no claim is left less backed, and the text does not grow. Design and
-// limits: global/tools/writing-voice/references/humanizer-maths.md. Zero dependencies; the
-// embedding provider (FORGE_EMBED) is used for load when set, else term-frequency cosine.
+// limits: global/tools/writing-voice/references/humanizer-maths.md. Zero dependencies; an
+// embedding backend is used for load when the caller passes one (`embedder`, see loadScores),
+// else term-frequency cosine. State (the voice profile, the project's taboo list) lives in the
+// project's state folder, BRAND.dir.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { cosine, embed, getProvider } from "./embed.js";
+import { BRAND } from "./brand.js";
 import {
   DATE_WORDS,
   DECORATION,
@@ -42,7 +44,7 @@ const MAX_EDIT_TEXT = 600;
 export const MAX_SENTENCES = 2000;
 const EMBED_MAX_SENTENCES = 200;
 
-export const profilePath = (root) => join(root, ".forge", "voice-profile.json");
+export const profilePath = (root) => join(root, BRAND.dir, "voice-profile.json");
 
 // ── Text basics ─────────────────────────────────────────────────────────────
 
@@ -397,9 +399,9 @@ const TRIAD_RE = /\b([\p{L}-]+),\s+([\p{L}-]+),?\s+(?:and|or)\s+([\p{L}-]+)\b/u;
 
 // ── The project's own taboo list ────────────────────────────────────────────
 // The built-in lexicon is a starting point. Each project adds the AI tells it catches to
-// .forge/humanize/taboo.json, and they count as decoration from then on.
+// humanize/taboo.json in its state folder, and they count as decoration from then on.
 
-export const tabooPath = (root) => join(root, ".forge", "humanize", "taboo.json");
+export const tabooPath = (root) => join(root, BRAND.dir, "humanize", "taboo.json");
 const MAX_PHRASE = 120;
 
 /** The raw phrase list, or [] when there is no file. A file that exists but does not parse is an
@@ -548,13 +550,22 @@ function dot(a, b) {
 const sparseCos = (a, b, na, nb) => (na && nb ? dot(a, b) / Math.sqrt(na * nb) : 0);
 
 /**
+ * An optional embedding backend for load and redundancy. `ready()` says whether one is set up,
+ * `embed(texts, {root})` returns one vector per text (null, or a null entry, when it did not
+ * answer), `cosine(a, b)` compares two of its vectors, and `name` labels it in the report.
+ * @typedef {{name: string, ready: () => boolean,
+ *   embed: (texts: string[], opts: {root: string}) => (number[] | null)[] | null,
+ *   cosine: (a: number[], b: number[]) => number}} Embedder
+ */
+
+/**
  * Per-sentence load L_i = 1 − cos(E(T), E(T∖s_i)) and redundancy ρ_i = max cos(E(s_i), E(s_j)).
  * relLoad divides L_i by the load of a sentence that shares nothing (1 − √(1 − 1/n)), so one
  * threshold works at any length.
  * @param {string[]} sentences
- * @param {{root?: string, relLoadMax?: number}} [opts]
+ * @param {{root?: string, relLoadMax?: number, embedder?: Embedder | null}} [opts]
  */
-export function loadScores(sentences, { root = process.cwd(), relLoadMax } = {}) {
+export function loadScores(sentences, { root = process.cwd(), relLoadMax, embedder } = {}) {
   const n = sentences.length;
   if (n < 2)
     return {
@@ -569,16 +580,16 @@ export function loadScores(sentences, { root = process.cwd(), relLoadMax } = {})
   let backend = "term-frequency cosine";
   /** @type {(i: number) => number} */ let load;
   /** @type {(i: number, j: number) => number} */ let sim;
-  if (getProvider() && n <= EMBED_MAX_SENTENCES) {
+  const e = embedder?.ready() ? embedder : null;
+  if (e && n <= EMBED_MAX_SENTENCES) {
     const rest = sentences.map((_, i) => sentences.filter((_, j) => j !== i).join(" "));
-    const v = embed([sentences.join(" "), ...rest, ...sentences], { root });
+    const v = e.embed([sentences.join(" "), ...rest, ...sentences], { root });
     if (v?.every(Boolean)) {
-      backend = "embedding (FORGE_EMBED)";
-      load = (i) => 1 - cosine(v[0], v[1 + i]);
-      sim = (i, j) => cosine(v[n + 1 + i], v[n + 1 + j]);
+      backend = `embedding (${e.name})`;
+      load = (i) => 1 - e.cosine(v[0], v[1 + i]);
+      sim = (i, j) => e.cosine(v[n + 1 + i], v[n + 1 + j]);
     } else backend = "term-frequency cosine (the embedding provider did not answer)";
-  } else if (getProvider())
-    backend = `term-frequency cosine (over ${EMBED_MAX_SENTENCES} sentences)`;
+  } else if (e) backend = `term-frequency cosine (over ${EMBED_MAX_SENTENCES} sentences)`;
   if (!load) {
     const S = bags.map(bagVector);
     const norms = S.map((s) => dot(s, s));
@@ -682,9 +693,9 @@ function windows(sampleSentences, size = 5) {
  * Build an author's profile from sample texts: each feature's mean and spread, and the load
  * threshold (the lowest tenth of the author's own relative loads).
  * @param {string[]} samples
- * @param {{root?: string}} [opts]
+ * @param {{root?: string, embedder?: Embedder | null}} [opts]
  */
-export function buildProfile(samples, { root } = {}) {
+export function buildProfile(samples, { root, embedder } = {}) {
   const sampleSentences = samples.map(splitSentences).filter((s) => s.length);
   if (!sampleSentences.length) throw new Error("the author samples hold no sentences");
   const wins = windows(sampleSentences);
@@ -697,7 +708,7 @@ export function buildProfile(samples, { root } = {}) {
   }
   const loads = sampleSentences
     .filter((s) => s.length >= 2)
-    .flatMap((s) => loadScores(s, { root }).per.map((p) => p.relLoad))
+    .flatMap((s) => loadScores(s, { root, embedder }).per.map((p) => p.relLoad))
     .sort((a, b) => a - b);
   const loadThreshold = loads.length ? loads[Math.floor(loads.length * 0.1)] : null;
   return {
@@ -776,7 +787,7 @@ export function readerFit(sentences, readerText) {
  * @param {string} text
  * @param {{facts?: string|null, profile?: any, readerText?: string|null, root?: string,
  *   entail?: (c:any, f:string)=>{backed:boolean, reason:string}, weights?: Record<string, number>,
- *   taboo?: {phrase: string, category: string}[]}} [ctx]
+ *   taboo?: {phrase: string, category: string}[], embedder?: Embedder | null}} [ctx]
  */
 export function score(text, ctx = {}) {
   const { facts = null, profile = null, readerText = null, root = process.cwd(), entail } = ctx;
@@ -786,7 +797,11 @@ export function score(text, ctx = {}) {
       `the text has ${sentences.length} sentences; humanize measures drafts of up to ${MAX_SENTENCES}, so split it`,
     );
   const deco = decorationScore(sentences, ctx.taboo ?? readTaboo(root));
-  const load = loadScores(sentences, { root, relLoadMax: profile?.loadThreshold ?? undefined });
+  const load = loadScores(sentences, {
+    root,
+    relLoadMax: profile?.loadThreshold ?? undefined,
+    embedder: ctx.embedder,
+  });
   const claims =
     facts == null
       ? extractClaims(sentences).map((c) => ({ ...c, backed: null, reason: "no facts file" }))
@@ -887,7 +902,7 @@ export function rhythmScore(sentences) {
  * @param {string} draft
  * @param {string} rewritten
  * @param {{preset?: string, facts?: string|null, readerText?: string|null, root?: string,
- *   taboo?: {phrase: string, category: string}[]}} [opts]
+ *   taboo?: {phrase: string, category: string}[], embedder?: Embedder | null}} [opts]
  */
 export function check(draft, rewritten, opts = {}) {
   const presetName = opts.preset ?? "general";
@@ -953,6 +968,7 @@ export function check(draft, rewritten, opts = {}) {
     readerText: opts.readerText ?? null,
     root: opts.root,
     taboo,
+    embedder: opts.embedder,
   });
   const byId = Object.fromEntries(checks.map((c) => [c.id, c]));
   const yes = (b) => (b ? "pass" : "fail");
@@ -1111,7 +1127,7 @@ function measuredReason(before, after, unbackedBefore, unbackedAfter) {
  * more gate checks pass is accepted when it does not raise J.
  * @param {{facts: string, profile?: any, readerText?: string|null, root?: string,
  *   runner: (p: string) => string, entail?: any, options?: Partial<typeof DEFAULTS>,
- *   preset?: string}} ctx
+ *   preset?: string, embedder?: Embedder | null}} ctx
  */
 export function rewrite(draft, ctx) {
   const o = { ...DEFAULTS, ...(ctx.options ?? {}) };
@@ -1126,9 +1142,17 @@ export function rewrite(draft, ctx) {
     root: ctx.root,
     entail: ctx.entail,
     taboo,
+    embedder: ctx.embedder,
   };
   const gate = (text) =>
-    check(draft, text, { preset: ctx.preset, facts, readerText, root: ctx.root, taboo });
+    check(draft, text, {
+      preset: ctx.preset,
+      facts,
+      readerText,
+      root: ctx.root,
+      taboo,
+      embedder: ctx.embedder,
+    });
   const passing = (g) => g.checks.filter((c) => c.pass).length;
   const draftWords = wordCount(draft);
   const before = score(draft, scoreCtx);

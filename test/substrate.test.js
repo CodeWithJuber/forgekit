@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { build, impact } from "../src/atlas.js";
+import { llmProposer } from "../src/atlas_llm.js";
 import { assessTask, preflightRepo } from "../src/preflight.js";
 import { routeTask, rubricComplexity } from "../src/route.js";
 import { recordBaseline } from "../src/session.js";
@@ -55,7 +56,7 @@ test("impact (llm on): a proposed edge is kept only if it is a real file AND gre
   // Model proposes a real repo file (invoice.js) plus a fabricated one (ghost.js).
   const run = () => '{"files":["invoice.js","ghost.js"]}';
   const verify = (file) => file === "invoice.js"; // grep only confirms the real reference
-  const r = impact(atlas, "computeTax", { llm: true, run, verify });
+  const r = impact(atlas, "computeTax", { propose: llmProposer({ llm: true, run }), verify });
   assert.ok(r.llmVerified.includes("invoice.js") || r.impactedFiles.includes("invoice.js"));
   assert.ok(!r.impactedFiles.includes("ghost.js"), "a fabricated file is never added");
 });
@@ -64,7 +65,8 @@ test("impact (llm on): without a verify predicate, nothing is added blind", () =
   const root = repo();
   const atlas = build({ root });
   const run = () => '{"files":["invoice.js"]}';
-  const r = impact(atlas, "computeTax", { llm: true, run }); // no verify → cannot confirm
+  // no verify → cannot confirm
+  const r = impact(atlas, "computeTax", { propose: llmProposer({ llm: true, run }) });
   assert.deepEqual(r.llmVerified, [], "no external check available → no blind edges");
 });
 
@@ -72,7 +74,9 @@ test("impact (llm off): behavior is unchanged and carries no llm fields effect",
   const root = repo();
   const atlas = build({ root });
   const base = impact(atlas, "computeTax");
-  const off = impact(atlas, "computeTax", { llm: false, run: () => '{"files":["ghost.js"]}' });
+  const off = impact(atlas, "computeTax", {
+    propose: llmProposer({ llm: false, run: () => '{"files":["ghost.js"]}' }),
+  });
   assert.deepEqual(off.impactedFiles, base.impactedFiles);
 });
 

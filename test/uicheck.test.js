@@ -4,7 +4,6 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
 import {
   ASSERTABLE_CHECKS,
   compositeOver,
@@ -15,11 +14,12 @@ import {
   toHex,
   wcagLevel,
 } from "../src/uicheck.js";
+import { cliArgv } from "./_cli.js";
 
-const CLI = fileURLToPath(new URL("../src/cli.js", import.meta.url));
+// args[0] is the command, "uicheck": the full CLI's word for it, or this package's executable.
 const runCli = (args) =>
-  spawnSync("node", [CLI, ...args], {
-    cwd: mkdtempSync(join(tmpdir(), "forge-uicheck-")),
+  spawnSync("node", [...cliArgv(args[0]), ...args.slice(1)], {
+    cwd: mkdtempSync(join(tmpdir(), "uicheck-")),
     encoding: "utf8",
   });
 

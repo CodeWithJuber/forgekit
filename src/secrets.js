@@ -1,4 +1,4 @@
-// forge secrets — the ONE source of truth for secret detection and redaction.
+// secrets — the ONE source of truth for secret detection and redaction.
 // Everything that refuses or masks credentials (ledger mint, recall/lesson persist,
 // adjudicate prompt/reply gate, diagnose traces, the secret-redact.sh guard) resolves
 // here, so JS and shell can never disagree about what a secret is.

@@ -8,6 +8,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { build, impact, isStale } from "../src/atlas.js";
+import { parseJsonc as parseJsoncLeaf } from "../src/jsonc.js";
 import {
   directedImportGraph,
   loadPathAliases,
@@ -42,6 +43,11 @@ test("loadPathAliases drops a target with more than one `*`, as tsc does", () =>
 });
 
 // --- parseJsonc ---------------------------------------------------------------------
+
+test("parseJsonc lives in src/jsonc.js; scope.js re-exports the same function", () => {
+  assert.equal(parseJsoncLeaf, parseJsonc);
+  assert.deepEqual(parseJsoncLeaf('{"a": 1, /* b */ "c": [2,], // d\n}'), { a: 1, c: [2] });
+});
 
 test("parseJsonc strips comments and trailing commas, but never inside a string", () => {
   const text = `\uFEFF{

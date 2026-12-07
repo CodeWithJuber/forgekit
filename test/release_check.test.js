@@ -5,11 +5,9 @@ import { chmodSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
 import { embeddedSources, releaseCheck } from "../src/release_check.js";
+import { cliArgv } from "./_cli.js";
 
-const here = dirname(fileURLToPath(import.meta.url));
-const CLI = join(here, "..", "src", "cli.js");
 // Built from parts so this file holds no literal key header or token.
 const KEY_HEADER = ["-----BEGIN", "OPENSSH", "PRIVATE", "KEY-----"].join(" ");
 const ENV_NAME = [".", "env"].join("");
@@ -96,7 +94,7 @@ test("symlinks are not followed", () => {
 test("cli: exit 1 on an error finding, JSON, and bad input", () => {
   const bad = folder({ "app.js.map": map(["secret()"]) });
   const run = (...a) =>
-    spawnSync(process.execPath, [CLI, "release-check", ...a], { encoding: "utf8" });
+    spawnSync(process.execPath, [...cliArgv("release-check"), ...a], { encoding: "utf8" });
   const r = run(bad);
   assert.equal(r.status, 1);
   assert.match(r.stdout, /source-map: app\.js\.map — carries the original source of 1 file/);

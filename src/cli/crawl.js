@@ -1,9 +1,14 @@
-// forge CLI — `forge crawl <url>`: the polite best-first crawler (src/crawl.js). Prints each
-// page's main content framed as untrusted web content, or with --out writes one Markdown file
-// per page (provenance front matter) plus pages.jsonl; --json prints the whole result.
+// The `crawl <url>` command: the polite best-first crawler (../crawl.js). Prints each page's main
+// content framed as untrusted web content, or with --out writes one Markdown file per page
+// (provenance front matter) plus pages.jsonl; --json prints the whole result. The network rules
+// (robots.txt, the per-host delay, no private or loopback address from a public start, the
+// pinned connection) are the library's and hold wherever this module runs. Imported directly,
+// not through ./shared.js: this module is also published on its own in a standalone package,
+// and shared.js reads a variable only the full CLI has.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { BRAND, heading, paint } from "./shared.js";
+import { BRAND, commandLine } from "../brand.js";
+import { paint } from "../fmt.js";
 
 /** A whole-number flag; checkArgs has already enforced its range from the help entry. */
 const intFlag = (values, name) => (values[name] === undefined ? undefined : Number(values[name]));
@@ -61,12 +66,19 @@ const flagLine = (page) =>
     ? `  ${paint("!", "warn")} instruction-like text: ${page.flags.map((f) => `${f.kind} "${f.excerpt}"`).join("; ")}`
     : "";
 
-export async function handleCrawl(argv) {
+/**
+ * `crawl <url> [--goal "<terms>"] [--max-pages <n>] [--max-depth <n>] [--delay-ms <ms>]
+ * [--out <dir>] [--external] [--json]`.
+ * @param {string[]} argv as the dispatcher passes it (argv[0] is the command)
+ * @param {{heading?: (text: string) => void}} [deps] `heading` prints the title line; the full
+ *   CLI passes its own, which prints only when asked for (--verbose). Without one, no title.
+ */
+export async function handleCrawl(argv, { heading = () => {} } = {}) {
   const { checkArgs } = await import("./args.js");
   const parsed = checkArgs("crawl", argv);
   const values = /** @type {Record<string, any>} */ (parsed.values);
   const [url] = parsed.positionals;
-  if (!url) throw new Error(`Name a start URL: ${BRAND.cli} crawl <url> [--goal "<terms>"]`);
+  if (!url) throw new Error(`Name a start URL: ${commandLine("crawl")} <url> [--goal "<terms>"]`);
   const json = values.json === true;
   const outDir = values.out ? resolve(String(values.out)) : null;
   const { crawl, UNTRUSTED_NOTICE } = await import("../crawl.js");

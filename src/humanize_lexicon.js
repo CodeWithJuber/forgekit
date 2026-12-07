@@ -1,4 +1,4 @@
-// Word lists for `forge humanize` (src/humanize.js): the decoration patterns it counts, the
+// Word lists for the humanize command (src/humanize.js): the decoration patterns it counts, the
 // function words its voice profile measures, the stopwords that separate content words, and
 // the cue words for promises and feelings. Data only; nothing runs at import time.
 

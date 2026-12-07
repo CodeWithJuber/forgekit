@@ -1,4 +1,4 @@
-// forge scope — deterministic task decomposition. Build a cheap import graph (no LLM), find
+// scope — deterministic task decomposition. Build a cheap import graph (no LLM), find
 // connected components, and tell the developer which touched files are INDEPENDENT (→ run in
 // separate sessions, so the context window isn't polluted) vs. COUPLED — and which coupled
 // files they didn't mention (the "forgot the related module" guard). Regex imports are
@@ -10,7 +10,12 @@
 // what a specifier points at — tsconfig path aliases included.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, posix, relative, resolve } from "node:path";
+import { parseJsonc } from "./jsonc.js";
 import { IGNORE_DIRS, SRC_EXT, toPosix } from "./util.js";
+
+// parseJsonc moved to ./jsonc.js so a module that only parses JSONC need not load the import
+// graph; it is re-exported for the callers that always took it from here.
+export { parseJsonc };
 
 // ---------------------------------------------------------------------------------------
 // Lexical masking — comments and string/regex CONTENTS become spaces (same length, newlines
@@ -494,47 +499,6 @@ function resolveFromRoot(path, fileSet) {
  * @typedef {{pattern:string, prefix:string, suffix:string, star:boolean, targets:string[],
  *   local:boolean, fallback?:boolean}} PathAlias
  */
-
-/**
- * JSON with comments and trailing commas (tsconfig's dialect) → a value. String-aware:
- * `"**\/*.ts"` in an `include` array holds a `/*` … `*\/` pair that is NOT a comment (a
- * regex stripper deletes the `"@/*"` key sitting between two of them).
- * @param {string} text
- * @returns {any} throws SyntaxError like JSON.parse on anything else malformed
- */
-export function parseJsonc(text) {
-  let out = "";
-  const n = text.length;
-  for (let i = text.charCodeAt(0) === 0xfeff ? 1 : 0; i < n; i++) {
-    const c = text[i];
-    if (c === '"') {
-      let j = i + 1;
-      while (j < n && text[j] !== '"') j += text[j] === "\\" ? 2 : 1;
-      out += text.slice(i, j + 1);
-      i = j;
-    } else if (c === "/" && text[i + 1] === "/") {
-      while (i + 1 < n && text[i + 1] !== "\n") i++;
-    } else if (c === "/" && text[i + 1] === "*") {
-      const end = text.indexOf("*/", i + 2);
-      i = end < 0 ? n : end + 1;
-      out += " ";
-    } else if (c === ",") {
-      // A trailing comma: the next significant character closes the container. Comments
-      // were not yet stripped from the lookahead, so skip them here too.
-      let j = i + 1;
-      for (;;) {
-        while (j < n && /\s/.test(text[j])) j++;
-        if (text[j] === "/" && text[j + 1] === "/") while (j < n && text[j] !== "\n") j++;
-        else if (text[j] === "/" && text[j + 1] === "*") {
-          const end = text.indexOf("*/", j + 2);
-          j = end < 0 ? n : end + 2;
-        } else break;
-      }
-      if (text[j] !== "}" && text[j] !== "]") out += c;
-    } else out += c;
-  }
-  return JSON.parse(out);
-}
 
 // How far a chain of relative `extends` is followed (a cycle just stops here).
 const MAX_EXTENDS_DEPTH = 5;

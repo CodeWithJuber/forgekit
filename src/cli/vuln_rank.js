@@ -1,9 +1,13 @@
+// The `vuln-rank` command: import local SARIF or normalized JSON scanner reports and rank the
+// unique findings (../scanner_reports.js). Reads only the files named, calls no network.
+// Imported directly, not through ./shared.js: this module is also published on its own in a
+// standalone package, and shared.js reads a variable only the full CLI has.
 import { realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
+import { commandLine } from "../brand.js";
 import { readBounded } from "../private_paths.js";
 import { rankScannerReports } from "../scanner_reports.js";
 import { checkArgs } from "./args.js";
-import { BRAND } from "./shared.js";
 
 function* readReports(paths) {
   let remaining = 16 * 1024 * 1024;
@@ -33,11 +37,26 @@ function* readReports(paths) {
   }
 }
 
+/**
+ * `vuln-rank <report> [<report>...] [--json]`. A refused report or a usage error is printed on
+ * stderr with exit status 1, as the full CLI prints any error a handler throws, so the command
+ * reads the same where nothing catches for it.
+ * @param {string[]} argv as the dispatcher passes it (argv[0] is the command)
+ */
 export function handleVulnRank(argv) {
-  const { positionals, values } = checkArgs("vuln-rank", argv);
-  if (!positionals.length)
-    throw new Error(`usage: ${BRAND.cli} vuln-rank <report> [<report>...] [--json]`);
-  const result = rankScannerReports(readReports(positionals));
+  let result;
+  let values;
+  try {
+    const parsed = checkArgs("vuln-rank", argv);
+    values = parsed.values;
+    if (!parsed.positionals.length)
+      throw new Error(`usage: ${commandLine("vuln-rank")} <report> [<report>...] [--json]`);
+    result = rankScannerReports(readReports(parsed.positionals));
+  } catch (err) {
+    console.error(/** @type {Error} */ (err).message);
+    process.exitCode = 1;
+    return;
+  }
   if (values.json) return console.log(JSON.stringify(result, null, 2));
   const { imported, unique, unscored } = result.counts;
   console.log(`${imported} observations, ${unique} unique findings, ${unscored} without EPSS`);

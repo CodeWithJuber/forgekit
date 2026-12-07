@@ -7,12 +7,12 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
+import { commandLine } from "../src/brand.js";
 import { compare, funnel, lintUtm, sampleSize, srm } from "../src/experiment.js";
+import { cliArgv } from "./_cli.js";
 
-const CLI = fileURLToPath(new URL("../src/cli.js", import.meta.url));
 const run = (...args) =>
-  spawnSync(process.execPath, [CLI, "experiment", ...args], { encoding: "utf8" });
+  spawnSync(process.execPath, [...cliArgv("experiment"), ...args], { encoding: "utf8" });
 const json = (...args) => {
   const r = run(...args, "--json");
   assert.equal(r.status, 0, r.stderr);
@@ -213,7 +213,10 @@ test("text from a file is printed without terminal escapes", () => {
 });
 
 test("bad input: a usage line and exit 1, never a guess", () => {
-  failsWith(run(), /say what to work out; one of:\n {2}forge experiment size/);
+  failsWith(
+    run(),
+    new RegExp(`say what to work out; one of:\\n {2}${commandLine("experiment")} size`),
+  );
   failsWith(run("bogus"), /unknown form "bogus"/);
   failsWith(
     run("size", "--baseline", "5%", "--mde", "10%", "--jsn"),

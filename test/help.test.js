@@ -62,6 +62,11 @@ test("commandLine: in the full CLI a command is typed after the CLI name", () =>
   assert.equal(commandLine("doctor"), `${BRAND.cli} doctor`);
 });
 
+test("BRAND.dir: the project state folder is named after the brand's home folder", () => {
+  assert.equal(BRAND.dir, BRAND.home.split("/").pop());
+  assert.match(BRAND.dir, /^\.[a-z0-9-]+$/);
+});
+
 test("helpOf: the normaliser behind commandHelp, for any registry value", () => {
   assert.equal(helpOf(undefined), null);
   assert.equal(helpOf(""), null);

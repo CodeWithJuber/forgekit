@@ -1,5 +1,6 @@
-// forge atlas — a portable code graph. Build once, then query definitions, membership,
+// atlas — a portable code graph. Build once, then query definitions, membership,
 // reverse dependents, and impact radius without asking a model to rediscover the repo.
+// The optional language-model pass of the impact search lives in atlas_llm.js.
 
 import {
   closeSync,
@@ -13,7 +14,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { extname, join, relative } from "node:path";
-import { adjudicate, asText, buildRunner, llmEnabled } from "./adjudicate.js";
+import { BRAND } from "./brand.js";
 import { CALL_RE } from "./extract.js";
 import {
   jsImports,
@@ -324,7 +325,7 @@ function lineIndex(text) {
 // A markdown file becomes ONE doc node whose outgoing `references` edges point at the
 // code it names: backticked `src/foo.js` paths and `symbolName` identifiers, plus
 // [link](path) targets. In the reverse-BFS those edges make every referencing doc a
-// DEPENDENT of the code — `forge impact src/route.js` now lists the docs that go
+// DEPENDENT of the code — an impact query for src/route.js now lists the docs that go
 // stale, so end-to-end propagation includes documentation, not just callers.
 function extractDoc(rel, text) {
   const doc = { id: `doc:${rel}`, name: rel, kind: "doc", file: rel, line: 1 };
@@ -1127,7 +1128,8 @@ function resolveEdges(nodes, rawEdges, files, aliases = []) {
   return { edges: out, stats };
 }
 
-const cachePath = (root) => join(root, ".forge", "atlas.cache.json");
+// The graph and its cache live in the project's state folder, BRAND.dir.
+const cachePath = (root) => join(root, BRAND.dir, "atlas.cache.json");
 
 // The stat cache. A file whose size, mtime, ctime and inode equal the ones the last build
 // recorded is taken as unchanged and is neither read nor hashed, unless its mtime or ctime is
@@ -1140,7 +1142,7 @@ const cachePath = (root) => join(root, ".forge", "atlas.cache.json");
 // steps and ext3 and HFS+ in 1 s steps, so there an edit in the same step as the build keeps
 // the old times; such a file is re-hashed. Limit: a file system or network mount that reports
 // stale or constant times (some NFS caching) can hide an edit until the file changes again;
-// deleting `.forge/atlas.cache.json` forces a full re-read.
+// deleting the cache file (atlas.cache.json in the state folder) forces a full re-read.
 const RACY_MS = 2000;
 
 /** Reads one file's text. build() and isStale() take a replacement, which tests count. */
@@ -1231,7 +1233,7 @@ function readStatTable(root) {
 }
 
 /**
- * Build the graph of `root` and write `.forge/atlas.json` and the per-file cache.
+ * Build the graph of `root` and write atlas.json and the per-file cache into its state folder.
  * `read(path)` reads one file's text; tests pass a counting one. `now()` is the clock the build
  * start is taken from; tests move it forward instead of waiting RACY_MS after writing files.
  */
@@ -1303,8 +1305,8 @@ export function build({ root = process.cwd(), cap = 20000, read = readText, now 
     skippedFiles: inv.skipped,
     stats,
   };
-  mkdirSync(join(root, ".forge"), { recursive: true });
-  writeFileSync(join(root, ".forge", "atlas.json"), JSON.stringify(atlas));
+  mkdirSync(join(root, BRAND.dir), { recursive: true });
+  writeFileSync(join(root, BRAND.dir, "atlas.json"), JSON.stringify(atlas));
   const head = JSON.stringify({ version: ATLAS_VERSION, written: started, stats: fileStats });
   writeFileSync(
     cachePath(root),
@@ -1325,7 +1327,7 @@ export function build({ root = process.cwd(), cap = 20000, read = readText, now 
  * Whether `text` is exactly the content the atlas indexed for `rel` — only then do its line
  * numbers and definition extents locate anything in it. A file edited after the build (a
  * stale atlas) is not indexed text: a consumer must treat its extents as unknown (review N04:
- * `forge context` delivered lines 1-13 of a file that had grown 30 lines above the function
+ * the context command delivered lines 1-13 of a file that had grown 30 lines above the function
  * and reported the function covered).
  * @param {any} atlas @param {string} rel @param {string} text
  */
@@ -1367,7 +1369,7 @@ export function isStale(root, atlas, { read = readText } = {}) {
 }
 
 export function load(root = process.cwd()) {
-  const p = join(root, ".forge", "atlas.json");
+  const p = join(root, BRAND.dir, "atlas.json");
   return existsSync(p) ? JSON.parse(readFileSync(p, "utf8")) : null;
 }
 
@@ -1480,38 +1482,6 @@ function adjacency(atlas) {
 
 const isCode = (node) => Boolean(node) && node.kind !== "doc" && node.kind !== "config";
 
-// Imagination (§8) — LLM proposer for the edges the regex graph structurally misses: dynamic
-// dispatch, DI, reflection, string-keyed lookups. PROPOSER ONLY. Every candidate is then
-// verified twice — it must resolve to a REAL node in the graph AND (via the caller's `verify`
-// predicate, a grep) actually reference the target in source. Unverifiable → dropped, never added.
-export function buildImpactPrompt(atlas, target) {
-  const files = [...new Set((atlas.nodes || []).map((n) => n.file).filter(Boolean))].slice(0, 60);
-  return `A code symbol/file is about to change. Name the OTHER files in this repo that most
-likely break or depend on it through edges a regex misses: dynamic dispatch, dependency
-injection, reflection, string-keyed registries, event handlers.
-Changing target: ${String(target).slice(0, 120)}
-Files in repo:
-${files.map((f) => `- ${f}`).join("\n")}
-Answer with STRICT JSON and nothing else, listing only files from the list above:
-{"files":["<path>"...]}
-No text outside the JSON object.`;
-}
-
-export function parseImpactProposal(obj) {
-  const files = Array.isArray(obj.files)
-    ? [...new Set(obj.files.map((f) => asText(f, 240)).filter(Boolean))].slice(0, 20)
-    : [];
-  return { files };
-}
-
-export function impactLLM(atlas, target, { run = buildRunner() } = {}) {
-  return adjudicate({
-    prompt: buildImpactPrompt(atlas, target),
-    parse: parseImpactProposal,
-    run,
-  });
-}
-
 /**
  * Build a file → SCC-id index from the output of rank.cycles(). Files in the
  * same SCC share an id; files not in any cycle are absent from the map.
@@ -1548,14 +1518,14 @@ export const SIBLING = Object.freeze({
 });
 export const FORWARD = Object.freeze({ maxHops: 2, weight: 0.5 });
 export const IMPACT_RELATIONS = Object.freeze(["reverse", "sibling", "forward"]);
-/** What a bare `impact()` call (and `forge impact`) walks: the focused "what references
+/** What a bare `impact()` call (and the impact command) walks: the focused "what references
  *  this?" answer. The sibling/forward rules above are the paper's repair and a RECALL
  *  instrument: on this repo the median answer goes from 15 files to about 80 of ~450
  *  (max ~197), recall 1.00, precision 0.093. The recall-critical callers — the substrate
  *  pre-action check (and so the ambient prompt hook and the enforce gate), and the Stop
  *  gate's repair checklist — pass IMPACT_RELATIONS and tag every file with the relation
  *  that reached it; `relations: DEFAULT_IMPACT_RELATIONS` is their explicit reverse-only
- *  option, and `forge impact --all-relations` is the CLI's wide walk. */
+ *  option, and the impact command's --all-relations is the CLI's wide walk. */
 export const DEFAULT_IMPACT_RELATIONS = Object.freeze(["reverse"]);
 /** Relations ranked by the strength of their structural claim: a reverse file DEPENDS on
  *  the change; an llm-verified one was graph- and grep-confirmed to reference it; a
@@ -1624,8 +1594,9 @@ export function forReview(files) {
  * @param {number} [opts.decay]
  * @param {readonly string[]} [opts.relations] subset of IMPACT_RELATIONS
  *   (default: DEFAULT_IMPACT_RELATIONS — reverse only; pass IMPACT_RELATIONS for the wide walk)
- * @param {boolean} [opts.llm]
- * @param {(p:string)=>string} [opts.run]
+ * @param {(atlas: object, target: string) => ({files?: string[]} | null | undefined)} [opts.propose]
+ *   proposes files the graph may miss (atlas_llm.js llmProposer asks a language model); a
+ *   proposed file is kept only if it is a file of the graph AND `verify` confirms it
  * @param {(file:string, target:string)=>boolean} [opts.verify]
  * @param {Map<string, number>} [opts.sccIndex] file-to-SCC-id (from buildSccIndex)
  * @param {Map<string, number>} [opts.hazards] file-to-hazard-score (from rankReport)
@@ -1638,8 +1609,7 @@ export function impact(
     maxHops = 6,
     decay = 0.85,
     relations = DEFAULT_IMPACT_RELATIONS,
-    llm,
-    run,
+    propose,
     verify,
     sccIndex,
     hazards,
@@ -1815,11 +1785,12 @@ export function impact(
   const impacted = [...visited.values()].sort((a, b) => b.confidence - a.confidence);
   const deterministicFiles = new Set(impacted.map((x) => x.node.file).filter(Boolean));
 
-  // Opt-in imagination pass: model proposes missed edges, but only VERIFIED ones are kept.
+  // Opt-in imagination pass: a proposer (a model) names missed edges, but only VERIFIED ones
+  // are kept.
   const llmImpacted = [];
-  if (llmEnabled({ llm }) && run) {
+  if (typeof propose === "function") {
     const knownFiles = new Set((atlas.nodes || []).map((n) => n.file).filter(Boolean));
-    const proposal = impactLLM(atlas, target, { run });
+    const proposal = propose(atlas, target);
     for (const file of proposal?.files || []) {
       if (deterministicFiles.has(file)) continue; // already found deterministically
       if (!knownFiles.has(file)) continue; // must be a real file in the graph

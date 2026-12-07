@@ -102,7 +102,7 @@ test("the later word supersedes: a correction after the reports marks the story 
 });
 
 test("reliability is earned: the Beta posterior moves with recorded outcomes", (t) => {
-  const root = mkdtempSync(join(tmpdir(), "forge-research-"));
+  const root = mkdtempSync(join(tmpdir(), "research-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   assert.equal(reliabilityOf("news.example", "news"), 6 / 9, "prior Beta(6, 3)");
   for (let i = 0; i < 4; i++) recordOutcome(root, "news.example", false);

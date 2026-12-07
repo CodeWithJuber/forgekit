@@ -1,4 +1,4 @@
-// forge crawl — every rule against a real HTTP server on 127.0.0.1 (no network): robots.txt
+// The crawler — every rule against a real HTTP server on 127.0.0.1 (no network): robots.txt
 // groups and longest-match precedence, per-host politeness gaps measured at the server,
 // best-first order under a tight budget, text-density extraction without the boilerplate,
 // near-duplicates by SimHash, provenance hashes of the served bytes, injection flags,
@@ -30,8 +30,17 @@ import {
   terms,
 } from "../src/crawl.js";
 
-// Hermetic: a proxy exported in the developer's shell would make the default transport refuse.
-for (const k of ["HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "NODE_USE_ENV_PROXY"])
+// Hermetic: a proxy exported in the developer's shell would make the default transport refuse,
+// and a NO_PROXY exported there would let the proxy test's requests go direct.
+for (const k of [
+  "HTTP_PROXY",
+  "http_proxy",
+  "HTTPS_PROXY",
+  "https_proxy",
+  "NODE_USE_ENV_PROXY",
+  "NO_PROXY",
+  "no_proxy",
+])
   delete process.env[k];
 
 // ── the test site ────────────────────────────────────────────────────────────────────
@@ -515,7 +524,7 @@ test("without fetchImpl, a configured proxy refuses the crawl's requests and say
 
 test("the CLI writes one Markdown file per page with provenance front matter, and pages.jsonl", async () => {
   const site = await startSite();
-  const out = join(mkdtempSync(join(tmpdir(), "forge-crawl-")), "pages");
+  const out = join(mkdtempSync(join(tmpdir(), "crawl-")), "pages");
   const logged = [];
   const log = console.log;
   console.log = (...a) => logged.push(a.join(" "));
@@ -577,6 +586,9 @@ test("CLI helpers: file names are ordered slugs; front matter is valid JSON-scal
 
 // ── robots.txt ───────────────────────────────────────────────────────────────────────
 
+/** The product family of the User-agent token: the package name the crawler is named after. */
+const FAMILY = CRAWL_UA_TOKEN.replace(/-crawl$/, "");
+
 test("robots: the most specific User-agent group wins, groups for one agent merge", () => {
   const txt = [
     "# comment line",
@@ -584,7 +596,7 @@ test("robots: the most specific User-agent group wins, groups for one agent merg
     "User-agent: *",
     "Disallow: /",
     "",
-    "User-agent: forgekit",
+    `User-agent: ${FAMILY}`,
     "Disallow: /family",
     "",
     `User-agent: ${CRAWL_UA_TOKEN}`,
@@ -606,7 +618,7 @@ test("robots: the most specific User-agent group wins, groups for one agent merg
   assert.equal(r.allowed("/orphan"), true, "rules before any User-agent belong to no group");
   assert.equal(r.allowed("/c"), true);
   // The product-family group applies when there is no exact group; `*` when there is neither.
-  assert.equal(parseRobots("User-agent: forgekit\nDisallow: /f").allowed("/f"), false);
+  assert.equal(parseRobots(`User-agent: ${FAMILY}\nDisallow: /f`).allowed("/f"), false);
   assert.equal(parseRobots("User-agent: *\nDisallow: /").allowed("/x"), false);
   assert.equal(parseRobots("User-agent: googlebot\nDisallow: /").allowed("/x"), true);
   assert.equal(parseRobots("User-agent: *\nDisallow: /").allowed("/robots.txt"), true);

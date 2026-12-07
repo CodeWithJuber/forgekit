@@ -1,4 +1,4 @@
-// forge appstore — the rules. Original text written for forgekit from Apple's and Google's own
+// appstore — the rules. Original text written for this project from Apple's and Google's own
 // pages, each with the page it rests on and the date it was checked. A rule whose current
 // wording was not confirmed on an official page is `info` with "check the current guideline".
 // A clean scan is not an approval: reviewers judge far more than files can show.

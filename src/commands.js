@@ -11,8 +11,21 @@
 // per-command help via commandHelp(name). docs_check only reads Object.keys(COMMANDS),
 // so migrating a value from string to object never affects the docs reconciler.
 import { helpOf } from "./command_help.js";
+import { APPSTORE_COMMAND } from "./commands_appstore.js";
+import { ATLAS_COMMAND } from "./commands_atlas.js";
 import { CERTIFY_COMMAND } from "./commands_certify.js";
+import { CHOOSE_COMMAND } from "./commands_choose.js";
+import { CRAWL_COMMAND } from "./commands_crawl.js";
+import { EXPERIMENT_COMMAND } from "./commands_experiment.js";
+import { HUMANIZE_COMMAND } from "./commands_humanize.js";
 import { MAIL_AUDIT_COMMAND } from "./commands_mail_audit.js";
+import { PEER_COMMAND } from "./commands_peer.js";
+import { RELEASE_CHECK_COMMAND } from "./commands_release_check.js";
+import { RESEARCH_COMMAND } from "./commands_research.js";
+import { SCAN_COMMAND } from "./commands_scan.js";
+import { UICHECK_COMMAND } from "./commands_uicheck.js";
+import { VAULT_COMMAND } from "./commands_vault.js";
+import { VULN_RANK_COMMAND } from "./commands_vuln_rank.js";
 /** @typedef {import("./command_help.js").FlagEntry} FlagEntry */
 
 export const COMMANDS = {
@@ -304,7 +317,7 @@ export const COMMANDS = {
     ],
     examples: ["forge taste", "forge taste editorial", "forge taste minimalist --json"],
   },
-  atlas: "build / query the code-graph (where-is-Y, has-symbol)",
+  atlas: ATLAS_COMMAND,
   stack: "detect this repo's real stack (languages, frameworks, test commands) from its manifests",
   radar:
     "dependency-currency rings — staleness/major-lag/advisories from live registry evidence, cached 24h",
@@ -451,66 +464,8 @@ export const COMMANDS = {
     ],
   },
   catalog: "Start Here — list every tool, crew, and guard with a one-line why",
-  scan: {
-    summary:
-      "vet a skill/MCP for injection/RCE/exfil before install (skill-gate), or audit the agent's own config with --config: settings, hooks, MCP servers, literal secrets, and the instruction files (CLAUDE.md, AGENTS.md, agents, commands, skills) for injection, forged turn markers, hidden characters and risky commands, graded A–F",
-    usage: "forge scan <SKILL.md | .mcp.json | path> | --config [--json | --format sarif|md]",
-    strict: true,
-    flags: [
-      {
-        flag: "[<path>]",
-        desc: "a SKILL.md, .mcp.json or other file to vet as text before installing it",
-      },
-      {
-        flag: "--config",
-        desc: "audit the settings this repo and your home already run with: Claude Code permissions and hooks, every MCP server (Claude, Cursor, Gemini CLI, Codex, VS Code), literal secrets; reads only, runs nothing",
-      },
-      {
-        flag: "--json",
-        requires: "--config",
-        desc: "print files, findings, counts, verdict and grade as JSON",
-      },
-      {
-        flag: "--format <sarif|md>",
-        requires: "--config",
-        desc: "print the audit as SARIF 2.1.0 (for code scanning) or a Markdown report",
-      },
-    ],
-    env: ["FORGE_SKILLGATE_NOEXTERNAL   1 skips the external scanner (path form; heuristic only)"],
-    exit: [
-      "0  path: no critical signature (not a certification); --config: pass",
-      "1  path: a critical signature, or a usage error; --config: warn (a high finding)",
-      "2  --config: block (a critical finding)",
-    ],
-    examples: [
-      "forge scan ./skills/new/SKILL.md",
-      "forge scan .mcp.json",
-      "forge scan --config",
-      "forge scan --config --json",
-      "forge scan --config --format sarif > agent-config.sarif",
-    ],
-  },
-  "vuln-rank": {
-    summary:
-      "import local SARIF or normalized JSON reports and rank unique findings by EPSS and reachability",
-    usage: "forge vuln-rank <report> [<report>...] [--json]",
-    strict: true,
-    flags: [
-      {
-        flag: "<report>...",
-        desc: "local SARIF 2.1.0 or normalized schemaVersion 1 JSON files for the same target",
-      },
-      {
-        flag: "--json",
-        desc: "print counts, stable fingerprints, source evidence and nullable priorities",
-      },
-    ],
-    exit: ["0  imported all reports, including any unscored findings", "1  invalid input or usage"],
-    examples: [
-      "forge vuln-rank config.sarif",
-      "forge vuln-rank code.sarif dependencies.json --json",
-    ],
-  },
+  scan: SCAN_COMMAND,
+  "vuln-rank": VULN_RANK_COMMAND,
   vet: {
     summary:
       "vet a package before install (dep-gate) — is the name on its registry, is it listed malicious, how new and thin is it",
@@ -755,79 +710,8 @@ export const COMMANDS = {
       "forge sprint persona check personas.json",
     ],
   },
-  research: {
-    summary:
-      "what happened on a topic recently, weighed by evidence: dated reports only, copies collapsed into independent provenance chains, support by noisy-OR corroboration, reliability earned from recorded outcomes, popularity never counted as evidence, contested and superseded stories shown as such",
-    usage:
-      'forge research recent "<topic>" [--days <n>] [--items <file.json>] [--no-hn] [--json] | outcome <domain> confirmed|contradicted',
-    strict: true,
-    subcommands: ["recent", "outcome"],
-    defaultSub: "recent",
-    flags: [
-      {
-        flag: "--days <n>",
-        for: ["recent"],
-        int: { min: 1, max: 365 },
-        desc: "the window in days (default 30)",
-      },
-      {
-        flag: "--items <file.json>",
-        for: ["recent"],
-        desc: "reports the host gathered: a JSON array of {url, title, text, publishedAt, kind, author, engagement}",
-      },
-      { flag: "--no-hn", for: ["recent"], desc: "skip the keyless Hacker News source" },
-      { flag: "--json", desc: "machine-readable brief" },
-    ],
-    examples: [
-      'forge research recent "local-first sync engines" --days 30',
-      "forge research outcome example.com confirmed",
-    ],
-  },
-  crawl: {
-    summary:
-      "polite best-first crawler — robots.txt groups and longest-match rules, per-host Crawl-delay, a BM25 frontier toward --goal, main content by text density as Markdown, SimHash near-duplicates, and per-page provenance (status, final URL, SHA-256 of the bytes); a public crawl never requests a private or loopback address; page text is labelled untrusted and instruction-like spans are flagged",
-    usage:
-      'forge crawl <url> [--goal "<terms>"] [--max-pages <n>] [--max-depth <n>] [--delay-ms <ms>] [--out <dir>] [--external] [--json]',
-    strict: true,
-    flags: [
-      {
-        flag: '--goal "<terms>"',
-        desc: "what you are looking for: links whose anchor text and URL path best match it are fetched first (BM25 × 0.8^depth); without it the crawl is breadth-first",
-      },
-      {
-        flag: "--max-pages <n>",
-        int: { min: 1, max: 10000 },
-        desc: "stop after this many page fetches (default 50)",
-      },
-      {
-        flag: "--max-depth <n>",
-        int: { min: 0, max: 20 },
-        desc: "links from the start page and sitemap URLs are depth 1 (default 3)",
-      },
-      {
-        flag: "--delay-ms <ms>",
-        int: { min: 0, max: 600000 },
-        desc: "minimum gap between two requests to one host; robots.txt Crawl-delay raises it (default 1000)",
-      },
-      {
-        flag: "--out <dir>",
-        desc: "write one Markdown file per page with a provenance front-matter block, plus pages.jsonl",
-      },
-      {
-        flag: "--external",
-        desc: "follow links to other origins (default: the start page's origin only)",
-      },
-      {
-        flag: "--json",
-        desc: "print the whole result: pages with Markdown and provenance, skips, stats",
-      },
-    ],
-    examples: [
-      'forge crawl https://docs.example.com --goal "rate limits retry-after" --max-pages 20',
-      "forge crawl https://example.com/blog --max-depth 1 --out crawl/",
-      "forge crawl https://example.com --json",
-    ],
-  },
+  research: RESEARCH_COMMAND,
+  crawl: CRAWL_COMMAND,
   squeeze: {
     summary:
       "compress a command's output for an agent — a filter per command (git, gh, cargo, jest/vitest, pytest, go, tsc, eslint, ruff/mypy, docker, kubectl, terraform, package installs, ls/find/grep, curl, psql, aws …) before the generic rules (ANSI and progress stripped, repeats folded, errors and failing tests kept, JSON pruned); kept only when it cuts 20%, never longer than the raw output, the full output recallable (secrets redacted), savings logged; the exit status passes through",
@@ -1473,63 +1357,8 @@ export const COMMANDS = {
       'forge skill mint "Release rules" --from guides,lessons --write',
     ],
   },
-  "release-check": {
-    summary:
-      "what a build or publish folder would hand to everyone who downloads it: source maps that carry the original source (sourcesContent, also inlined), sourceMappingURL lines, environment files, private keys and key stores, registry tokens, debug symbols, a .git folder, and credential-shaped strings; read-only and offline, it reports paths and counts and never prints a secret",
-    usage: "forge release-check <dir> [--json]",
-    strict: false,
-    flags: [{ flag: "--json", desc: "machine-readable result" }],
-    exit: [
-      "0  nothing at error level",
-      "1  an error-level finding (original source in a map, a key, an environment file, a token) or bad input",
-    ],
-    examples: ["forge release-check dist", "forge release-check build --json"],
-  },
-  peer: {
-    summary:
-      "ask a teammate's agent a question, with a person approving every message that leaves: X25519 + HKDF + AES-256-GCM sealing per recipient, an Ed25519 signature on every envelope, replay protection, and a safety number to compare by voice; envelopes travel through a shared folder or a small mailbox server that stores ciphertext only; approve refuses without an interactive terminal, and received text is shown as data, not instructions",
-    usage:
-      'forge peer init --name <you> | invite | add <code> [--name <alias>] (--folder <dir> | --url <mailbox> [--token-env <VAR>]) | peers | ask <peer> "<text>" | reply <id> "<text>" | outbox | approve <id> | discard <id> | inbox [--all] [--json] | log [--json] | serve --dir <store> [--port N] | serve --dir <store> --add-token <fingerprint> [--name <who>]',
-    strict: false,
-    flags: [
-      {
-        flag: "--name <name>",
-        desc: "init: this machine's name; add: what to call the peer; serve --add-token: whose token",
-      },
-      {
-        flag: "--folder <dir>",
-        desc: "add: a folder both of you sync or share; envelopes are written there",
-      },
-      {
-        flag: "--url <mailbox>",
-        desc: "add: a forge peer serve mailbox (https, or http on loopback)",
-      },
-      {
-        flag: "--token-env <VAR>",
-        desc: "add: a FORGE_PEER_* variable holding your mailbox token (default FORGE_PEER_TOKEN; no other name is read)",
-      },
-      { flag: "--all", desc: "inbox: every stored message, not only the new ones" },
-      { flag: "--dir <store>", desc: "serve: where the mailbox keeps envelopes and token hashes" },
-      {
-        flag: "--port <n>",
-        desc: "serve: port on 127.0.0.1 (default 8787; publish it through a TLS proxy)",
-      },
-      {
-        flag: "--add-token <fingerprint>",
-        desc: "serve: issue a token for that peer, printed once",
-      },
-      { flag: "--json", desc: "inbox, log: machine-readable" },
-    ],
-    env: ["FORGE_PEER_TOKEN   your mailbox token (or the variable named with --token-env)"],
-    exit: ["0  done", "1  bad input, no identity, a refused approval, or a transport error"],
-    examples: [
-      "forge peer init --name juber",
-      "forge peer add forgepeer1.eyJ2Ijo... --name sara --folder ~/Dropbox/agents",
-      'forge peer ask sara "How does /v2/orders paginate?"',
-      "forge peer approve 3fa1c0d2e4b5a6978877665544332211",
-      "forge peer inbox",
-    ],
-  },
+  "release-check": RELEASE_CHECK_COMMAND,
+  peer: PEER_COMMAND,
   "discover-audit": {
     summary:
       "can search engines and AI answer engines find, read and cite a site, reported under five pillars (SEO, AEO, GEO, AIO, SXO): robots.txt per crawler by its vendor-documented token (search, AI search, training, user fetches), the sitemap, llms.txt (a proposal), titles, descriptions, canonicals, noindex and Open Graph, structured data (Organization/LocalBusiness, Article with author and dates, FAQPage), name/address/phone consistency, answer-ready content, internal links (click depth, orphan and broken links, generic anchor text), near-duplicate pages from one template, text before JavaScript, data tables, image alt text, the mobile viewport and, with --crux, Chrome UX Report field data (LCP, INP, CLS at p75), each finding with its source; plus a dated log of where the brand appeared per surface, and Search Console, Bing and GA4 CSV exports compared period over period",
@@ -1660,42 +1489,7 @@ export const COMMANDS = {
       "forge standup history --days 3",
     ],
   },
-  vault: {
-    summary:
-      "the mechanical side of a self-organising second brain in a folder of markdown notes (inbox, notes, people, projects, sources, daily, index.md): set it up, run the monthly clean-up as checks (broken links, missing parts, notes with fewer than 2 links, orphans, duplicates, an index over 200 lines), find the notes that answer a question with quotes and paths, resurface an old note that fits current work, gather the daily or weekly digest, and show word by word what an agent changed in the notes (since a snapshot, or a git revision); an Obsidian vault (.obsidian/) is read as one: YAML tags and aliases, links through aliases, template folder skipped, and the forge layout rules only where the vault uses forge's folders; local and offline",
-    usage:
-      'forge vault init [<dir>]  |  forge vault check [<dir>]  |  forge vault ask "<question>" [<dir>]  |  forge vault resurface [<dir>] [--topic "<words>"]  |  forge vault digest daily|weekly [<dir>] [--date YYYY-MM-DD] [--write]  |  forge vault diff [<dir>] [--snapshot | --since <rev>]  [--json]',
-    strict: false,
-    flags: [
-      {
-        flag: '--topic "<words>"',
-        desc: "resurface: what you are working on (default: the last week's notes)",
-      },
-      { flag: "--date <d>", desc: "digest: the day to digest (default today)" },
-      {
-        flag: "--write",
-        desc: "digest: save daily/<date>.md or daily/<date>-weekly.md (never overwrites)",
-      },
-      {
-        flag: "--snapshot",
-        desc: "diff: save the notes as they are now, to compare against later",
-      },
-      { flag: "--since <rev>", desc: "diff: compare with a git revision instead of the snapshot" },
-      { flag: "--json", desc: "machine-readable result" },
-    ],
-    exit: [
-      "0  done; check found no broken link or note missing its parts",
-      "1  bad input, or check found an error",
-    ],
-    examples: [
-      "forge vault init ~/brain",
-      "forge vault check ~/brain",
-      'forge vault ask "what did we decide about pricing" ~/brain',
-      "forge vault digest daily ~/brain --write",
-      "forge vault diff --snapshot ~/brain",
-      "forge vault diff ~/brain",
-    ],
-  },
+  vault: VAULT_COMMAND,
   aios: {
     summary:
       "the final checks of an AI operating-system guide (from the ai-os-designer skill), run by code: the nine sections, three to five agent blueprints each with purpose, system prompt, responsibilities, inputs, outputs, tools, success criteria and guardrails, every agent in the workflow, a named human approval point, a 7-day plan covering every day, and no placeholder text",
@@ -1774,30 +1568,7 @@ export const COMMANDS = {
     ],
   },
   "mail-audit": MAIL_AUDIT_COMMAND,
-  appstore: {
-    summary:
-      "pre-submission checks for the App Store and Google Play: purpose strings, the privacy manifest and required-reason APIs (ITMS-91053), tracking, account deletion, login options, a restore path for In-App Purchase, Play's target API level and restricted permissions, cleartext and debuggable builds; each finding cites Apple's or Google's own page; reads files only, and a clean scan is not an approval",
-    usage:
-      'forge appstore scan [<dir>] [--platform ios|android|all] [--with "<command>"] [--json]  |  forge appstore rules [--platform ios|android] [--json]',
-    strict: false,
-    flags: [
-      { flag: "--platform <p>", desc: "ios, android or all (default all)" },
-      {
-        flag: '--with "<command>"',
-        desc: "also run a checker you installed (such as your own compliance toolkit) in the project folder and report its exit code and output",
-      },
-      { flag: "--json", desc: "machine-readable result" },
-    ],
-    exit: [
-      "0  no error-level finding (and the --with command exited 0)",
-      "1  an error-level finding, a failed --with command, or bad input",
-    ],
-    examples: [
-      "forge appstore scan",
-      "forge appstore scan ./mobile --platform ios --json",
-      "forge appstore rules --platform android",
-    ],
-  },
+  appstore: APPSTORE_COMMAND,
   loop: {
     summary:
       "a two-model agent loop: a smart model plans the task and checks each step, a fast model does each step; on the Gemini Enterprise Agent Platform it is Google's Neon-plans, Hydrogen-works pattern chained by previous_interaction_id, elsewhere forgekit's own providers (Claude, OpenAI, Gemini API); text in, text out, it runs no tool or command",
@@ -1876,47 +1647,7 @@ export const COMMANDS = {
       "forge batch integrate migrate-src-to-the-1a2b",
     ],
   },
-  humanize: {
-    summary:
-      "measure a draft against the humanizer method — decoration, idle sentences, claim backing, reader fit and distance from the author's own voice — audit its claims against a facts file, store an author's voice profile, run a rewrite loop where a language model only proposes edits and code accepts the ones that keep every backed claim and add none, and gate a rewrite on four checks (facts kept, no taboo phrase, readable rhythm, limited drift) with presets and a project taboo list that grows",
-    usage:
-      'forge humanize score <file> [--facts <file>] [--reader <file>] [--json] [--author <files…>] | forge humanize audit <file> --facts <file> [--llm] [--json] | forge humanize calibrate --author <files…> | forge humanize rewrite <file> --facts <file> [--preset <p>] [--reader <file>] [--out <file>] [--json] [--author <files…>] | forge humanize check <draft> <rewrite> [--preset <p>] [--facts <file>] [--reader <file>] [--json] | forge humanize taboo list|add "<phrase>" [--category <c>]',
-    strict: false,
-    flags: [
-      {
-        flag: "--facts <file>",
-        desc: "the facts the author stands behind, one per line; claims are checked against it",
-      },
-      {
-        flag: "--reader <file>",
-        desc: "text the reader wrote; its words are the reader's vocabulary",
-      },
-      {
-        flag: "--author <files…>",
-        desc: "the author's own writing samples (list them last); default: .forge/voice-profile.json",
-      },
-      { flag: "--llm", desc: "check claims with a language model instead of the lexical test" },
-      { flag: "--out <file>", desc: "rewrite: write the new text here" },
-      {
-        flag: "--preset <p>",
-        desc: "check and rewrite: general, blog, email, docs or social (sentence range, rhythm minimum, drift limit)",
-      },
-      { flag: "--category <c>", desc: "taboo add: the phrase's category (default custom)" },
-      { flag: "--json", desc: "machine-readable result" },
-    ],
-    exit: [
-      "0  done; for check, every gate check passed",
-      "1  a usage error, a missing file, or (check) a gate check failed",
-    ],
-    examples: [
-      "forge humanize score draft.md --facts facts.md --reader replies.md",
-      "forge humanize audit draft.md --facts facts.md",
-      "forge humanize calibrate --author post1.md post2.md post3.md",
-      "forge humanize rewrite draft.md --facts facts.md --preset blog --out draft.new.md",
-      "forge humanize check draft.md draft.new.md --preset blog --facts facts.md",
-      'forge humanize taboo add "game-changing synergy" --category hype',
-    ],
-  },
+  humanize: HUMANIZE_COMMAND,
   impact: {
     summary:
       "hazard-aware blast radius — SCC-aware propagation + data-driven threshold from PageRank centrality and ledger incident history",
@@ -2058,105 +1789,8 @@ export const COMMANDS = {
       "forge steer --clear",
     ],
   },
-  choose: {
-    summary:
-      "choose between options from a decision file, with the maths shown: musts remove options (an unknown fact on a must removes it too), a weighted score ranks the rest, the exact weight change that would flip the pick, and the share of weightings drawn around yours (seeded) that each option wins, ending in one sentence that justifies the pick; facts come from a sourced catalog (databases: PostgreSQL, MySQL, SQLite, MongoDB, Redis) or the decision file, and nothing calls a model",
-    usage:
-      "forge choose <decision.json> [--catalog <name>] [--samples <n>] [--seed <n>] [--json] | questions <catalog> [--json] | catalogs [--json]",
-    strict: true,
-    subcommands: ["decide", "questions", "catalogs"],
-    defaultSub: "decide",
-    flags: [
-      {
-        flag: "--catalog <name>",
-        for: ["decide"],
-        desc: "the facts catalog to use (overrides the file's catalog field); see `forge choose catalogs`",
-      },
-      {
-        flag: "--samples <n>",
-        for: ["decide"],
-        int: { min: 100, max: 100000 },
-        desc: "weightings drawn around yours for the win shares (default 5000)",
-      },
-      {
-        flag: "--seed <n>",
-        for: ["decide"],
-        int: { min: 0, max: 2147483647 },
-        desc: "seed for the drawn weightings, so a run repeats exactly (default 1)",
-      },
-      { flag: "--json", desc: "machine-readable result, with the one-sentence justification" },
-    ],
-    exit: ["0  a result was printed (including no option meeting every must)", "1  bad input"],
-    examples: [
-      "forge choose questions databases",
-      "forge choose decision.json",
-      "forge choose decision.json --samples 20000 --seed 7 --json",
-    ],
-  },
-  experiment: {
-    summary:
-      "plan and read an A/B test and a funnel with the maths shown: visitors needed per arm, a sample-ratio-mismatch check of the traffic split, two arms compared with a fixed-sample interval and one that stays valid however often you look, funnel conversion with exact intervals and the biggest drop, and a linter for UTM-tagged links against GA4's campaign parameters; it works on the counts you give and calls no network or model",
-    usage:
-      "forge experiment size --baseline <p> --mde <x> [--absolute] [--alpha <a>] [--power <p>] [--ratio <r>] [--json] | srm <count> <count>… [--weights <a,b,…>] [--json] | compare --a <conversions>/<visitors> --b <conversions>/<visitors> [--alpha <a>] [--json] | funnel <name>:<count>,…|<file.json|file.csv> [--alpha <a>] [--json] | utm <file> [--json]",
-    strict: true,
-    subcommands: ["size", "srm", "compare", "funnel", "utm"],
-    defaultSub: null,
-    flags: [
-      {
-        flag: "--baseline <p>",
-        for: ["size"],
-        desc: "the control's conversion rate now, as 0.05 or 5%",
-      },
-      {
-        flag: "--mde <x>",
-        for: ["size"],
-        desc: "the smallest change worth finding, relative to the baseline (0.1 or 10% is a tenth more); a drop is written --mde=-10%",
-      },
-      {
-        flag: "--absolute",
-        for: ["size"],
-        desc: "read --mde as percentage points added to the baseline (1% takes 5% to 6%)",
-      },
-      {
-        flag: "--alpha <a>",
-        for: ["size", "compare", "funnel"],
-        desc: "the false-positive rate, two-sided (default 0.05); intervals are at 1 - alpha",
-      },
-      {
-        flag: "--power <p>",
-        for: ["size"],
-        desc: "the chance of finding a real change of that size (default 0.8)",
-      },
-      {
-        flag: "--ratio <r>",
-        for: ["size"],
-        desc: "visitors in B for each visitor in A (default 1)",
-      },
-      {
-        flag: "--weights <a,b,…>",
-        for: ["srm"],
-        desc: "the planned split, one weight per arm in any scale, such as 50,50 or 1,2 (default equal)",
-      },
-      {
-        flag: "--a <conversions>/<visitors>",
-        for: ["compare"],
-        desc: "arm A, the control, such as 120/2400",
-      },
-      { flag: "--b <conversions>/<visitors>", for: ["compare"], desc: "arm B, the variant" },
-      { flag: "--json", desc: "machine-readable result" },
-    ],
-    exit: [
-      "0  a result was printed",
-      "1  bad input, a sample ratio mismatch (srm), or a link with an error (utm)",
-    ],
-    examples: [
-      "forge experiment size --baseline 5% --mde 10%",
-      "forge experiment srm 50421 49390",
-      "forge experiment compare --a 480/10000 --b 560/10000",
-      "forge experiment funnel visit:10000,cart:1200,checkout:400,paid:210",
-      "forge experiment utm links.txt --json",
-    ],
-  },
+  choose: CHOOSE_COMMAND,
+  experiment: EXPERIMENT_COMMAND,
   decide: "append-only decision log — D-#### ADR-lite entries in .forge/decisions.md",
   know: {
     summary:
@@ -2278,84 +1912,7 @@ export const COMMANDS = {
       'forge lean "add a --top flag" --json',
     ],
   },
-  uicheck: {
-    summary:
-      "deterministic UI checks — contrast <fg> <bg> · fingerprint <file...> · design <file...> · visual <file-or-url> · interact <file-or-url> · scroll <file-or-url> · journey <file-or-url>",
-    usage:
-      "forge uicheck contrast <fg> <bg> [--large] [--json] | fingerprint <file...> [--theme <file>]... [--mint] [--json] | design <file...> [--theme <file>]... [--taste <name>] [--json] | visual <file-or-url> [--taste <name>] [--remote] [--json] | interact <file-or-url> [--record] [--enforce] [--remote] [--json] | scroll <file-or-url> [--at 0,25,50,75,100] [--widths 1280,390] [--remote] [--json] | journey <file-or-url> --spec <file> [--remote | --webmcp-preview] [--json]",
-    strict: true,
-    subcommands: ["contrast", "fingerprint", "design", "visual", "interact", "scroll", "journey"],
-    defaultSub: "contrast",
-    flags: [
-      {
-        flag: "--large",
-        for: ["contrast"],
-        desc: "grade against the large-text / UI-component bar (AA 3:1) instead of normal text (AA 4.5:1)",
-      },
-      {
-        flag: "--theme <file>",
-        for: ["fingerprint", "design"],
-        multiple: true,
-        desc: "the Tailwind theme source — a v4 @theme stylesheet or a tailwind.config — that resolves token utilities (rounded-card, shadow-lift, bg-brand); repeatable; replaces auto-discovery; a named file that does not exist is an error",
-      },
-      {
-        flag: "--taste <name>",
-        for: ["design", "visual"],
-        desc: "gate thresholds and checks from a taste profile (default: the style pinned by a forge-taste DESIGN.md)",
-      },
-      {
-        flag: "--mint",
-        for: ["fingerprint"],
-        desc: "store the vector as the project's design claim, the gate's reference point (refused when the vector is empty)",
-      },
-      {
-        flag: "--remote",
-        for: ["visual", "interact", "scroll", "journey"],
-        desc: "allow a non-loopback URL. Without it only files and localhost are opened, because fetching an arbitrary URL can leak data",
-      },
-      { flag: "--spec <file>", for: ["journey"], desc: "keyboard and role checkpoints (JSON)" },
-      { flag: "--webmcp-preview", for: ["journey"], desc: "Chrome WebMCP experiment, local only" },
-      {
-        flag: "--at <list>",
-        for: ["scroll"],
-        desc: "scroll checkpoints as percentages of the page's scroll range (default 0,25,50,75,100)",
-      },
-      {
-        flag: "--widths <list>",
-        for: ["scroll"],
-        desc: "viewport widths in pixels (default 1280,390: desktop and phone)",
-      },
-      {
-        flag: "--record",
-        for: ["interact"],
-        desc: "record the verdict as behavioural evidence for the completion gate",
-      },
-      {
-        flag: "--enforce",
-        for: ["interact"],
-        desc: "make a failing interaction check exit 1 (also FORGE_ENFORCE=1); without it interact is advisory",
-      },
-      {
-        flag: "--json",
-        desc: "machine-readable result (contrast: ratio, level and the composited hexes compared; fingerprint: the feature vector; design and visual: verdict pass | fail | insufficient-signal; interact: the checks)",
-      },
-    ],
-    env: [
-      "FORGE_ENFORCE=1      interact: a failing check exits 1, as with --enforce",
-      "FORGE_PLAYWRIGHT     visual/interact/scroll/journey: path to an existing playwright-core install",
-    ],
-    exit: [
-      "0  the check passed; visual, interact or scroll found no browser runtime (skipped, reported as such); interact failed without --enforce; scroll found only warnings",
-      "1  contrast below AA; design or visual verdict fail or insufficient-signal; --mint refused; interact failed with --enforce; scroll found sideways overflow on a phone; journey failed or incomplete; a named --theme file missing; or a usage error",
-    ],
-    examples: [
-      'forge uicheck contrast "#777" "#fff"',
-      'forge uicheck contrast "oklch(0.55 0.1 250)" "#fff" --large --json',
-      "forge uicheck design src/components/Card.tsx",
-      "forge uicheck design src/components/*.tsx --theme src/app/globals.css",
-      "forge uicheck interact http://localhost:3000 --enforce",
-    ],
-  },
+  uicheck: UICHECK_COMMAND,
   dash: {
     summary:
       "open a local project dashboard to inspect runs, check agent setup and review project memory",

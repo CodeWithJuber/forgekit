@@ -4,11 +4,8 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
-import { loadClaims, repoLedger } from "../src/ledger_store.js";
 import { ASSERTABLE_CHECKS } from "../src/uicheck.js";
 import {
-  activeTasteStyle,
   conformance,
   findThemeSources,
   fingerprintFiles,
@@ -16,10 +13,8 @@ import {
   GENERIC_SIGNATURES,
   hasDesignSignal,
   inferSpacingBase,
-  loadProjectFingerprint,
   loadTasteProfile,
   loadThemeTokens,
-  mintProjectFingerprint,
   nearestGeneric,
   onScaleFraction,
   overallVerdict,
@@ -34,10 +29,14 @@ import {
   UI_GATE_DEFAULTS,
   uiGate,
 } from "../src/uifingerprint.js";
+import { cliArgv } from "./_cli.js";
 
-const CLI = fileURLToPath(new URL("../src/cli.js", import.meta.url));
-const runCli = (args, cwd) => spawnSync("node", [CLI, ...args], { cwd, encoding: "utf8" });
-const tmp = () => mkdtempSync(join(tmpdir(), "forge-uifp-"));
+// The design vector and gate as a library and through the command line. The project ledger's
+// side (--mint, the stored vector, a taste-pinned DESIGN.md) is in test/ui_ledger.test.js.
+// args[0] is the command, "uicheck": the full CLI's word for it, or this package's executable.
+const runCli = (args, cwd) =>
+  spawnSync("node", [...cliArgv(args[0]), ...args.slice(1)], { cwd, encoding: "utf8" });
+const tmp = () => mkdtempSync(join(tmpdir(), "uifp-"));
 
 // The generic-template look: default-Tailwind blue/indigo, flat 8px spacing, one
 // font, uniform rounded-xl, one soft shadow — must FAIL the gate.
@@ -239,25 +238,6 @@ test("generic signatures document their rationale", () => {
   }
 });
 
-test("mintProjectFingerprint: claim lands in the ledger; id stable for the same inputs", () => {
-  const root = tmp();
-  writeFileSync(join(root, "app.css"), CUSTOM_CSS);
-  const a = mintProjectFingerprint(root, ["app.css"], { t: 1 });
-  assert.equal(a.ok, true);
-  if (!a.ok) return;
-  assert.equal(a.existed, false);
-  const b = mintProjectFingerprint(root, ["app.css"], { t: 2 });
-  if (!b.ok) assert.fail(b.reason);
-  else {
-    assert.equal(b.id, a.id, "content-addressed: same UI surface → same claim id");
-    assert.equal(b.existed, true);
-  }
-  const claims = loadClaims(repoLedger(root)).filter((c) => c.kind === "fingerprint");
-  assert.equal(claims.length, 1);
-  assert.equal(claims[0].provenance.agent, "uicheck");
-  assert.deepEqual(loadProjectFingerprint(root), a.fingerprint);
-});
-
 test("fingerprintFiles: argument order never changes the vector; missing files are skipped", () => {
   const root = tmp();
   writeFileSync(join(root, "a.css"), GENERIC_CSS);
@@ -373,37 +353,6 @@ test("cli: `uicheck design --taste <name>` uses the profile's thresholds and che
   const bad = runCli(["uicheck", "design", "app.css", "--taste", "nope"], cwd);
   assert.equal(bad.status, 1);
   assert.match(bad.stderr, /unknown taste profile/);
-});
-
-test("cli: a forge-taste-managed DESIGN.md auto-picks the profile when --taste is absent", () => {
-  const cwd = tmp();
-  writeFileSync(join(cwd, "app.css"), CUSTOM_CSS);
-  const applied = runCli(["taste", "editorial"], cwd);
-  assert.equal(applied.status, 0, applied.stderr);
-  assert.equal(activeTasteStyle(cwd), "editorial");
-  const r = runCli(["uicheck", "design", "app.css", "--json"], cwd);
-  const out = JSON.parse(r.stdout);
-  assert.equal(out.taste, "editorial", "the pinned style is picked up");
-  assert.equal(out.tauSlop, loadTasteProfile("editorial").gate.tau_slop);
-  // A hand-written (unmanaged) DESIGN.md pins nothing.
-  writeFileSync(join(cwd, "DESIGN.md"), "# my own design notes\n");
-  assert.equal(activeTasteStyle(cwd), null);
-});
-
-test("cli: fingerprint --mint stores the project claim; design then gates against it", () => {
-  const cwd = tmp();
-  writeFileSync(join(cwd, "app.css"), CUSTOM_CSS);
-  const mint = runCli(["uicheck", "fingerprint", "app.css", "--mint", "--json"], cwd);
-  assert.equal(mint.status, 0);
-  const out = JSON.parse(mint.stdout);
-  assert.equal(out.minted.ok, true);
-  assert.ok(out.fingerprint.paletteSize > 0);
-  const design = runCli(["uicheck", "design", "app.css", "--json"], cwd);
-  assert.equal(design.status, 0, design.stdout);
-  const gate = JSON.parse(design.stdout);
-  assert.equal(gate.pass, true);
-  assert.equal(gate.hasProjectFingerprint, true);
-  assert.equal(gate.conform, 0);
 });
 
 // ---------------------------------------------------------------------------
@@ -669,16 +618,6 @@ test("overallVerdict: failing checks turn a gate PASS into FAIL; insufficient-si
   );
 });
 
-test("mintProjectFingerprint: the minted vector includes theme-resolved tokens", () => {
-  const root = themeRepo();
-  const theme = loadThemeTokens(root, ["src/app/globals.css"]);
-  const m = mintProjectFingerprint(root, ["src/components/Card.tsx"], { t: 1, theme });
-  assert.equal(m.ok, true);
-  assert.ok(m.ok);
-  assert.deepEqual(m.fingerprint.radii, [10, 14, 16]);
-  assert.deepEqual(loadProjectFingerprint(root).radii, [10, 14, 16]);
-});
-
 test("cli: `uicheck design` on an empty file is INSUFFICIENT SIGNAL with a non-zero exit", () => {
   const cwd = tmp();
   writeFileSync(join(cwd, "empty.tsx"), "");
@@ -831,19 +770,4 @@ test("fingerprintText / themeFromTailwindConfig: pathological nesting is skipped
     `module.exports = { theme: { colors: { ${"a: {".repeat(20000)} b: "#ffffff" ${"}".repeat(20000)}, ink: "#111111" } } };`,
   );
   assert.deepEqual([...config.colors.keys()], ["ink"]);
-});
-
-test("mintProjectFingerprint: an empty vector is refused and nothing is written", () => {
-  const root = tmp();
-  writeFileSync(join(root, "empty.tsx"), "export const C = () => <div/>;");
-  const m = mintProjectFingerprint(root, ["empty.tsx"], { t: 1 });
-  assert.equal(m.ok, false);
-  if (!m.ok) assert.match(m.reason, /^insufficient-signal/);
-  assert.equal(loadProjectFingerprint(root), null, "no empty 'home' for design to gate against");
-  const cli = runCli(["uicheck", "fingerprint", "empty.tsx", "--mint", "--json"], root);
-  assert.equal(cli.status, 1, cli.stdout + cli.stderr);
-  const out = JSON.parse(cli.stdout);
-  assert.equal(out.minted.ok, false);
-  assert.match(out.minted.reason, /^insufficient-signal/);
-  assert.equal(loadProjectFingerprint(root), null);
 });

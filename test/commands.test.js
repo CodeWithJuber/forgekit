@@ -39,7 +39,6 @@ test("registry ↔ dispatch stay in sync: every COMMANDS entry has a handler, no
 // Frozen: the commands that still have no `usage` line. Their slash commands fall back to a
 // generic argument hint, so this list may only shrink — give a command a usage, then drop it here.
 const NO_USAGE = [
-  "atlas",
   "brain",
   "brand",
   "catalog",

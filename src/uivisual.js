@@ -1,4 +1,4 @@
-// forge uicheck visual — the Playwright visual loop (P6 §5,
+// uicheck visual — the Playwright visual loop (P6 §5,
 // docs/plans/substrate-v2/07-ui-quality-gate.md). The static fingerprint parses
 // SOURCE CSS/classes; it cannot see rendered reality — cascade results, computed
 // values, runtime theming. This module renders the page in a real browser (when one
@@ -23,11 +23,11 @@ import { outsideWorkspace } from "./private_paths.js";
 import {
   activeTasteStyle,
   fingerprintText,
-  loadProjectFingerprint,
   loadTasteProfile,
   overallVerdict,
   profileChecks,
   scaleChecks,
+  tasteProfileHint,
   UI_GATE_DEFAULTS,
   uiGate,
 } from "./uifingerprint.js";
@@ -246,7 +246,7 @@ export const DEFAULT_VIEWPORTS = [
 /**
  * Render `target` headless at each viewport, fingerprint the computed styles of all
  * visible elements (one vector across viewports — a design system is one system),
- * and save a screenshot per viewport under `.forge/ui/`.
+ * and save a screenshot per viewport under `ui/` in the project's state folder (BRAND.dir).
  * @param {string} target file path, file:// URL, or (loopback) http(s) URL
  * @param {{viewports?:number[][], timeoutMs?:number, remote?:boolean, root?:string,
  *   pw?:{chromium:{launch:Function}}|null}} [opts]
@@ -282,7 +282,7 @@ export async function renderedFingerprint(target, opts = {}) {
     };
   }
   try {
-    const outDir = join(root, ".forge", "ui");
+    const outDir = join(root, BRAND.dir, "ui");
     mkdirSync(outDir, { recursive: true });
     const slug = targetSlug(t.url);
     /** @type {ComputedRecord[]} */
@@ -317,31 +317,36 @@ export async function renderedFingerprint(target, opts = {}) {
 // ---------------------------------------------------------------------------
 
 /**
- * Render, fingerprint, and gate: uiGate (slop + conformance vs the ledger's project
- * fingerprint) + scaleChecks + taste-profile checks — identical semantics to
- * `uicheck design`, applied to what the browser actually painted.
+ * Render, fingerprint, and gate: uiGate (slop + conformance vs the project fingerprint) +
+ * scaleChecks + taste-profile checks — identical semantics to `uicheck design`, applied to what
+ * the browser actually painted.
  * @param {string} target
  * @param {{taste?:string|null, remote?:boolean, root?:string, viewports?:number[][],
- *   timeoutMs?:number, pw?:{chromium:{launch:Function}}|null}} [opts]
+ *   timeoutMs?:number, pw?:{chromium:{launch:Function}}|null,
+ *   projectFingerprint?:(root: string) => import("./uifingerprint.js").Fingerprint|null,
+ *   tasteHint?:string}} [opts]
  *   `taste` is the EXPLICIT profile name (unknown → error, like `design --taste`);
- *   when omitted, a `forge taste`-managed DESIGN.md style is picked up automatically.
+ *   when omitted, a taste-managed DESIGN.md style is picked up automatically.
+ *   `projectFingerprint` reads the project's stored design vector (loadProjectFingerprint in
+ *   ./ui_ledger.js); without it the gate is slop-only, as on a project that never minted one.
+ *   `tasteHint` ends the unknown-profile error (default: the profiles this install ships).
  * @returns {Promise<{ok:false, skipped?:boolean, reason:string}|{ok:true, fail:boolean,
  *   pass:boolean, verdict:"pass"|"fail"|"insufficient-signal", slop:number,
  *   conform:number|null, violations:object[], checks:object[], fingerprint:object, screenshots:string[], elements:number, url:string,
  *   hasProjectFingerprint:boolean, taste:string|null, tauSlop:number, tauConform:number}>}
  */
 export async function visualGate(target, opts = {}) {
-  const { taste = null, root = process.cwd() } = opts;
+  const { taste = null, root = process.cwd(), projectFingerprint = () => null } = opts;
   const tasteName = taste ?? activeTasteStyle(root);
   const profile = tasteName ? loadTasteProfile(tasteName) : null;
   if (taste && !profile)
     return {
       ok: false,
-      reason: `unknown taste profile "${taste}" — run \`${BRAND.cli} taste\` to list styles`,
+      reason: `unknown taste profile "${taste}" — ${opts.tasteHint ?? tasteProfileHint()}`,
     };
   const r = await renderedFingerprint(target, { ...opts, root });
   if (!r.ok) return /** @type {{ok:false, skipped?:boolean, reason:string}} */ (r);
-  const projectFp = loadProjectFingerprint(root);
+  const projectFp = projectFingerprint(root);
   const tauSlop = profile?.gate?.tau_slop ?? UI_GATE_DEFAULTS.tauSlop;
   const tauConform = profile?.gate?.tau_conform ?? UI_GATE_DEFAULTS.tauConform;
   const gate = uiGate(r.fingerprint, { projectFp, tauSlop, tauConform });

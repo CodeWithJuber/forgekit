@@ -1,14 +1,13 @@
-// forge vault: the mechanical side of a second brain in markdown, on a small fixture vault.
+// The vault command: the mechanical side of a second brain in markdown, on a small fixture vault.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
 import { ask, check, digest, init, resurface } from "../src/vault.js";
+import { cliArgv } from "./_cli.js";
 
-const CLI = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "cli.js");
 const NOW = Date.parse("2026-11-29T12:00:00Z");
 const fm = (title, date, extra = "") =>
   `---\ntitle: ${title}\ndate: ${date}\n${extra}---\n\n# ${title}\n\n`;
@@ -16,7 +15,7 @@ const note = (title, date, body) =>
   `${fm(title, date)}## Summary\n${body}\n\nSource: https://example.com/${title.toLowerCase().replace(/\W+/g, "-")}\n`;
 
 function vault() {
-  const root = mkdtempSync(join(tmpdir(), "forge-vault-"));
+  const root = mkdtempSync(join(tmpdir(), "vault-"));
   const files = {
     "index.md": "# Index\n\n- Pricing: [[pricing-tiers]]\n",
     "notes/pricing-tiers.md": `${note("Pricing tiers", "2026-11-28", "Three pricing tiers: starter, team and business.")}\nLinks: [[annual-discount]] (the discount applies per tier), [[acme]] (asked for the tiers).\n`,
@@ -63,7 +62,7 @@ test("check: the monthly clean-up as errors, warnings and notes", () => {
 });
 
 test("check: an index over 200 lines, and a clean vault", () => {
-  const root = mkdtempSync(join(tmpdir(), "forge-vault-"));
+  const root = mkdtempSync(join(tmpdir(), "vault-"));
   init(root);
   assert.deepEqual(check(root).findings, []);
   writeFileSync(join(root, "index.md"), `# Index\n${"- topic\n".repeat(205)}`);
@@ -73,7 +72,7 @@ test("check: an index over 200 lines, and a clean vault", () => {
 });
 
 test("init creates the folders and index once and never overwrites", () => {
-  const root = mkdtempSync(join(tmpdir(), "forge-vault-"));
+  const root = mkdtempSync(join(tmpdir(), "vault-"));
   assert.deepEqual(init(root).made, [
     "inbox/",
     "notes/",
@@ -129,14 +128,14 @@ test("digest: what was filed, open promises, one connection; written once", () =
   assert.throws(() => digest(/** @type {any} */ ("monthly"), root), /daily or weekly/);
 });
 
-test("forge vault through the CLI", () => {
+test("vault through the command line", () => {
   const root = vault();
   const cli = (...args) =>
-    spawnSync(process.execPath, [CLI, "vault", ...args], { encoding: "utf8" });
+    spawnSync(process.execPath, [...cliArgv("vault"), ...args], { encoding: "utf8" });
   const c = cli("check", root);
   assert.equal(c.status, 1);
   assert.match(c.stdout, /error broken-link/);
-  const fresh = mkdtempSync(join(tmpdir(), "forge-vault-"));
+  const fresh = mkdtempSync(join(tmpdir(), "vault-"));
   assert.equal(cli("init", fresh).status, 0);
   assert.equal(cli("check", fresh).status, 0);
   const a = cli("ask", "billing for the business tier", root, "--json");
@@ -176,7 +175,7 @@ test("review fixes: attachments, path links, bad escapes, outside links, a missi
   assert.throws(() => digest("daily", root, { date: "2026-99-99" }), /not a date/);
 
   // 400 notes of 300 words, nothing filed on the day: the digest stays fast.
-  const big = mkdtempSync(join(tmpdir(), "forge-vault-"));
+  const big = mkdtempSync(join(tmpdir(), "vault-"));
   mkdirSync(join(big, "notes"));
   const words = Array.from({ length: 900 }, (_, i) => `word${i}`);
   for (let i = 0; i < 400; i++)

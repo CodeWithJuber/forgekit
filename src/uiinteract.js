@@ -1,8 +1,10 @@
-// forge uiinteract — the OPTIONAL Playwright interaction loop (ROADMAP "Next";
+// The UI interaction loop — the OPTIONAL Playwright interaction loop (ROADMAP "Next";
 // docs/plans/substrate-v2/07-ui-quality-gate.md). `uicheck visual` fingerprints what
 // the browser PAINTS; this checks what it DOES — keyboard reachability, a visible
 // focus ring, console cleanliness, and reduced-motion honesty — and feeds the verdict
-// back as `behavioral` oracle evidence on the project design (`fingerprint`) claim.
+// back as `behavioral` oracle evidence on the project design (`fingerprint`) claim
+// (recordInteraction in ./ui_ledger.js, which the full command line passes in, so this
+// module runs without the ledger).
 //
 // `behavioral` is the ledger's weakest, cross-family-gated oracle (ledger.js ORACLES,
 // w=0.3): a lone interaction verdict can never move a claim on its own. That is the
@@ -13,10 +15,7 @@
 // uivisual.resolvePlaywright(); its absence is a graceful skip, never a failure —
 // exactly like `uicheck visual`. The target passes through uivisual.resolveTarget()'s
 // security guard (loopback-only unless --remote) BEFORE any browser is launched.
-import { outcomeRecord } from "./ledger.js";
-import { appendEvidence, loadClaims, repoLedger } from "./ledger_store.js";
 import { DEFAULT_VIEWPORTS, launchChromium, resolvePlaywright, resolveTarget } from "./uivisual.js";
-import { contentHash, epochDay } from "./util.js";
 
 /** The interaction checks, in the order they run. Pure data so docs + tests can name them. */
 export const INTERACTION_CHECK_IDS = [
@@ -30,56 +29,6 @@ export const INTERACTION_CHECK_IDS = [
 export function summarizeVerdict(checks) {
   const list = Array.isArray(checks) ? checks : [];
   return { pass: list.length > 0 && list.every((c) => c?.ok === true), checks: list };
-}
-
-/**
- * Express a verdict in the ledger's evidence vocabulary: a `behavioral` outcome that
- * confirms (pass) or contradicts (fail) the design claim. The ref is content-addressed
- * on the checks so re-running the same verdict is idempotent (appendEvidence dedupes).
- * @param {string} url
- * @param {{pass:boolean, checks:any[]}} verdict
- * @param {{author?:string, t?:number}} [opts] `t` defaults to TODAY: a verdict recorded at
- *   epoch day 0 decays to nothing the moment it lands, so five failing UI runs moved val by
- *   0.0000 (review C11).
- */
-export function verdictOutcome(url, verdict, { author = "forge-uiinteract", t = epochDay() } = {}) {
-  const ref = `ui-interact:${url}#${contentHash(JSON.stringify(verdict?.checks ?? []))}`;
-  return outcomeRecord({
-    oracle: "behavioral",
-    result: verdict?.pass ? "confirm" : "contradict",
-    ref,
-    author,
-    t,
-  });
-}
-
-/**
- * Record a verdict as evidence on the project's design (`fingerprint`) claim. No claim
- * yet → a no-op with guidance (mirrors `uicheck visual`), never an error.
- * @param {string} root
- * @param {string} url
- * @param {{pass:boolean, checks:any[]}} verdict
- * @param {{author?:string, t?:number}} [opts]
- * @returns {{recorded:boolean, claimId?:string, reason?:string}}
- */
-export function recordInteraction(
-  root,
-  url,
-  verdict,
-  { author = "forge-uiinteract", t = epochDay() } = {},
-) {
-  const dir = repoLedger(root);
-  const claim = loadClaims(dir).find((c) => c.kind === "fingerprint" && !c.tombstone);
-  if (!claim)
-    return {
-      recorded: false,
-      reason:
-        "no project fingerprint claim — mint one with `forge uicheck fingerprint <ui files> --mint`",
-    };
-  const o = verdictOutcome(url, verdict, { author, t });
-  if (!o.ok) return { recorded: false, reason: "reason" in o ? o.reason : "invalid outcome" };
-  const a = appendEvidence(dir, claim.id, o.outcome);
-  return a?.ok ? { recorded: true, claimId: claim.id } : { recorded: false, reason: a?.reason };
 }
 
 // The in-page probe: one function serialized into the browser. Returns the raw signals;

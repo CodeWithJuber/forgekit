@@ -1,6 +1,7 @@
 // Prompt-injection flags: text that addresses the AI agent reading it rather than the person it
-// was written for. Shared by forge crawl (page flags) and the injection-watch guard (tool output),
-// so both see the same patterns, including the fake turn markers that agent-poisoning tools plant:
+// was written for. Shared by the crawl command (page flags) and the injection-watch guard (tool
+// output), so both see the same patterns, including the fake turn markers that agent-poisoning
+// tools plant:
 // a forged system-reminder tag, ChatML or Llama turn tokens, "Human:" / "Assistant:" turns.
 
 const collapse = (s) =>

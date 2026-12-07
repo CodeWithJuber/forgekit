@@ -34,12 +34,9 @@ export const slug = (s) => {
 // and ledger helpers here); every existing importer keeps reading it from this module.
 export { clamp01 } from "./math.js";
 
-// Normalize a path to POSIX separators. Node's path.relative()/join() emit `\` on Windows,
-// but the graph/atlas/scope layers use repo-relative paths as MAP KEYS, NODE IDS, and values
-// compared against `/`-joined strings (in code and tests). Backslash keys silently miss those
-// lookups on Windows. Canonicalizing to `/` makes every comparison portable; it's a no-op on
-// POSIX (no `\` in the path) and safe on Windows (fs/join accept `/`).
-export const toPosix = (p) => String(p).replaceAll("\\", "/");
+// toPosix lives in posix_path.js (it imports nothing, so a module that only normalizes paths
+// need not load the git and ledger helpers here); every existing importer keeps reading it here.
+export { toPosix } from "./posix_path.js";
 
 /** `s` without its trailing slashes. A backward scan, not `/\/+$/`: that regex backtracks
  *  quadratically on a long run of slashes followed by anything else (polynomial ReDoS). */
