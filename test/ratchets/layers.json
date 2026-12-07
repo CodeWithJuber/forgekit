@@ -12,6 +12,7 @@
         "src/mathcore/**",
         "src/certify/**",
         "src/commands.js",
+        "src/command_help.js",
         "src/commands_certify.js",
         "src/commands_mail_audit.js"
       ]

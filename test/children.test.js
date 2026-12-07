@@ -4,6 +4,7 @@
 // and byte-identical when repeated. Negative cases run against a small fixture tree in a
 // temporary folder. Offline and fast: nothing here runs npm (`check --isolated` does, in CI).
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import {
   copyFileSync,
   existsSync,
@@ -21,9 +22,11 @@ import {
   assertOutsideRepo,
   BUNDLES_FILE,
   buildChild,
+  CLI_GENERATED,
   checkAll,
   childFiles,
   childNames,
+  cliFiles,
   closure,
   compareLeaks,
   leakHits,
@@ -36,6 +39,7 @@ import {
   validateManifest,
   WORKFLOWS,
 } from "../scripts/children.mjs";
+import { MOVED } from "../src/commands_moved.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const NAMES = childNames(ROOT);
@@ -66,13 +70,14 @@ test("every listed file and glob names at least one existing file, once", () => 
   }
 });
 
-test("every relative import of a copied file resolves inside the child; published never imports dev", () => {
+// Copied and generated code alike (bin.js and src/commands.js of a child with a command line).
+test("every relative import of a child's code resolves inside the child; published never imports dev", () => {
   for (const short of NAMES) {
-    const sets = childFiles(ROOT, loadManifest(ROOT, short), BUNDLES);
-    const all = new Set([...sets.published, ...sets.dev, "package.json", "brand.json"]);
-    const dev = new Set(sets.dev);
-    for (const f of [...sets.published, ...sets.dev].filter((x) => /\.m?js$/.test(x)))
-      for (const { spec } of scanImports(readFileSync(join(ROOT, f), "utf8")))
+    const plan = planChild(ROOT, short);
+    const all = new Set(plan.files.keys());
+    const dev = new Set(plan.dev);
+    for (const f of [...plan.files.keys()].filter((x) => /\.m?js$/.test(x)))
+      for (const { spec } of scanImports(plan.files.get(f).toString()))
         if (spec.startsWith(".")) {
           const t = posix.normalize(posix.join(posix.dirname(f), spec));
           assert.ok(all.has(t), `${short}: ${f} imports ${spec} (${t}), not in the child`);
@@ -81,11 +86,11 @@ test("every relative import of a copied file resolves inside the child; publishe
   }
 });
 
-test("every bare import in a copied file (published and tests) is a node: built-in", () => {
+test("every bare import in a child's code (published, generated and tests) is a node: built-in", () => {
   for (const short of NAMES) {
-    const sets = childFiles(ROOT, loadManifest(ROOT, short), BUNDLES);
-    for (const f of [...sets.published, ...sets.dev].filter((x) => /\.m?js$/.test(x)))
-      for (const { spec } of scanImports(readFileSync(join(ROOT, f), "utf8")))
+    const plan = planChild(ROOT, short);
+    for (const f of [...plan.files.keys()].filter((x) => /\.m?js$/.test(x)))
+      for (const { spec } of scanImports(plan.files.get(f).toString()))
         if (!spec.startsWith(".")) assert.match(spec, /^node:/, `${short}: ${f} imports ${spec}`);
   }
 });
@@ -100,6 +105,9 @@ test("leak counts match each child's allow-list exactly", () => {
       ]),
     );
     assert.deepEqual(compareLeaks(hits, sets.leaks, `children/${short}`), []);
+    // Generated code cannot be allow-listed, so it must have no hit at all.
+    for (const [f, bytes] of cliFiles(loadManifest(ROOT, short)) ?? [])
+      assert.deepEqual(leakHits(bytes.toString(), ID), [], `${short}: generated ${f}`);
   }
 });
 
@@ -158,7 +166,7 @@ test("the generated package.json has no dependencies, an explicit files list and
       assert.ok(plan.files.has(t), `exports ${k} -> ${t} is not built`);
     }
     assert.match(pkg.version, new RegExp(`^${plan.manifest.series.replace(".", "\\.")}\\.\\d+$`));
-    assert.match(pkg[ID.pkg].contentHash, /^[0-9a-f]{64}$/);
+    assert.match(pkg[ID.pkg].treeHash, /^[0-9a-f]{64}$/);
     assert.match(pkg.scripts.test, /^node --test /);
     for (const w of WORKFLOWS) assert.ok(plan.files.has(`.github/workflows/${w}`), w);
     assert.ok(plan.files.has("LICENSE") && plan.files.has("README.md"));
@@ -172,12 +180,12 @@ test("the content hash ignores the version but sees content", () => {
   const short = "agent-drivers";
   const a = planChild(ROOT, short, { version: "0.1.0" });
   const b = planChild(ROOT, short, { version: "0.1.7" });
-  assert.equal(a.pkg[ID.pkg].contentHash, b.pkg[ID.pkg].contentHash);
+  assert.equal(a.pkg[ID.pkg].treeHash, b.pkg[ID.pkg].treeHash);
   assert.throws(() => planChild(ROOT, short, { version: "0.2.0" }), /series 0\.1/);
   const m = { ...loadManifest(ROOT, short), description: "changed" };
   assert.notEqual(
-    planChild(ROOT, short, { manifest: m }).pkg[ID.pkg].contentHash,
-    a.pkg[ID.pkg].contentHash,
+    planChild(ROOT, short, { manifest: m }).pkg[ID.pkg].treeHash,
+    a.pkg[ID.pkg].treeHash,
   );
 });
 
@@ -402,4 +410,126 @@ test("fixture: including src/brand.js without a brand object fails", () => {
     extra: { "src/brand.js": "export const BRAND = {};\n" },
   });
   assert.match(check(root).join("\n"), /"brand" is required/);
+});
+
+// ---------------------------------------------------------------------------------------
+// A child with a command line (manifest `cli`): mail-audit.
+// ---------------------------------------------------------------------------------------
+
+test("the CLI child builds with bin, no dependencies, the generated files and brand.json solo", () => {
+  const plan = planChild(ROOT, "mail-audit");
+  const { command } = plan.manifest.cli;
+  assert.deepEqual(plan.pkg.bin, { [command]: "bin.js" });
+  assert.equal("dependencies" in plan.pkg, false);
+  for (const g of CLI_GENERATED) {
+    assert.ok(plan.pkg.files.includes(g), `package.json files lists ${g}`);
+    assert.ok(plan.packed.includes(g), `npm pack is expected to include ${g}`);
+    assert.ok(plan.generated.includes(g), `${g} is generated, not copied`);
+    assert.ok(!plan.published.includes(g) && !plan.dev.includes(g), `${g} is not a copied file`);
+  }
+  assert.deepEqual(plan.executable, ["bin.js"]);
+  assert.match(plan.files.get("bin.js").toString(), /^#!\/usr\/bin\/env node\n/);
+  const brand = JSON.parse(plan.files.get("brand.json").toString());
+  assert.equal(brand.solo, command);
+  assert.equal(brand.cli, command);
+  // A library child has no bin and no solo.
+  const lib = planChild(ROOT, "certify");
+  assert.equal("bin" in lib.pkg, false);
+  assert.equal("solo" in JSON.parse(lib.files.get("brand.json").toString()), false);
+});
+
+test("the built CLI child's bin.js prints its help as `<command> …`, offline", () => {
+  const { dir, plan } = buildChild(ROOT, "mail-audit", { out: tmp("bin") });
+  const { command } = plan.manifest.cli;
+  /** @type {Record<string, string | undefined>} */
+  const env = { ...process.env, NO_COLOR: "1" };
+  delete env.FORCE_COLOR;
+  const r = spawnSync(process.execPath, [join(dir, "bin.js"), "--help"], {
+    cwd: tmpdir(),
+    encoding: "utf8",
+    env,
+    timeout: 20_000,
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(
+    r.stdout,
+    new RegExp(`^ {2}${command} <domain> \\[--selector <s>\\]… \\[--json\\]$`, "m"),
+  );
+  assert.ok(!r.stdout.includes(`${ID.cli} ${command}`), r.stdout);
+  const none = spawnSync(process.execPath, [join(dir, "bin.js")], { encoding: "utf8", env });
+  assert.equal(none.status, 1);
+  assert.match(none.stderr, new RegExp(`^${command}: needs a domain`));
+});
+
+test("a manifest with a bad cli is refused with a message naming the problem", () => {
+  const cli = {
+    command: "demo",
+    handler: "src/demo/a.js#a",
+    entry: "src/demo/b.js#b",
+  };
+  const brand = { brand: "Demo", cli: "demo", pkg: "demo", home: "~/.demo" };
+  const at = { short: "demo", scope: SCOPE, bundles: {} };
+  const base = {
+    name: `${SCOPE}/demo`,
+    description: "demo",
+    keywords: [],
+    kind: "moved",
+    series: "0.1",
+    files: ["src/demo/a.js", "src/demo/b.js"],
+    exports: { ".": "./src/demo/a.js" },
+    brand,
+  };
+  assert.deepEqual(validateManifest({ ...base, cli }, at), []);
+  const { entry: _, ...noEntry } = cli;
+  assert.match(validateManifest({ ...base, cli: noEntry }, at).join("\n"), /cli\.entry must be/);
+  assert.match(
+    validateManifest({ ...base, cli, brand: { ...brand, cli: "other" } }, at).join("\n"),
+    /brand\.cli must equal cli\.command \("demo"\)/,
+  );
+  const { brand: __, ...noBrand } = base;
+  assert.match(validateManifest({ ...noBrand, cli }, at).join("\n"), /cli needs "brand"/);
+  assert.match(
+    validateManifest({ ...base, cli: { ...cli, extra: 1 } }, at).join("\n"),
+    /cli has unknown key "extra"/,
+  );
+
+  const tree = (manifest) =>
+    fixtureTree({
+      manifest: { kind: "moved", brand, cli, ...manifest },
+      extra: { "src/commands.js": "export const COMMANDS = {};\n" },
+    });
+  const unpublished = tree({ files: ["src/demo/a.js"], devFiles: ["src/demo/b.js"] });
+  assert.match(
+    check(unpublished).join("\n"),
+    /cli\.entry names src\/demo\/b\.js, which is not a published file/,
+  );
+  assert.throws(() => planChild(unpublished, "demo"), /cli\.entry names src\/demo\/b\.js/);
+  const listed = tree({ files: ["src/demo/a.js", "src/demo/b.js", "src/commands.js"] });
+  assert.match(
+    check(listed).join("\n"),
+    /src\/commands\.js is listed, but it is generated for a child with a command line/,
+  );
+  assert.throws(() => planChild(listed, "demo"), /src\/commands\.js is listed/);
+});
+
+test("the MOVED table and the manifests of kind moved agree both ways", () => {
+  const moved = NAMES.map((short) => loadManifest(ROOT, short)).filter((m) => m.kind === "moved");
+  for (const [cmd, e] of Object.entries(MOVED)) {
+    const m = moved.find((x) => x.name === e.pkg);
+    assert.ok(m, `MOVED["${cmd}"] names ${e.pkg}, which has no manifest of kind "moved"`);
+    assert.equal(m.cli?.command, e.bin, `${e.pkg}: cli.command is the MOVED entry's bin`);
+  }
+  for (const m of moved)
+    assert.ok(
+      Object.values(MOVED).some((e) => e.pkg === m.name),
+      `${m.name} is of kind "moved" but has no entry in src/commands_moved.js MOVED`,
+    );
+});
+
+test("ADR 0012 has the line `- Status: accepted`", () => {
+  const adr = readFileSync(
+    join(ROOT, "docs/adr/0012-child-packages-generated-from-one-tree.md"),
+    "utf8",
+  );
+  assert.match(adr, /^- Status: accepted$/m);
 });

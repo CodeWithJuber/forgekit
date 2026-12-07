@@ -14,7 +14,7 @@
 // The handler still reads its own arguments; this layer only refuses what it would have
 // silently misread, such as a misspelt flag that used to be folded into the task text.
 import { parseArgs } from "node:util";
-import { BRAND } from "../brand.js";
+import { commandLine } from "../brand.js";
 import { commandHelp } from "../commands.js";
 import { suggest } from "../math.js";
 
@@ -138,9 +138,9 @@ export function guardArgs(name, argv, opts) {
     if (!(e instanceof UsageError)) throw e;
     const usage = commandHelp(name)?.usage;
     process.stderr.write(
-      `${BRAND.cli} ${name}: ${e.message}\n` +
+      `${commandLine(name)}: ${e.message}\n` +
         (usage ? `usage: ${usage}\n` : "") +
-        `Run \`${BRAND.cli} ${name} --help\` for every flag.\n`,
+        `Run \`${commandLine(name)} --help\` for every flag.\n`,
     );
     process.exitCode = 1;
     return false;

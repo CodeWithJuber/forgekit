@@ -1,17 +1,24 @@
-// forge mail-audit through the CLI. Input checks run end to end with spawnSync: each is refused
+// mail-audit through the command line. Input checks run end to end with spawnSync: each is refused
 // before any DNS query, so no network is used. The audit itself runs in-process through the
 // handler with an injected resolver, fetch and clock, so it is offline too.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { generateKeyPairSync } from "node:crypto";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
 import { stripVTControlCharacters } from "node:util";
+import { commandLine } from "../src/brand.js";
 import { handleMailAudit } from "../src/cli/mail_audit.js";
+import { cliArgv } from "./_cli.js";
 
-const CLI = fileURLToPath(new URL("../src/cli.js", import.meta.url));
 const run = (...args) =>
-  spawnSync(process.execPath, [CLI, "mail-audit", ...args], { encoding: "utf8", timeout: 20_000 });
+  spawnSync(process.execPath, [...cliArgv("mail-audit"), ...args], {
+    encoding: "utf8",
+    timeout: 20_000,
+  });
+/** The usage line as this package prints it, escaped for a RegExp. */
+const USAGE_RE = new RegExp(
+  `usage: ${commandLine("mail-audit").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} <domain>`,
+);
 
 /** A resolver over `zone` ("TYPE name" → answer); a missing name answers ENOTFOUND, a missing type ENODATA. */
 function fakeResolver(zone) {
@@ -118,7 +125,7 @@ test("bad input is refused before any DNS query, with the usage line", () => {
   const refused = (r, re) => {
     assert.equal(r.status, 1, r.stdout);
     assert.match(r.stderr, re);
-    assert.match(r.stderr, /usage: forge mail-audit <domain>/);
+    assert.match(r.stderr, USAGE_RE);
     assert.equal(r.stdout, "");
   };
   refused(run(), /needs a domain/);
