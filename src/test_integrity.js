@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { lstatSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { redactSecrets } from "./secrets.js";
-import { isTestFile } from "./substrate.js";
+import { isTestFile } from "./test_files.js";
 import { readWorkspaceText } from "./workspace_read.js";
 
 const PATH_BYTES = 512 * 1024;

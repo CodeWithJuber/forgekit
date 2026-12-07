@@ -31,6 +31,7 @@ import { meterRoute, routeTask } from "./route.js";
 import { decompose } from "./scope.js";
 import { currentSessionId, sessionChanges } from "./session.js";
 import { detectStack } from "./stack.js";
+import { isTestFile } from "./test_files.js";
 import { epochDay } from "./util.js";
 
 function loadSubstrateSpec() {
@@ -126,11 +127,6 @@ function minimalityWarnings(_task, route, preflight) {
   }
   return warnings;
 }
-
-const TEST_FILE_RE =
-  /(^|\/)(tests?|__tests__|spec)\/|\.(test|spec)\.[jt]sx?$|_test\.(py|go|rs)$|(^|\/)test_[^/]+\.py$/i;
-
-export const isTestFile = (f) => TEST_FILE_RE.test(String(f));
 
 // Candidate sibling-test paths for a source file: foo.js → foo.test.js / foo.spec.js /
 // __tests__/foo.js / test(s)/foo.js, and foo.py → test_foo.py / tests/test_foo.py.

@@ -15,7 +15,8 @@
         "src/command_help.js",
         "src/commands_certify.js",
         "src/commands_mail_audit.js",
-        "src/workspace_read.js"
+        "src/workspace_read.js",
+        "src/test_files.js"
       ]
     },
     {

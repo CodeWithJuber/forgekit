@@ -137,7 +137,8 @@ test("substrateCheck: an explicit bidirectional:false threads through", () => {
 });
 
 test("predictFailingTests: impacted test files + siblings of impacted source", async () => {
-  const { predictFailingTests, isTestFile } = await import("../src/substrate.js");
+  const { predictFailingTests } = await import("../src/substrate.js");
+  const { isTestFile } = await import("../src/test_files.js");
   const root = mkdtempSync(join(tmpdir(), "forge-pt-"));
   writeFileSync(join(root, "math.js"), "export function computeTax(x){return x}\n");
   writeFileSync(join(root, "math.test.js"), "import './math.js'\n");
