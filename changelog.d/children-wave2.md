@@ -7,6 +7,22 @@
   report. It exits 1 when the target is not in the graph. Unlike `forge impact`, it reads the
   existing index as is and adds no hazard weighting, runtime map or model pass. `forge atlas
   --help` now documents every subcommand.
+- **Child packages that are also Claude Code plugins.** `scripts/children.mjs` now builds a
+  package child with a `plugin` key as a plugin too (generated `.claude-plugin/plugin.json`, and
+  the child's own `skills/`, `agents/` and `hooks/`), builds plugin-only children (manifest kind
+  `plugin`, with skills and agents copied from forgekit and `requires: "forge"`), and has a
+  `marketplace --out <dir>` command that writes the `forge-plugins` marketplace repository from
+  `children/marketplace.json`. New manifest fields: `cli.bin`, `cli.commands`, `devUse`,
+  `plugin` (`bin`, `dependencies`, `keywords`), `skills`, `agents` and `requires`.
+- **Ten more packages and a set of plugins are built, none published:** `humanize`,
+  `agent-security` (`scan`, `release-check`, `vuln-rank`), `code-atlas` (forge's `atlas`),
+  `appstore-check`, `decide` (`choose`, `experiment`), `vector-search`, `ui-check` (forge's
+  `uicheck`), `research-kit` (`research`, `crawl`), `note-vault` (forge's `vault`) and
+  `agent-peer` (forge's `peer`, able to message it); plugins `forge-core`,
+  `forge-security`, `forge-method`, `forge-research`, `forge-design`, `forge-agent-ops`,
+  `forge-business`, `forge-crew` and `forge-guards`. `docs/PACKAGES.md` has the catalogue, the
+  plugin install commands and the runbook; ADR 0012 has a dated amendment: building is not
+  paced, publishing to npm stays at most three packages per wave.
 
 ### Changed
 
@@ -24,3 +40,30 @@
     modules re-export them.
   - The atlas index and the humanize voice profile and taboo list are kept in the brand's state
     folder (`BRAND.dir`, the last segment of the brand's home folder: `.forge` here).
+- `forge uicheck`, `research`, `crawl`, `vault` and `peer` also print the same bytes and exit
+  with the same status as before, with their handlers and registry entries in their own modules:
+  - The UI checks no longer import the ledger. Minting and loading the project design claim,
+    `interact --record` and the completion gate's stamp are in `src/ui_ledger.js`, which
+    `forge uicheck` lends the handler: import `mintProjectFingerprint`, `loadProjectFingerprint`
+    (formerly `src/uifingerprint.js`), `recordInteraction` and `verdictOutcome` (formerly
+    `src/uiinteract.js`) from there. `visualGate` takes a `projectFingerprint` loader.
+  - The MinHash helpers moved to the leaf `src/minhash.js` (`src/ledger.js` re-exports them), so
+    research no longer loads the ledger, and peer takes `cleanText` from `src/clean_text.js`
+    instead of the model loop. forge still keeps peer keys in its user state folder.
+  - research's reliability file, the vault snapshot and the uicheck journey, scroll and visual
+    evidence are kept in `BRAND.dir`. The crawler's User-Agent token drops an npm scope from the
+    package name and falls back to the npm page when the brand names no repository; forge's is
+    unchanged.
+
+### Fixed
+
+- The `bin.js` that `scripts/children.mjs` generates for a package prints an error's message and
+  exits 1 when a command throws, instead of printing a stack trace.
+- `scripts/children.mjs` never follows a symbolic link: `check` reports and `build` refuses a
+  committed link in a child's files, in a copied skill folder or in the child's own folder, so a
+  link to a file outside the repository cannot end up in a published package.
+- Relative Markdown links in a plugin's skills and agents are checked against the built plugin
+  (in `check`, `build` and the plugin's own validator). The ten method skills that link to one
+  another now ship together in `forge-method`.
+- A marketplace name may not equal any child's folder name, and a child's `brand.home` must be
+  `~/.` followed by a kebab name, so its state folder is always a dot folder.

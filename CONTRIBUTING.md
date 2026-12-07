@@ -71,8 +71,12 @@ node src/cli.js docs check
 
 ## Child packages
 
-Some files under `src/` are also copied into standalone npm packages (see
-[docs/PACKAGES.md](./docs/PACKAGES.md)). If `node scripts/children.mjs check` fails after your
+Some files under `src/` are also copied into standalone npm packages, and some of those packages
+are also Claude Code plugins (see [docs/PACKAGES.md](./docs/PACKAGES.md)). The plugin-only
+children copy forgekit's skills and agents too, so a change to a skill or agent file that a
+manifest lists is built into a plugin; `node scripts/children.mjs check` validates that layout.
+A command that ships as a package keeps its handler in `src/cli/<name>.js` and its registry entry
+in `src/commands_<name>.js`; keep those two files free of imports a package cannot carry. If `node scripts/children.mjs check` fails after your
 change, or its CI step does, the cause is usually an import or a forgekit name in a copied file.
 `npm test` runs the offline part of that check through `test/children.test.js` (manifest shape,
 imports, git tracking and the naming allow-list); it does not run the child's tests. Before

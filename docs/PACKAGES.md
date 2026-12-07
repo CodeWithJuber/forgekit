@@ -4,22 +4,23 @@
 
 forgekit is one repository and one npm package, `@codewithjuber/forgekit`. Some pieces of it are
 useful to people who will never install the CLI. Those pieces can ship as standalone npm
-packages, called child packages. Nobody edits a child by hand: each one is generated from files
-in this repository, which stays the only place where code is written.
+packages, called child packages. A child that carries skills, agents or hooks is also a Claude
+Code plugin, and forgekit's other skills, agents and hooks ship as plugins that need the `forge`
+command line. Nobody edits a child by hand: each one is generated from files in this repository,
+which stays the only place where code is written.
 
 forgekit never depends on a child, so its `dependencies` stay empty and the installer is
 unchanged. The decision and its reasons are in
 [ADR 0012](adr/0012-child-packages-generated-from-one-tree.md). It amends the last two
 consequences of [ADR 0009](adr/0009-one-repo-many-plugins.md); the rest of ADR 0009 still holds.
 
-**Nothing described here is published yet.** No child is on npm, and none of the GitHub
-repositories (`CodeWithJuber/agent-drivers`, `CodeWithJuber/certify`,
-`CodeWithJuber/mail-audit`) exists yet. Today the three pilots are built and tested in CI, and
-that is all.
+**Nothing described here is published yet.** No child is on npm, no plugin or marketplace is on
+GitHub, and none of the child repositories exists. Today every child is built and tested in CI,
+and that is all.
 
 ## Status
 
-Wave 1 has three packages.
+Building is not paced; publishing is (see [Catalogue](#catalogue)). The wave 1 pilots:
 
 | Package | Kind | What a user gets | State |
 | --- | --- | --- | --- |
@@ -27,7 +28,27 @@ Wave 1 has three packages.
 | `@codewithjuber/certify` | mirror | Yes/no answers (graph reachability, state-machine equivalence) with a certificate that an independent checker re-verifies (library only; the `forge certify` command line is not part of it yet). | Builds and passes its own tests in CI; not yet published. |
 | `@codewithjuber/mail-audit` | moved | Email deliverability checks from DNS (SPF, DKIM, DMARC, BIMI, MTA-STS), as a library and a command line: `mail-audit <domain> [--selector <s>]… [--json]`. | Builds and passes its own tests in CI; not yet published. |
 
-## Two kinds of child
+Wave 2 (decided 2026-12-07, see the amendment in ADR 0012) is built in the same way. Each tool
+below is a package and a Claude Code plugin.
+
+| Package | Command line | What a user gets | State |
+| --- | --- | --- | --- |
+| `@codewithjuber/humanize` | `humanize` | Text humanizing and voice checks from forge's `humanize`. | Builds; not yet published. |
+| `@codewithjuber/agent-security` | `agent-security scan\|release-check\|vuln-rank` | The security kit: `scan`, `release-check` and `vuln-rank` in one package. | Builds; not yet published. |
+| `@codewithjuber/code-atlas` | `code-atlas` | Code graph and impact analysis. forge's `atlas` is renamed `code-atlas` here, and its `impact` subcommand is the new `forge atlas impact`. | Builds; not yet published. |
+| `@codewithjuber/appstore-check` | `appstore-check` | App Store review checks from forge's `appstore`. | Builds; not yet published. |
+| `@codewithjuber/decide` | `decide choose\|experiment` | forge's `choose` and `experiment` in one package. | Builds; not yet published. |
+| `@codewithjuber/vector-search` | (library) | Pure-JS vector search. | Builds; not yet published. |
+| `@codewithjuber/ui-check` | `ui-check` | Contrast, the design gate and, with Playwright, the browser checks, from forge's `uicheck`. `--mint` and `--record` need forgekit's project ledger and are refused. | Builds; not yet published. |
+| `@codewithjuber/research-kit` | `research-kit research\|crawl` | forge's `research` and `crawl` in one package. | Builds; not yet published. |
+| `@codewithjuber/note-vault` | `note-vault` | A folder of Markdown notes set up, checked, searched and diffed, from forge's `vault`. | Builds; not yet published. |
+| `@codewithjuber/agent-peer` | `agent-peer` | Encrypted questions to a teammate's agent, each approved by a person, from forge's `peer`; it can message `forge peer`. | Builds; not yet published. |
+
+The plugin-only children (`forge-core`, the theme plugins and `forge-guards`) are listed under
+[Claude Code plugins](#claude-code-plugins).
+
+
+## Three kinds of child
 
 **Mirror.** forgekit keeps using the code, so it stays here and is edited here. The child is a
 copy that is rebuilt whenever it is needed. `agent-drivers` and `certify` are mirrors.
@@ -63,50 +84,50 @@ requests go to forgekit.
 `scripts/children.mjs`): an entry whose `removed` is `null` must have a manifest of kind `moved`,
 an entry whose `removed` is set must have none, and a manifest of kind `moved` must have an entry.
 
+**Plugin.** A plugin-only child (manifest kind `plugin`) has no npm package. It is a Claude Code
+plugin whose skills and agents are copied from this repository, so `forge-core`, the theme
+plugins and `forge-guards` are plugin children. A package child (mirror or moved) becomes a
+plugin too when its manifest has a `plugin` key. See [Claude Code plugins](#claude-code-plugins).
+
 ## Catalogue
 
 The "Field" notes below describe what exists outside forgekit. They come from a first-pass scan,
-and how popular other projects are was not verified. File counts are measured import closures.
+and how popular other projects are was not verified. File counts are measured import closures
+(`node scripts/children.mjs closure <file>`).
 
-Pace rule: at most three packages per wave. A wave starts when the previous one is published and
-green.
+Pace rule (ADR 0012, amended 2026-12-07): building is not paced. Publishing to npm is at most
+three packages per wave, and a wave starts when the previous one is published and green.
+Thirteen packages are built, so at most three of them go to npm in the first wave.
 
-### Wave 1: pilots
+### Built
 
-| Package | From | What a stranger gets | Field | Model |
-| --- | --- | --- | --- | --- |
-| `agent-drivers` | `src/drivers/*` (3 files, 0.9k lines, no outside imports) | Launch Claude Code, Codex, Gemini CLI on the user's own login and read one event format | Contested, small entrants | Mirror, library |
-| `certify` | `src/certify/*` (8 files, 4.4k lines) | Yes/no answers (graph reachability, state-machine equivalence) with a certificate an independent checker re-verifies | Open | Mirror, library only for now |
-| `mail-audit` | `src/mail_audit.js`, 3 helpers and the CLI | Email deliverability from DNS: SPF, DKIM, DMARC, BIMI, MTA-STS | No Node CLI found covering all five | Moved, library and CLI |
+Listed under [Status](#status): the three pilots and the ten tools of wave 2. Wave 2 packages
+were chosen by measuring import closures. `appstore-check`, `decide` and `vector-search` were
+added to the owner's first three (`humanize`, the security kit, atlas) for that reason, and
+`ui-check`, `research-kit`, `note-vault` and `agent-peer` once the seam work had given each
+command an import closure of its own.
 
-The `certify` command line is deferred. `src/cli/certify.js` pulls in 27 files (ledger, scope,
-the whole command registry). It follows once `mail-audit` has proved the shared command-line
-kit.
-
-### Wave 2: cheap and able to stand alone
+### Candidates for a later round
 
 | Package | From | Field | Model |
 | --- | --- | --- | --- |
 | `mathcore` | `src/mathcore/*` (15 files, no outside imports): sequential tests, bandits, fault localisation, flaky-test and drift statistics | Open-ish in JS | Mirror |
 | `certify` command line | `src/cli/certify*.js` after cutting its three outside imports | Open | Mirror |
-| `redact` | `secrets.js` and `math.js`: redact secrets from text such as agent output | Detection crowded, redaction contested | Mirror |
-| `retrieval` | `hnsw.js`, `retrieval.js`: pure-JS HNSW plus BM25 and rank fusion | Contested, narrow | Mirror |
 | `irt-router` | numeric core of `src/router/*`: model choice by task difficulty (described as transparency, never as cost saving) | Open in JS | Mirror; `router/index.js` must stop importing `verify` first |
-| `ab-math`, `vault`, `peer`, `appstore-check`, `humanize`, `site-audit` | `experiment.js` (4 files), `vault.js` (2), `peer.js` (2), `appstore.js` (4), `humanize.js` (6), `discover_*` (7) | Site audit is crowded; the rest were not scanned | Moved |
+| `site-audit` | `discover_*` (7 files) | Crowded | Moved |
 
-Wave 2 lists more than three names. By the pace rule they are candidates, and each wave takes at
-most three of them.
-
-### Wave 3: needs seam work inside forgekit first
+### Needs seam work inside forgekit first
 
 | Package | Blocker to remove first |
 | --- | --- |
 | `ledger` (evidence-carrying memory in Git) | 44 modules import it; `.forge/ledger` is a literal path |
-| `atlas` (regex code graph, impact, PageRank) | 16-file closure; owns `.forge/atlas.json` |
 | `mcp-kit` (zero-dependency MCP server) | protocol code is fused with the 39-tool registry in `cortex_mcp.js` |
 | `depgate` (pre-install vetting for agents) | 19-file closure through `repo_config`, `radar`, `brand` |
 | `gantt` | pulls in `batch` and `sdlc`: 78 files today, so it cannot move out yet |
-| `ui-checks`, `test-select` | `test_select.js` reaches into `substrate`; UI checks span 9 files |
+| `test-select` | `test_select.js` reaches into `substrate` |
+
+The seam work for atlas (its model pass in `src/atlas_llm.js`, the state folder from
+`BRAND.dir`) and for the ten tools of wave 2 is done.
 
 ### Not published
 
@@ -114,10 +135,10 @@ most three of them.
   reports, the rules compiler, the skill and MCP scanners.
 - **This is forgekit itself:** the verify gate, hooks runtime, cortex, substrate, harness,
   dashboard and workspace, ship, and the CLI. The verify gate has no obvious outside equivalent
-  and is the best long-term child, but its closure is 74 modules, so it waits for the layering
-  lists to shrink.
-- **Already distributable another way:** the 57 skills (SKILL.md, ADR 0002) and the guards
-  (plugin entry, ADR 0009).
+  and is the best long-term child, but its closure is 75 files, so it stays out until the
+  layering lists shrink.
+- **Distributed as plugins, not packages:** the skills, agents and guards that need the `forge`
+  command line. See [Claude Code plugins](#claude-code-plugins).
 
 ### Retirement and promotion
 
@@ -143,8 +164,11 @@ package. Copied files are byte-identical to the ones in `src/` and `test/`, at t
 paths, so their relative imports work unchanged. The script generates `package.json`,
 `brand.json` (only when `src/brand.js` is included), `LICENSE`, `README.md`, `.gitignore` and the
 two workflows in `.github/workflows/`, from `children/_template/ci.yml` and `release.yml`. For a
-child with a command line it also generates `bin.js` and a one-entry `src/commands.js` (see
-"Command line" below).
+child with a command line it also generates `bin.js` and a `src/commands.js` registry (see
+"Command line" below). A child with `plugin` also gets `.claude-plugin/plugin.json`, and its own
+`skills/`, `agents/` and `hooks/` folders from `children/<name>/` are copied (see
+[Claude Code plugins](#claude-code-plugins)). A plugin-only child (kind `plugin`) is built
+differently; its fields are marked "plugin kind" below.
 
 Manifest fields (the script rejects any other key):
 
@@ -153,44 +177,71 @@ Manifest fields (the script rejects any other key):
 | `name` | yes | npm name. Must be `@codewithjuber/<folder name>`. |
 | `description` | yes | npm description. |
 | `keywords` | yes | List of strings for npm. |
-| `kind` | yes | `mirror` or `moved`. |
+| `kind` | yes | `mirror`, `moved` or `plugin`. A `plugin` child has no npm package: its `name` is the folder name with no scope, and `brand`, `exports` and `cli` are refused. |
 | `series` | yes | Version line as `<major>.<minor>`, such as `0.1`. See below. |
-| `files` | yes | Files that are published. A list of repo-relative paths. `*` matches within one folder; `**` matches any number of folders, including none (`src/**/*.js` includes `src/a.js`). |
+| `files` | yes (optional for kind `plugin`) | Files that are published. A list of repo-relative paths. `*` matches within one folder; `**` matches any number of folders, including none (`src/**/*.js` includes `src/a.js`). |
 | `exports` | yes | The package `exports` map. Keys are `.` or start with `./`; values are `./path` strings. Every target must be a published file. No patterns or conditions. |
 | `devFiles` | no | Files copied for the child's own tests but not published: tests, fixtures, test helpers. |
 | `use` | no | Names of bundles from `children/bundles.json` to include. |
+| `devUse` | no | Names of bundles copied for the child's own tests only, not published (a test-only copy of a bundle). A bundle may not be in both `use` and `devUse`. |
 | `brand` | when `src/brand.js` is included | Object with `brand`, `cli`, `pkg` and `home`, all strings. It becomes the child's `brand.json`, so the child has its own name instead of forgekit's. |
-| `cli` | no | Object `{command, handler, entry}` for a child with a command line. `command` is a lower-case kebab name and must equal `brand.cli`. `handler` and `entry` are each `<published file>#<export>`: the function that runs the command, such as `src/cli/mail_audit.js#handleMailAudit`, and the command's registry entry, such as `src/commands_mail_audit.js#MAIL_AUDIT_COMMAND`. Needs `brand`. |
+| `cli` | no | One command: `{command, handler, entry, bin?}`. `command` is a lower-case kebab name. `handler` and `entry` are each `<published file>#<export>`: the function that runs the command, such as `src/cli/mail_audit.js#handleMailAudit`, and the command's registry entry, such as `src/commands_mail_audit.js#MAIL_AUDIT_COMMAND`. Several commands: `{bin, commands: [{command, handler, entry}, …]}` with at least two commands. Needs `brand`, and `brand.cli` must equal the executable name (`cli.bin`, or else `cli.command`). |
+| `cli.bin` | optional for one command; required with `cli.commands` | The executable name, a lower-case kebab name. It defaults to `cli.command`. Set it to ship a command under another name: forge's `atlas` is the executable `code-atlas`. |
+| `cli.commands` | no | The several-commands form above: each command is typed `<bin> <command>`, as in `agent-security scan` and `decide choose`. Each command sets its own `command`, `handler` and `entry`. |
+| `plugin` | no | Object that makes a package child also a Claude Code plugin. It may be empty (`"plugin": {}`). Keys: `bin`, `dependencies`, `keywords`. Refused for kind `plugin`, which is always a plugin. |
+| `plugin.bin` | no | `true` also writes `bin/<bin>`, which Claude Code puts on the Bash tool's `PATH`. Needs `cli`. Off by default: claude.ai and Cowork do not install a plugin with a top-level `bin/` (see [Claude Code plugins](#claude-code-plugins)). Kind `plugin` refuses it and ships its own `bin/` files instead. |
+| `plugin.dependencies` | no | Other plugins that must be enabled: `"name"`, `"name@marketplace"` or `{name, marketplace?, version?}`. They go into `plugin.json` as `dependencies`. The marketplace build checks that each is listed in it. |
+| `plugin.keywords` | no | Keywords for `plugin.json` when they differ from npm's `keywords`. Refused for kind `plugin`, which uses its top-level `keywords`. |
+| `skills` | plugin kind only | Repository skill folders to copy (a folder holding a `SKILL.md`, or a glob such as `global/tools/*`). Each lands at `skills/<folder name>/`. |
+| `agents` | plugin kind only | Repository agent files to copy. Each lands at `agents/<file name>`. |
+| `requires` | plugin kind only | The source CLI word, `forge`. It says the plugin's skills and agents call that command line, and skips the forgekit-naming scan for every file of a copied skill folder (scripts included), for copied agent files, and for the child's own `skills/` and `agents/`. Everything else (`files`, hooks, `bin/`) is still scanned. A package child may not set it: it must stand alone and allow-list each hit in `leaks`. |
 | `leaks` | no | The allow-list of forgekit naming left in copied files. See below. |
 | `$comment` | no | Free text, ignored. |
 
 **Bundles.** Some files go into several children, such as the brand layer. They are listed once
 in [`children/bundles.json`](../children/bundles.json) as a named bundle with `description`,
-`files`, and optionally `devFiles` and `leaks`. A manifest names it under `use`. A file that two
-manifests list outside a bundle fails the check. There are two bundles today:
+`files`, and optionally `devFiles` and `leaks`. A manifest names it under `use` to publish it, or
+under `devUse` to copy it for its own tests only. A file that two manifests list outside a bundle
+fails the check. The bundles today:
 
-- `brand`: `src/brand.js`.
-- `cli-kit`: what a command line needs to print help and check flags the way forgekit does:
-  `src/fmt.js`, `src/math.js`, `src/cli/args.js`, `src/command_help.js` and
-  `src/cli/help_render.js`. Use it together with `brand`.
+| Bundle | Files | Used for |
+| --- | --- | --- |
+| `brand` | `src/brand.js` | every child that prints its own name or keeps state |
+| `math` | `src/math.js` | small numeric and text helpers many modules import |
+| `cli-kit` | `src/fmt.js`, `src/cli/args.js`, `src/command_help.js`, `src/cli/help_render.js`; dev: `test/_cli.js` | help and flag checking the way forgekit does it; use with `brand` and `math` |
+| `posix-path` | `src/posix_path.js` | path normalisation |
+| `jsonc` | `src/jsonc.js` | JSON with comments |
+| `clean-text` | `src/clean_text.js` | removing control characters from untrusted text |
+| `guard-scanners` | `src/secrets.js`, `src/injection.js` | secret and prompt-injection detection, shared by agent-security and forge-guards; ui-check uses the redactor and research-kit the injection detector, each shipping the other file unused |
+| `private-paths` | `src/private_paths.js` | real-path containment checks, shared by agent-security, ui-check and agent-peer |
+| `pinned-fetch` | `src/pinned_fetch.js`, `src/private_address.js`; dev: their tests | the address-pinned fetch, shared by mail-audit and research-kit |
+| `retrieval` | `src/retrieval.js`; dev: `test/retrieval.test.js` | BM25 and rank fusion, published by vector-search and research-kit |
+| `mathcore-stats` | `src/mathcore/stats.js`, `src/mathcore/sample.js` | published by decide, test-only in certify (`devUse`) |
+| `test-prng` | `test/_prng.js` | a seeded random generator for tests |
 
 **Brand.** `src/brand.js` reads `brand.json` and `package.json` from the package root. A child
 that includes it must declare `brand`, so its messages say `Certify` or `certify`, not `Forge`
 or `forge`.
 
-**Command line.** A child with `cli` is a package whose whole command line is that one command.
-The build adds three things:
+**Command line.** A child with `cli` is a package whose whole command line is its one command, or
+its several commands when `cli.commands` is set. The build adds three things:
 
-- `bin.js`, the executable, and `"bin": {"<command>": "bin.js"}` in `package.json`. It handles
-  `--help` and `-h` (before a `--`), `--version` as the first argument, and otherwise checks the
-  flags against the registry entry and calls the handler, as forgekit's own dispatcher does.
-- `src/commands.js`, a registry with the one entry. forgekit's file of that name holds every
+- `bin.js`, the executable, and `"bin": {"<bin>": "bin.js"}` in `package.json`, where `<bin>` is
+  `cli.bin` or else `cli.command`. It handles `--help` and `-h` (before a `--`), `--version` as
+  the first argument, and otherwise checks the flags against the registry entry and calls the
+  handler, as forgekit's own dispatcher does. With several commands, the first argument picks the
+  command. When a handler throws, `bin.js` prints the error's message and exits 1, not a stack
+  trace.
+- `src/commands.js`, a registry with the entry (or entries). forgekit's file of that name holds every
   command; the flag checker and the help renderer read whichever one is there. This is the only
   path where a child's file differs from forgekit's, and it is generated, not copied.
-- `"solo": "<command>"` in `brand.json`. `commandLine(name)` in `src/brand.js` returns
-  `<cli> <name>` in forgekit and just `<cli>` in a package whose `solo` is that command, so the
-  same source prints `forge mail-audit <domain>` here and `mail-audit <domain>` there. Use
-  `commandLine()` for a command's usage line, examples and error prefixes.
+- `"solo": "<command>"` in `brand.json`, for a package with one command. `commandLine(name)` in
+  `src/brand.js` returns `<cli> <name>` in forgekit and just `<cli>` in a package whose `solo` is
+  that command, so the same source prints `forge mail-audit <domain>` here and
+  `mail-audit <domain>` there. A renamed single command keeps `solo`, so `code-atlas` prints
+  `code-atlas …` where forge prints `forge atlas …`. A package with several commands has no
+  `solo`, so `commandLine("scan")` prints `agent-security scan`. Use `commandLine()` for a
+  command's usage line, examples and error prefixes.
 
 A manifest must not list `bin.js` or `src/commands.js`. Generated files cannot be allow-listed
 for forgekit naming: a hit in one is a bug in the generator's template.
@@ -220,6 +271,107 @@ entry in `leaks`:
 A new hit fails the check. An entry whose count is wrong, or that names a file with no hits,
 fails it too, so the list cannot go stale. Prefer a brand token or a neutral name to an entry.
 
+## Claude Code plugins
+
+The Claude Code facts in this section were read on 2026-12-07 from four pages of
+code.claude.com/docs/en/: "Create a marketplace" (`plugin-marketplaces`), the plugins reference
+(`plugins-reference`), the marketplace reference (`marketplace-reference`) and the plugins
+overview (`plugins`). Claude Code changes these rules. Re-check the pages before a first release.
+
+### What ships
+
+| Plugin | Kind | What it holds |
+| --- | --- | --- |
+| `humanize`, `agent-security`, `code-atlas`, `appstore-check`, `decide`, `ui-check`, `research-kit`, `note-vault`, `agent-peer` | package plugin | The tool's own `skills/`, `agents/` and `hooks/` from its `children/<name>/` folder. A skill runs the tool as `node "${CLAUDE_PLUGIN_ROOT}/bin.js"`. |
+| `forge-core` | plugin kind | Puts `forge` on `PATH` through a `bin/` executable that runs `npx --yes @codewithjuber/forgekit@2`, and runs the forge-cortex MCP server (`.mcp.json`). |
+| `forge-security`, `forge-method`, `forge-research`, `forge-design`, `forge-agent-ops`, `forge-business`, `forge-crew` | theme plugin (plugin kind) | forgekit's skills and agents for one theme, copied from this repository. They call `forge`, so they set `"requires": "forge"` and need `forge-core` or an installed `forge`. |
+| `forge-guards` | plugin kind | The hooks. |
+
+A package plugin's name is its folder name, so the npm package `@codewithjuber/code-atlas` and the
+plugin `code-atlas` share it. The plugin carries no `bin/`, because claude.ai and Cowork do not
+install a plugin that has a top-level `bin/` directory (plugins reference, "Executables", read
+2026-12-07). It runs `bin.js`, which is the same file the npm package ships. `plugin.bin: true`
+turns the `bin/` shim on for a child that wants a bare command in Claude Code only; no child does.
+`forge-core` has a `bin/`, so it works in Claude Code and is refused by claude.ai and Cowork.
+Every theme plugin depends on `forge-core`, so they are Claude Code only too. `forge-guards`
+does not: Claude Code puts a plugin's `bin/` on the Bash tool's `PATH`, not on the `PATH` of hook
+processes, so the dependency would not help its one hook that runs `forge` (`cost-budget.sh`,
+which then needs `forge` installed on the machine). Whether its hooks load on claude.ai and in
+Cowork was not verified.
+The package plugins (humanize, agent-security, code-atlas, appstore-check, decide, ui-check,
+research-kit, note-vault, agent-peer) have no `bin/` and no dependency on it.
+
+Install either the full `forgekit` plugin (ADR 0009) or `forge-core` plus the themes you want, not
+both: the themes are slices of the same skills, agents and hooks.
+
+### The marketplace
+
+`children/marketplace.json` holds the settings of one marketplace, `forge-plugins`, which lists
+every plugin child. `node scripts/children.mjs marketplace --out <dir>` writes it to
+`<dir>/forge-plugins/`: `.claude-plugin/marketplace.json`, with one entry per plugin child, and a
+README with the install commands. The folder is a repository of its own, like a child, and a
+rebuild overwrites it. The file's keys:
+
+| Key | Required | Meaning |
+| --- | --- | --- |
+| `name` | yes | The marketplace name, which users type after `@`. It is also the repository's name. Lower-case kebab; names Claude Code reserves are refused. |
+| `description` | yes | What users see when they add the marketplace. |
+| `owner` | yes | `{name, email?, url?}`. |
+| `extra` | no | Plugins that are not children: `{name, source, description}`, where `source` is an object (`github`, `url`, `git-subdir` or `npm`). A relative path is refused because this build puts no plugin folder inside the marketplace. |
+| `allowCrossMarketplaceDependenciesOn` | no | Marketplace names a plugin's `plugin.dependencies` may point into. |
+| `$comment` | no | Free text, ignored. |
+
+The build fails when an entry's name differs from its plugin's own `plugin.json` name, when a
+plugin's dependency is not in the marketplace, or when the marketplace lists no plugin.
+
+### How a user installs a plugin
+
+Once the owner has made the repositories public (see below), a user runs, in a Claude Code
+session:
+
+```text
+/plugin marketplace add CodeWithJuber/forge-plugins
+/plugin install code-atlas@forge-plugins
+```
+
+From a shell the same steps are `claude plugin marketplace add CodeWithJuber/forge-plugins` and
+`claude plugin install code-atlas@forge-plugins`. The forms come from the "Create a marketplace"
+page (`plugin-marketplaces`, read 2026-12-07); the `/plugin install` command opens the plugin's
+details in the `/plugin` panel, where the user installs it. Nothing can be installed yet, because
+the repositories do not exist.
+
+### Plugin runbook
+
+These steps come after the npm steps in [Releasing a child](#releasing-a-child-maintainer-runbook)
+for a package plugin, and are the whole release for a plugin-only child.
+
+1. Build the plugin child, from a clean checkout:
+   `node scripts/children.mjs build <name> --out <dir> --version <x.y.z>`. The version goes into
+   `.claude-plugin/plugin.json`. A plugin-only child has no package, so nothing is published to
+   npm for it.
+2. Run `node scripts/children.mjs check --isolated --out <dir2>`. It also builds the marketplace,
+   and the generated `scripts/validate-plugin.mjs` checks each plugin's layout (frontmatter,
+   `hooks/hooks.json`, `${CLAUDE_PLUGIN_ROOT}` paths, executable `bin/` files).
+3. Create the repository `CodeWithJuber/<name>` and push the built tree. It stays private until
+   the owner makes it public.
+4. Build the marketplace: `node scripts/children.mjs marketplace --out <dir3>`; create
+   `CodeWithJuber/forge-plugins` and push `<dir3>/forge-plugins/`.
+5. Do the same for every later version: build, push the plugin tree, rebuild the marketplace and
+   push it.
+
+A private GitHub repository works as a marketplace for people who have access to it: the
+"Create a marketplace" page says the repository can be private (read 2026-12-07). Plugins are not
+published to npm and need no trusted publisher, so the pace cap does not count them.
+
+Access to a private marketplace, from the "Host and maintain a marketplace" page (read
+2026-12-07): Claude Code runs the user's own `git` with prompts turned off and has no token of
+its own, so it uses whatever credential the machine already stores. On GitHub, `gh auth login`
+followed by `gh auth setup-git` stores one. A `GITHUB_TOKEN` in the environment works only
+through a credential helper that reads it, such as `gh`'s. Every plugin entry that points at a
+private repository needs the same access, so while the plugin repositories are private, only
+people who can read all of them can install from the marketplace. Making them public removes
+that requirement.
+
 ## Commands
 
 Run these from the repository root. `<name>` is the folder name under `children/`.
@@ -236,6 +388,9 @@ Run these from the repository root. `<name>` is the folder name under `children/
   For a child with a command line it then runs the installed executable four times, with input
   that is answered or refused before any network use: `--help`, `--version`, an unknown flag,
   and no arguments. `--json` prints the result as one JSON object, with or without `--isolated`.
+- `node scripts/children.mjs marketplace --out <dir>`: write the `forge-plugins` marketplace to
+  `<dir>/forge-plugins/`, from `children/marketplace.json` and the plugin children. It refuses
+  an output directory inside the repository.
 - `node scripts/children.mjs notes <name> --since <commit>`: the subjects of commits since
   `<commit>` that touched the child's files, as Markdown bullets, for release notes.
 

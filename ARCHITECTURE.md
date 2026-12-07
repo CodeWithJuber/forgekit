@@ -761,7 +761,7 @@ flowchart LR
   bench -- 20+ --> src
   scripts -- 20+ --> src
   test -- 13 --> global
-  test -- 12 --> scripts
+  test -- 13 --> scripts
   test -- 9 --> bench
   src -- 6 --> global
   scripts -- 5 --> test
