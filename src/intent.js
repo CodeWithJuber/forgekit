@@ -9,7 +9,12 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { BRAND } from "./brand.js";
 import { sessionPath } from "./cortex_hook.js";
+import { intentGrams } from "./intent_grams.js";
 import { setOverlap } from "./math.js";
+
+// The stop set and the n-grams live in a leaf (src/intent_grams.js); re-exported for the
+// callers that import them from here.
+export { INTENT_STOP, intentGrams } from "./intent_grams.js";
 
 /** Labeled intent bank — DATA, not decision code. Extend coverage by adding rows. */
 export const INTENT_EXEMPLARS = [
@@ -103,33 +108,6 @@ export const INTENT_EXEMPLARS = [
   { text: "security vulnerability thik karo bina kuch tode", intent: "security" },
   { text: "cve patch karo", intent: "security" },
 ];
-
-// Function words ONLY (English + Hinglish auxiliaries/pronouns). Task verbs stay —
-// they are the intent signal (see module header). Exported because knowledge_router routes on
-// a signal this set removes (first person: "i prefer …" is a personal fact), so it subtracts
-// the pronouns before tokenizing.
-export const INTENT_STOP = new Set(
-  (
-    "a an the in on of to for with and or is are be it its this that as at by from into up out " +
-    "my your our their please can you i we " +
-    "hai hain ho raha rahi ka ki ke ko par mein se aur yeh ye iska isko"
-  ).split(" "),
-);
-
-const stem = (t) => (t.length > 3 && t.endsWith("s") ? t.slice(0, -1) : t);
-
-/** Same shape as route.js contentGrams — different stop-set (function words only, overridable
- *  for callers whose signal lives in a word this set drops). */
-export function intentGrams(text, stop = INTENT_STOP) {
-  const toks = String(text)
-    .toLowerCase()
-    .split(/[^a-z0-9]+/)
-    .filter((t) => t && !stop.has(t))
-    .map(stem);
-  const grams = new Set(toks);
-  for (let i = 0; i + 1 < toks.length; i++) grams.add(`${toks[i]} ${toks[i + 1]}`);
-  return grams;
-}
 
 const EXEMPLAR_GRAMS = INTENT_EXEMPLARS.map((e) => ({ ...e, grams: intentGrams(e.text) }));
 

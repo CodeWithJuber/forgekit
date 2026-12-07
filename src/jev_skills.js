@@ -31,8 +31,8 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { BRAND } from "./brand.js";
-import { tokensOf } from "./context.js";
-import { INTENT_STOP } from "./intent.js";
+import { tokensOf } from "./context_tokens.js";
+import { INTENT_STOP } from "./intent_grams.js";
 import { ask, clip, confident, JEV_BATCH, journal } from "./jev_memory.js";
 import { claimText, retrieve } from "./ledger.js";
 import { loadClaims, repoLedger } from "./ledger_store.js";

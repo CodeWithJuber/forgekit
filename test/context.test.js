@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { build as buildAtlas } from "../src/atlas.js";
-import { assemble, renderContext, requiredSet, tokensOf } from "../src/context.js";
+import { assemble, renderContext, requiredSet } from "../src/context.js";
+import { TOKEN_ESTIMATE, tokensOf } from "../src/context_tokens.js";
 import { mintClaim, outcomeRecord } from "../src/ledger.js";
 import { appendEvidence, putClaim, repoLedger } from "../src/ledger_store.js";
 import { enforceDecision } from "../src/substrate.js";
@@ -354,6 +355,7 @@ test("renderContext + tokensOf: sane output surface", () => {
   assert.match(out, /COMPLETE/);
   assert.match(out, /\+ deps:computeTax/);
   assert.equal(tokensOf("x".repeat(36)), 10);
+  assert.equal(r.tokenEstimate, TOKEN_ESTIMATE);
 });
 
 test("assemble regression (E5): a source's 4th+ optional item is dropped — not its 7th", () => {

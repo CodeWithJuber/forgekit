@@ -11,7 +11,7 @@
 import { join } from "node:path";
 import { BRAND } from "./brand.js";
 import { appendDecision } from "./decide.js";
-import { INTENT_STOP, intentGrams } from "./intent.js";
+import { INTENT_STOP, intentGrams } from "./intent_grams.js";
 import { supersede, verifyFact } from "./jev_memory.js";
 import { shadowFact } from "./ledger_bridge.js";
 import { recordUse, repoLedger } from "./ledger_store.js";
