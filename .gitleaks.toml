@@ -39,4 +39,11 @@ regexes = [
   # rather than by file, so a real credential added to either file is still caught. All 32
   # keys in those files match; one that does not will be reported, which is the point.
   '''"citation_key"\s*:\s*"[A-Za-z][A-Za-z0-9]*[0-9]{4}[A-Za-z0-9]*"''',
+  # bench/memory_study/tokenizer.mjs pins the SHA-256 of the public GPT-2 (r50k_base)
+  # vocabulary it downloads, and refuses a file whose digest differs: an integrity check, not
+  # a credential. generic-api-key matches the name-and-hex shape. Narrow by name AND shape:
+  # exactly this constant, exactly 64 lower-case hex characters. In a history scan the line is
+  # the diff line, so it may start with the `+` that marks an added line, and the text gitleaks
+  # matches can begin with the preceding newline, hence (?m) for the anchors.
+  '''(?m)^\+?export const TOKENIZER_SHA256 = "[0-9a-f]{64}";$''',
 ]

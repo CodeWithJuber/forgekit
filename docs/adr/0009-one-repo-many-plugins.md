@@ -2,6 +2,7 @@
 
 - Status: accepted
 - Date: 2026-11-29
+- Amended by: [ADR 0012](0012-child-packages-generated-from-one-tree.md) (its last two consequences; the decision itself stands)
 
 ## Context
 

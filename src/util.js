@@ -30,12 +30,9 @@ export const slug = (s) => {
   return `h-${contentHash(text).slice(0, 10)}`;
 };
 
-/** Clamp to [0,1]. NaN and non-numeric input fail to 0 — Math.max/min would pass NaN
- *  straight through, and one NaN poisons every score it touches. */
-export const clamp01 = (x) => {
-  const n = Number(x);
-  return n > 0 ? Math.min(n, 1) : 0;
-};
+// clamp01 lives in math.js (it imports nothing, so the formatter can use it without the git
+// and ledger helpers here); every existing importer keeps reading it from this module.
+export { clamp01 } from "./math.js";
 
 // Normalize a path to POSIX separators. Node's path.relative()/join() emit `\` on Windows,
 // but the graph/atlas/scope layers use repo-relative paths as MAP KEYS, NODE IDS, and values
