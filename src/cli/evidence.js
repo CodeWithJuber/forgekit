@@ -260,21 +260,15 @@ async function teamLadder(argv) {
   const stat = statSync(positionals[0]);
   if (!stat.isFile() || stat.size > 16 * 1024 * 1024)
     throw new Error("Supply a records file under 16 MiB");
-  const { gradeLadder, parseLadderRecords } = await import("../ladder.js");
+  const { gradeLadder, LADDER_LEVELS, parseLadderRecords } = await import("../ladder.js");
   const r = gradeLadder({
     ...parseLadderRecords(readFileSync(positionals[0], "utf8")),
     ...(values.alpha === undefined ? {} : { alpha: Number(values.alpha) }),
   });
   if (values.json) return print(r);
-  const names = {
-    0: "below one agent",
-    1: "beats one agent",
-    2: "beats a compute-matched vote",
-    3: "beats compute-matched pass@n",
-  };
   const fmt = (x, d = 3) => (x == null ? "—" : Number(x).toFixed(d));
   const lines = [
-    `equal-budget ladder — level ${r.level} of 3 (${names[r.level]})`,
+    `equal-budget ladder — level ${r.level} of 3 (${LADDER_LEVELS[r.level]})`,
     `  ${r.questions} questions · c₁ ${r.c1} tokens per independent agent · the group spends n_B = ${fmt(r.nB, 2)} agents`,
     `  group accuracy ${fmt(r.y)} · vote: ${r.vote}`,
   ];

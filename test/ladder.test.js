@@ -3,9 +3,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   gradeLadder,
+  LADDER_LEVELS,
   majorityAtN,
   pairedOneSided,
   parseLadderRecords,
+  passAllN,
   passAtN,
   pluralityAtN,
 } from "../src/ladder.js";
@@ -19,6 +21,23 @@ test("pass@n without replacement matches the product formula by hand", () => {
   close(passAtN(4, 1, 4), 1, 0);
   close(passAtN(10, 0, 5), 0);
   close(passAtN(10, 10, 1), 1);
+});
+
+test("all-of-n without replacement is C(k,n)/C(m,n), the complement view of pass@n", () => {
+  close(passAllN(5, 2, 2), 1 / 10); // C(2,2)/C(5,2)
+  close(passAllN(5, 5, 3), 1);
+  close(passAllN(5, 0, 1), 0);
+  close(passAllN(4, 3, 1), 3 / 4);
+  close(passAllN(4, 3, 4), 0); // four draws cannot all be among three correct
+  close(passAllN(6, 4, 3), 4 / 20); // C(4,3)/C(6,3)
+  // One draw: pass@1 and pass^1 are both the plain success rate.
+  for (const [m, k] of [
+    [7, 3],
+    [10, 10],
+    [9, 0],
+  ])
+    close(passAllN(m, k, 1), passAtN(m, k, 1));
+  assert.equal(LADDER_LEVELS[3], "beats compute-matched pass@n");
 });
 
 test("majority of correct is exact hypergeometric, ties count one half", () => {

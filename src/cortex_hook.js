@@ -67,7 +67,9 @@ const REVERT_RE = /\bgit\s+(revert|reset\s+--hard|checkout\s+--|restore)\b/;
 const TEST_RE =
   /(^|[\n;&|]\s*)(npx\s+|pnpm\s+|yarn\s+)?(npm\s+(run\s+)?test|node\s+--test|jest|vitest|pytest|go\s+test|cargo\s+test)\b/;
 const MASKED_RE = /\|\|\s*(true|:)\b|;\s*(true|exit\s+0)\b/;
-const isTestRun = (command) => TEST_RE.test(String(command ?? "")) && !MASKED_RE.test(command);
+/** Is this shell command a test run that keeps its own exit status? @param {string} command */
+export const isTestRun = (command) =>
+  TEST_RE.test(String(command ?? "")) && !MASKED_RE.test(command);
 // An end-to-end suite run (`npm run e2e`, `pnpm test:e2e`, `npx playwright test`, `cypress
 // run`), same position rule as TEST_RE, env assignments allowed in front. The completion
 // gate takes a passing one as test evidence, and all it sees is the WHOLE command's exit
@@ -100,6 +102,13 @@ export const isE2eRun = (command) => {
 };
 // Negation must be corrective, not incidental ("no problem"); require a corrective verb.
 const NEG_RE = /\b(undo|revert|that'?s\s+wrong|not\s+what|you\s+broke|regression|wrong\s+again)\b/i;
+
+/** The corrective phrase a person's message uses ("undo", "thats wrong", …), folded to one
+ *  spelling, or "" when the message corrects nothing. @param {string} text */
+export function correctionPhrase(text) {
+  const m = NEG_RE.exec(String(text ?? ""));
+  return m ? m[1].toLowerCase().replace(/'/g, "").replace(/\s+/g, " ") : "";
+}
 
 // A cheap signature of a failing run's output. Line numbers, hex addresses, timings, and
 // temp paths are normalized out so "the same failure" hashes the same across runs even as
