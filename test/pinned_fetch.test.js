@@ -376,9 +376,9 @@ test("responses: status, headers, decoded bodies, empty bodies and default reque
     assert.equal(sent.accept, "*/*");
     assert.equal(sent["user-agent"], "node");
     assert.equal(sent["accept-encoding"], "gzip, deflate");
-    await pf(url("/"), { headers: { "user-agent": "forge-test", accept: "text/html" } });
+    await pf(url("/"), { headers: { "user-agent": "pinned-test", accept: "text/html" } });
     const custom = local.log.at(-1).headers;
-    assert.equal(custom["user-agent"], "forge-test");
+    assert.equal(custom["user-agent"], "pinned-test");
     assert.equal(custom.accept, "text/html");
   } finally {
     local.close();

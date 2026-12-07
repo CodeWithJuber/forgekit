@@ -6,8 +6,8 @@
 import { createPublicKey } from "node:crypto";
 import { isIP } from "node:net";
 import { domainToASCII } from "node:url";
-import { isPrivateAddress } from "./discover_audit.js";
 import { createPinnedFetch, PROXY_UNSUPPORTED } from "./pinned_fetch.js";
+import { isPrivateAddress } from "./private_address.js";
 
 /** The date the sources below were read. */
 export const CHECKED = "2026-11-30";

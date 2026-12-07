@@ -74,3 +74,9 @@ test("no module imports a higher layer except the frozen allow-list", () => {
     `listed pairs that no longer exist (remove them from the list): ${stale.join("; ")}`,
   );
 });
+
+test("src/certify/** sits in the core layer", () => {
+  // Moved here from test/certify_core.test.js so the certify child package carries no test
+  // that reads forgekit's layer file.
+  assert.ok(layers.match.find((m) => m.layer === "core").globs.includes("src/certify/**"));
+});

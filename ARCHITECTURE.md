@@ -684,7 +684,12 @@ forgekit/
   .claude-plugin/ .codex-plugin/  # plugin manifests → point at global/ + skills/ (no dup beyond the codex skill mirror)
   install.sh              # hardened: idempotent, symlink, backup, no curl|sh
   landing/                # hand-authored public landing page; design tokens shared with `forge dash`
+  children/               # manifests of the standalone npm packages generated from this tree (ADR 0012, docs/PACKAGES.md); not shipped in the npm tarball
+    <name>/manifest.json  # the files, tests, npm metadata and version series of one child; README.md beside it becomes the package README
+    bundles.json          # file sets shared by several children (brand layer, command-line kit)
+    _template/            # the CI and release workflows written into each generated package
   scripts/
+    children.mjs          # builds each child outside the repository with a generated package.json; `check --isolated` runs its own tests there and installs its tarball
     build-pages.mjs       # generates public/index.html, the live status page, from real repo data
     claude-init.sh claude-taste.sh learn-consolidate.sh  # legacy helpers (not on PATH; no root bin/ — claude.ai org sync refuses plugins that have one)
 ```
@@ -746,12 +751,12 @@ flowchart LR
   global["global<br/>9 files"]
   docs["docs<br/>1 file"]
   examples["examples<br/>1 file"]
-  test -- 860+ --> src
+  test -- 880+ --> src
   bench -- 20+ --> src
   scripts -- 20+ --> src
   test -- 13 --> global
+  test -- 11 --> scripts
   test -- 10 --> bench
-  test -- 10 --> scripts
   src -- 6 --> global
   scripts -- 5 --> test
   examples -- 4 --> src

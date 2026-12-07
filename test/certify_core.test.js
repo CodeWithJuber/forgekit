@@ -949,14 +949,12 @@ test("completionReport: a verified counterexample refutes the claim and is named
 
 // ---------------------------------------------------------------- layering
 
-test("core.js imports only node built-ins, so src/certify/** sits in the core layer", () => {
+test("core.js imports only node built-ins", () => {
   const source = readRepo("src/certify/core.js");
   const specifiers = [...source.matchAll(/^import\s[^"']*["']([^"']+)["']/gm)].map((m) => m[1]);
   assert.ok(specifiers.length > 0);
   for (const specifier of specifiers) assert.match(specifier, /^node:/);
   assert.doesNotMatch(source, /\bimport\s*\(/);
-  const layers = JSON.parse(readRepo("test/ratchets/layers.json"));
-  assert.ok(layers.match.find((m) => m.layer === "core").globs.includes("src/certify/**"));
 });
 
 // ---------------------------------------------------------------- review fixes (eg-fix1)
