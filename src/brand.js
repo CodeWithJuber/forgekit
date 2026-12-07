@@ -2,7 +2,7 @@
 // so a rebrand is one edit to brand.json (+ the `bin` key in package.json).
 // ponytail: one token — nothing else in src/ hardcodes the brand string.
 import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -12,8 +12,15 @@ const readJson = (rel) => JSON.parse(readFileSync(join(root, rel), "utf8"));
 const brand = readJson("brand.json");
 const pkg = readJson("package.json");
 
-/** Frozen brand config + resolved version + repo root. */
-export const BRAND = Object.freeze({ ...brand, version: pkg.version, root });
+/** Frozen brand config + resolved version + repo root. `dir` is the name of the state folder a
+ *  command keeps inside a project: the last segment of `home` (`~/.name` gives `.name`), so a
+ *  package with its own brand.json keeps its state under its own name. */
+export const BRAND = Object.freeze({
+  ...brand,
+  version: pkg.version,
+  root,
+  dir: basename(String(brand.home)),
+});
 
 /** Interpolate {brand}/{cli}/{pkg}/{home} tokens in a template string. */
 export function fill(template) {

@@ -73,7 +73,7 @@ const SKILL_STOP = new Set([
 export const skillsDir = (root = process.cwd()) => join(root, ".claude", "skills");
 export const learnedPrefix = () => `${BRAND.cli}-learned-`;
 /** Local record of removed learned skills (never re-proposed). Private to this machine. */
-export const removedPath = (root = process.cwd()) => join(root, ".forge", "jev-skills.json");
+export const removedPath = (root = process.cwd()) => join(root, BRAND.dir, "jev-skills.json");
 
 /** A lowercase-hyphen slug from the first words of a text (≤ 40 chars). */
 export function skillSlug(text) {
@@ -316,7 +316,7 @@ export function removeLearnedSkill(root, slug) {
     };
   rmSync(dir, { recursive: true, force: true });
   try {
-    mkdirSync(join(root, ".forge"), { recursive: true });
+    mkdirSync(join(root, BRAND.dir), { recursive: true });
     const removed = removedSkills(root).filter((r) => r.slug !== bare);
     removed.push({ slug: bare, ids: skill.ids, terms: skill.terms, t: epochDay() });
     writeFileSync(removedPath(root), `${JSON.stringify({ removed }, null, 2)}\n`);
