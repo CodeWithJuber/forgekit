@@ -28,6 +28,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { commandLine } from "./brand.js";
 import {
   SANDBOX_ENV_PRELUDE,
   sandboxPermissionFlag,
@@ -234,7 +235,7 @@ function readApproval(root, name) {
 export function approveHarnessSkill(root, name, digest) {
   if (!NAME.test(name)) throw new Error("Invalid skill name");
   if (typeof digest !== "string" || !/^[a-f0-9]{64}$/.test(digest))
-    throw new Error("Approve with --digest <sha256> from forge harness skills show");
+    throw new Error(`Approve with --digest <sha256> from ${commandLine("harness")} skills show`);
   const candidate = readSkill(dirOf(root, "candidates", name));
   if (!candidate) throw new Error(`No candidate skill ${name}`);
   if (candidate.digest !== digest)

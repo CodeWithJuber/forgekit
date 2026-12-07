@@ -19,6 +19,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
+import { commandLine } from "./brand.js";
 import { withVerificationGit } from "./code_state.js";
 import { secretKind } from "./guard_api.js";
 import { harnessChildPath, installedHarnessProgram } from "./harness_python.js";
@@ -27,6 +28,7 @@ import { hasSecret, redactSecrets } from "./secrets.js";
 import { contentHash } from "./util.js";
 
 const invoke = promisify(execFile);
+const CMD = commandLine("harness");
 const MAX_FILES = 6000,
   MAX_BYTES = 64 * 1024 * 1024,
   MAX_FILE = 4 * 1024 * 1024;
@@ -116,7 +118,7 @@ function checkAssertions(spec, { root, request, runId }, suites) {
       return {
         ok: false,
         scope: "file-assertions",
-        command: "forge harness file assertions",
+        command: `${CMD} file assertions`,
         output: results.join("\n"),
       };
   }
@@ -126,7 +128,7 @@ function checkAssertions(spec, { root, request, runId }, suites) {
   return {
     ok: true,
     scope: "file-assertions",
-    command: "forge harness file assertions",
+    command: `${CMD} file assertions`,
     fingerprint: contentHash(JSON.stringify([...observed])),
     output: `Only the run-bound file assertions were verified.\n${results.join("\n")}`,
   };
@@ -206,7 +208,7 @@ function snapshot(root, dest, signal) {
   return hash.digest("hex");
 }
 
-const FAIL_COMMAND = "forge harness verifier";
+const FAIL_COMMAND = `${CMD} verifier`;
 export function validateContainerVerifier(spec) {
   const { runtime, image, command } = spec;
   if (

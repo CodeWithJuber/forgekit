@@ -12,6 +12,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { commandLine } from "./brand.js";
 import { harnessAdvisorConfig } from "./harness_advisor.js";
 import { SCRIPT_BUDGET, scriptBudgetProblem } from "./harness_codemode.js";
 import { readHarnessConfigData } from "./harness_config_data.js";
@@ -22,6 +23,9 @@ import { defaultHarnessRouting } from "./harness_router.js";
 import { outsideWorkspace } from "./private_paths.js";
 import { userStateDir } from "./util.js";
 
+const CMD = commandLine("harness");
+/** The error a run, status or MCP call gets while the controls are not trusted here. */
+export const HARNESS_NOT_TRUSTED = `Review harness/ and run ${CMD} trust in this worktree`;
 const names = ["policy", "routing", "budgets", "jobs"];
 const hash = (s) => createHash("sha256").update(s).digest("hex");
 function bindingPath(root) {
@@ -190,14 +194,13 @@ export function initHarness(root, { hosts = [], supervised = false } = {}) {
     created,
     activated,
     next: activated
-      ? "forge harness routes"
-      : "Review harness/ and run forge harness trust, then use forge harness connect --hosts <names> to wire hosts",
+      ? `${CMD} routes`
+      : `Review harness/ and run ${CMD} trust, then use ${CMD} connect --hosts <names> to wire hosts`,
   };
 }
 export function loadHarnessConfig(root, { trusted = true } = {}) {
   const cfg = controls(root);
-  if (trusted && readBinding(root)?.digest !== cfg.digest)
-    throw new Error("Review harness/ and run forge harness trust in this worktree");
+  if (trusted && readBinding(root)?.digest !== cfg.digest) throw new Error(HARNESS_NOT_TRUSTED);
   return cfg;
 }
 /**
