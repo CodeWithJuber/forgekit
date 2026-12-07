@@ -18,6 +18,13 @@
 import { betaInc, logGamma } from "./mathcore/stats.js";
 
 export const LADDER_ALPHA = 0.025;
+/** What each level of the ladder means, for reports. */
+export const LADDER_LEVELS = {
+  0: "below one agent",
+  1: "beats one agent",
+  2: "beats a compute-matched vote",
+  3: "beats compute-matched pass@n",
+};
 /** Draws per question when a plurality vote over free-form answers is estimated. */
 const PLURALITY_DRAWS = 4000;
 const PLURALITY_SEED = 0x5eed;
@@ -51,6 +58,21 @@ export function passAtN(m, k, n) {
     q *= (m - k - j) / (m - j);
   }
   return 1 - q;
+}
+
+/**
+ * All-of-n without replacement: P(every one of n distinct draws from m members, k of them
+ * correct, is correct) = C(k,n)/C(m,n) = ∏_{j<n}(k − j)/(m − j). With m runs of a task and k
+ * passes it is pass^n, the chance that n runs all pass. Integer n ≤ m.
+ */
+export function passAllN(m, k, n) {
+  if (n <= 0) return 1;
+  let p = 1;
+  for (let j = 0; j < n; j++) {
+    if (k - j <= 0) return 0;
+    p *= (k - j) / (m - j);
+  }
+  return p;
 }
 
 /**

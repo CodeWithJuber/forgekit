@@ -1,17 +1,17 @@
-// forge commands — the CLI's command surface as DATA. cli.js renders --help from
-// this table and docs_check.js reconciles README/GUIDE against it, so a command can
-// no longer ship (or disappear) without the docs check noticing.
-//
-// An entry is EITHER a one-line summary string OR a rich object
-// `{summary, usage?, flags?, examples?, env?, exit?, strict?, subcommands?, defaultSub?}` —
-// both coexist permanently. A flag object may carry `for` (the subcommands it applies to),
-// `values` (an enumeration), `int` ({min, max}), `multiple` (repeatable) and `requires`
-// (another flag it only makes sense with); src/cli/args.js enforces them for strict entries. Read a
-// summary via commandSummary(name) (printHelp is the only value-reader), and the full
-// per-command help via commandHelp(name). docs_check only reads Object.keys(COMMANDS),
-// so migrating a value from string to object never affects the docs reconciler.
+// forge commands — the CLI's command surface as DATA. cli.js renders --help from this table
+// and docs_check.js reconciles README/GUIDE against it, so a command cannot ship (or vanish)
+// unnoticed. Large entries live in their own modules (commands_certify.js, commands_eval.js,
+// commands_harness.js, commands_mail_audit.js; the help normaliser is command_help.js).
+// An entry is EITHER a one-line summary string OR a rich object `{summary, usage?, flags?,
+// examples?, env?, exit?, strict?, subcommands?, defaultSub?}`; both coexist. A flag may carry
+// `for` (its subcommands), `values` (an enumeration), `int` ({min, max}), `multiple` and
+// `requires` (a flag it needs); src/cli/args.js enforces them for strict entries. Read entries
+// via commandSummary(name) and commandHelp(name). docs_check reads only Object.keys(COMMANDS),
+// so a string → object migration never affects the docs reconciler.
 import { helpOf } from "./command_help.js";
 import { CERTIFY_COMMAND } from "./commands_certify.js";
+import { EVAL_COMMAND } from "./commands_eval.js";
+import { HARNESS_COMMAND, TRACES_COMMAND } from "./commands_harness.js";
 import { MAIL_AUDIT_COMMAND } from "./commands_mail_audit.js";
 /** @typedef {import("./command_help.js").FlagEntry} FlagEntry */
 
@@ -308,22 +308,8 @@ export const COMMANDS = {
   stack: "detect this repo's real stack (languages, frameworks, test commands) from its manifests",
   radar:
     "dependency-currency rings — staleness/major-lag/advisories from live registry evidence, cached 24h",
-  harness: {
-    summary:
-      "run host-neutral supervised tasks with policy, budgets, verification and replayable evidence",
-    usage:
-      "forge harness init|connect|trust|supervise on|off|routes|run|resume|show|steps|replay|expect|stats|audit|drift|approvals|memory|extensions|skills|jobs|council|map|controls|pause|sample|ux|revert|plan",
-    examples: [
-      "forge harness init --hosts claude,codex,kimi,generic --supervised",
-      "forge harness supervise off",
-      'forge harness run "Fix the retry bug" --accept "Retry tests pass"',
-      "forge harness jobs tick",
-      "forge harness council generation status default",
-      "forge harness steps RUN_ID 12",
-      "forge harness expect RUN_ID expected-tools.json",
-      "forge harness plan check plan.md",
-    ],
-  },
+  harness: HARNESS_COMMAND,
+  traces: TRACES_COMMAND,
   develop: {
     summary:
       "assemble a development plan, search prior solutions, assess security and select verification for the current change",
@@ -667,6 +653,7 @@ export const COMMANDS = {
       "forge verify [--base <ref>] [--deep [--llm]] [--json] | forge verify --claim <receipt.json> [--json]",
   },
   certify: CERTIFY_COMMAND,
+  eval: EVAL_COMMAND,
   demo: "scripted scenario — a throwaway repo goes green → broken → green while forge verify watches (the README hero, runnable)",
   precommit: {
     summary:
@@ -2543,6 +2530,7 @@ export const GROUPS = {
     "advisor",
     "verify",
     "certify",
+    "eval",
     "demo",
     "precommit",
     "test-select",
@@ -2625,6 +2613,7 @@ export const GROUPS = {
     "gemini",
     "quota",
     "md",
+    "traces",
   ],
 };
 

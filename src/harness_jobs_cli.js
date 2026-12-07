@@ -21,6 +21,7 @@ import {
 import { verifyHarnessWebhook } from "./harness_gateway.js";
 import {
   dispatchNext,
+  dispatchParallel,
   enqueueJob,
   enqueueTrigger,
   findJob,
@@ -62,6 +63,34 @@ function input(root, name, limit = 4 * 1024 * 1024) {
   }
 }
 
+/**
+ * `work` flags: none (one job in this checkout), or `--parallel N [--keep-failed]` (up to N jobs
+ * at once, each in its own worktree). Parsed here, not in the command registry, so the harness
+ * entry stays as it is. Anything else is refused.
+ * @param {string[]} args
+ */
+function workFlags(args) {
+  let parallel = null;
+  let keepFailed = false;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    const inline = /^--parallel=(.*)$/.exec(a);
+    if (a === "--parallel" || inline) {
+      const value = inline ? inline[1] : args[++i];
+      if (parallel !== null || value === undefined || !/^\d{1,3}$/.test(value))
+        throw new Error("--parallel takes a whole number of jobs, once");
+      parallel = Number(value);
+    } else if (a === "--keep-failed") keepFailed = true;
+    else
+      throw new Error(
+        `jobs work: unexpected argument ${a}; use work [--parallel N [--keep-failed]]`,
+      );
+  }
+  if (keepFailed && parallel === null)
+    throw new Error("--keep-failed applies to worktrees, so it needs --parallel N");
+  return { parallel, keepFailed };
+}
+
 export async function handleHarnessJobs(root, group, argv, { config, run }) {
   const [action, ...args] = argv;
   const json = (name) => JSON.parse(input(root, name).toString("utf8"));
@@ -100,8 +129,9 @@ export async function handleHarnessJobs(root, group, argv, { config, run }) {
   if (action === "show" && args.length === 1)
     return { job: findJob(root, args[0]), events: jobHistory(root, args[0]) };
   if (action === "enqueue" && args.length === 1) return enqueueJob(root, json(args[0]));
-  if (action === "work" && !args.length)
-    return dispatchNext(root, (request, opts) => {
+  if (action === "work") {
+    const { parallel, keepFailed } = workFlags(args);
+    const work = (request, opts) => {
       if (opts.resume) {
         try {
           readHarnessRun(root, request.id);
@@ -112,7 +142,10 @@ export async function handleHarnessJobs(root, group, argv, { config, run }) {
         }
       }
       return run(request, opts);
-    });
+    };
+    if (parallel === null) return dispatchNext(root, work);
+    return dispatchParallel(root, work, { parallel, keepFailed });
+  }
   if ((action === "webhook" && args.length === 5) || (action === "trigger" && args.length === 3)) {
     const kind = action === "trigger" ? "condition" : "webhook";
     const definitions = config.jobs?.triggers ?? [];
@@ -141,6 +174,6 @@ export async function handleHarnessJobs(root, group, argv, { config, run }) {
     );
   }
   throw new Error(
-    "jobs: list|metrics|tick|work, show|release <id>, enqueue <job.json>, trigger <name> <event-id> <payload.json>, webhook <name> <delivery-id> <epoch-seconds> <sha256=hex> <body.json>",
+    "jobs: list|metrics|tick, work [--parallel N [--keep-failed]], show|release <id>, enqueue <job.json>, trigger <name> <event-id> <payload.json>, webhook <name> <delivery-id> <epoch-seconds> <sha256=hex> <body.json>",
   );
 }

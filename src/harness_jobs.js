@@ -2,7 +2,7 @@
 
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { lstatSync, mkdirSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { installedHarnessPython } from "./harness_python.js";
@@ -10,6 +10,12 @@ import { outsideWorkspace, physicalPath } from "./private_paths.js";
 import { hasSecret, redactSecrets } from "./secrets.js";
 import { sourceWorkspaceRoot } from "./sources.js";
 import { contentHash, userStateDir } from "./util.js";
+import {
+  createWorktree,
+  listWorktrees,
+  removeWorktree,
+  resolveBase,
+} from "./workspace/worktrees.js";
 
 const service = fileURLToPath(new URL("./harness_jobs_store.py", import.meta.url));
 export function queueStore(root, op, data = {}) {
@@ -249,4 +255,80 @@ export async function dispatchNext(root, run, { now = undefined, leaseMs = 60000
     verified,
     now: clock(),
   });
+}
+
+/** Most jobs one worker runs at once; each holds a worktree and a model run. */
+export const MAX_PARALLEL = 16;
+/** Queue states a job leaves dispatch in when it will run again (and resume in place). */
+const RESUMABLE_STATES = new Set(["queued", "awaiting_approval", "budget_paused", "running"]);
+
+/**
+ * Claim up to `parallel` jobs and run them at once, each in its own git worktree on its own
+ * branch (`.forge/worktrees/jobs/<id>` on `<cli>/jobs/<id>`, src/workspace/worktrees.js), so
+ * concurrent runs never share a working tree. Claims go through the queue's lease transaction
+ * (one BEGIN IMMEDIATE per claim in harness_jobs_store.py), so no job is taken twice. `run`
+ * receives `workdir`, the job's worktree. Afterwards a finished job's worktree is removed; a
+ * dead-lettered one too, unless `keepFailed`; a job that will run again (a retry, an approval or
+ * budget pause) keeps it and resumes there. Removal never forces: a worktree with uncommitted
+ * changes is kept with the reason, and the branch is always kept.
+ * @param {string} root
+ * @param {(request: object, opts: object) => Promise<object>} run
+ * @param {{parallel: number, keepFailed?: boolean, now?: number, leaseMs?: number}} options
+ */
+export async function dispatchParallel(root, run, { parallel, keepFailed = false, ...opts }) {
+  integer(parallel, 1, MAX_PARALLEL, `parallel job count (1–${MAX_PARALLEL})`);
+  const repo = sourceWorkspaceRoot(root);
+  try {
+    resolveBase(repo, "HEAD");
+  } catch {
+    throw new Error("Parallel jobs need a git repository with a commit to branch worktrees from");
+  }
+  const worktreeFor = (id) => {
+    const listed = listWorktrees(repo, "jobs").find((w) => w.id === id);
+    if (listed && existsSync(listed.path)) return { path: listed.path, branch: listed.branch };
+    // A folder removed by hand, or a worktree removed through git, leaves the job's branch. Its
+    // commits are this job's own earlier work, so the job resumes on it; it is never deleted.
+    return createWorktree(repo, id, { kind: "jobs", reuseBranch: true });
+  };
+  const lane = async () => {
+    /** @type {{path: string, branch: string} | null} */
+    let worktree = null;
+    const job = await dispatchNext(
+      root,
+      (request, o) => {
+        // The id is the store's UUID; createWorktree refuses anything else before git runs.
+        try {
+          worktree = worktreeFor(request.id);
+        } catch (e) {
+          // dispatchNext reports a thrown runner only as "Runner unavailable". This cause is
+          // known, so it is the job's result; dispatch_error retries it with backoff.
+          return {
+            status: "dispatch_error",
+            reason: `the job's worktree could not be prepared: ${e?.message ?? e}`,
+          };
+        }
+        return run(request, { ...o, workdir: worktree.path });
+      },
+      opts,
+    );
+    if (!job) return null;
+    if (!worktree) return { ...job, worktree: null };
+    const wt = /** @type {{path: string, branch: string}} */ (worktree);
+    const keep = (reason) => ({
+      ...job,
+      worktree: { removed: false, path: wt.path, branch: wt.branch, reason },
+    });
+    if (RESUMABLE_STATES.has(job.state)) return keep("the job will run again and resume here");
+    if (job.state !== "done" && keepFailed) return keep("kept for inspection (--keep-failed)");
+    return { ...job, worktree: removeWorktree(repo, job.id, { kind: "jobs" }) };
+  };
+  // Each lane claims synchronously before its first await, so lanes take distinct jobs.
+  const settled = await Promise.allSettled(Array.from({ length: parallel }, lane));
+  const jobs = [];
+  const errors = [];
+  for (const s of settled) {
+    if (s.status === "rejected") errors.push(redactSecrets(String(s.reason?.message ?? s.reason)));
+    else if (s.value) jobs.push(s.value);
+  }
+  return { parallel, jobs, ...(errors.length ? { errors } : {}) };
 }

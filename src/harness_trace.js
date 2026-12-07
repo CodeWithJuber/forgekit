@@ -332,6 +332,32 @@ export function openHarnessRun(root, id = randomUUID()) {
   }
 }
 
+/** A run record that lives only in memory: the same interface as openHarnessRun, but nothing
+ * is written anywhere, and the record is gone when the caller drops it. A rerun of a recorded
+ * run (src/harness_rerun.js) uses it so that re-running a run leaves no trace on disk.
+ * @param {string} id */
+export function memoryHarnessRun(id) {
+  const steps = new Map();
+  const view = (s) => ({ ...publicRecord(s, ""), tracePath: null });
+  return {
+    id,
+    state: null,
+    // The loop keeps working on its own state object; nothing is stored or written.
+    save(s) {
+      s.updatedAt = new Date().toISOString();
+    },
+    view,
+    writeStep(n, payload) {
+      if (steps.has(stepNumber(n))) return false;
+      steps.set(n, structuredClone({ ...payload, n }));
+      return true;
+    },
+    readStep: (n) => structuredClone(steps.get(stepNumber(n)) ?? null),
+    release() {},
+    recovered: false,
+  };
+}
+
 /** Redact actual text before retaining or sending tool evidence onward. */
 export function evidenceText(value, limit = 20000) {
   const raw = typeof value === "string" ? value : (JSON.stringify(value) ?? "");

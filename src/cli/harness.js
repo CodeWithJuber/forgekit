@@ -194,6 +194,7 @@ async function command(root, op, args) {
       verifier: { type: "string" },
     },
     resume: { verifier: { type: "string" } },
+    replay: { rerun: { type: "boolean" } },
   };
   const { positionals: p, values } = parseArgs({
     args,
@@ -305,6 +306,14 @@ async function command(root, op, args) {
       return (await import("../harness_trace.js")).recoverHarnessRun(root, p[0]);
     if (op === "show") return readHarnessRun(root, p[0]);
     if (op === "steps") return listHarnessSteps(root, p[0]);
+    if (op === "replay" && v.rerun) {
+      // Re-run the recorded run against the harness as it stands now, every tool output
+      // served from the trace; exit 1 when the outcome differs from the recording.
+      const { rerunProjectHarness } = await import("../harness_rerun.js");
+      const r = await rerunProjectHarness(root, p[0]);
+      if (!r.same) process.exitCode = 1;
+      return r;
+    }
     if (op === "replay") return replayHarnessRun(root, p[0]);
     if (op === "audit") {
       const r = auditHarnessRun(root, p[0]);
