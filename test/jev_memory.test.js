@@ -26,7 +26,6 @@ import {
   jevMemoryStatus,
   judgeForgetting,
   readJournal,
-  rememberVerified,
   summarizeJournal,
   verifyFact,
 } from "../src/jev_memory.js";
@@ -41,6 +40,7 @@ import {
   readUses,
   repoLedger,
 } from "../src/ledger_store.js";
+import { rememberVerified } from "../src/remember_verified.js";
 import { hasSecret } from "../src/secrets.js";
 import { fakeGithubPat } from "./_fixtures.js";
 

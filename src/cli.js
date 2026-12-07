@@ -1346,7 +1346,7 @@ HANDLERS.hooks = async (argv) => {
 };
 HANDLERS.remember = async (argv) => {
   const b = await import("./brain.js");
-  const { rememberVerified } = await import("./jev_memory.js");
+  const { rememberVerified } = await import("./remember_verified.js");
   const force = argv.includes("--force");
   const args = argv.filter((a) => a !== "--force");
   const name = args[1];
