@@ -229,9 +229,13 @@ function stopManifest(dir, guardArgs) {
 const readJob = (jobFile) =>
   existsSync(jobFile) ? JSON.parse(readFileSync(jobFile, "utf8")) : null;
 
-// The waiting subshell of cortex.sh exits a moment after it removes the marker.
+// The waiting subshell of cortex.sh exits a moment after it removes the marker, and the one
+// that launched a markerless job outlives the job itself; until it exits it holds the sandbox
+// as its working directory, which Windows refuses to remove (EBUSY). rmSync retries those with
+// a linear backoff: 10 tries at 100 ms steps wait up to 5.5 s in all (5 tries, 1.5 s, was not
+// always enough on a loaded Windows runner).
 const cleanup = (dir) =>
-  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 
 test("bench hooks: work a chain detaches without a busy marker has ended when runHookBench returns", {
   skip:
