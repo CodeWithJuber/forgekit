@@ -12,6 +12,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -24,16 +25,25 @@ import {
   buildChild,
   CLI_GENERATED,
   checkAll,
+  checkChild,
   childFiles,
   childNames,
   cliFiles,
   closure,
   compareLeaks,
+  expandGlob,
+  exportedNames,
+  globRegExp,
   leakHits,
   loadBundles,
   loadManifest,
+  movedProblems,
+  notes,
   planChild,
+  runCheck,
   scanImports,
+  scanRootReads,
+  shellSafe,
   sourceIdentity,
   validateBundles,
   validateManifest,
@@ -268,6 +278,34 @@ function fixtureTree({ a, manifest = {}, extra = {} }) {
   return root;
 }
 const check = (root) => checkAll(root, { tracked: null });
+
+/** Run git in a fixture with a fixed identity and no signing. */
+function git(root, ...args) {
+  const r = spawnSync(
+    "git",
+    [
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@example.invalid",
+      "-c",
+      "commit.gpgsign=false",
+      ...args,
+    ],
+    { cwd: root, encoding: "utf8" },
+  );
+  assert.equal(r.status, 0, r.stderr);
+  return r.stdout.trim();
+}
+
+/** A fixture tree that is a git checkout with everything committed once. */
+function gitFixture(opts) {
+  const root = fixtureTree(opts);
+  git(root, "init", "-q");
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "base");
+  return root;
+}
 
 test("fixture: the baseline tree passes and builds", () => {
   const root = fixtureTree({});
@@ -512,18 +550,34 @@ test("a manifest with a bad cli is refused with a message naming the problem", (
   assert.throws(() => planChild(listed, "demo"), /src\/commands\.js is listed/);
 });
 
-test("the MOVED table and the manifests of kind moved agree both ways", () => {
-  const moved = NAMES.map((short) => loadManifest(ROOT, short)).filter((m) => m.kind === "moved");
-  for (const [cmd, e] of Object.entries(MOVED)) {
-    const m = moved.find((x) => x.name === e.pkg);
-    assert.ok(m, `MOVED["${cmd}"] names ${e.pkg}, which has no manifest of kind "moved"`);
-    assert.equal(m.cli?.command, e.bin, `${e.pkg}: cli.command is the MOVED entry's bin`);
-  }
-  for (const m of moved)
-    assert.ok(
-      Object.values(MOVED).some((e) => e.pkg === m.name),
-      `${m.name} is of kind "moved" but has no entry in src/commands_moved.js MOVED`,
-    );
+test("the MOVED table and the manifests of kind moved agree, through the whole lifecycle", () => {
+  const manifests = NAMES.map((short) => loadManifest(ROOT, short));
+  assert.deepEqual(movedProblems(MOVED, manifests), []);
+  const pkg = `${SCOPE}/demo`;
+  const demo = { name: pkg, kind: "moved", cli: { command: "demo" } };
+  const entry = { pkg, bin: "demo", published: null, removeIn: null, removed: null };
+  // Still here: the manifest must exist, of kind moved, with cli.command equal to bin.
+  assert.deepEqual(movedProblems({ demo: entry }, [demo]), []);
+  assert.match(
+    movedProblems({ demo: entry }, []).join("\n"),
+    /MOVED\["demo"\] names .*demo, which has no manifest of kind "moved"/,
+  );
+  assert.match(
+    movedProblems({ demo: { ...entry, bin: "other" } }, [demo]).join("\n"),
+    /MOVED\["demo"\]\.bin is "other", but children\/demo\/manifest\.json has cli\.command "demo"/,
+  );
+  // Removed: forgekit deleted the code and the folder; the entry stays for the pointer.
+  const removed = { ...entry, published: "0.1.0", removeIn: "9.0.0", removed: "9.0.0" };
+  assert.deepEqual(movedProblems({ demo: removed }, []), []);
+  assert.match(
+    movedProblems({ demo: removed }, [demo]).join("\n"),
+    /removed in 9\.0\.0, but children\/demo\/manifest\.json .* still exists/,
+  );
+  // A manifest of kind moved needs an entry.
+  assert.match(
+    movedProblems({}, [demo]).join("\n"),
+    /children\/demo\/manifest\.json is of kind "moved" but .*demo has no entry in the MOVED table/,
+  );
 });
 
 test("ADR 0012 is accepted, ADR 0009 stays accepted and names it, and the catalogue lists every child", () => {
@@ -546,4 +600,227 @@ test("ADR 0012 is accepted, ADR 0009 stays accepted and names it, and the catalo
 test("the quality gate builds every child outside the repository and runs its tests", () => {
   const gate = readFileSync(join(ROOT, ".github/workflows/reusable-quality-gate.yml"), "utf8");
   assert.match(gate, /^\s+run: node scripts\/children\.mjs check --isolated\b/m);
+});
+
+// ---------------------------------------------------------------------------------------
+// Review fixes: build targets, untracked files, globs, names, notes, exports, root reads,
+// the leak scan, check --json --isolated and Windows quoting.
+// ---------------------------------------------------------------------------------------
+
+test("build refuses a target folder that is a symbolic link into the repository", (t) => {
+  const root = fixtureTree({});
+  const out = tmp("link-out");
+  const inRepo = join(root, "src", "demo");
+  try {
+    symlinkSync(inRepo, join(out, "demo"), "dir");
+  } catch (e) {
+    if (process.platform === "win32" && /** @type {any} */ (e).code === "EPERM")
+      return t.skip("creating a symbolic link needs a privilege on Windows");
+    throw e;
+  }
+  assert.throws(() => buildChild(root, "demo", { out }), /demo: it is a symbolic link/);
+  assert.equal(existsSync(join(inRepo, "package.json")), false);
+  assert.deepEqual(readdirSync(inRepo).sort(), ["a.js", "b.js"]);
+});
+
+test("in a git checkout, build refuses a file a glob matched that git does not track", () => {
+  const root = gitFixture({ manifest: { files: ["src/demo/*.js"] } });
+  writeFileSync(join(root, "src", "demo", "local.js"), "export const local = 1;\n");
+  const out = tmp("untracked-out");
+  assert.throws(
+    () => buildChild(root, "demo", { out }),
+    /children\/demo: src\/demo\/local\.js is not tracked by git.*commit it.*children\/demo\/manifest\.json.*narrow the glob/,
+  );
+  assert.equal(existsSync(join(out, "demo")), false);
+  const text = checkAll(root).join("\n");
+  assert.match(text, /src\/demo\/local\.js is not tracked by git/);
+  assert.doesNotMatch(text, /git add/);
+  // Committed, it builds.
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "local");
+  assert.ok(buildChild(root, "demo", { out }).plan.published.includes("src/demo/local.js"));
+});
+
+test("globs: ** is any number of whole folders, a trailing ** everything below, * one segment", () => {
+  assert.ok(globRegExp("src/**/*.js").test("src/a.js"));
+  assert.ok(globRegExp("src/**/*.js").test("src/x/y/a.js"));
+  assert.ok(globRegExp("src/**/brand.js").test("src/brand.js"));
+  assert.ok(!globRegExp("src/**/brand.js").test("src/xbrand.js"));
+  assert.ok(globRegExp("test/fixtures/**").test("test/fixtures/a/b/c.json"));
+  assert.ok(!globRegExp("src/*.js").test("src/x/a.js"));
+  assert.ok(!globRegExp("src/*").test("src/x/a.js"));
+  const root = fixtureTree({
+    extra: {
+      "src/top.js": "",
+      "src/brand.js": "",
+      "src/x/y/deep.js": "",
+      "test/fixtures/c.txt": "",
+      "test/fixtures/a/b.json": "",
+    },
+  });
+  assert.deepEqual(expandGlob(root, "src/**/*.js"), [
+    "src/brand.js",
+    "src/demo/a.js",
+    "src/demo/b.js",
+    "src/top.js",
+    "src/x/y/deep.js",
+  ]);
+  assert.deepEqual(expandGlob(root, "src/**/brand.js"), ["src/brand.js"]);
+  assert.deepEqual(expandGlob(root, "src/*.js"), ["src/brand.js", "src/top.js"]);
+  assert.deepEqual(expandGlob(root, "test/fixtures/**"), [
+    "test/fixtures/a/b.json",
+    "test/fixtures/c.txt",
+  ]);
+});
+
+test("a child folder name must be lower-case kebab; the source repo must be a plain GitHub URL", () => {
+  const at = (short) => ({ short, scope: SCOPE, bundles: {} });
+  for (const short of ["My Pkg", "demo\nname", "-demo", "a".repeat(65)])
+    assert.match(
+      validateManifest({}, at(short)).join("\n"),
+      /is not a valid child name\. Fix: rename the folder/,
+      JSON.stringify(short),
+    );
+  assert.doesNotMatch(validateManifest({}, at("a".repeat(64))).join("\n"), /valid child name/);
+  const root = fixtureTree({ extra: { "children/My Pkg/manifest.json": "{}" } });
+  assert.match(check(root).join("\n"), /"My Pkg" is not a valid child name/);
+  assert.throws(() => planChild(root, "My Pkg"), /not a valid child name/);
+  const brand = JSON.parse(readFileSync(join(ROOT, "brand.json"), "utf8"));
+  for (const repo of ["https://github.com/own\ner/x", "https://github.com/owner/x y"]) {
+    const bad = fixtureTree({
+      extra: { "brand.json": JSON.stringify({ ...brand, site: { ...brand.site, repo } }) },
+    });
+    assert.throws(() => sourceIdentity(bad), /not a GitHub URL/);
+  }
+});
+
+test("notes resolves --since to a commit and never passes it to git as an option", () => {
+  const root = gitFixture({});
+  const first = git(root, "rev-parse", "--short", "HEAD");
+  writeFileSync(join(root, "src", "demo", "b.js"), "export const b = 2;\n");
+  git(root, "commit", "-q", "-am", "b becomes 2");
+  assert.equal(notes(root, "demo", first), "- b becomes 2");
+  const pwn = join(tmp("notes"), "pwn");
+  assert.throws(() => notes(root, "demo", `--output=${pwn}`), /is not a commit/);
+  assert.equal(existsSync(pwn), false);
+  assert.throws(() => notes(root, "demo", "no-such-ref"), /does not name a commit/);
+});
+
+test("cli.handler and cli.entry must be exported; imports from a generated file must exist there", () => {
+  const brand = { brand: "Demo", cli: "demo", pkg: "demo", home: "~/.demo" };
+  const cli = { command: "demo", handler: "src/demo/a.js#a", entry: "src/demo/b.js#b" };
+  const tree = (manifest, extra = {}) =>
+    fixtureTree({ manifest: { kind: "moved", brand, ...manifest }, extra });
+  const ok = tree({ cli });
+  assert.doesNotMatch(check(ok).join("\n"), /does not export|exports only/);
+  const missing = tree({ cli: { ...cli, handler: "src/demo/a.js#run" } });
+  const want =
+    /children\/demo: cli\.handler names run in src\/demo\/a\.js, but src\/demo\/a\.js does not export run\. Fix:/;
+  assert.match(check(missing).join("\n"), want);
+  assert.throws(() => planChild(missing, "demo"), want);
+  const uses = tree(
+    { cli, files: ["src/demo/a.js", "src/demo/b.js", "src/demo/uses.js"] },
+    {
+      "src/demo/uses.js":
+        'import { COMMANDS, listAll } from "../commands.js";\nexport const u = COMMANDS;\n',
+    },
+  );
+  const wantImport =
+    /src\/demo\/uses\.js:1 imports listAll from "\.\.\/commands\.js", but src\/commands\.js is generated for this child and exports only COMMANDS, commandHelp\. Fix:/;
+  assert.match(check(uses).join("\n"), wantImport);
+  assert.throws(() => planChild(uses, "demo"), wantImport);
+  // The scanner reads declarations and lists, not comments or strings.
+  const ex = exportedNames(
+    'export async function f() {}\nexport class K {}\nexport let x = 1;\nexport { p, q as r };\n// export const c = 1;\nconst s = "export const d = 1";\n',
+  );
+  assert.deepEqual([...ex.names].sort(), ["K", "f", "r", "p", "x"].sort());
+});
+
+test("a published file reading a package-root path through BRAND.root needs that path in the child", () => {
+  const m = loadManifest(ROOT, "certify");
+  const manifest = { ...m, files: m.files.filter((f) => f !== "data/ci_attention.json") };
+  assert.match(
+    checkChild(ROOT, "certify", { manifest, tracked: null }).join("\n"),
+    /children\/certify: src\/certify\/ci_attention\.js:\d+ reads data\/ci_attention\.json from the package root \(BRAND\.root\).*Fix: add data\/ci_attention\.json to files/,
+  );
+  assert.deepEqual(
+    scanRootReads(
+      'join(BRAND.root, "data", "x.json");\njoin(BRAND.root, name);\npath.resolve(BRAND.root, "a/", \'b\',);\njoin(BRAND.root, `t`);\n',
+    ).map((r) => [r.path, r.line]),
+    [
+      ["data/x.json", 1],
+      ["a/b", 3],
+    ],
+  );
+});
+
+test("the leak scan sees the CLI word after a dot and every case of <word>_<name>", () => {
+  const w = ID.cli;
+  const W = w[0].toUpperCase() + w.slice(1);
+  const text = `x.${w} api.${w}.dev ${w}_state.json .${w}_cache ${W}_Token ~/.${w}/x`;
+  assert.deepEqual(
+    leakHits(text, ID).map((h) => h.text),
+    [w, w, `${w}_state`, `${w}_cache`, `${W}_Token`, `.${w}`],
+  );
+  // A standalone home folder counts once, not also as the bare word.
+  assert.deepEqual(
+    leakHits(`"~/.${w}"`, ID).map((h) => h.text),
+    [`.${w}`],
+  );
+});
+
+test("check --json --isolated prints exactly one JSON object with the isolated results", () => {
+  const root = fixtureTree({});
+  const run = (opts, runChild) => {
+    const out = [];
+    const err = [];
+    const status = runCheck(root, opts, {
+      print: (s) => out.push(s),
+      warn: (s) => err.push(s),
+      runChild,
+    });
+    return { status, out, err };
+  };
+  const iso = tmp("iso");
+  const fine = run({ json: true, isolated: true, out: iso }, (_r, short, _o, log) => {
+    log(`${short}: built\n${short}: tested`);
+    return [];
+  });
+  assert.equal(fine.status, 0);
+  assert.equal(fine.out.length, 1);
+  assert.deepEqual(JSON.parse(fine.out[0]), {
+    ok: true,
+    problems: [],
+    isolated: { out: iso, children: ["demo"], failures: [], log: ["demo: built", "demo: tested"] },
+  });
+  const failed = run({ json: true, isolated: true, out: iso }, () => {
+    throw new Error("npm missing");
+  });
+  assert.equal(failed.status, 1);
+  assert.equal(failed.out.length, 1);
+  assert.deepEqual(JSON.parse(failed.out[0]).isolated.failures, ["children/demo: npm missing"]);
+  const plain = run({ json: true }, () => assert.fail("not isolated"));
+  assert.deepEqual(JSON.parse(plain.out.join("\n")), { ok: true, problems: [] });
+  const broken = fixtureTree({ manifest: { files: ["src/demo/a.js"] } });
+  const out = [];
+  assert.equal(
+    runCheck(
+      broken,
+      { json: true, isolated: true },
+      { print: (s) => out.push(s), warn: () => {}, runChild: () => assert.fail("not run") },
+    ),
+    1,
+  );
+  assert.equal(JSON.parse(out.join("\n")).isolated, null);
+});
+
+test("Windows shell quoting wraps only what holds whitespace; elsewhere nothing changes", () => {
+  const args = ["pack", "--pack-destination", "C:\\a b\\c"];
+  const posixOut = shellSafe("/usr/bin/npm", args, "linux");
+  assert.equal(posixOut[0], "/usr/bin/npm");
+  assert.equal(posixOut[1], args);
+  assert.deepEqual(shellSafe("C:\\Program Files\\nodejs\\npm.cmd", args, "win32"), [
+    '"C:\\Program Files\\nodejs\\npm.cmd"',
+    ["pack", "--pack-destination", '"C:\\a b\\c"'],
+  ]);
 });

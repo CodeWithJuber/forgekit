@@ -10,6 +10,8 @@ import { BRAND } from "./brand.js";
  * @property {string | null} published child version once published, else null.
  * @property {string | null} removeIn forgekit version that deletes the command (set with `published`).
  * @property {string | null} removed forgekit version that deleted it, null while it still exists.
+ *   That release also deletes the child's `children/<name>/` folder: the child's own repository
+ *   is its source from then on, and this entry stays for the pointer.
  */
 
 /** @type {Readonly<Record<string, Readonly<MovedEntry>>>} */

@@ -41,8 +41,15 @@ a child package, as set out here.
   repository, so the one-`package.json` rule holds.
 - **Moved children.** A side tool leaves forgekit. After the owner publishes it, forgekit's
   command prints a one-line "now lives in …" notice on stderr for one minor release. The next
-  minor release deletes the code and leaves a pointer. The notice is off until the child's
-  `published` field is set, so forgekit never says a package exists before it does.
+  minor release, named in `removeIn`, is the hand-over: in one change forgekit deletes the
+  command's own files and `children/<name>/` and sets `removed`. From then on the child's own
+  repository is its source of truth and it is no longer generated from forgekit; files it received
+  through a bundle (`src/brand.js`, `src/fmt.js` and so on) stay in forgekit and stay in the child
+  as its own copies. The `MOVED` entry stays, so `forge <command>` keeps printing the pointer.
+  Before the hand-over a moved child is generated like a mirror child. The notice is off until
+  the child's `published` field is set, so forgekit never says a package exists before it does.
+  A test enforces the pairing: an entry whose `removed` is null needs a manifest of kind `moved`,
+  an entry with `removed` set has none, and a `moved` manifest needs an entry.
 - **Names.** `@codewithjuber/<name>` on npm and `CodeWithJuber/<name>` on GitHub.
 - **Versions.** The manifest holds a series such as `0.1`. A release takes the next patch number
   and records the forgekit commit and a content hash in the child's `package.json`. An unchanged

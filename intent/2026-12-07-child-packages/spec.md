@@ -6,7 +6,7 @@
 - **FR-002**: Every relative import of a child's files resolves inside the child, bare imports are Node built-ins only, and the generated `package.json` has no dependencies.
 - **FR-003**: forgekit naming left in copied files (`forge`, `FORGE_`, `.forge`, `forgekit`) is allow-listed per file with an exact count and a reason. A new hit fails the check and so does a stale entry.
 - **FR-004**: The three pilots (`agent-drivers`, `certify`, `mail-audit`) each pass their own tests from the built directory outside the repository, and each installs from its own tarball.
-- **FR-005**: `src/commands_moved.js` holds the table of moved commands. While a child's `published` field is null, nothing is printed. Once it is set, one line is printed on stderr before the handler runs, and stdout and the exit status are unchanged. After the code is removed, the unknown-command path prints the pointer.
+- **FR-005**: `src/commands_moved.js` holds the table of moved commands. While a child's `published` field is null, nothing is printed. Once it is set, one line is printed on stderr before the handler runs, and stdout and the exit status are unchanged. After the code is removed, the unknown-command path prints the pointer. The `removeIn` release is the hand-over: the same change deletes the command's files and `children/<name>/` and sets `removed`, and the child's own repository becomes its source of truth.
 - **FR-006**: The quality gate runs `node scripts/children.mjs check --isolated`.
 - **FR-007**: ADR 0012 is accepted, ADR 0009 stays accepted with an amended-by line, and `docs/PACKAGES.md` holds the catalogue and the runbook.
 

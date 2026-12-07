@@ -25,10 +25,12 @@ import { createHash } from "node:crypto";
 import {
   chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   realpathSync,
   rmSync,
   statSync,
@@ -65,6 +67,8 @@ export const MANIFEST_KEYS = Object.freeze([
 ]);
 const BUNDLE_KEYS = Object.freeze(["description", "files", "devFiles", "leaks"]);
 const CLI_KEYS = Object.freeze(["command", "handler", "entry"]);
+/** A child's folder name: it becomes the package name and its repository's name. */
+const CHILD_NAME = /^[a-z][a-z0-9-]*$/;
 /** `<file>#<export>`, as cli.handler and cli.entry are written. */
 const FILE_EXPORT = /^[^#]+\.m?js#[A-Za-z_$][\w$]*$/;
 /** Files generated for a child with a command line; a manifest or bundle never lists them. */
@@ -111,7 +115,8 @@ function inside(root, p) {
 export function sourceIdentity(root) {
   const brand = readJson(root, "brand.json");
   const repo = String(brand.site?.repo ?? "");
-  const m = repo.match(/^https:\/\/github\.com\/([^/]+)\/([^/]+?)\/?$/);
+  // Owner and name are GitHub's own characters only: they are filled into generated workflows.
+  const m = repo.match(/^https:\/\/github\.com\/([A-Za-z0-9._-]+)\/([A-Za-z0-9._-]+?)\/?$/);
   if (!m) throw new Error(`brand.json site.repo is not a GitHub URL: "${repo}"`);
   return { pkg: brand.pkg, cli: brand.cli, home: brand.home, repo, owner: m[1] };
 }
@@ -152,18 +157,24 @@ export function lastCommit(root, files) {
 }
 
 // ---------------------------------------------------------------------------------------
-// Globs: a literal path, or a pattern with `*` (within a segment) and `**` (any depth).
+// Globs: a literal path, or a pattern with `*` (any characters within one path segment) and
+// `**` as a whole segment: `a/**/b` is `a/b`, `a/x/b`, `a/x/y/b`…, and a trailing `a/**` is
+// every file below `a`. A `**` inside a longer segment (`x**y`) is a plain `*`.
 // ---------------------------------------------------------------------------------------
 
-function globRegExp(glob) {
+/** @param {string} glob */
+export function globRegExp(glob) {
+  const segs = glob.split("/");
   let re = "";
-  for (let i = 0; i < glob.length; i++) {
-    const c = glob[i];
-    if (c === "*" && glob[i + 1] === "*") {
-      re += ".*";
-      i++;
-    } else if (c === "*") re += "[^/]*";
-    else re += c.replace(/[.+?^${}()|[\]\\]/g, "\\$&");
+  for (const [i, seg] of segs.entries()) {
+    const last = i === segs.length - 1;
+    if (seg === "**") re += last ? ".*" : "(?:[^/]+/)*";
+    else
+      re +=
+        seg
+          .split(/\*+/)
+          .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
+          .join("[^/]*") + (last ? "" : "/");
   }
   return new RegExp(`^${re}$`);
 }
@@ -306,6 +317,12 @@ export function validateManifest(m, { short, scope, bundles }) {
   const at = `${CHILDREN_DIR}/${short}/manifest.json`;
   const problems = [];
   const p = (msg) => problems.push(`${at}: ${msg}`);
+  // The folder name becomes the package name, the repository name and text in the generated
+  // workflows (release.yml has id-token: write), so it is checked before anything else.
+  if (typeof short !== "string" || !CHILD_NAME.test(short) || short.length > 64)
+    return [
+      `${at}: the folder name ${JSON.stringify(short)} is not a valid child name. Fix: rename the folder to lower-case letters, digits and hyphens, starting with a letter, at most 64 characters (e.g. ${CHILDREN_DIR}/my-pkg).`,
+    ];
   if (!isObj(m)) return [`${at}: must be a JSON object`];
   for (const k of Object.keys(m))
     if (!MANIFEST_KEYS.includes(k)) p(`unknown key "${k}" (allowed: ${MANIFEST_KEYS.join(", ")})`);
@@ -373,15 +390,62 @@ export function validateManifest(m, { short, scope, bundles }) {
  * Every literal module specifier in a JS file: static imports, re-exports, bare
  * `import "./x"`, dynamic `import("./x")` and `require()`. Comments and strings are masked
  * first, so an import written inside a comment or a string does not count.
- * @returns {{spec: string, line: number, form: string}[]}
+ * `names` lists the bindings a static import or re-export takes (`default` for a default
+ * import; a namespace import takes none by name).
+ * @returns {{spec: string, line: number, form: string, names: {imported: string, local: string}[]}[]}
  */
 export function scanImports(text, ext = ".js") {
   const code = maskCode(text, ext);
   return jsImports(code, text).map((i) => ({
     spec: i.spec,
     form: i.form,
+    names: i.names,
     line: text.slice(0, i.index).split("\n").length,
   }));
+}
+
+/**
+ * The names a module exports, read from its text with comments and strings masked:
+ * `export function|async function|function*|class|const|let|var <name>`, the names in
+ * `export { a, b as c }` lists (with or without `from`), destructured `export const { a, b: c }`
+ * and `default`. `star` is true when the module also has `export * from`, whose names are not
+ * known without reading the other file. Only the first name of `export const a = 1, b = 2` is seen.
+ * @param {string} text
+ * @param {string} [ext]
+ * @returns {{names: Set<string>, star: boolean}}
+ */
+export function exportedNames(text, ext = ".js") {
+  const code = maskCode(text, ext);
+  const names = new Set();
+  const decl =
+    /(?<![\w$.])export\s+(?:async\s+)?(?:function\s*\*?|class|const|let|var)\s*([A-Za-z_$][\w$]*|\{[^}]*\}|\[[^\]]*\])/g;
+  for (const m of code.matchAll(decl)) {
+    const target = m[1];
+    if (!/^[{[]/.test(target)) names.add(target);
+    else
+      for (const part of target.slice(1, -1).split(",")) {
+        const id = part
+          .replace(/=.*$/s, "")
+          .replace(/^\s*\.\.\./, "")
+          .split(":")
+          .pop()
+          ?.trim();
+        if (id && /^[A-Za-z_$][\w$]*$/.test(id)) names.add(id);
+      }
+  }
+  for (const m of code.matchAll(/(?<![\w$.])export\s*(?:type\s+)?\{([^}]*)\}/g))
+    for (const part of m[1].split(",")) {
+      const p = part
+        .trim()
+        .replace(/^type\s+/, "")
+        .match(/^([\w$]+)(?:\s+as\s+([\w$]+))?$/);
+      if (p) names.add(p[2] ?? p[1]);
+    }
+  if (/(?<![\w$.])export\s+default\b/.test(code)) names.add("default");
+  for (const m of code.matchAll(/(?<![\w$.])export\s*\*\s*as\s+([\w$]+)\s*from\b/g))
+    names.add(m[1]);
+  const star = /(?<![\w$.])export\s*\*\s*from\b/.test(code);
+  return { names, star };
 }
 
 /**
@@ -411,6 +475,50 @@ export function scanAssetRefs(text, ext = ".js") {
     const spec = text.slice(open + 1, end);
     if (!spec.startsWith("./") && !spec.startsWith("../")) continue;
     out.push({ spec, line: text.slice(0, open).split("\n").length, prefix });
+  }
+  return out;
+}
+
+/**
+ * Package-root paths a module builds from string literals: `join(BRAND.root, "data", "x.json")`
+ * and `resolve(BRAND.root, …)` (also as `path.join`/`posix.join`), when every argument after
+ * BRAND.root is a plain single- or double-quoted string. A call with any other argument (a
+ * variable, a template literal, a string with an escape) is skipped.
+ * @returns {{path: string, line: number}[]} `path` is POSIX, normalized, without a trailing `/`
+ */
+export function scanRootReads(text, ext = ".js") {
+  const code = maskCode(text, ext);
+  const out = [];
+  const space = (i) => {
+    while (/\s/.test(code[i] ?? "")) i++;
+    return i;
+  };
+  for (const m of code.matchAll(/(?<![\w$])(?:join|resolve)\s*\(\s*BRAND\.root\s*,/g)) {
+    let i = (m.index ?? 0) + m[0].length;
+    const parts = [];
+    let closed = false;
+    for (;;) {
+      i = space(i);
+      if (code[i] === ")" && parts.length) {
+        closed = true;
+        break;
+      }
+      const q = code[i];
+      if (q !== '"' && q !== "'") break;
+      const end = code.indexOf(q, i + 1);
+      const s = end < 0 ? "" : text.slice(i + 1, end);
+      if (end < 0 || s.includes("\\") || s.includes("\n")) break;
+      parts.push(s);
+      i = space(end + 1);
+      if (code[i] === ",") i++;
+      else {
+        closed = code[i] === ")";
+        break;
+      }
+    }
+    if (!closed) continue;
+    const path = posix.normalize(posix.join(...parts)).replace(/\/+$/, "");
+    out.push({ path, line: text.slice(0, m.index).split("\n").length });
   }
   return out;
 }
@@ -460,9 +568,17 @@ export function closure(root, entry) {
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
- * The leak patterns, built from the source brand: the env prefix (`FORGE_X`), the home
- * folder as a path segment (`.forge`), the package name (`forgekit`) and the bare CLI word
- * (`forge`, any case). Each hit counts once, under the first pattern that matches it.
+ * The leak patterns, built from the source brand, all case-insensitive (`forge` below stands
+ * for the source CLI word, `.forge` for its home folder, `forgekit` for its package name):
+ *   1. the CLI word followed by `_` and more word characters, as an env name or identifier:
+ *      `FORGE_HOME`, `forge_state`, `Forge_Token`, the `forge_cache` of `.forge_cache`;
+ *   2. the home folder as a path segment: `.forge` not preceded by a word character, `.` or
+ *      `-`, and not followed by a word character or `-` (`~/.forge/x`, `".forge"`);
+ *   3. the package name as a word (`forgekit`, `ForgeKit`);
+ *   4. the bare CLI word, not touching a letter, digit or `_` on either side; a `.` before it
+ *      does not stop it, so `x.forge` and `api.forge.dev` count.
+ * At each position the first alternative that matches wins and the scan resumes after it, so
+ * a hit counts once: a standalone `.forge` is one hit (2), never also a hit of 4.
  */
 export function leakPatterns(identity) {
   const cli = escapeRe(identity.cli);
@@ -473,22 +589,17 @@ export function leakPatterns(identity) {
       `(?<![A-Za-z0-9])${cli.toUpperCase()}_[A-Z0-9_]+`,
       `(?<![\\w.-])${dir}(?![\\w-])`,
       `(?<![A-Za-z0-9])${pkg}(?![A-Za-z0-9])`,
-      `(?<![A-Za-z0-9_.])${cli}(?![A-Za-z0-9_])`,
+      `(?<![A-Za-z0-9_])${cli}(?![A-Za-z0-9_])`,
     ].join("|"),
     "gi",
   );
 }
 
-/** Every leak hit in `text`: the exact text matched and its line. */
+/** Every leak hit in `text` (see leakPatterns for what matches): the exact text and its line. */
 export function leakHits(text, identity) {
-  const re = leakPatterns(identity);
-  const envRe = new RegExp(`^${escapeRe(identity.cli.toUpperCase())}_`);
   const out = [];
-  for (const m of text.matchAll(re)) {
-    // The env prefix is upper-case by convention; `forge_x` is an identifier, not an env var.
-    if (/_/.test(m[0]) && !envRe.test(m[0])) continue;
+  for (const m of text.matchAll(leakPatterns(identity)))
     out.push({ text: m[0], line: text.slice(0, m.index).split("\n").length });
-  }
   return out;
 }
 
@@ -689,6 +800,59 @@ export function cliProblems(manifest, sets, who) {
   return problems;
 }
 
+/**
+ * Problems with the names a `cli` child relies on: cli.handler and cli.entry must name an
+ * export of their file, and a copied file that imports named bindings from a generated file
+ * (src/commands.js) may import only what the generated text exports.
+ * @param {any} manifest a validated manifest
+ * @param {{published: string[], dev: string[]}} sets
+ * @param {(file: string) => string | null} read a copied file's text, or null when unreadable
+ * @param {string} who e.g. `children/mail-audit`
+ * @returns {string[]}
+ */
+export function exportProblems(manifest, sets, read, who) {
+  const generated = cliFiles(manifest);
+  if (!generated) return [];
+  const where = `${who}/manifest.json`;
+  const problems = [];
+  for (const key of ["handler", "entry"]) {
+    const [file, name] = manifest.cli[key].split("#");
+    if (!sets.published.includes(file)) continue; // cliProblems reports it
+    const text = read(file);
+    if (text === null) continue;
+    const ex = exportedNames(text, posix.extname(file));
+    if (!ex.names.has(name) && !ex.star)
+      problems.push(
+        `${who}: cli.${key} names ${name} in ${file}, but ${file} does not export ${name}. Fix: export ${name} from ${file}, or correct cli.${key} in ${where}.`,
+      );
+  }
+  const offered = new Map(
+    [...generated].map(([g, b]) => [g, exportedNames(b.toString(), posix.extname(g))]),
+  );
+  for (const f of [...sets.published, ...sets.dev]) {
+    if (!CODE_EXT.test(f)) continue;
+    const text = read(f);
+    if (text === null) continue;
+    for (const { spec, line, names } of scanImports(text, posix.extname(f))) {
+      if (!isRelative(spec)) continue;
+      const t = resolveRel(f, spec);
+      const ex = offered.get(t);
+      if (!ex || ex.star) continue;
+      for (const { imported } of names)
+        if (!ex.names.has(imported))
+          problems.push(
+            `${who}: ${f}:${line} imports ${imported} from "${spec}", but ${t} is generated for this child and exports only ${sortStrings(ex.names).join(", ") || "nothing"}. Fix: import only those names in ${f}, or generate ${imported} in scripts/children.mjs cliFiles.`,
+          );
+    }
+  }
+  return problems;
+}
+
+/** The problem for a copied file git does not track (build refuses it; check reports it). */
+function untrackedProblem(who, f) {
+  return `${who}: ${f} is not tracked by git, so a build from a clean checkout would not have it. Fix: if it belongs in the package, commit it; if a glob in ${who}/manifest.json (or a bundle) matched it by accident, narrow the glob or remove the entry.`;
+}
+
 /** sha256 over the sorted (path, bytes) pairs. */
 export function treeHash(files) {
   const h = createHash("sha256");
@@ -704,7 +868,9 @@ export function treeHash(files) {
  * Every file of the built child, in memory.
  * @param {string} root
  * @param {string} short the child's folder name
- * @param {{version?: string, manifest?: object, bundles?: object}} [opts]
+ * @param {{version?: string, manifest?: object, bundles?: object, tracked?: Set<string>|null}} [opts]
+ *   `tracked` defaults to the git checkout's tracked files (null outside a checkout); a copied
+ *   file that is not tracked makes the plan throw.
  * @returns {{short: string, manifest: any, version: string, published: string[], dev: string[],
  *   generated: string[], executable: string[], packed: string[], files: Map<string, Buffer>, pkg: any,
  *   sets: ReturnType<typeof childFiles>}}
@@ -727,11 +893,22 @@ export function planChild(root, short, opts = {}) {
   const sets = childFiles(root, manifest, bundles);
   if (sets.unmatched.length)
     throw new Error(`${manifest.name}: no file matches ${sets.unmatched.join(", ")}`);
-  const cliIssues = cliProblems(manifest, sets, `${CHILDREN_DIR}/${short}`);
+  const who = `${CHILDREN_DIR}/${short}`;
+  const cliIssues = cliProblems(manifest, sets, who);
   if (cliIssues.length) throw new Error(cliIssues.join("\n"));
+  // In a git checkout, only committed files may be copied: a glob must not pick up a local,
+  // untracked or git-ignored file and ship it.
+  const tracked = opts.tracked === undefined ? trackedFiles(root) : opts.tracked;
+  if (tracked) {
+    const untracked = [...sets.published, ...sets.dev].filter((f) => !tracked.has(f));
+    if (untracked.length)
+      throw new Error(untracked.map((f) => untrackedProblem(who, f)).join("\n"));
+  }
 
   const files = new Map();
   for (const f of [...sets.published, ...sets.dev]) files.set(f, readFileSync(join(root, f)));
+  const exportIssues = exportProblems(manifest, sets, (f) => files.get(f)?.toString() ?? null, who);
+  if (exportIssues.length) throw new Error(exportIssues.join("\n"));
 
   const generated = new Map();
   const includesBrand = sets.published.includes("src/brand.js");
@@ -829,6 +1006,16 @@ export function writeChild(root, plan, out) {
   assertOutsideRepo(root, out);
   const id = sourceIdentity(root);
   const dir = join(resolve(out), plan.short);
+  // `out` is outside the repository, but `<out>/<short>` itself could link back into it.
+  let link = null;
+  try {
+    if (lstatSync(dir).isSymbolicLink()) link = readlinkSync(dir);
+  } catch {}
+  if (link !== null)
+    throw new Error(
+      `Refusing to write ${plan.manifest.name} to ${dir}: it is a symbolic link (to ${link}). Fix: remove the link, or build into another --out.`,
+    );
+  assertOutsideRepo(root, dir);
   if (existsSync(dir)) {
     const entries = readdirSync(dir).filter((e) => e !== ".git");
     if (entries.length) {
@@ -907,12 +1094,7 @@ export function checkChild(root, short, opts = {}) {
 
   const tracked = opts.tracked === undefined ? trackedFiles(root) : opts.tracked;
   const copied = [...sets.published, ...sets.dev];
-  if (tracked)
-    for (const f of copied)
-      if (!tracked.has(f))
-        problems.push(
-          `${who}: ${f} is not tracked by git. Fix: \`git add ${f}\`, or remove it from ${where}.`,
-        );
+  if (tracked) for (const f of copied) if (!tracked.has(f)) problems.push(untrackedProblem(who, f));
 
   if (sets.published.includes("src/brand.js") && !manifest.brand)
     problems.push(
@@ -975,7 +1157,29 @@ export function checkChild(root, short, opts = {}) {
           `${who}: ${f}:${line} reads "${spec}" (${t}) next to itself, which is not in the child. Fix: add it to ${isPublished ? "files" : "devFiles"} in ${where}, or remove the reference.`,
         );
     }
+    // Package-root reads of published copied code only: tests run in the repository too (a
+    // test helper may name a file that exists only there), and the isolated run covers them.
+    if (own === null && isPublished)
+      for (const { path, line } of scanRootReads(text, posix.extname(f)))
+        if (!publishedSet.has(path) && ![...publishedSet].some((p) => p.startsWith(`${path}/`)))
+          problems.push(
+            `${who}: ${f}:${line} reads ${path} from the package root (BRAND.root), which is not a published file of the child. Fix: add ${path} to files in ${where}, or remove the read.`,
+          );
   }
+  problems.push(
+    ...exportProblems(
+      manifest,
+      sets,
+      (f) => {
+        try {
+          return readText(root, f);
+        } catch {
+          return null;
+        }
+      },
+      who,
+    ),
+  );
 
   for (const [k, v] of Object.entries(manifest.exports)) {
     const t = v.replace(/^\.\//, "");
@@ -1053,8 +1257,20 @@ export function checkAll(root, { tracked } = /** @type {any} */ ({})) {
 
 const NPM = process.platform === "win32" ? "npm.cmd" : "npm";
 
+// Windows only (shell: true splits unquoted paths): quote what holds whitespace; untested here.
+/**
+ * @param {string} cmd
+ * @param {string[]} args
+ * @returns {[string, string[]]}
+ */
+export function shellSafe(cmd, args, platform = process.platform) {
+  if (platform !== "win32") return [cmd, args];
+  const q = (s) => (/\s/.test(s) ? `"${s}"` : s);
+  return [q(cmd), args.map(q)];
+}
+
 function run(cmd, args, cwd) {
-  const r = spawnSync(cmd, args, {
+  const r = spawnSync(...shellSafe(cmd, args), {
     cwd,
     encoding: "utf8",
     shell: process.platform === "win32",
@@ -1176,7 +1392,7 @@ function binProbes(plan, scratch, source, log) {
   const env = { ...process.env, NO_COLOR: "1" };
   delete env.FORCE_COLOR;
   const call = (args) => {
-    const r = spawnSync(exe, args, {
+    const r = spawnSync(...shellSafe(exe, args), {
       cwd: scratch,
       encoding: "utf8",
       env,
@@ -1234,9 +1450,22 @@ function binProbes(plan, scratch, source, log) {
 
 /** Markdown bullets from the subjects of commits since `since` that touched the child's files. */
 export function notes(root, short, since) {
+  // `since` reaches git, so it must not be read as an option (`--output=<file>` writes a file).
+  if (typeof since !== "string" || !since || since.startsWith("-"))
+    throw new Error(
+      `notes --since ${JSON.stringify(since)} is not a commit. Fix: pass a commit hash or tag, e.g. --since v1.2.0.`,
+    );
+  let base = "";
+  try {
+    base = git(root, ["rev-parse", "--verify", "--quiet", `${since}^{commit}`]).trim();
+  } catch {}
+  if (!/^[0-9a-f]{40,64}$/.test(base))
+    throw new Error(
+      `notes --since ${JSON.stringify(since)} does not name a commit in ${root}. Fix: pass a commit hash or tag that exists (git log --oneline lists them).`,
+    );
   const plan = planChild(root, short);
   const files = [...plan.published, ...plan.dev];
-  const out = git(root, ["log", "--format=%s", `${since}..HEAD`, "--", ...files]);
+  const out = git(root, ["log", "--format=%s", `${base}..HEAD`, "--", ...files]);
   return out
     .split("\n")
     .filter(Boolean)
@@ -1245,8 +1474,105 @@ export function notes(root, short, since) {
 }
 
 // ---------------------------------------------------------------------------------------
+// MOVED table: the lifecycle of a command that left for a child.
+// ---------------------------------------------------------------------------------------
+
+/**
+ * Problems between a moved-commands table (`{ [command]: {pkg, bin, removed, …} }`, as
+ * src/commands_moved.js MOVED; passed in, never imported) and the parsed manifests. While
+ * `removed` is null the command's code is still here, so a manifest of kind "moved" named `pkg`
+ * must exist with cli.command equal to `bin`. Once `removed` is set, forgekit has deleted the
+ * command and the child's folder (the child's own repository is the source from then on), so a
+ * manifest named `pkg` must be gone; the entry stays for the pointer. Every manifest of kind
+ * "moved" needs an entry.
+ * @param {Record<string, {pkg: string, bin: string, removed: string | null}>} table
+ * @param {any[]} manifests
+ * @returns {string[]}
+ */
+export function movedProblems(table, manifests) {
+  const problems = [];
+  const at = (m) => `${CHILDREN_DIR}/${String(m.name).split("/").pop()}/manifest.json`;
+  for (const [cmd, e] of Object.entries(table)) {
+    const same = manifests.filter((m) => m?.name === e.pkg);
+    if (e.removed) {
+      for (const m of same)
+        problems.push(
+          `MOVED["${cmd}"] says the command was removed in ${e.removed}, but ${at(m)} (${e.pkg}) still exists. Fix: delete the ${CHILDREN_DIR}/ folder of ${e.pkg} (its own repository is the source now), or set removed back to null.`,
+        );
+      continue;
+    }
+    const m = same.find((x) => x.kind === "moved");
+    if (!m)
+      problems.push(
+        `MOVED["${cmd}"] names ${e.pkg}, which has no manifest of kind "moved" while the command is still here (removed is null). Fix: add ${CHILDREN_DIR}/<name>/manifest.json for ${e.pkg} with kind "moved", or remove the entry.`,
+      );
+    else if (m.cli?.command !== e.bin)
+      problems.push(
+        `MOVED["${cmd}"].bin is "${e.bin}", but ${at(m)} has cli.command ${JSON.stringify(m.cli?.command ?? null)}. Fix: make them the same command name.`,
+      );
+  }
+  for (const m of manifests)
+    if (m?.kind === "moved" && !Object.values(table).some((e) => e.pkg === m.name))
+      problems.push(
+        `${at(m)} is of kind "moved" but ${m.name} has no entry in the MOVED table (src/commands_moved.js). Fix: add an entry for its command, or change kind to "mirror".`,
+      );
+  return problems;
+}
+
+// ---------------------------------------------------------------------------------------
 // CLI
 // ---------------------------------------------------------------------------------------
+
+/**
+ * `check` as the command line runs it. Returns the exit status. With `json`, stdout gets
+ * exactly one JSON object: `{ok, problems}`, plus `isolated: {out, children, failures, log}`
+ * with `isolated` (null there when the offline check failed first, so nothing was built).
+ * @param {string} root
+ * @param {{isolated?: boolean, out?: string, json?: boolean}} opts
+ * @param {{print?: (s: string) => void, warn?: (s: string) => void,
+ *   runChild?: (root: string, short: string, out: string, log: (line: string) => void) => string[]}} [io]
+ *   output and the per-child isolated run, replaceable by tests (the real one shells out to npm)
+ * @returns {number}
+ */
+export function runCheck(root, opts, io = {}) {
+  const print = io.print ?? ((s) => process.stdout.write(`${s}\n`));
+  const warn = io.warn ?? ((s) => process.stderr.write(`${s}\n`));
+  const runChild = io.runChild ?? isolatedChild;
+  const { isolated = false, json: asJson = false } = opts;
+  const emit = (x) => print(JSON.stringify(x, null, 2));
+  const problems = checkAll(root);
+  if (problems.length) {
+    if (asJson) emit({ ok: false, problems, ...(isolated ? { isolated: null } : {}) });
+    else for (const p of problems) warn(`✗ ${p}`);
+    warn(`children check: ${problems.length} problem(s)`);
+    return 1;
+  }
+  const names = childNames(root);
+  if (!isolated) {
+    if (asJson) emit({ ok: true, problems });
+    else print(`children check: ${names.length} child(ren) ok`);
+    return 0;
+  }
+  if (!asJson) print(`children check: ${names.length} child(ren) ok`);
+  const out = opts.out ?? mkdtempSync(join(tmpdir(), "children-"));
+  assertOutsideRepo(root, out);
+  mkdirSync(out, { recursive: true });
+  /** @type {string[]} */
+  const log = [];
+  const say = asJson ? (s) => log.push(...String(s).split("\n")) : print;
+  const failures = [];
+  for (const short of names)
+    try {
+      failures.push(...runChild(root, short, out, say));
+    } catch (e) {
+      failures.push(`${CHILDREN_DIR}/${short}: ${e?.message ?? e}`);
+    }
+  if (asJson)
+    emit({ ok: !failures.length, problems, isolated: { out, children: names, failures, log } });
+  else if (failures.length) for (const p of failures) warn(`✗ ${p}`);
+  else print(`children check --isolated: ${names.length} child(ren) ok (in ${out})`);
+  return failures.length ? 1 : 0;
+}
 
 const USAGE = `Usage:
   node scripts/children.mjs list [--json]
@@ -1318,29 +1644,8 @@ function main(argv) {
     return 0;
   }
 
-  if (cmd === "check") {
-    const problems = checkAll(root);
-    if (values.json && !values.isolated)
-      print(JSON.stringify({ ok: !problems.length, problems }, null, 2));
-    if (problems.length) {
-      if (!values.json) for (const p of problems) process.stderr.write(`✗ ${p}\n`);
-      process.stderr.write(`children check: ${problems.length} problem(s)\n`);
-      return 1;
-    }
-    if (!values.json) print(`children check: ${childNames(root).length} child(ren) ok`);
-    if (!values.isolated) return 0;
-    const out = values.out ?? mkdtempSync(join(tmpdir(), "children-"));
-    assertOutsideRepo(root, out);
-    mkdirSync(out, { recursive: true });
-    const failures = [];
-    for (const short of childNames(root)) failures.push(...isolatedChild(root, short, out, print));
-    if (failures.length) {
-      for (const p of failures) process.stderr.write(`✗ ${p}\n`);
-      return 1;
-    }
-    print(`children check --isolated: ${childNames(root).length} child(ren) ok (in ${out})`);
-    return 0;
-  }
+  if (cmd === "check")
+    return runCheck(root, { isolated: values.isolated, out: values.out, json: values.json });
 
   if (cmd === "notes") {
     if (!arg || !values.since) throw new Error(`notes needs <name> --since <commit>\n${USAGE}`);

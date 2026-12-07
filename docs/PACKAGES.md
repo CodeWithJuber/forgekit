@@ -50,12 +50,18 @@ What forgekit does with those fields:
    stderr before the handler runs, for one minor release: the command now lives in the package,
    how to run it with `npx`, and the release in which it leaves forgekit. Standard output and
    the exit status are unchanged.
-3. The release named in `removeIn` deletes the code and sets `removed`. After that,
-   `forge mail-audit` prints a line saying it left forgekit in that release and where to run it
-   instead, and exits with status 1.
+3. The release named in `removeIn` is the hand-over (see "Retirement and promotion"). It
+   deletes the code and sets `removed`. After that, `forge mail-audit` prints a line saying it
+   left forgekit in that release and where to run it instead, and exits with status 1.
+
+Before the hand-over, a moved child is generated exactly like a mirror child, and issues and pull
+requests go to forgekit.
 
 `test/commands_moved.test.js` checks the table (`checkMoved`): `published` needs `removeIn`,
 `removed` needs `published`, and a command is in the command table exactly until it is removed.
+`test/children.test.js` checks the pairing with manifests (`movedProblems` in
+`scripts/children.mjs`): an entry whose `removed` is `null` must have a manifest of kind `moved`,
+an entry whose `removed` is set must have none, and a manifest of kind `moved` must have an entry.
 
 ## Catalogue
 
@@ -118,13 +124,21 @@ most three of them.
 These rules come from ADR 0012.
 
 - A mirror child that gains outside contributors can become its own source of truth.
+- A moved child becomes its own source of truth at the `removeIn` release. In one change,
+  forgekit deletes the command's own files, deletes `children/<name>/`, and sets `removed` in
+  `MOVED`. From that release the child's own repository is where the code is edited; it is no
+  longer generated from forgekit, and its README's "Where this code lives" section is rewritten
+  there. The files the child received through a bundle (`src/brand.js`, `src/fmt.js` and so on)
+  stay in forgekit and stay in the child as the child's own copies. The `MOVED` entry stays, so
+  `forge <command>` keeps printing the pointer.
 - A child with no outside use after two forgekit minor releases stops being published.
 
 ## How a child is defined
 
 A child is a folder `children/<name>/` with two tracked files: `manifest.json` and `README.md`
-(the README becomes the package README). The manifest names the files to copy and the npm
-metadata. [`scripts/children.mjs`](../scripts/children.mjs) reads it and writes a complete
+(the README becomes the package README). The folder name is lower-case letters, digits and
+hyphens, starting with a letter (`^[a-z][a-z0-9-]*$`). The manifest names the files to copy and
+the npm metadata. [`scripts/children.mjs`](../scripts/children.mjs) reads it and writes a complete
 package. Copied files are byte-identical to the ones in `src/` and `test/`, at the same relative
 paths, so their relative imports work unchanged. The script generates `package.json`,
 `brand.json` (only when `src/brand.js` is included), `LICENSE`, `README.md`, `.gitignore` and the
@@ -141,7 +155,7 @@ Manifest fields (the script rejects any other key):
 | `keywords` | yes | List of strings for npm. |
 | `kind` | yes | `mirror` or `moved`. |
 | `series` | yes | Version line as `<major>.<minor>`, such as `0.1`. See below. |
-| `files` | yes | Files that are published. A list of repo-relative paths; `*` matches within a folder, `**` any depth. |
+| `files` | yes | Files that are published. A list of repo-relative paths. `*` matches within one folder; `**` matches any number of folders, including none (`src/**/*.js` includes `src/a.js`). |
 | `exports` | yes | The package `exports` map. Keys are `.` or start with `./`; values are `./path` strings. Every target must be a published file. No patterns or conditions. |
 | `devFiles` | no | Files copied for the child's own tests but not published: tests, fixtures, test helpers. |
 | `use` | no | Names of bundles from `children/bundles.json` to include. |
@@ -190,10 +204,11 @@ forgekit commit that touched the child's files, and `treeHash`, a hash of the co
 pull requests do not bump child versions.
 
 **Leak allow-list.** Copied files must not carry forgekit naming by accident. The check scans
-every copied file, tests and fixtures included, for four patterns: an environment name with the
-`FORGE_` prefix, the `.forge` folder as a path segment, the package name `forgekit`, and the bare
-word `forge` in any case. Each hit is counted once. A hit is allowed only by an entry in
-`leaks`:
+every copied file, tests and fixtures included, for four patterns, all in any letter case: the
+CLI word followed by an underscore and a name (`FORGE_HOME`, `forge_state`), the home folder
+`.forge` as a path segment, the package name `forgekit`, and the CLI word `forge` on its own,
+including after a dot (`api.forge.dev`). Each hit is counted once. A hit is allowed only by an
+entry in `leaks`:
 
 | Key | Meaning |
 | --- | --- |
@@ -220,18 +235,25 @@ Run these from the repository root. `<name>` is the folder name under `children/
   file list, and installs the tarball offline into a scratch project and imports every export.
   For a child with a command line it then runs the installed executable four times, with input
   that is answered or refused before any network use: `--help`, `--version`, an unknown flag,
-  and no arguments.
+  and no arguments. `--json` prints the result as one JSON object, with or without `--isolated`.
 - `node scripts/children.mjs notes <name> --since <commit>`: the subjects of commits since
   `<commit>` that touched the child's files, as Markdown bullets, for release notes.
 
 `build` refuses an output directory inside the repository. The repository tracks exactly one
 `package.json` (`test/boundary.test.js` fails otherwise), and a child's `package.json` must never
-land in it. Use a temporary folder, for example `--out "$(mktemp -d)"`. `build` replaces an
-existing target only if it holds an earlier build of the same child, and it keeps that folder's
-`.git`.
+land in it. Use a temporary folder, for example `--out "$(mktemp -d)"`. For the same reason it
+refuses to write when `<out>/<name>` is a symbolic link or resolves to a folder inside the
+repository. `build` replaces an existing target only if it holds an earlier build of the same
+child, and it keeps that folder's `.git`.
 
-The offline `check` runs in `npm test` through `test/children.test.js`, and the quality gate
-runs `check --isolated`.
+In a git checkout, `build` also refuses a file that git does not track, as `check` does, so a
+local file that a glob happens to match cannot end up in a published package.
+
+The offline `check` also runs in `npm test`, through `test/children.test.js`. It covers manifest
+shape, every import resolving inside the child, the named exports the generated command line
+needs, literal `join(BRAND.root, …)` reads in published files, git tracking, and the naming
+allow-list. It does not run the child's tests. Only `check --isolated` does that, along with the
+pack comparison, the offline install and the executable probes; the quality gate runs it.
 
 ## When the children check is red
 
@@ -260,7 +282,8 @@ The messages name the child, the file and the line. Common causes:
   forgekit-only test file, as was done for `certify`: its layering assertion lives in
   `test/layering.test.js` and its import-graph assertion in `test/certify_reach_imports.test.js`,
   and neither is copied.
-- **A listed file is not tracked by git.** `git add` it, or remove it from the manifest.
+- **A listed file is not tracked by git.** Commit it if it belongs in the package. If a local
+  file was matched by accident, narrow the glob or remove the entry from the manifest.
 
 ## Releasing a child (maintainer runbook)
 
@@ -297,7 +320,9 @@ What npm says:
 
 Steps for each child:
 
-1. Build the tree outside the repository:
+1. Build the tree outside the repository, from a clean checkout of the commit being released
+   (`git status --short` prints nothing), because the stamp records the last commit that touched
+   the files, not uncommitted edits:
    `node scripts/children.mjs build <name> --out <dir> --version <x.y.z>`, where `x.y.z` is in
    the manifest's series.
 2. Run `node scripts/children.mjs check --isolated --out <dir2>` and fix anything it reports.
@@ -316,13 +341,18 @@ Steps for each child:
    provenance. It uses Node 22.23.3 and installs npm 12.2.0 first; the template pins both, and
    they were not checked against npm's docs here.
 7. For a moved child only: in the next forgekit release, set `published` and `removeIn` in
-   `src/commands_moved.js`. One minor release later, delete the command and set `removed`.
+   `src/commands_moved.js`. In the release named in `removeIn`, one change does three things:
+   it deletes the command's own files, deletes `children/<name>/`, and sets `removed` in
+   `MOVED`. From then on the child's repository is its source of truth: edit it there, and
+   rewrite its README's "Where this code lives" section. `npm test` fails if the `MOVED` entry
+   and the manifest do not match.
 
 Not automated yet:
 
 - Pushing a changed child's tree and tag from forgekit's release job is planned as a follow-up
   change. It does not exist today, so steps 3 and 6 are manual.
 - `children/_template/release.yml` has not been run against a real repository.
+- `check --isolated` runs on Linux in CI. It has not been run on Windows.
 - No script chooses the next patch version or compares content hashes between releases.
 
 ## What is not in a child

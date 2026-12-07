@@ -74,8 +74,12 @@ node src/cli.js docs check
 Some files under `src/` are also copied into standalone npm packages (see
 [docs/PACKAGES.md](./docs/PACKAGES.md)). If `node scripts/children.mjs check` fails after your
 change, or its CI step does, the cause is usually an import or a forgekit name in a copied file.
-`npm test` runs the same check through `test/children.test.js`. The message names the child, the
-file and the fix; [When the children check is red](./docs/PACKAGES.md#when-the-children-check-is-red)
+`npm test` runs the offline part of that check through `test/children.test.js` (manifest shape,
+imports, git tracking and the naming allow-list); it does not run the child's tests. Before
+pushing a change to a file a child copies, run `node scripts/children.mjs check --isolated`
+locally: that builds the child, runs its tests and installs the packed result. A file a manifest
+lists must be tracked by git. A child's folder name matches `^[a-z][a-z0-9-]*$`. The message
+names the child, the file and the fix; [When the children check is red](./docs/PACKAGES.md#when-the-children-check-is-red)
 lists the common cases. Never add a second `package.json` to the repository: children are built
 outside it.
 
