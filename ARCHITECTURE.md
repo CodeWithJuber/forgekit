@@ -65,7 +65,7 @@ the model invokes it), and **recall** (memory).
 
 1. The local dashboard, CLI, MCP server and job worker each pass a task and its acceptance criteria to the project executor. The executor combines these with scoped memory and cited workspace evidence within the context budget. Long runs keep a flat window:
    - Every tool result is written once to `steps/<n>.json` (`writeStep` in `src/harness_trace.js`), and the `read_step` tool pages a step back.
-   - Each `compactEvery`-turn checkpoint folds older history into one-line run notes (`fold` in `src/harness_loop.js`, `noteLine` in `src/harness_memory.js`). The checkpoint step also rewrites a running `summary` that the coding step only reads.
+   - Each `compactEvery`-turn checkpoint folds older history into one-line run notes (`fold` in `src/harness_loop.js`, `noteLine` in `src/harness_context.js`). The checkpoint step also rewrites a running `summary` that the coding step only reads.
    - Notes and summary share a fixed 15% slice, and the record drops the folded payloads.
    - Verified runs may propose skills (`src/harness_skills.js`). Skills become `skill_<name>` tools only after digest approval, and run in a `node --permission` child with time, memory and output caps.
 2. The router selects an eligible Chat Completions endpoint. The policy checks each proposed tool's arguments, stage and approval requirements. The built-in tools list, read and write eligible workspace files.

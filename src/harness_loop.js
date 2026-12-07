@@ -24,9 +24,9 @@ import {
   scriptBudgetProblem,
   scriptReport,
 } from "./harness_codemode.js";
+import { assembleHarnessContext, noteLine } from "./harness_context.js";
 import { harnessPaused } from "./harness_controls.js";
 import { createHarnessHooks } from "./harness_hooks.js";
-import { assembleHarnessContext, harnessRepoSlices, noteLine } from "./harness_memory.js";
 import {
   approvalStore,
   decideHarnessCall,
@@ -243,6 +243,10 @@ function initialState(id, request) {
   };
 }
 
+/** Without a `slices` option a step's window carries no repository slices: the caller that
+ * owns the code index and private sources passes them (src/harness_runtime.js). */
+const noRepoSlices = () => ({ working: [], warnings: [] });
+
 /** A fresh call with an existing request.id only returns its durable result.
  * Use resume:id to explicitly continue a paused run. Budget limits on resume
  * are total limits for the run; all prior usage still counts.
@@ -257,6 +261,7 @@ export async function runHarness(options) {
     memory,
     hooks = createHarnessHooks(),
     signal,
+    slices: repoSlices = noRepoSlices,
   } = options;
   if (!root || typeof model !== "function" || typeof verify !== "function" || !policy?.profiles)
     throw new Error("Harness requires a workspace, model, verifier and policy");
@@ -1234,7 +1239,7 @@ export async function runHarness(options) {
           if (s.usage.repairs > budget.repairs)
             return close("verification_failed", s.evidence?.output ?? "Repair budget exhausted");
           const fraction = sumFraction(s, budget);
-          const slices = await bounded(() => harnessRepoSlices(root, request.task));
+          const slices = await bounded(() => repoSlices(root, request.task));
           log("recall", "workspace.context", {
             sources: slices.working.map((x) => x.id),
             warnings: slices.warnings,

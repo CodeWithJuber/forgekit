@@ -6,7 +6,7 @@ import { loadHarnessExtensions } from "./harness_extensions.js";
 import { normalizeHarnessRequest } from "./harness_gateway.js";
 import { createHarnessHooks } from "./harness_hooks.js";
 import { runHarness } from "./harness_loop.js";
-import { createHarnessMemory } from "./harness_memory.js";
+import { createHarnessMemory, harnessRepoSlices } from "./harness_memory.js";
 import { createHarnessModel } from "./harness_router.js";
 import { approvedSkillTools, proposeHarnessSkills } from "./harness_skills.js";
 import { createHarnessTools } from "./harness_tools.js";
@@ -94,6 +94,7 @@ export async function runProjectHarness(root, raw, options = {}) {
         personal: config.policy.memory?.personal === true,
       }),
       hooks,
+      slices: harnessRepoSlices,
       policyDigest: config.digest,
       codeMode: config.policy.codeMode === true,
       advisor,
