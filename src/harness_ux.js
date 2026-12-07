@@ -468,6 +468,14 @@ function readReverts(file) {
   return rows;
 }
 
+/** The runs a person recorded as undone (`harness revert`): {runId, reason, by, at} rows, torn
+ *  lines left out. Read-only; `forge traces analyze` counts them as human corrections. */
+export function harnessReverts(root) {
+  return readReverts(join(harnessHome(root), "reverts.jsonl")).filter(
+    (v) => isObj(v) && typeof v.runId === "string",
+  );
+}
+
 /**
  * The UX report for this workspace, from its recorded runs, approvals, pause and reverts, with
  * the limits declared in `.forge/controls.json` `ux`.
