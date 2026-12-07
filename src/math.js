@@ -1,5 +1,5 @@
-// forge math — dependency-free numeric primitives that back decision code.
-// Forge's rule for heuristics: DATA may be a table (exemplars, oracle weights,
+// Dependency-free numeric primitives that back decision code.
+// The rule for heuristics here: DATA may be a table (exemplars, oracle weights,
 // policy lists) but DECISIONS must be a formula — graded, inspectable, testable.
 // The similarity family (shingles/sketch/jaccard) lives in ledger.js; the decay/
 // posterior family in lessons.js/ledger.js; this module holds the two primitives
@@ -79,3 +79,10 @@ export function suggest(name, candidates, floor = 0.4) {
   }
   return bestScore >= floor ? best : null;
 }
+
+/** Clamp to [0,1]. NaN and non-numeric input fail to 0 — Math.max/min would pass NaN
+ *  straight through, and one NaN poisons every score it touches. */
+export const clamp01 = (x) => {
+  const n = Number(x);
+  return n > 0 ? Math.min(n, 1) : 0;
+};

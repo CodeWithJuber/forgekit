@@ -1,0 +1,37 @@
+{
+  "name": "@codewithjuber/agent-drivers",
+  "description": "Launch vendor coding-agent CLIs (Claude Code, Codex, Gemini CLI) under the user's own login and read their streamed output as one event shape. Zero dependencies.",
+  "keywords": [
+    "claude-code",
+    "codex",
+    "gemini-cli",
+    "coding-agent",
+    "cli",
+    "jsonl",
+    "stream-json",
+    "zero-dependency"
+  ],
+  "kind": "mirror",
+  "series": "0.1",
+  "files": ["src/drivers/table.js", "src/drivers/parsers.js", "src/drivers/launch.js"],
+  "devFiles": [
+    "test/drivers_table.test.js",
+    "test/drivers_parsers.test.js",
+    "test/drivers_launch.test.js",
+    "test/fixtures/drivers/**"
+  ],
+  "exports": {
+    "./table": "./src/drivers/table.js",
+    "./parsers": "./src/drivers/parsers.js",
+    "./launch": "./src/drivers/launch.js",
+    "./package.json": "./package.json"
+  },
+  "leaks": [
+    {
+      "file": "test/drivers_launch.test.js",
+      "pattern": "forge",
+      "hits": 2,
+      "reason": "Temporary-directory name prefixes (forge-drv-project-, forge-drv-bin-) in a test; never visible to a package user."
+    }
+  ]
+}

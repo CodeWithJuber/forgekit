@@ -1,4 +1,4 @@
-// forge fmt — zero-dependency CLI formatting. One capability decision
+// fmt — zero-dependency CLI formatting. One capability decision
 // (FORCE_COLOR > NO_COLOR > TERM=dumb > isTTY), brand-token painting (truecolor
 // from brand.json when the terminal declares 24-bit, portable 16-color SGR
 // otherwise — the statusline.sh degradation pattern), aligned tables, and a
@@ -6,7 +6,7 @@
 // today: with color off, `paint` is the identity and `table`/`bar` are pure ASCII…
 // so piped output, tests, and dumb terminals never see an escape byte.
 import { BRAND } from "./brand.js";
-import { clamp01 } from "./util.js";
+import { clamp01 } from "./math.js";
 
 // Contract note: the default-argument reads below are process.env.FORCE_COLOR,
 // process.env.NO_COLOR, process.env.TERM and process.env.COLORTERM — named
