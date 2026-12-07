@@ -45,3 +45,5 @@ jobs:
       - name: Diagram sources match their verified renders
         run: node scripts/diagrams.mjs check
       - run: npm pack --dry-run
+      - name: Child packages pass their own tests outside the repository
+        run: node scripts/children.mjs check --isolated --out "$RUNNER_TEMP/children"

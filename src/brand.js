@@ -24,6 +24,13 @@ export function fill(template) {
     .replaceAll("{home}", brand.home);
 }
 
+/** How a user types `name`: `<cli> <name>`, or just `<cli>` in a package whose whole
+ *  command line is that one command (its brand.json sets `solo` to the command's name).
+ *  @param {string} name */
+export function commandLine(name) {
+  return brand.solo === name ? brand.cli : `${brand.cli} ${name}`;
+}
+
 // ---------------------------------------------------------------------------
 // Design tokens — brand.json.colors is the SINGLE source for the visual palette.
 // Both public web surfaces (landing/index.html + the build-pages status page) and

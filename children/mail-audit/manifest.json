@@ -1,0 +1,49 @@
+{
+  "name": "@codewithjuber/mail-audit",
+  "description": "Check whether a domain's mail can be delivered and trusted, from its DNS: MX, SPF lookup limits, DKIM keys, DMARC, Google's and Yahoo's sender rules, MTA-STS, TLS-RPT and BIMI. A command line and a library. Zero dependencies.",
+  "keywords": [
+    "email",
+    "deliverability",
+    "dns",
+    "spf",
+    "dkim",
+    "dmarc",
+    "mta-sts",
+    "tls-rpt",
+    "bimi",
+    "cli",
+    "zero-dependency"
+  ],
+  "kind": "moved",
+  "series": "0.1",
+  "brand": {
+    "brand": "Mail Audit",
+    "cli": "mail-audit",
+    "pkg": "@codewithjuber/mail-audit",
+    "home": "~/.mail-audit"
+  },
+  "use": ["brand", "cli-kit"],
+  "files": [
+    "src/mail_audit.js",
+    "src/pinned_fetch.js",
+    "src/private_address.js",
+    "src/commands_mail_audit.js",
+    "src/cli/mail_audit.js"
+  ],
+  "devFiles": [
+    "test/mail_audit.test.js",
+    "test/pinned_fetch.test.js",
+    "test/mail_audit_cli.test.js",
+    "test/private_address.test.js",
+    "test/_cli.js"
+  ],
+  "exports": {
+    ".": "./src/mail_audit.js",
+    "./package.json": "./package.json"
+  },
+  "cli": {
+    "command": "mail-audit",
+    "handler": "src/cli/mail_audit.js#handleMailAudit",
+    "entry": "src/commands_mail_audit.js#MAIL_AUDIT_COMMAND"
+  }
+}
