@@ -189,7 +189,36 @@ function inspect(file, text) {
 }
 
 const count = (c) => c.strong + c.weak + c.trivial;
-function compare(before, after, report) {
+// The share of a removed case's lines a new case in the same file must keep to count as its
+// rename. Lines with no name or value in them (`});`, `)`) say nothing about the case.
+const RENAME_KEPT = 0.6;
+const meaningful = (body) =>
+  new Set(
+    body
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => /\w/.test(line)),
+  );
+function kept(a, b) {
+  const before = meaningful(a.body);
+  if (!before.size) return 0;
+  const after = meaningful(b.body);
+  let shared = 0;
+  for (const line of before) if (after.has(line)) shared++;
+  return shared / before.size;
+}
+// A case renamed in its own file: no strong check fewer, no check fewer in all, most of its
+// lines kept. The same edit under the old name pairs by name and is no finding either, so a
+// reviewer's rename is recorded for a person to see, not reported as lost coverage.
+const renames = (a, b) =>
+  a.file === b.file &&
+  a.name &&
+  b.name &&
+  b.strong >= a.strong &&
+  b.strong + b.weak >= a.strong + a.weak;
+
+/** @param {(a: any, b: any) => void} [renamed] */
+function compare(before, after, report, renamed = () => {}) {
   const oldSkips = new Map();
   for (const file of before.files.keys()) {
     if (
@@ -237,6 +266,21 @@ function compare(before, after, report) {
     }
   }
   for (const a of old) {
+    let best = null;
+    let score = RENAME_KEPT;
+    for (const b of next) {
+      if (!renames(a, b)) continue;
+      const share = kept(a, b);
+      if (share >= score && (!best || share > score)) [best, score] = [b, share];
+    }
+    if (!best) continue;
+    next.delete(best);
+    old.delete(a);
+    renamed(a, best);
+    if (best.trivial > a.trivial)
+      report(best, "An assertion became unconditionally true or compares a value with itself");
+  }
+  for (const a of old) {
     report(
       a,
       a.name
@@ -268,6 +312,8 @@ function indexCases(items) {
  * @param {string} root @param {string} base */
 export function assessTestIntegrity(root, base = "HEAD") {
   const findings = [];
+  /** @type {{file: string, line: number, from: string, to: string}[]} */
+  const renamed = [];
   try {
     root = realpathSync(root);
     const commit = baseline(root, base);
@@ -299,6 +345,7 @@ export function assessTestIntegrity(root, base = "HEAD") {
         status: "clear",
         reason: "No changed test files were identified",
         findings,
+        renamed,
         scannedFiles: 0,
         baseline: commit,
       };
@@ -326,14 +373,29 @@ export function assessTestIntegrity(root, base = "HEAD") {
       if (findings.length < 30)
         findings.push({ file: redactSecrets(item.file), line: item.line, reason, snapshot });
     };
-    compare(old, indexCases(working), record("worktree"));
-    if (staged.some(testPath)) compare(old, indexCases(decode(stagedFiles)), record("index"));
+    const paired = new Set();
+    const rename = (a, b) => {
+      const key = JSON.stringify([a.file, a.name, b.name]);
+      if (paired.has(key)) return;
+      paired.add(key);
+      if (renamed.length < 30)
+        renamed.push({
+          file: redactSecrets(a.file),
+          line: b.line,
+          from: redactSecrets(a.name),
+          to: redactSecrets(b.name),
+        });
+    };
+    compare(old, indexCases(working), record("worktree"), rename);
+    if (staged.some(testPath))
+      compare(old, indexCases(decode(stagedFiles)), record("index"), rename);
     return {
       status: findings.length ? "suspect" : "clear",
       reason: findings.length
         ? "Changed test coverage requires independent review"
         : "No recognized test weakening found in the compared snapshots",
       findings,
+      renamed,
       findingCount: reported.size,
       scannedFiles: tests.length,
       baseline: commit,
@@ -343,6 +405,6 @@ export function assessTestIntegrity(root, base = "HEAD") {
       err instanceof ScanError && err.message
         ? err.message
         : "The test comparison could not be completed";
-    return { status: "unavailable", reason, findings };
+    return { status: "unavailable", reason, findings, renamed };
   }
 }

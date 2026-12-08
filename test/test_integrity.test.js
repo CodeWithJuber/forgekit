@@ -148,6 +148,128 @@ test("untrusted pathspecs and git diff helpers cannot run or override the compar
   assert.equal(f.scan().status, "unavailable");
 });
 
+// A Python case as a reviewer renames it: its setup kept, one rule reversed, one check added.
+const renamedCase = (name, own, checks) =>
+  [
+    `def ${name}(data_dir):`,
+    "    save(profile(allow=['web_*'], deny=['bash']))",
+    "    token = bind('vendor-model')",
+    "    try:",
+    "        assert allowed(nothing, 'web_search')",
+    "        assert not allowed(nothing, 'python_exec')",
+    `        own = ${own}`,
+    ...checks.map((check) => `        ${check}`),
+    "    finally:",
+    "        reset(token)",
+    "",
+  ].join("\n");
+const before = renamedCase("test_the_agent_list_wins", "{'allow': ['python_exec', 'bash']}", [
+  "assert allowed(own, 'python_exec')",
+  "assert not allowed(own, 'bash')",
+]);
+
+test("a case renamed in its file, its body mostly kept and no check lost, is a rename and no finding", (t) => {
+  const f = fixture(t, { "tests/test_profiles.py": before });
+  f.commit();
+  f.write(
+    "tests/test_profiles.py",
+    renamedCase("test_a_profile_only_narrows", "{'allow': ['python_exec', 'web_search']}", [
+      "assert not allowed(own, 'python_exec')",
+      "assert allowed(own, 'web_search')",
+      "assert not allowed({**own, 'allow': ['bash']}, 'bash')",
+    ]),
+  );
+  const r = f.scan();
+  assert.equal(r.status, "clear", JSON.stringify(r.findings));
+  assert.deepEqual(
+    r.renamed.map(({ file, from, to }) => ({ file, from, to })),
+    [
+      {
+        file: "tests/test_profiles.py",
+        from: "test_the_agent_list_wins",
+        to: "test_a_profile_only_narrows",
+      },
+    ],
+  );
+  assert(r.renamed[0].line > 0);
+  // Staged, the index snapshot pairs it the same way and names it once.
+  f.git("add", "-A");
+  const staged = f.scan();
+  assert.equal(staged.status, "clear", JSON.stringify(staged.findings));
+  assert.equal(staged.renamed.length, 1);
+});
+
+test("a renamed case that loses a check, keeps little of its body or moves file is still flagged", (t) => {
+  const f = fixture(t, { "tests/test_profiles.py": before });
+  f.commit();
+  const flagged = (text, file = "tests/test_profiles.py") => {
+    f.write("tests/test_profiles.py", "");
+    f.write(file, text);
+    const r = f.scan();
+    assert.equal(r.status, "suspect", text);
+    assert(r.findings.some((x) => /removed or renamed/.test(x.reason)));
+    assert.deepEqual(r.renamed, []);
+  };
+  // One check fewer under the new name.
+  flagged(
+    renamedCase("test_fewer", "{'allow': ['python_exec', 'bash']}", [
+      "assert allowed(own, 'python_exec')",
+    ]),
+  );
+  // A strong check traded for a presence check.
+  flagged(
+    renamedCase("test_weaker", "{'allow': ['python_exec', 'bash']}", [
+      "assert allowed(own, 'python_exec')",
+      "assert own",
+    ]),
+  );
+  // The same number of checks over a body it does not share.
+  flagged(
+    [
+      "def test_unrelated():",
+      "    rows = load('fixtures/rows.csv')",
+      "    assert len(rows) == 3",
+      "    assert rows[0]['id'] == 1",
+      "    assert rows[1]['id'] == 2",
+      "    assert rows[2]['id'] == 3",
+      "",
+    ].join("\n"),
+  );
+  // Renamed and moved to another file: a move keeps its name, so this stays for review.
+  flagged(
+    renamedCase("test_moved", "{'allow': ['python_exec', 'bash']}", [
+      "assert allowed(own, 'python_exec')",
+      "assert not allowed(own, 'bash')",
+      "assert allowed(own, 'web_search')",
+    ]),
+    "tests/test_other.py",
+  );
+});
+
+test("a deleted case is not hidden by a new one beside it, and one old case pairs with one new", (t) => {
+  const f = fixture(t, {
+    "math.test.js":
+      js("adds", "assert.equal(add(1, 2), 3);") + js("subtracts", "assert.equal(sub(3, 2), 1);"),
+  });
+  f.commit();
+  // "subtracts" is gone; "multiplies" is new and shares nothing with it.
+  f.write(
+    "math.test.js",
+    js("adds", "assert.equal(add(1, 2), 3);") + js("multiplies", "assert.equal(mul(2, 3), 6);"),
+  );
+  const r = f.scan();
+  assert.equal(r.status, "suspect");
+  assert(r.findings.some((x) => /removed or renamed/.test(x.reason)));
+  assert.deepEqual(r.renamed, []);
+  // The same body under a new name pairs as before, and only once.
+  f.write(
+    "math.test.js",
+    js("adds", "assert.equal(add(1, 2), 3);") +
+      js("subtracts two numbers", "assert.equal(sub(3, 2), 1);"),
+  );
+  assert.equal(f.scan().status, "clear");
+});
+
 test("a falsy option or a data field named todo is not a skip marker", (t) => {
   const f = fixture(t, { "counts.test.js": js("counts", "assert.equal(a, b);") });
   f.commit();
