@@ -1615,7 +1615,7 @@ Run `forge verify` from the project root to execute the detected test suites and
 | `FAIL` | A suite or required check failed. |
 | `INCOMPLETE` | Verification could not finish or cover the required code state. |
 | `NOT_CONFIGURED` | ForgeKit found no test runner. |
-| `SUSPECT` | Tests ran successfully, but the integrity check found weakened or disabled tests compared with the Git baseline. |
+| `SUSPECT` | Tests ran successfully, but the integrity check found weakened or disabled tests compared with the Git baseline. A case renamed in its own file that keeps most of its lines and loses no check is listed as `test renamed`, not reported. |
 
 [![The verifier runs the detected suites against the code state, checks test integrity and records the result. A changed tree or weakened baseline can prevent a passing verdict.](diagrams/verify-pipeline.svg)](https://jubershaikh.com/forgekit/diagrams/verify-pipeline.html)
 

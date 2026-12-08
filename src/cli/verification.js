@@ -167,6 +167,11 @@ HANDLERS.verify = async (argv) => {
         `    ${JSON.stringify(row.file)}${row.line ? `:${row.line}` : ""} — ${row.reason}`,
       );
   }
+  // Renames are no finding, but a reviewer should still see that a case changed its name.
+  for (const row of r.testIntegrity.renamed ?? [])
+    console.log(
+      `  test renamed:     ${JSON.stringify(row.file)}:${row.line} ${JSON.stringify(row.from)} → ${JSON.stringify(row.to)}`,
+    );
   if (r.duplicates.status !== "OFF") {
     console.log(`  duplicate gate:   ${r.duplicates.status} (${r.duplicates.reason})`);
     for (const { first, second } of r.duplicates.findings)

@@ -42,7 +42,7 @@ forge verify --deep       # combine the core result with additional checks
 | --- | --- |
 | `PASS` | Review which suites ran and the files they covered. |
 | `FAIL` | Inspect the failing suite or blocking finding, fix the change and rerun. |
-| `SUSPECT` | A suite ran green, but the test-integrity check found evidence such as a previously enabled test being skipped. Review the test diff against the baseline. |
+| `SUSPECT` | A suite ran green, but the test-integrity check found evidence such as a previously enabled test being skipped. Review the test diff against the baseline. A case renamed in its own file that keeps most of its lines and loses no check is a rename, not a finding: it is listed as `test renamed` (and in `testIntegrity.renamed`). |
 | `INCOMPLETE` | Read the reason. A suite may have timed out, part of the code may be unbound, or a file may have changed during verification. Resolve it and rerun. |
 | `NOT_CONFIGURED` | Configure a test suite ForgeKit can discover for this project and rerun. |
 
