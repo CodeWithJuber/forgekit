@@ -12,7 +12,7 @@ The *why* behind this roadmap — review findings, the Sept 2026 pain landscape,
 beta-to-prod plan, and the team-brain + JEV roadmaps — lives in
 [docs/STRATEGY_2026.md](./docs/STRATEGY_2026.md).
 
-## Now (`master`, v2.6.0)
+## Now (`master`, v2.7.0)
 
 The substrate is graded by decision math where it has been built: exemplar k-NN routing, entropy
 secret detection, noisy-OR goal-drift over paths **and** the identifiers a file defines, and a

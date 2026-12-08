@@ -6,6 +6,45 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.7.0] - 2026-12-08
+
+### Added
+
+- **`squeeze` is built as a package, not published:** `@codewithjuber/squeeze` is forge's
+  `squeeze` as `squeeze [run]|recall|gain|rewrite|discover`, with the generic rules, the
+  per-command filters, the rewrite decision and the recall store and savings ledger as a library.
+  It is a Claude Code plugin with one skill that tells the agent when to run a command through
+  `squeeze -- <command>`. The agent hook (`FORGE_SQUEEZE_HOOK`) stays in forgekit. In the package,
+  `squeeze discover` ends with "Run them as `squeeze -- <command>`" instead of the hook hint, and
+  the state folder is `.squeeze/squeeze/`.
+
+### Changed
+
+- **The squeeze hook has its own module.** `hookRewrite` and `claudeRewriteReply` (and
+  `squeezeHookEnabled`) moved from `src/squeeze_rewrite.js` to `src/squeeze_hook.js`, the only
+  squeeze file that reads the agent table in `src/hosts.js`, and the `squeeze` registry entry
+  moved to `src/commands_squeeze.js`. `forge squeeze` prints what it printed before: every form
+  was run before and after the change and the outputs compared byte for byte. The one difference
+  is on purpose: `forge squeeze` with nothing to run now starts its refusal with
+  `forge squeeze:`, like its other refusals.
+
+### Fixed
+
+- **The hook bench no longer fails on macOS when a detached job's process group answers
+  `EPERM`.** Darwin answers `kill(-pgid, 0)` with `EPERM` for a group whose member has exited
+  but is not yet reaped. The bench's drain treated every error but `ESRCH` as fatal, so
+  `runHookBench` threw `kill EPERM` (seen in CI's macOS install smoke). `signalGroup` in
+  `bench/hooks.mjs` now reads `EPERM` as "still there": the drain keeps waiting within its
+  deadline, and a `SIGKILL` at the deadline counts the run as stopped instead of throwing.
+- **`forge sync` no longer drops the project memory from `AGENTS.md` in a fresh clone.** The
+  "Project memory (Forge brain)" block was read from `.forge/brain/AGENTS.brain.md`, a generated
+  index that repositories ignore while they commit `.forge/brain/facts/`. A clone therefore had
+  the facts and no index, and `forge sync` removed the whole block. A fact edited by hand also
+  stayed out of `AGENTS.md` until the next `forge remember`. `brainBlock` now rebuilds the
+  index from the facts and the repo ledger every time it is read, and returns nothing and
+  writes nothing when there is no fact.
+- `forge verify` no longer calls a reviewed test rename `SUSPECT`. The test-integrity scan pairs a case renamed in its own file when the new case keeps at least as many strong checks and as many checks in all, and keeps at least 60% of the old case's lines. Such a pair is no finding: it is listed as `test renamed` in the output and in `testIntegrity.renamed`. The same edit under the old name was never a finding. A rename that drops or weakens a check, keeps little of its body, or moves to another file is still reported.
+
 ## [2.6.0] - 2026-12-07
 
 ### Added
@@ -5628,7 +5667,8 @@ consolidate` reconciles deletions into tombstones. `putClaim` repairs corrupt/tr
   check; coverage + type-checking (`tsc --checkJs`); 2026 production-standard rules;
   OWASP-LLM / NIST SSDF / SLSA control mapping.
 
-[Unreleased]: https://github.com/CodeWithJuber/forgekit/compare/v2.6.0...HEAD
+[Unreleased]: https://github.com/CodeWithJuber/forgekit/compare/v2.7.0...HEAD
+[2.7.0]: https://github.com/CodeWithJuber/forgekit/compare/v2.6.0...v2.7.0
 [2.6.0]: https://github.com/CodeWithJuber/forgekit/compare/v2.5.0...v2.6.0
 [2.5.0]: https://github.com/CodeWithJuber/forgekit/compare/v2.4.0...v2.5.0
 [2.4.0]: https://github.com/CodeWithJuber/forgekit/compare/v2.3.0...v2.4.0
