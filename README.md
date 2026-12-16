@@ -1,6 +1,6 @@
-# ForgeKit — shared memory and verification for AI coding agents
+# ForgeKit — the verification layer for agent harnesses
 
-ForgeKit is an open-source Node.js CLI for developers working with Claude Code, Codex, Cursor and other coding agents. It keeps project knowledge in Git, shows which files an edit might affect and runs your repository’s tests to check the result.
+ForgeKit is the verification layer for agent harnesses. Whichever harness runs your coding agent — Claude Code, Codex, Cursor or another — ForgeKit independently checks what it actually did instead of trusting its own report: it runs your repository’s tests and binds the verdict to the code it checked, shows which files an edit might affect, and keeps project knowledge in Git for the next session. It is an open-source Node.js CLI with zero runtime dependencies.
 
 [Project website](https://jubershaikh.com/forgekit/) · [Documentation](https://jubershaikh.com/forgekit/docs/) · [Host compatibility](https://github.com/CodeWithJuber/forgekit/blob/master/docs/INTEGRATIONS.md) · [Contribute](https://github.com/CodeWithJuber/forgekit/blob/master/CONTRIBUTING.md) · [Get help](https://github.com/CodeWithJuber/forgekit/blob/master/SUPPORT.md)
 
