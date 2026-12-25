@@ -1156,9 +1156,11 @@ export function fillTemplate(text, vars) {
  * A filled workflow template moved to the runner labelled `label`. A CI workflow also runs
  * the billing guard after the checkout; the release workflow says why publishing fails there.
  * Throws when the template no longer has the lines this replaces, so a changed template can
- * never leave a private child on a billed runner unnoticed.
+ * never leave a private child on a billed runner unnoticed. A checkout with CRLF line endings
+ * (Windows) is read as LF.
  */
-export function selfHostWorkflow(text, label, template) {
+export function selfHostWorkflow(source, label, template) {
+  const text = source.replace(/\r\n/g, "\n");
   const hosted = "    runs-on: ubuntu-latest\n";
   const anchor = template === "release.yml" ? /^jobs:\n/m : /^ {6}- uses: actions\/checkout@.*\n/m;
   if (text.split(hosted).length !== 2 || !anchor.test(text))

@@ -510,3 +510,14 @@ test("selfHosted: a non-boolean value and a template without the replaced lines 
     /"selfHosted" needs exactly one/,
   );
 });
+
+test("selfHosted: a template checked out with CRLF line endings is rewritten the same way", () => {
+  const lf = readFileSync(join(ROOT, "children", "_template", "ci.yml"), "utf8").replace(
+    /\r\n/g,
+    "\n",
+  );
+  assert.equal(
+    selfHostWorkflow(lf.replace(/\n/g, "\r\n"), "demo", "ci.yml"),
+    selfHostWorkflow(lf, "demo", "ci.yml"),
+  );
+});
