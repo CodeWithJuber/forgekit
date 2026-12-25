@@ -12,6 +12,7 @@
   ],
   "kind": "plugin",
   "series": "0.1",
+  "selfHosted": true,
   "skills": [
     "global/tools/ai-os-designer",
     "global/tools/discovery-visibility",

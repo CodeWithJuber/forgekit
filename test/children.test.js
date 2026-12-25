@@ -485,7 +485,8 @@ test("the CLI child builds with bin, no dependencies, the generated files and br
     assert.ok(plan.generated.includes(g), `${g} is generated, not copied`);
     assert.ok(!plan.published.includes(g) && !plan.dev.includes(g), `${g} is not a copied file`);
   }
-  assert.deepEqual(plan.executable, ["bin.js"]);
+  // mail-audit is self-hosted, so it also ships the billing guard as an executable.
+  assert.deepEqual(plan.executable, ["bin.js", "scripts/ci/no-github-billing.sh"]);
   assert.match(plan.files.get("bin.js").toString(), /^#!\/usr\/bin\/env node\n/);
   const brand = JSON.parse(plan.files.get("brand.json").toString());
   assert.equal(brand.solo, command);

@@ -4,6 +4,7 @@
   "keywords": ["forgekit", "research", "knowledge", "prompting", "claude-code", "skills"],
   "kind": "plugin",
   "series": "0.1",
+  "selfHosted": true,
   "skills": [
     "global/tools/research-method",
     "global/tools/research-team",

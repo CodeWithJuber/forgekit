@@ -14,6 +14,7 @@
   ],
   "kind": "moved",
   "series": "0.1",
+  "selfHosted": true,
   "brand": {
     "brand": "App Store Check",
     "cli": "appstore-check",

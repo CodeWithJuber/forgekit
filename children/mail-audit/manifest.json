@@ -16,6 +16,7 @@
   ],
   "kind": "moved",
   "series": "0.1",
+  "selfHosted": true,
   "brand": {
     "brand": "Mail Audit",
     "cli": "mail-audit",

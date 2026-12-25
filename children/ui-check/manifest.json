@@ -16,6 +16,7 @@
   ],
   "kind": "mirror",
   "series": "0.1",
+  "selfHosted": true,
   "brand": {
     "brand": "UI Check",
     "cli": "ui-check",

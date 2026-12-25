@@ -17,6 +17,7 @@
   ],
   "kind": "mirror",
   "series": "0.1",
+  "selfHosted": true,
   "brand": {
     "brand": "Agent Harness",
     "cli": "agent-harness",

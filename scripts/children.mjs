@@ -61,6 +61,13 @@ export const MARKETPLACE_FILE = "children/marketplace.json";
 export const WORKFLOWS = Object.freeze(["ci.yml", "release.yml"]);
 /** The workflow template of a plugin child (kind "plugin"), copied as `.github/workflows/ci.yml`. */
 export const PLUGIN_WORKFLOW = "plugin-ci.yml";
+/**
+ * What a child whose manifest sets `"selfHosted": true` gets besides its workflows, for a
+ * repository that must stay private: its jobs run on the owner's own runner, since GitHub
+ * bills its runners there.
+ */
+export const SELF_HOSTED_DIR = `${TEMPLATE_DIR}/self-hosted`;
+export const BILLING_GUARD = "scripts/ci/no-github-billing.sh";
 /** The layout validator generated into a plugin child; its CI and `check --isolated` run it. */
 export const PLUGIN_VALIDATOR = "scripts/validate-plugin.mjs";
 export const PLUGIN_MANIFEST = ".claude-plugin/plugin.json";
@@ -84,6 +91,7 @@ export const MANIFEST_KEYS = Object.freeze([
   "agents",
   "requires",
   "leaks",
+  "selfHosted",
 ]);
 /** Keys of an npm package child only; a plugin child (kind "plugin") has no npm package. */
 const PACKAGE_ONLY_KEYS = Object.freeze(["brand", "exports", "cli"]);
@@ -272,12 +280,21 @@ function linkProblem(who, f, link) {
   return `${who}: ${f} ${what}; the build never follows a link (git tracks the link, not the file it names, which may lie outside the repository). Fix: replace the link with the file, or list the target itself.`;
 }
 
+/** The templates a self-hosted child is built from besides the workflows. */
+const selfHostedTemplates = (manifest) =>
+  [
+    "AGENTS.md",
+    posix.basename(BILLING_GUARD),
+    ...(manifest.kind === "plugin" ? ["Makefile"] : []),
+  ].map((f) => `${SELF_HOSTED_DIR}/${f}`);
+
 /** The repository files every build of `manifest` copies besides its own: LICENSE, workflows. */
 const repoInputs = (manifest) => [
   "LICENSE",
   ...(manifest.kind === "plugin" ? [PLUGIN_WORKFLOW] : WORKFLOWS).map(
     (w) => `${TEMPLATE_DIR}/${w}`,
   ),
+  ...(manifest.selfHosted ? selfHostedTemplates(manifest) : []),
 ];
 
 /** Every source path of `paths` that is, or lies under, a symbolic link, as problems. */
@@ -747,6 +764,8 @@ export function validateManifest(m, { short, scope, bundles, cli }) {
   if (!Array.isArray(m.keywords) || !m.keywords.every(isStr))
     p("keywords must be a list of strings");
   if (!KINDS.includes(m.kind)) p(`kind must be one of ${KINDS.join(", ")}`);
+  if (m.selfHosted !== undefined && typeof m.selfHosted !== "boolean")
+    p("selfHosted must be true or false");
   if (typeof m.series !== "string" || !/^\d+\.\d+$/.test(m.series))
     p('series must be "<major>.<minor>", e.g. "0.1"');
   validatePaths(m.files, "files", problems, { required: !pluginKind });
@@ -1130,6 +1149,35 @@ const json = (x) => `${JSON.stringify(x, null, 2)}\n`;
 export function fillTemplate(text, vars) {
   return text.replace(/@@([A-Z_]+)@@/g, (whole, key) =>
     Object.hasOwn(vars, key) ? vars[key] : whole,
+  );
+}
+
+/**
+ * A filled workflow template moved to the runner labelled `label`. A CI workflow also runs
+ * the billing guard after the checkout; the release workflow says why publishing fails there.
+ * Throws when the template no longer has the lines this replaces, so a changed template can
+ * never leave a private child on a billed runner unnoticed.
+ */
+export function selfHostWorkflow(text, label, template) {
+  const hosted = "    runs-on: ubuntu-latest\n";
+  const anchor = template === "release.yml" ? /^jobs:\n/m : /^ {6}- uses: actions\/checkout@.*\n/m;
+  if (text.split(hosted).length !== 2 || !anchor.test(text))
+    throw new Error(
+      `${TEMPLATE_DIR}/${template}: "selfHosted" needs exactly one "${hosted.trim()}" line and ${template === "release.yml" ? 'a "jobs:" line' : "an actions/checkout step"}. Fix: restore them, or update selfHostWorkflow in scripts/children.mjs.`,
+    );
+  const out = text.replace(hosted, `    runs-on: [self-hosted, linux, x64, ${label}]\n`);
+  if (template === "release.yml")
+    return out.replace(
+      anchor,
+      "# While this repository is private the job runs on our own runner, where the publish step\n" +
+        "# fails: npm trusted publishing and --provenance need a GitHub-hosted runner and a public\n" +
+        "# repository. Make the repository public and use GitHub's runner to publish.\n" +
+        "jobs:\n",
+    );
+  return out.replace(
+    anchor,
+    (step) =>
+      `${step}      - name: Workflows use nothing GitHub bills for\n        run: bash ${BILLING_GUARD}\n`,
   );
 }
 
@@ -2037,6 +2085,19 @@ function assembleChild(root, short, opts = {}) {
   const spec = cliSpec(manifest);
   const generated = new Map();
   const vars = { NAME: manifest.name, SHORT: short, OWNER: id.owner, SOURCE_REPO: id.repo };
+  /** A workflow template filled for this child. */
+  const workflow = (template) => {
+    const text = fillTemplate(readText(root, `${TEMPLATE_DIR}/${template}`), vars);
+    return Buffer.from(manifest.selfHosted ? selfHostWorkflow(text, short, template) : text);
+  };
+  /** The files only a self-hosted child has, besides its Makefile or package.json script. */
+  const selfHosted = new Map();
+  if (manifest.selfHosted) {
+    const template = (name) => readText(root, `${SELF_HOSTED_DIR}/${name}`);
+    selfHosted.set("AGENTS.md", Buffer.from(fillTemplate(template("AGENTS.md"), vars)));
+    selfHosted.set(BILLING_GUARD, Buffer.from(template(posix.basename(BILLING_GUARD))));
+    executable.add(BILLING_GUARD);
+  }
   const commit = lastCommit(root, sources);
   const pluginJson = isPluginChild(manifest)
     ? pluginManifestJson(manifest, short, id, version)
@@ -2048,10 +2109,10 @@ function assembleChild(root, short, opts = {}) {
     generated.set("LICENSE", readFileSync(join(root, "LICENSE")));
     generated.set("README.md", readFileSync(join(root, CHILDREN_DIR, short, "README.md")));
     generated.set(".gitignore", Buffer.from("node_modules/\n"));
-    generated.set(
-      ".github/workflows/ci.yml",
-      Buffer.from(fillTemplate(readText(root, `${TEMPLATE_DIR}/${PLUGIN_WORKFLOW}`), vars)),
-    );
+    generated.set(".github/workflows/ci.yml", workflow(PLUGIN_WORKFLOW));
+    for (const [p, b] of selfHosted) generated.set(p, b);
+    if (manifest.selfHosted)
+      generated.set("Makefile", Buffer.from(readText(root, `${SELF_HOSTED_DIR}/Makefile`)));
     // The hash covers everything but the version and the stamp itself, as for a package. A
     // plugin has no package.json, so the stamp goes in plugin.json `metadata`, which Claude
     // Code does not read.
@@ -2078,11 +2139,8 @@ function assembleChild(root, short, opts = {}) {
     generated.set("LICENSE", readFileSync(join(root, "LICENSE")));
     generated.set("README.md", readFileSync(join(root, CHILDREN_DIR, short, "README.md")));
     generated.set(".gitignore", Buffer.from("node_modules/\n*.tgz\n"));
-    for (const w of WORKFLOWS)
-      generated.set(
-        `.github/workflows/${w}`,
-        Buffer.from(fillTemplate(readText(root, `${TEMPLATE_DIR}/${w}`), vars)),
-      );
+    for (const w of WORKFLOWS) generated.set(`.github/workflows/${w}`, workflow(w));
+    for (const [p, b] of selfHosted) generated.set(p, b);
 
     const publishedGenerated = sortStrings(
       [...generated.keys()].filter((p) => p === "brand.json" || CLI_GENERATED.includes(p)),
@@ -2106,7 +2164,10 @@ function assembleChild(root, short, opts = {}) {
       ...(spec ? { bin: { [spec.bin]: "bin.js" } } : {}),
       files: pkgFiles,
       engines: { node: ">=22" },
-      scripts: { test: tests.length ? `node --test${setup} ${tests.join(" ")}` : "node --test" },
+      scripts: {
+        ...(manifest.selfHosted ? { "check:workflows": `bash ${BILLING_GUARD}` } : {}),
+        test: tests.length ? `node --test${setup} ${tests.join(" ")}` : "node --test",
+      },
       author: id.owner,
       license: "MIT",
       repository: { type: "git", url: `git+${repoUrl}.git` },
@@ -2284,6 +2345,9 @@ export function checkChild(root, short, opts = {}) {
   for (const w of pluginKind ? [PLUGIN_WORKFLOW] : WORKFLOWS)
     if (!existsSync(join(root, TEMPLATE_DIR, w)))
       problems.push(`${TEMPLATE_DIR}/${w} is missing. Fix: restore the workflow template.`);
+  for (const f of manifest.selfHosted ? selfHostedTemplates(manifest) : [])
+    if (!existsSync(join(root, f)))
+      problems.push(`${f} is missing. Fix: restore the self-hosted template.`);
 
   const sets = childFiles(root, manifest, bundles);
   for (const u of sets.unmatched)
