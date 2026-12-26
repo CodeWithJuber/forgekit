@@ -204,6 +204,7 @@ Manifest fields (the script rejects any other key):
 | `agents` | plugin kind only | Repository agent files to copy. Each lands at `agents/<file name>`. |
 | `requires` | plugin kind only | The source CLI word, `forge`. It says the plugin's skills and agents call that command line, and skips the forgekit-naming scan for every file of a copied skill folder (scripts included), for copied agent files, and for the child's own `skills/` and `agents/`. Everything else (`files`, hooks, `bin/`) is still scanned. A package child may not set it: it must stand alone and allow-list each hit in `leaks`. |
 | `leaks` | no | The allow-list of forgekit naming left in copied files. See below. |
+| `selfHosted` | no | `true` for a repository that stays private. GitHub bills its own runners there, so the workflows run on `[self-hosted, linux, x64, <name>]`, CI first runs `scripts/ci/no-github-billing.sh`, and the child gets `AGENTS.md` and a local `check:workflows` script (a `Makefile` for a plugin). See [Private children](#private-children). |
 | `$comment` | no | Free text, ignored. |
 
 **Bundles.** Some files go into several children, such as the brand layer. They are listed once
@@ -526,6 +527,18 @@ Not automated yet:
 - `children/_template/release.yml` has not been run against a real repository.
 - `check --isolated` runs on Linux in CI. It has not been run on Windows.
 - No script chooses the next patch version or compares content hashes between releases.
+
+## Private children
+
+A private repository pays for GitHub's runners, so a child that is not public yet sets
+`"selfHosted": true`. Its templates are in `children/_template/self-hosted/`; the guard there is a
+copy of the runner kit's `no-github-billing.sh`, updated by copying it again. The runner labelled
+with the child's name has to be registered on the owner's server first.
+
+**Before you make such a repository public**, remove `selfHosted` from its manifest, rebuild it and
+push, then remove its runner. A self-hosted runner on a public repository lets a fork's pull request
+run code on that server. Publishing to npm also needs this: trusted publishing and `--provenance`
+work only on GitHub's runners from a public repository.
 
 ## What is not in a child
 

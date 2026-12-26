@@ -4,6 +4,7 @@
   "keywords": ["forgekit", "hooks", "guards", "secrets", "prompt-injection", "cost", "claude-code"],
   "kind": "plugin",
   "series": "0.1",
+  "selfHosted": true,
   "use": ["math", "guard-scanners"],
   "files": [
     "global/guards/run.mjs",

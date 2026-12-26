@@ -13,3 +13,7 @@
 # checkout (core.autocrlf) would rewrite them with CRLF and every receipt would read stale.
 docs/diagrams/** text eol=lf
 mintlify/images/diagrams/*.svg text eol=lf
+
+# Child templates are written into other repositories byte for byte, and "selfHosted" rewrites
+# whole lines of the workflows. A Windows checkout would give them CRLF.
+children/_template/** text eol=lf

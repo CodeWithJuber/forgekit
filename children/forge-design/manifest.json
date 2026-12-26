@@ -4,6 +4,7 @@
   "keywords": ["forgekit", "design", "ui", "ux", "design-system", "claude-code", "skills"],
   "kind": "plugin",
   "series": "0.1",
+  "selfHosted": true,
   "skills": [
     "global/tools/taste",
     "global/tools/design-md",

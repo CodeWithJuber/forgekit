@@ -21,6 +21,7 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
+  BILLING_GUARD,
   BUNDLES_FILE,
   buildChild,
   checkAll,
@@ -32,6 +33,8 @@ import {
   PLUGIN_WORKFLOW,
   planChild,
   pluginTreeProblems,
+  SELF_HOSTED_DIR,
+  selfHostWorkflow,
   sourceIdentity,
   validateManifest,
   WORKFLOWS,
@@ -52,7 +55,10 @@ function fixtureTree({ manifest = {}, extra = {} } = {}) {
     mkdirSync(dirname(join(root, rel)), { recursive: true });
     writeFileSync(join(root, rel), text);
   };
-  const templates = [...WORKFLOWS, PLUGIN_WORKFLOW].map((w) => `children/_template/${w}`);
+  const templates = [
+    ...[...WORKFLOWS, PLUGIN_WORKFLOW].map((w) => `children/_template/${w}`),
+    ...["AGENTS.md", "Makefile", "no-github-billing.sh"].map((f) => `${SELF_HOSTED_DIR}/${f}`),
+  ];
   for (const f of ["brand.json", "LICENSE", ...templates]) {
     mkdirSync(dirname(join(root, f)), { recursive: true });
     copyFileSync(join(ROOT, f), join(root, f));
@@ -469,4 +475,49 @@ test("symlinks: a linked README.md, a linked LICENSE and a linked child folder a
   assert.deepEqual(check(folder), [
     "children/elsewhere is a symbolic link, which check and build never follow. Fix: replace the link with the folder itself.",
   ]);
+});
+
+test("selfHosted: a private child's jobs run on its own runner behind the billing guard", () => {
+  const read = (plan, file) => plan.files.get(file)?.toString() ?? "";
+  const hosted = planChild(fixtureTree(), "demo", { tracked: null });
+  assert.match(read(hosted, ".github/workflows/ci.yml"), /runs-on: ubuntu-latest/);
+  assert.equal(hosted.files.has(BILLING_GUARD), false);
+  assert.equal(hosted.pkg.scripts["check:workflows"], undefined);
+
+  const root = fixtureTree({ manifest: { selfHosted: true } });
+  const { dir } = buildChild(root, "demo", { out: tmp("self-out") });
+  for (const w of WORKFLOWS) {
+    const text = readFileSync(join(dir, ".github", "workflows", w), "utf8");
+    assert.match(text, /runs-on: \[self-hosted, linux, x64, demo\]/, w);
+    assert.doesNotMatch(text, /ubuntu-latest/, w);
+  }
+  assert.match(readFileSync(join(dir, "AGENTS.md"), "utf8"), /x64, demo\]/);
+  const run = spawnSync("bash", [BILLING_GUARD], { cwd: dir, encoding: "utf8" });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+
+  const plugin = planChild(pluginFixture({ manifest: { selfHosted: true } }), "demo-plugin", {
+    tracked: null,
+  });
+  assert.match(read(plugin, ".github/workflows/ci.yml"), new RegExp(`bash ${BILLING_GUARD}`));
+  assert.match(read(plugin, "Makefile"), /^check-workflows:$/m);
+});
+
+test("selfHosted: a non-boolean value and a template without the replaced lines are refused", () => {
+  const bad = fixtureTree({ manifest: { selfHosted: "yes" } });
+  assert.match(check(bad).join("\n"), /selfHosted must be true or false/);
+  assert.throws(
+    () => selfHostWorkflow("jobs:\n  a:\n    runs-on: ubuntu-24.04\n", "demo", "ci.yml"),
+    /"selfHosted" needs exactly one/,
+  );
+});
+
+test("selfHosted: a template checked out with CRLF line endings is rewritten the same way", () => {
+  const lf = readFileSync(join(ROOT, "children", "_template", "ci.yml"), "utf8").replace(
+    /\r\n/g,
+    "\n",
+  );
+  assert.equal(
+    selfHostWorkflow(lf.replace(/\n/g, "\r\n"), "demo", "ci.yml"),
+    selfHostWorkflow(lf, "demo", "ci.yml"),
+  );
 });
